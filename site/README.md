@@ -20,6 +20,12 @@ npm run boards     # public/boards.json (cargo xtask boards: all board tables)
 ## Layout
 
 - `index.html`, `bulbs.html`, `install.html`, `flasher/index.html`: the pages.
+- `home-assistant.html`: the Home Assistant integration (`outglow/outglow-ha`).
+  Its screenshots in `public/home-assistant/` come from the integration's demo
+  panel with made-up data (`npm --prefix frontend run dev` there), in a light
+  and a dark version, WebP under 200 KB; the Live recording is an animated WebP
+  with a still frame for Pause and reduced motion. `test/home-assistant.test.ts`
+  checks the menu on every page, the pictures and the links.
 - `src/flasher/awox-ota.ts`: the Bluetooth update protocol (packets, CRC,
   erase wait, status polling, resends, mesh login), image and bulb checks. It
   is the same protocol as `crates/outglow/src/flash/protocol.rs`, and `test/awox-ota.test.ts`

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Assistant · Outglow</title>
+<meta name="description" content="Outglow for Home Assistant: an experimental integration that turns the motion reports of Outglow bulbs into room occupancy, with a floor plan, a learning wizard and a live motion map.">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body class="has-sidebar ha-page">
+<header class="site">
+  <a class="logo" href="./"><img src="/logo.svg" alt="" width="28" height="28">out<span>glow</span></a>
+  <button type="button" class="menu" aria-expanded="false" aria-controls="site-nav" aria-label="Menu"><span></span></button>
+  <nav id="site-nav" aria-label="Main navigation">
+    <a href="./">Overview</a>
+    <details class="nav-group current">
+      <summary>Docs</summary>
+      <div class="nav-links">
+        <a href="why.html">Compare</a>
+        <a href="bulbs.html">Supported bulbs</a>
+        <a href="sensing.html">Sensing</a>
+        <a href="home-assistant.html" aria-current="page">Home Assistant</a>
+        <a href="install.html">Install</a>
+      </div>
+    </details>
+    <details class="nav-group">
+      <summary>Tools</summary>
+      <div class="nav-links">
+        <a href="flasher/index.html">Flasher</a>
+        <a href="console/index.html">Console</a>
+      </div>
+    </details>
+    <a href="https://github.com/outglow/outglow">Source</a>
+  </nav>
+</header>
+<div class="doc-layout">
+  <aside class="doc-sidebar">
+    <details class="page-menu" open>
+      <summary>On this page</summary>
+      <p class="page-menu-title">On this page</p>
+      <nav class="toc" aria-label="On this page">
+        <a href="#what-it-adds">What it adds</a>
+        <a href="#requirements">What you need</a>
+        <a href="#install">Install with HACS</a>
+        <a href="#getting-started">Getting started</a>
+        <a href="#automations">Automations</a>
+        <a href="#limitations">Limitations and privacy</a>
+      </nav>
+      <a class="back-to-top" href="#page-top">Back to top ↑</a>
+    </details>
+  </aside>
+<main>
+  <h1 id="page-top">Room presence in Home Assistant</h1>
+  <p class="lead">The Outglow integration for Home Assistant reads the motion reports of your Outglow bulbs from
+    Zigbee2MQTT and decides which room the movement is in. You draw your home once, teach it with a short walk
+    through your rooms, and get an occupancy sensor for every room.</p>
+  <div class="note"><strong>Early version, experimental.</strong> The integration is new and has been developed with
+    recordings from a single home. It builds on <a href="sensing.html">motion sensing</a> in the Outglow firmware,
+    which is itself experimental. Expect missed and false detections, and changes between releases.</div>
+
+  <figure class="shot" id="live-shot">
+    <picture>
+      <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="/home-assistant/ha-live-still-dark.webp">
+      <source media="(prefers-reduced-motion: reduce)" srcset="/home-assistant/ha-live-still-light.webp">
+      <source media="(prefers-color-scheme: dark)" srcset="/home-assistant/ha-live-dark.webp" data-anim>
+      <img src="/home-assistant/ha-live-light.webp" data-anim width="960" height="600"
+        alt="The Live view of the Outglow panel: a floor plan with a living room, a hall and an office. Lines between bulbs light up where the radio signal changes, the room with motion is highlighted, and a list beside the plan shows each room's probability of motion.">
+    </picture>
+    <figcaption>
+      <span>The <em>Live</em> view, recorded from the integration's demo with made-up data: lines between bulbs light up
+        while they see motion, and the room it is attributed to is highlighted.</span>
+      <button type="button" class="pause" aria-pressed="false" hidden>Pause</button>
+    </figcaption>
+  </figure>
+
+  <h2 id="what-it-adds">What it adds</h2>
+  <div class="grid">
+    <section class="card">
+      <h3>Motion per room</h3>
+      <p>An <em>Occupancy</em> sensor for every room on your plan, a <em>Motion room</em> sensor naming the room with
+        the latest movement, and <em>Motion at home</em>. Each room has its own hold time and false alarm budget.</p>
+    </section>
+    <section class="card">
+      <h3>A floor plan</h3>
+      <p>Draw rooms, doors and walls in the <em>Plan</em> tab and drag your bulbs onto it. If a vacuum robot running
+        <a href="https://valetudo.cloud/">Valetudo</a> has already mapped your home, import its map and its rooms
+        instead of drawing them.</p>
+    </section>
+    <section class="card">
+      <h3>A learning wizard</h3>
+      <p>Open <em>Learning</em> on your phone and walk through your rooms as it asks: stand, walk, sit. About a
+        quarter of an hour for a small home teaches the integration how your bulbs see movement there.</p>
+    </section>
+    <section class="card">
+      <h3>A live motion map</h3>
+      <p>Watch which radio paths see motion and which room it is placed in, as it happens. The <em>Quality</em> and
+        <em>History</em> tabs show how well each room is covered and what was detected when.</p>
+    </section>
+  </div>
+  <p>The work happens in Home Assistant, on your hardware. Motion data stays in your Home Assistant installation,
+    and the integration does not change any bulb setting unless you ask it to.</p>
+
+  <h2 id="requirements">What you need</h2>
+  <ul class="ha-list">
+    <li><strong>Home Assistant 2026.9 or newer</strong>, with <a href="https://hacs.xyz/">HACS</a> and the MQTT
+      integration connected to your broker.</li>
+    <li><strong>Zigbee2MQTT</strong> with the <a href="install.html#converter">Outglow converter</a>. ZHA is not
+      supported: the converter exists only for Zigbee2MQTT.</li>
+    <li><strong>Bulbs running Outglow</strong> with <a href="install.html#motion">motion sensing switched on</a>:
+      at least two that hear each other, and more for several rooms. Radio paths through walls do much of the work,
+      so one bulb per room is usually not enough on its own.</li>
+    <li>Recommended: activity reports, the Zigbee2MQTT device option <code>motion_activity_rate</code> above 0.
+      Without them the integration sees only whether each bulb detected motion, not on which radio paths.</li>
+  </ul>
+
+  <h2 id="install">Install with HACS</h2>
+  <p>Outglow is not in the default HACS list yet. Add it as a custom repository:</p>
+  <ol class="steps">
+    <li>In Home Assistant, open <em>HACS</em>, then the <em>⋮</em> menu in the top right corner, and choose
+      <em>Custom repositories</em>.</li>
+    <li>Enter <code>https://github.com/outglow/outglow-ha</code>, choose the type <em>Integration</em> and click
+      <em>Add</em>.</li>
+    <li>Search HACS for <em>Outglow</em>, open it and click <em>Download</em>.</li>
+    <li>Restart Home Assistant.</li>
+  </ol>
+  <div class="cta">
+    <a class="button primary" href="https://my.home-assistant.io/redirect/hacs_repository/?owner=outglow&amp;repository=outglow-ha&amp;category=integration">Open in HACS</a>
+    <a class="button" href="https://github.com/outglow/outglow-ha#readme">Read the README</a>
+  </div>
+  <p class="muted">The <em>Open in HACS</em> button uses My Home Assistant to open the repository page in your own
+    Home Assistant; it asks for your Home Assistant address the first time.</p>
+
+  <h2 id="getting-started">Getting started</h2>
+  <ol class="steps">
+    <li><strong>Add the integration.</strong> Go to <em>Settings → Devices &amp; services → Add integration</em> and
+      choose <em>Outglow</em>. Confirm your Zigbee2MQTT base topic (normally <code>zigbee2mqtt</code>); the
+      integration lists the Outglow bulbs it found and how many have motion sensing and activity reports on.</li>
+    <li><strong>Draw your plan.</strong> Open <em>Outglow</em> in the sidebar and go to <em>Plan</em>. Draw your rooms
+      with <em>Rectangle</em> or <em>Polygon</em>, or choose <em>Import</em> to take the rooms from a Valetudo vacuum
+      map. Then drag each bulb to where it hangs, and save.</li>
+    <li><strong>Teach it.</strong> On your phone, open the panel in the Home Assistant app and go to
+      <em>Learning</em>. The wizard takes you through your rooms in order from the entrance.</li>
+    <li><strong>Use the sensors.</strong> Check <em>Live</em> while you move around, then use the room sensors in
+      your automations.</li>
+  </ol>
+  <div class="shots">
+    <figure class="shot">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="/home-assistant/ha-plan-dark.webp">
+        <img src="/home-assistant/ha-plan-light.webp" width="1280" height="800" loading="lazy"
+          alt="The Plan tab: a toolbar for selecting, drawing rectangles and polygons, doors and bulbs, with Import and Export buttons; a plan of three rooms with four bulbs; a side list of rooms with their areas and of bulbs not yet on the plan.">
+      </picture>
+      <figcaption>The plan editor.</figcaption>
+    </figure>
+    <figure class="shot phone">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="/home-assistant/ha-learn-dark.webp">
+        <img src="/home-assistant/ha-learn-light.webp" width="390" height="844" loading="lazy"
+          alt="The Learning tab on a phone: 'Teach Outglow your home', about 16 minutes, a checklist before you start, and the rooms in walking order starting at the hall, the entrance.">
+      </picture>
+      <figcaption>The learning wizard on a phone.</figcaption>
+    </figure>
+  </div>
+  <p class="muted">Screenshots from the integration's demo mode with made-up rooms and bulbs.</p>
+
+  <h2 id="automations">Automations</h2>
+  <p>Each room on the plan becomes a device named after the room, with an <em>Occupancy</em> sensor. Use it like
+    any motion sensor; the entity ID depends on your room's name:</p>
+<pre><code>triggers:
+  - trigger: state
+    entity_id: binary_sensor.outglow_room_living_occupancy
+    to: "on"
+actions:
+  - action: light.turn_on
+    target:
+      area_id: living_room</code></pre>
+  <p>A dashboard card, <code>custom:outglow-map-card</code>, shows the live map outside the panel. The integration
+    registers it itself; there is no extra resource to add.</p>
+
+  <h2 id="limitations">Limitations and privacy</h2>
+  <ul class="ha-list">
+    <li>It detects movement, not presence. A person sitting still is invisible to the radio and is kept only by the
+      room's hold time.</li>
+    <li>Pets can trigger it, and radio passes through walls: movement next door can show up in a neighbouring room.</li>
+    <li>Rooms without enough radio paths across them are reported as poorly covered; the <em>Quality</em> tab
+      suggests where another bulb would help.</li>
+    <li>Motion tracking shows when someone moves in which room. Tell the people you live with.</li>
+  </ul>
+  <p>Questions and bug reports: <a href="https://github.com/outglow/outglow-ha/issues">the integration's issue tracker</a>.</p>
+</main>
+</div>
+<footer class="site">
+  Outglow is free software under the GNU GPL version 3 or later.
+  EGLO, AwoX, Telink and Zigbee are trademarks of their owners; Outglow is not affiliated with or endorsed by them.
+  Home Assistant is a project of the Open Home Foundation; Outglow is not affiliated with it.
+</footer>
+<script type="module" src="/src/nav.ts"></script>
+<script type="module" src="/src/toc.ts"></script>
+<script type="module" src="/src/home-assistant.ts"></script>
+</body>
+</html>

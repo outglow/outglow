@@ -283,3 +283,29 @@ h2 .badge { vertical-align: .3em; font-size: .7rem; color: var(--accent); }
 .standard-quote .quote-meaning { margin: .5rem 0 0; }
 .setup-detail { margin: 1rem 0; }
 .setup-detail > summary { cursor: pointer; color: var(--accent); }
+
+/* Home Assistant: the integration's page and its card on the home page */
+.ha-page main p, .ha-list > li, .ha-page ol.steps > li { max-width: 46rem; }
+.ha-list { padding-left: 1.2rem; }
+.ha-list > li { margin-bottom: .6rem; }
+.shot { margin: 1.25rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: .6rem; min-width: 0; }
+.shot img { display: block; width: 100%; height: auto; border-radius: .45rem; }
+.shot figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin: .6rem .3rem .2rem; color: var(--muted); font-size: .92rem; }
+.shot .pause { margin-left: auto; padding: .3rem .8rem; font-size: .9rem; }
+.shot .pause:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shots { display: grid; gap: 1rem; align-items: start; }
+.shots .shot { margin: 0; }
+.shots + p { margin-top: .6rem; }
+.shot.phone { max-width: 20rem; }
+@media (min-width: 48rem) {
+  .shots { grid-template-columns: minmax(0, 1fr) 14rem; }
+  .shot.phone { max-width: none; }
+}
+.ha-teaser { display: grid; gap: 1.25rem; align-items: center; margin-top: 1rem; }
+.ha-teaser h3 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 0; }
+.ha-teaser ul { padding-left: 1.2rem; margin: .5rem 0; }
+.ha-teaser li { margin-bottom: .3rem; }
+.ha-teaser .cta { margin: 1rem 0 .25rem; }
+.ha-teaser img { display: block; width: 100%; height: auto; border-radius: .5rem; border: 1px solid var(--line); }
+.badge.early { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+@media (min-width: 56rem) { .ha-teaser { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); } }

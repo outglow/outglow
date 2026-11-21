@@ -20,6 +20,7 @@
         <a href="why.html">Compare</a>
         <a href="bulbs.html">Supported bulbs</a>
         <a href="sensing.html">Sensing</a>
+        <a href="home-assistant.html">Home Assistant</a>
         <a href="install.html">Install</a>
       </div>
     </details>
@@ -87,6 +88,29 @@
     <a href="bulbs.html">Check the compatibility list</a>, then let the firmware tool read your bulb's identity.</p>
   <p><a href="sensing.html">Experimental motion sensing</a> uses changes in the radio signal between bulbs.
     It is off by default and has not yet been validated on real bulbs.</p>
+
+  <h2 id="home-assistant">Room presence in Home Assistant</h2>
+  <section class="card ha-teaser">
+    <div>
+      <h3>Outglow for Home Assistant <span class="badge early">Early version</span></h3>
+      <p>An experimental integration turns the bulbs' motion reports into an occupancy sensor for every room.</p>
+      <ul>
+        <li>A floor plan you draw, or import from a Valetudo vacuum map</li>
+        <li>A learning wizard: walk through your rooms with your phone</li>
+        <li>A live map of which radio paths see motion, and in which room</li>
+      </ul>
+      <p class="muted small">Needs Zigbee2MQTT and bulbs running Outglow with motion sensing switched on.
+        Installs from HACS as a custom repository.</p>
+      <div class="cta">
+        <a class="button primary" href="home-assistant.html">Home Assistant integration</a>
+      </div>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="/home-assistant/ha-live-still-dark.webp">
+      <img src="/home-assistant/ha-live-still-light.webp" width="960" height="600" loading="lazy"
+        alt="The integration's Live view with made-up data: a floor plan of three rooms, lines between bulbs lighting up and the hall highlighted as the room with motion.">
+    </picture>
+  </section>
 
   <h2>Install when you are ready</h2>
   <p>Read the guide, connect to the bulb over Bluetooth and check the proposed firmware before starting.
