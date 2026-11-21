@@ -64,6 +64,16 @@ describe("home-assistant.html", () => {
   });
 });
 
+describe("motion sensing status", () => {
+  test("no page still says it has only run in the emulator, and each says it runs in one test home", () => {
+    for (const path of ["index.html", "why.html", "sensing.html", "install.html"]) {
+      const html = read(path);
+      expect(html, path).not.toMatch(/not yet run on a (real|physical) bulb|tested in the emulator only|not yet been validated on real bulbs|Measured in the emulator only/);
+      expect(html, path).toMatch(/one test home/);
+    }
+  });
+});
+
 describe("Home Assistant screenshots", () => {
   test("every picture shown exists, is WebP and small", () => {
     const used = [...shots(page), ...shots(home)];

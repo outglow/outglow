@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Motion sensing · Outglow</title>
-<meta name="description" content="An illustrated explanation of Outglow’s experimental motion sensing, what it measures and what has not yet been tested in a real room.">
+<meta name="description" content="An illustrated explanation of Outglow’s experimental motion sensing, what it measures and how far it has been tested.">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="stylesheet" href="/src/style.css">
 <link rel="stylesheet" href="/src/sensing.css">
@@ -54,11 +54,14 @@
 <main>
   <h1 id="page-top">How motion sensing works</h1>
   <p class="lead">Outglow can look for movement by measuring changes in the radio signal between bulbs. The idea is to
-    use the radios already inside the lamps as a motion sensor. Whether it works reliably in a real room still
-    needs to be established.</p>
-  <div class="note"><strong>Experimental.</strong> The detector has been tested with simulated signals informed by measurements between real bulbs.
-    Motion sensing itself has not yet run on a physical bulb. The animation below illustrates the design; it is not
-    a recording or a prediction of performance in your room.</div>
+    use the radios already inside the lamps as a motion sensor. So far it runs in one test home; how well it works in
+    yours depends on where your bulbs are and what lies between them.</p>
+  <div class="note"><strong>Experimental, running in one test home.</strong> Since November 2026 motion sensing has run on
+    the bulbs of one home (Outglow 1.0.1 and later), calibrated by hand with the rooms empty. There, radio paths
+    through walls react to movement in the rooms on both sides, while paths between ceiling bulbs in the same room
+    barely react, and false detections still happen. The detector was developed with simulated signals informed by
+    measurements between real bulbs. One home does not show how it will behave in yours. The animation below
+    illustrates the design; it is not a recording or a prediction of performance in your room.</div>
 
   <figure class="sense-figure">
     <canvas id="room" aria-label="Three bulbs in a room exchanging short radio frames; a person walks across the link between two of them and the link lights up"></canvas>
@@ -135,7 +138,10 @@
     <li>It detects changing signals, not people directly. Someone sitting still may no longer be detected, and
       interference or movement elsewhere may cause a false alarm.</li>
     <li>It needs at least two bulbs with sensing on that hear each other, ideally with the room between them.</li>
-    <li>Radio goes through walls: a link can catch movement in the next room.</li>
+    <li>Radio goes through walls: a link can catch movement in the next room. In the test home, links through walls
+      reacted to movement on both sides, while links between ceiling bulbs in the same room barely reacted.</li>
+    <li>False detections happen, and a bulb's occupancy alone does not say which room the movement was in. The
+      <a href="home-assistant.html">Home Assistant integration</a> combines the reports of all bulbs to place it in a room.</li>
     <li>For 1.5 s after a bulb's light changes (its own or the sender's) the link ignores the signal.</li>
     <li>Every bulb with sensing on adds radio traffic, targeting five measurement messages per second at the default setting.</li>
   </ul>

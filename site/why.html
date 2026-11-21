@@ -88,7 +88,7 @@
         <tr><td><span class="feature">Bluetooth can be switched off<button type="button" class="info" aria-expanded="false" aria-controls="more-7" aria-label="About: Bluetooth can be switched off">i</button></span></td><td class="n">No</td><td class="y">Yes, or only for minutes after power-on</td></tr>
         <tr class="more" id="more-7" hidden><td colspan="3"><p>The bulb has one radio. Time spent on Bluetooth is time it can't hear Zigbee. Outglow lets you keep Bluetooth on, switch it off, or keep it only for a few minutes after the bulb is powered on, from your hub. A reset turns it back on. <a href="#settings">How to set it.</a></p></td></tr>
         <tr><td><span class="feature">Motion sensing<button type="button" class="info" aria-expanded="false" aria-controls="more-sense" aria-label="About: Motion sensing">i</button></span></td><td class="n">No</td><td>Experimental, off until you switch it on</td></tr>
-        <tr class="more" id="more-sense" hidden><td colspan="3"><p>Outglow bulbs can notice people moving from how the radio signal between them changes, and report it as occupancy, like a motion sensor. It needs at least two bulbs in the room, and it is off until you switch it on; then the bulbs collect signal readings until they have enough usable samples to calibrate. Motion sensing has been tested in the emulator only, not yet on a real bulb. <a href="sensing.html">How it works.</a></p></td></tr>
+        <tr class="more" id="more-sense" hidden><td colspan="3"><p>Outglow bulbs can notice people moving from how the radio signal between them changes, and report it as occupancy, like a motion sensor. It needs at least two bulbs in the room, and it is off until you switch it on; then the bulbs collect signal readings until they have enough usable samples to calibrate. Motion sensing runs in one test home so far, where false detections still happen. <a href="sensing.html">How it works.</a></p></td></tr>
         <tr><td><span class="feature">Joins a new network<button type="button" class="info" aria-expanded="false" aria-controls="more-8" aria-label="About: Joins a new network">i</button></span></td><td>in about five seconds</td><td>in about a second and a half</td></tr>
         <tr class="more" id="more-8" hidden><td colspan="3"><p>Time from the start of pairing until the bulb is in the network and answering, measured in the emulator with the same coordinator for both.</p></td></tr>
         <tr><td><span class="feature">Source code<button type="button" class="info" aria-expanded="false" aria-controls="more-9" aria-label="About: Source code">i</button></span></td><td class="n">Closed</td><td class="y">Open source</td></tr>
@@ -194,10 +194,12 @@
     sensitivity. The converter exposes the motion-sensing switch, occupancy reading and calibration controls in
     Zigbee2MQTT. <a href="sensing.html">How it works, with an animation.</a></p>
   <div class="note">
-    <strong>Measured in the emulator only</strong>
-    This feature has not yet run on a real bulb. The tests use a radio model informed by readings from real bulbs,
-    but do not establish how reliably it detects people or calibrates in a real room. A radio path through a wall
-    can respond to movement in either room.
+    <strong>Emulator tests and one test home</strong>
+    The emulator tests use a radio model informed by readings from real bulbs. Since November 2026 the feature has
+    also run on the bulbs of one home, calibrated by hand. There, a radio path through a wall responds to movement in
+    either room, paths between ceiling bulbs in the same room barely respond, and false detections still happen.
+    One home does not establish how reliably it detects people in yours. The
+    <a href="home-assistant.html">Home Assistant integration</a> combines the bulbs' reports to attribute motion to a room.
   </div>
 
   <p class="muted">The original firmware’s security and access-control results are not published. Those sections
