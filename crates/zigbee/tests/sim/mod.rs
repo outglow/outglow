@@ -1368,6 +1368,9 @@ impl Coord {
                 if profile == 0 {
                     self.on_zdo(src, cluster, &payload);
                     self.zdo_rx.push((src, cluster, payload));
+                } else if cluster == 0x0019 && payload.first().is_some_and(|fc| fc & 0x03 == 0) {
+                    self.zcl_rx.push((src, cluster, payload));
+                    self.zcl_rx_ep.push(p[6]);
                 } else if cluster == 0x0019 {
                     self.ota_asked_on = Some(p[1]);
                     self.on_ota(src, &payload);

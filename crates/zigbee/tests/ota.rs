@@ -838,3 +838,33 @@ fn a_progress_record_whose_partial_header_is_longer_than_its_buffer_is_dropped_a
         rec[30] = 8;
     });
 }
+
+#[test]
+fn the_running_version_is_read_from_the_client_cluster_as_a_hub_interviewing_the_bulb_does() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    // Server to client, no default response: what zigpy sends for `current_file_version`.
+    let seq = net.coord.zcl(short, 0x0019, 0x18, 0x00, &[0x02, 0x00, 0x07, 0x00, 0x08, 0x00, 0x06, 0x00, 0x00, 0x00]);
+    net.run(50);
+    let rsp = net.coord.last_zcl(short, 0x0019, 0x01).expect("an answer to the read");
+    assert_eq!(&rsp[..3], &[0x10, seq, 0x01], "client to server, no default response");
+    assert_eq!(&rsp[3..7], &[0x02, 0x00, 0x00, 0x23]);
+    assert_eq!(&rsp[11..15], &[0x07, 0x00, 0x00, 0x21]);
+    assert_eq!(&rsp[15..17], &MFG.to_le_bytes());
+    assert_eq!(&rsp[17..21], &[0x08, 0x00, 0x00, 0x21]);
+    assert_eq!(&rsp[23..27], &[0x06, 0x00, 0x00, 0x30]);
+    assert_eq!(rsp[27], 0x00, "no upgrade under way");
+    assert_eq!(&rsp[28..], &[0x00, 0x00, 0x86], "the server id is not kept");
+}
+
+#[test]
+fn other_global_commands_to_the_client_cluster_are_refused_not_ignored() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    let seq = net.coord.zcl(short, 0x0019, 0x18, 0x0C, &[0x00, 0x00, 0x10]);
+    net.run(50);
+    let rsp = net.coord.last_zcl(short, 0x0019, 0x0B).expect("a default response");
+    assert_eq!(rsp, vec![0x10, seq, 0x0B, 0x0C, 0x81]);
+}

@@ -63,6 +63,7 @@ const T_BITMAP8: u8 = 0x18;
 const T_U8: u8 = 0x20;
 const T_BITMAP16: u8 = 0x19;
 const T_U16: u8 = 0x21;
+const T_U32: u8 = 0x23;
 const T_ENUM8: u8 = 0x30;
 const T_OCTETS: u8 = 0x41;
 const T_STRING: u8 = 0x42;
@@ -90,6 +91,13 @@ const DISCOVER_ATTRIBUTES_EXTENDED_RSP: u8 = 0x16;
 const FC_GLOBAL_RSP: u8 = 0x18;
 const FC_GLOBAL_RSP_MFR: u8 = 0x1C;
 const FC_CLUSTER_RSP: u8 = 0x19;
+/// A global response from a client cluster: client to server, no default response.
+const FC_CLIENT_RSP: u8 = 0x10;
+
+const OTA_FILE_VERSION: u16 = 0x0002;
+const OTA_UPGRADE_STATUS: u16 = 0x0006;
+const OTA_MANUFACTURER_ID: u16 = 0x0007;
+const OTA_IMAGE_TYPE_ID: u16 = 0x0008;
 
 pub(crate) const CLUSTER_REVISION: u16 = 0xFFFD;
 const ZCL_VERSION: u8 = 8;
@@ -368,6 +376,8 @@ impl<H: Hal> Stack<H> {
         if fc & 0x08 != 0 {
             if cluster == super::ota::OTA && fc & 0x07 == 0x01 {
                 let _ = self.on_ota(src, src_ep, unicast, cmd, r);
+            } else if cluster == super::ota::OTA && fc & 0x07 == 0x00 && unicast && ep == ENDPOINT {
+                self.ota_client_global(src, src_ep, seq, cmd, r);
             }
             return;
         }
@@ -829,6 +839,49 @@ impl<H: Hal> Stack<H> {
             self.addr_asked_slot = i as u8;
             self.zdo_nwk_addr_request(dst);
         }
+    }
+
+    /// Global commands to the OTA client, which come server to client. ZHA reads the
+    /// running version here while it interviews the bulb and waits for the answer.
+    fn ota_client_global(&mut self, src: u16, src_ep: u8, seq: u8, cmd: u8, mut r: Reader) {
+        let mut f = Buf::new();
+        f.bytes(&[FC_CLIENT_RSP, seq]);
+        if cmd == READ_ATTRIBUTES {
+            f.u8(READ_ATTRIBUTES_RSP);
+            while let Some(id) = r.u16() {
+                if f.room() < 8 {
+                    break;
+                }
+                f.u16(id);
+                match id {
+                    OTA_FILE_VERSION => {
+                        f.bytes(&[SUCCESS, T_U32]);
+                        f.u32(self.identity.file_version);
+                    }
+                    OTA_UPGRADE_STATUS => {
+                        let status = match self.ota.state {
+                            super::ota::OtaState::Downloading => 1,
+                            super::ota::OtaState::Finishing => 2,
+                            super::ota::OtaState::Waiting | super::ota::OtaState::Held => 3,
+                            _ => 0,
+                        };
+                        f.bytes(&[SUCCESS, T_ENUM8, status]);
+                    }
+                    OTA_MANUFACTURER_ID => {
+                        f.bytes(&[SUCCESS, T_U16]);
+                        f.u16(self.identity.manufacturer_code);
+                    }
+                    OTA_IMAGE_TYPE_ID => {
+                        f.bytes(&[SUCCESS, T_U16]);
+                        f.u16(self.identity.image_type);
+                    }
+                    _ => f.u8(UNSUPPORTED_ATTRIBUTE),
+                }
+            }
+        } else {
+            f.bytes(&[DEFAULT_RSP, cmd, UNSUP_COMMAND]);
+        }
+        self.aps_data(src, src_ep, super::ota::OTA, PROFILE_HA, ENDPOINT, f.as_slice());
     }
 
     fn zcl_global(&mut self, c: Ctx, cluster: u16, cmd: u8, mut r: Reader, seq: u8, rsp: &mut Long) -> Option<u8> {
