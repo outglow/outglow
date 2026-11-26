@@ -14,6 +14,7 @@ pub mod mac;
 #[doc = include_str!("../docs/nwk.md")]
 pub mod nwk;
 #[doc = include_str!("../docs/stack.md")]
+#[doc = include_str!("../docs/conformance.md")]
 pub mod stack;
 #[doc = include_str!("../docs/util.md")]
 pub mod util;

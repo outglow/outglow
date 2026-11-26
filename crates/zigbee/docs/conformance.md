@@ -1,0 +1,144 @@
+
+# Conformance and known deviations
+
+**The stack is not certified.** It has not been through the Connectivity
+Standards Alliance's certification programme or its test harness, and this
+page does not claim that the stack is complete or conformant. It says which
+documents the stack was written against, what is implemented, where the code
+is known to differ, and how much testing stands behind it.
+
+## Specifications
+
+| Document | Number and revision | Used for |
+|---|---|---|
+| Zigbee Specification | 05-3474-22 (R22) | NWK, APS, ZDO, security. The node descriptor reports stack compliance revision 22 |
+| Zigbee Cluster Library | 07-5123 revision 8 | ZCL foundation and clusters, OTA Upgrade (chapter 11), touchlink (chapter 13). Basic reports ZCLVersion 8 |
+| Base Device Behavior | 16-02828-012, version 3.0.1 | commissioning, Trust Center link key exchange, reset |
+| Green Power Basic | 14-0563-19, version 1.1.2 | the Green Power proxy |
+| Lighting & Occupancy Device Specification | 15-0014-05, version 1.0 | the device types of the built-in lamp |
+
+The MAC frame formats follow IEEE 802.15.4 as Zigbee uses it: the 2.4 GHz
+band, channels 11 to 26, a non-beacon PAN, short and extended addresses, no
+MAC-layer security. The stack was not compared with the text of
+IEEE 802.15.4 itself, nor with the Zigbee PRO stack profile document; where
+the Zigbee specification defers to those for a value, the code uses a value
+of its own.
+
+## What is implemented
+
+**MAC framing.** Data, beacon and command frames; beacon request and beacon;
+association request and response; data request; orphan notification and
+coordinator realignment for the stack's own children. Frames with MAC
+security are dropped. Channel access, acknowledgement and retransmission are
+the HAL's.
+
+**NWK.** Joining by MAC association and by NWK rejoin (secured, and through
+the Trust Center). Network security with the frame formats, nonce and CCM\*
+of R22 clause 4.3, at security level 5 (encryption with a 32-bit integrity
+code); replay protection with a frame counter per neighbour; the active and
+one alternate network key. Mesh routing: route discovery,
+many-to-one routes, route records, relaying of source-routed frames; Link
+Status and link costs; broadcasts with a broadcast transaction table and
+retransmission; network status reports; detection of address and PAN
+identifier conflicts; network update (channel and PAN identifier change);
+leave. As a parent: end-device children with the end-device timeout
+protocol, indirect transmission to sleepy children, child rejoin.
+
+**APS.** Unicast, broadcast and group addressing; group table and binding
+table; duplicate rejection; acknowledgement of frames that request one;
+fragmentation in both directions up to 250 octets. APS security and the key
+commands: Transport Key, Update Device, Remove Device, Request Key, Switch
+Key, Verify Key, Confirm Key, Tunnel. Install codes. The well-known link
+keys of centralized and distributed networks.
+
+**ZDO (server).** `NWK_addr`, `IEEE_addr`, `Node_Desc`, `Power_Desc`,
+`Simple_Desc`, `Active_EP`, `Match_Desc`, `Device_annce`, `Parent_annce`,
+`Bind`, `Unbind`, `Mgmt_Lqi`, `Mgmt_Rtg`, `Mgmt_Bind`, `Mgmt_Leave`,
+`Mgmt_Permit_Joining`, `Mgmt_NWK_Update`. As a client the stack sends only
+what it needs itself.
+
+**ZCL.** Foundation: read and write attributes (also undivided and without
+response), configure reporting, read reporting configuration, attribute
+reports, discover attributes (also extended), discover commands, default
+response. Clusters, all as server and all part of the built-in lamp: Basic,
+Identify, Groups, Scenes, On/Off, Level Control, Color Control, Diagnostics;
+the OTA Upgrade client; the touchlink commissioning target; the Green Power
+proxy on endpoint 242. Clusters of the Outglow product share the crate.
+
+**Green Power.** Proxy basic: commissioning mode, the proxy table (5
+entries), forwarding of Green Power frames to sinks as notifications, and
+transmission of a sink's response to the device.
+
+Table sizes are constants of the crate: 16 neighbours, 16 routes, 80
+broadcast transactions, 32 children, 24 held frames, 8 groups, 8 bindings.
+
+## Not implemented
+
+- The **end-device role** in any form, including sleepy end devices.
+- The **coordinator** and **Trust Center** roles. The stack cannot form a
+  centralized network. (As a touchlink target it can start a
+  distributed-security network on the initiator's request.)
+- The **touchlink initiator**.
+- **ZCL client behaviour.** Frames in the server-to-client direction are
+  ignored, except those of the OTA Upgrade cluster; the stack does not send
+  cluster commands of its own to other devices and does not process
+  responses.
+- MAC beacon-enabled operation and MAC security.
+
+## Known deviations
+
+These were read off the code on this branch.
+
+- **Commissioning is not under the application's control.** Network steering
+  starts by itself whenever the stack has no network and repeats without
+  limit; the stack joins any open network. There is no interface to the
+  commissioning procedures of BDB 3.0.1 chapter 8 or to its attributes.
+- **A role of `EndDevice` is reported but not acted on**: capability
+  information and node descriptor say "end device" while the stack behaves
+  as a router.
+- **An install code does not exclude the default key.** With an install code
+  configured, a network key sent under the default Trust Center link key is
+  still accepted (BDB 3.0.1 clause 6.4 is the requirement to support
+  install codes).
+- **Outgoing application data never asks for an APS acknowledgement** and is
+  not retried end to end. Fragmented transfers are acknowledged, as they
+  must be.
+- **The touchlink target cannot be disabled**, and always offers the
+  development and certification keys.
+- **The OTA client accepts one image format** (a Telink image in the first
+  image element of the file) and reports anything else as invalid.
+- **Attribute data types** known to the foundation are booleans, bitmaps,
+  enumerations and integers up to 32 bits, single-precision floats, and
+  octet and character strings. Others, for example IEEE addresses, cannot be
+  written or configured for reporting.
+
+A clause-by-clause reading of an earlier state of this code against the
+documents above was done on 2026-11-11 (the project's audit, kept in the
+project's lab notes and not part of this repository). It looked at 1040
+requirements and classed 676 as conforming, 246 as deviating, 34 as
+missing, 67 as optional and absent and 15 as impossible to decide from the
+documents at hand; most deviations were of low weight (a status code, a
+timing constant), the weightiest concerned the parent role and rare key
+events. Several of its findings have been fixed since and the reading has
+not been repeated, so those numbers describe that day, not this branch.
+
+## How it was tested
+
+- **Host tests** (`cargo test -p zigbee`): the stack against a simulated
+  air with a scripted coordinator, end devices and Green Power devices. The
+  repository checks their line and region coverage against a baseline that
+  may only rise and runs mutation testing over them. Their limit: the simulated peers were written by the
+  same authors as the stack and share its reading of the specifications.
+- **Emulator scenarios** (`cargo sims`): whole firmware images, instruction
+  by instruction, on an emulated chip and a modelled radio, in networks of
+  several devices.
+- **Specification tests** (`cargo spec`): tests whose expected results are
+  taken from clauses of the documents above, run against the firmware in the
+  emulator. They exercise one device against scripted peers over an ideal
+  radio; route selection by cost, lossy links, touchlink, Green Power
+  proxying and the OTA transfer are outside what they see.
+- **Hardware.** The repository's README states the status of the firmware
+  that contains this stack: "experimental. Outglow runs on a real bulb in a
+  real home network, but on one bulb so far. Expect bugs." Nothing more than
+  that is known about the stack on real radios, and nothing about
+  interoperability beyond that one network.
