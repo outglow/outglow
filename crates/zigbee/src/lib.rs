@@ -9,10 +9,13 @@ extern crate std;
 
 #[doc = include_str!("../docs/hal.md")]
 pub mod hal;
+#[doc = include_str!("../docs/mac.md")]
 pub mod mac;
+#[doc = include_str!("../docs/nwk.md")]
 pub mod nwk;
 #[doc = include_str!("../docs/stack.md")]
 pub mod stack;
+#[doc = include_str!("../docs/util.md")]
 pub mod util;
 
 pub use hal::{Hal, RxMeta, TxStatus};

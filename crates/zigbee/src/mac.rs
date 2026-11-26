@@ -19,6 +19,7 @@ pub const CAP_MAINS: u8 = 0x04;
 pub const CAP_RX_ON: u8 = 0x08;
 pub const CAPABILITY_ALLOCATE_ADDRESS: u8 = 0x80;
 
+#[doc = include_str!("../docs/features.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Router,
