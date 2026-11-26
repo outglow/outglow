@@ -22,6 +22,7 @@ mod memory;
 mod neighbors;
 mod network;
 mod nv;
+mod nv_snapshot;
 mod nwk_commands;
 mod objects;
 mod ota;
