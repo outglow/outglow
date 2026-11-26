@@ -1,6 +1,7 @@
 pub mod bleatt;
 pub mod blespec;
 pub mod gostr;
+pub mod pins;
 pub mod radio154;
 pub mod regtrace;
 
@@ -17,7 +18,8 @@ use ble::{airtime_us, BrxRc, RadioRef};
 use tc32emu::{stop_err, Error, Flash, Machine};
 
 use crate::gostr::{atoi, hex_i64, parse_uint_lossy};
-pub use crate::radio154::{Frame, Radio154};
+pub use crate::pins::{Pin, Port, Presses};
+pub use crate::radio154::{Frame, Radio154, RadioActivity};
 use crate::radio154::install_8258;
 
 pub fn must<T, E: std::fmt::Display>(r: Result<T, E>) -> T {
@@ -78,6 +80,12 @@ pub fn env_set(name: &str) -> bool {
     env::var(name).map(|v| !v.is_empty()).unwrap_or(false)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NodeActivity {
+    pub chip: tc32emu::Activity,
+    pub radio: RadioActivity,
+}
+
 pub enum RunEvent {
     Tx(Frame),
     BleTx(AirTx),
@@ -100,6 +108,7 @@ pub struct Node {
     pub resets: i64,
     pub crc_err_every: Rc<Cell<i64>>,
     pub crc_errs: Rc<Cell<i64>>,
+    pub presses: Presses,
     read_hook_traces: bool,
 }
 
@@ -307,6 +316,7 @@ impl Node {
             }));
         }
         let radio = Radio154::new(m);
+        let presses = Presses::new(m);
         let crc_err_every = Rc::new(Cell::new(0i64));
         let crc_errs = Rc::new(Cell::new(0i64));
         {
@@ -393,6 +403,7 @@ impl Node {
             resets: 0,
             crc_err_every,
             crc_errs,
+            presses,
             read_hook_traces: tr_t1 > 0.0,
         };
         node.sync_read_hook_bound();
@@ -471,6 +482,23 @@ impl Node {
 
     pub fn set_stop_uncommitted(&self, on: bool) {
         self.radio.b().stop_uncommitted = on;
+    }
+
+    pub fn activity(&self) -> NodeActivity {
+        NodeActivity { chip: self.m.activity(), radio: self.radio.activity(&self.m) }
+    }
+
+    pub fn reset_activity(&mut self) {
+        self.m.reset_activity();
+        self.radio.reset_activity(&self.m);
+    }
+
+    pub fn asleep(&self) -> bool {
+        self.m.asleep.is_some()
+    }
+
+    pub fn press(&self, pin: Pin, level: bool, at_ms: f64, for_ms: f64) {
+        self.presses.add(pin, level, at_ms, for_ms);
     }
 
     pub fn inject_rx(&self, f: Frame, rssi: i64) {
@@ -571,6 +599,68 @@ pub enum CallOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PA3: Pin = Pin { port: Port::A, bit: 3 };
+
+    fn sleeper() -> Node {
+        let mut img = vec![0u8; 0x200];
+        img[..2].copy_from_slice(&tc32emu::isa::to_tc32(0xE7FE).to_le_bytes());
+        img[8] = 0x4B;
+        let mut node = Node::new(&img, 1, 0).unwrap();
+        let m = &mut node.m;
+        m.analog[0x26] = 0x08;
+        m.analog[0x27] = PA3.mask();
+        m.analog[0x0E] = 0x80;
+        m.reg_write(0x6F, 1, 0x81).unwrap();
+        node
+    }
+
+    fn run_in_steps(node: &mut Node, step_ms: f64, to_ms: f64) {
+        let mut t = 0.0;
+        while t < to_ms {
+            t = (t + step_ms).min(to_ms);
+            while !matches!(node.step_run(t), RunEvent::At) {}
+        }
+    }
+
+    #[test]
+    fn a_press_wakes_a_sleeping_node_at_its_start_however_the_run_is_cut() {
+        let woke: Vec<Vec<tc32emu::Wake>> = [50.0, 7.0, 0.1, 12.3456]
+            .iter()
+            .map(|step_ms| {
+                let mut node = sleeper();
+                assert!(node.asleep());
+                node.press(PA3, true, 12.3456, 3.0);
+                run_in_steps(&mut node, *step_ms, 50.0);
+                assert!(!node.asleep());
+                let a = node.activity();
+                assert_eq!(a.chip.wakes, [0, 0, 0, 1]);
+                assert!((a.chip.suspend_ms - 12.3456).abs() < 1e-4, "asleep {} ms", a.chip.suspend_ms);
+                assert_eq!(a.radio, RadioActivity::default());
+                node.m.wakes.clone()
+            })
+            .collect();
+        assert_eq!(woke[0].len(), 1);
+        assert_eq!(woke[0][0].status, 0x08);
+        assert!(woke[0][0].ms >= 12.3456 && woke[0][0].ms < 12.3456 + 1.0 / 24_000.0, "woke at {} ms", woke[0][0].ms);
+        assert!(woke.iter().all(|w| *w == woke[0]), "{woke:?}");
+    }
+
+    #[test]
+    fn a_node_nobody_presses_sleeps_through_and_a_released_pin_reads_as_before() {
+        let mut node = sleeper();
+        run_in_steps(&mut node, 7.0, 30.0);
+        assert!(node.asleep());
+        node.press(PA3, true, 40.0, 3.0);
+        assert_eq!(node.m.pad_levels(0).0 & PA3.mask(), 0);
+        run_in_steps(&mut node, 7.0, 41.0);
+        assert!(!node.asleep());
+        assert_eq!(node.m.pad_levels(0).0 & PA3.mask(), PA3.mask());
+        run_in_steps(&mut node, 7.0, 44.0);
+        assert_eq!(node.m.pad_levels(0).0 & PA3.mask(), 0);
+        node.reset_activity();
+        assert_eq!(node.activity(), NodeActivity::default());
+    }
 
     #[test]
     fn another_image_over_the_idle_loop_drops_it() {
