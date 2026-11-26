@@ -148,7 +148,7 @@ fn evicted_into_a_used_line(with_earlier_source: bool) -> u8 {
             c.frame(t, 1, -60, Some(0));
         }
         if t >= HOUR + 120_000 {
-            let rssi = if k % 16 == 0 { -54 } else { -60 };
+            let rssi = if k.is_multiple_of(16) { -54 } else { -60 };
             c.frame(t, 2, rssi, Some(0));
             k += 1;
         }
