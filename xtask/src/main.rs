@@ -10,9 +10,11 @@ mod compare;
 mod coverage;
 mod image_hash;
 mod index;
+mod matrix;
 mod mutants;
 mod mutants_report;
 mod notes;
+mod profiles;
 mod sh;
 mod size;
 mod toolchain;
@@ -50,6 +52,9 @@ enum Task {
     Comments(comments::Args),
     #[doc = " Clippy with warnings as errors, crate by crate and for the emulator's workspace; the crates not checked yet are named"]
     Clippy,
+    TestProfiles(matrix::TestArgs),
+    #[doc = " cargo check of the Zigbee stack for the chip (thumbv4t-none-eabi, build-std as the build) for every profile, none, every feature alone and all at once"]
+    CheckProfiles,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -70,6 +75,8 @@ fn main() -> anyhow::Result<()> {
         Task::Toolchain(a) => toolchain::run(a),
         Task::Comments(a) => comments::run(&a),
         Task::Clippy => clippy::run(),
+        Task::TestProfiles(a) => matrix::test_run(a),
+        Task::CheckProfiles => matrix::check_run(),
     }
 }
 

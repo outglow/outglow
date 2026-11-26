@@ -37,6 +37,9 @@ jobs:
             .
             crates/bulb-tc32
             emulator/rs
+      # the Zigbee stack with the bulb's features (profile-router-light and
+      # sense, through bulb-sim's dev-dependency): the profile with the most
+      # tests; the other profiles in the job host-profiles
       - run: cargo test --workspace
       # the firmware's drivers on the simulated chip (crates/bulb-tc32/src/sim.rs),
       # with every feature and with none
@@ -55,6 +58,30 @@ jobs:
         run: cargo xtask clippy
       - name: Emulator unit tests
         run: cargo test --manifest-path emulator/rs/Cargo.toml -p tc32emu -p ble -p zbnode && cargo test --manifest-path emulator/rs/Cargo.toml -p scenarios --lib
+
+  # the host tests of the Zigbee stack with each other profile of
+  # xtask/src/profiles.rs and with no feature at all, side by side, each in
+  # a target directory of its own (target/profiles/<name>); the matrix
+  # names every profile but the bulb's (tested in host), which xtask's
+  # tests check
+  host-profiles:
+    name: Host tests of the stack (${{ matrix.profile }})
+    runs-on: ubuntu-latest
+    # until the tests compile without `sense` (tests/sim/mod.rs and the
+    # stack's address tests implement SenseRadio and set Identity::sense
+    # unconditionally): remove once they do
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [router, end-device, sleepy-sensor, none]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/nix-shell
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: profile-${{ matrix.profile }}
+      - run: cargo xtask test-profiles --profile ${{ matrix.profile }}
 
   # line and region coverage of the same host tests (and the emulator's unit
   # tests), in the shell `nix develop .#coverage` (the official rustc with its
@@ -118,6 +145,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/tc32-toolchain
       - uses: Swatinem/rust-cache@v2
+      # cargo check of the Zigbee stack for the chip (no link, no llvm-tc32)
+      # with every profile, none, every feature alone and all of them at
+      # once: the features are additive, so every set must compile
+      - name: The stack compiles for the chip with every set of features
+        run: cargo xtask check-profiles
       - name: Build the firmware (dimmable filament bulb)
         run: cargo xtask build
       # a change that only adds a Cargo feature or a #[cfg] must leave the

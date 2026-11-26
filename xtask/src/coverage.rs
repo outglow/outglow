@@ -213,7 +213,7 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
     Ok(())
 }
 
-fn target_dir(env: Env, root: &Path) -> PathBuf {
+pub fn target_dir(env: Env, root: &Path) -> PathBuf {
     env("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("target"))
 }
 

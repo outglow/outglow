@@ -7,7 +7,9 @@ use outglow_image::{board, elf, ota, telink};
 
 use crate::sh::{self, Env, Sh};
 
-const TARGET: &str = "thumbv4t-none-eabi";
+pub const TARGET: &str = "thumbv4t-none-eabi";
+
+pub const BUILD_STD: [&str; 2] = ["-Zbuild-std=core", "-Zbuild-std-features=compiler-builtins-mem"];
 const MANUFACTURER: u16 = 0x1141;
 pub const DEFAULT_BOARD: &str = "ESMLFzm_w6_Dimm-4.63";
 
@@ -141,7 +143,7 @@ fn locked_nixpkgs(root: &Path) -> Result<String> {
     lock["nodes"]["nixpkgs"]["locked"]["rev"].as_str().map(String::from).ok_or_else(|| anyhow!("no nixpkgs revision in flake.lock"))
 }
 
-fn rust_lib_src(c: &mut Ctx) -> Result<PathBuf> {
+pub fn rust_lib_src(c: &mut Ctx) -> Result<PathBuf> {
     if let Some(p) = (c.env)("RUST_LIB_SRC") {
         return Ok(p.into());
     }
@@ -155,6 +157,10 @@ fn rust_lib_src(c: &mut Ctx) -> Result<PathBuf> {
         .output(Command::new("nix").args(["build", "--no-link", "--print-out-paths", &flake]))
         .context("no Rust standard library sources: run in `nix develop`, or set RUST_LIB_SRC")?;
     Ok(PathBuf::from(p.trim()))
+}
+
+pub fn for_target<'a>(cmd: &'a mut Command, rust_src: &Path) -> &'a mut Command {
+    cmd.env("RUSTC_BOOTSTRAP", "1").env("__CARGO_TESTS_ONLY_SRC_ROOT", rust_src)
 }
 
 pub const WRAPPER_ENV: &str = "OUTGLOW_RUSTC_WRAPPER";
@@ -411,9 +417,8 @@ fn compile<'a>(c: &mut Ctx, p: &Plan, jobs: &[Job<'a>]) -> Result<Vec<Unit<'a>>>
     let exe = c.exe.clone();
     c.run_all(jobs.iter().map(|j| {
         let mut cargo = Command::new(&cargo_bin);
-        cargo.current_dir(root.join("crates/bulb-tc32"))
-            .env("RUSTC_BOOTSTRAP", "1")
-            .env("__CARGO_TESTS_ONLY_SRC_ROOT", &p.rust_src)
+        for_target(&mut cargo, &p.rust_src)
+            .current_dir(root.join("crates/bulb-tc32"))
             .env("BULB_FILE_VERSION", &p.version)
             .env("BULB_VERSION", &p.release)
             .env("BULB_BOARD", j.known.name)
@@ -425,7 +430,7 @@ fn compile<'a>(c: &mut Ctx, p: &Plan, jobs: &[Job<'a>]) -> Result<Vec<Unit<'a>>>
             .env_remove("CARGO_ENCODED_RUSTFLAGS")
             .args(["build", "--release", "--target", TARGET, "--no-default-features"])
             .arg(format!("--features={}", p.features.join(",")))
-            .args(["-Zbuild-std=core", "-Zbuild-std-features=compiler-builtins-mem"]);
+            .args(BUILD_STD);
         match &p.key {
             Some(k) => cargo.env("TOUCHLINK_MASTER_KEY", k),
             None => cargo.env_remove("TOUCHLINK_MASTER_KEY"),

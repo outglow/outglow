@@ -2,6 +2,11 @@ use memcap as _;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "../src/profiles.rs"]
+mod profiles;
+
+use profiles::{FEATURES, NONE, PROFILES};
+
 type Features = BTreeMap<String, Vec<String>>;
 
 const OUTSIDE_PROFILES: [&str; 2] = ["sense", "touchlink-initiator"];
@@ -146,4 +151,41 @@ fn the_bulb_s_crates_name_the_bulb_profile() {
 #[test]
 fn the_stack_does_not_depend_on_itself_so_its_tests_take_the_features_of_the_command() {
     assert!(!read("crates/zigbee/Cargo.toml").lines().any(|l| l.starts_with("zigbee = ")));
+}
+
+#[test]
+fn the_table_of_xtask_names_every_profile_and_every_feature() {
+    let all = declared();
+    let names: Vec<String> = PROFILES.iter().map(|p| format!("profile-{}", p.name)).collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(sorted, profiles(&all));
+    assert!(PROFILES.iter().zip(&names).all(|(p, n)| p.zigbee[0] == *n), "the first feature of a row is its profile");
+    assert!(PROFILES.iter().flat_map(|p| &p.zigbee[1..]).all(|f| OUTSIDE_PROFILES.contains(f)), "a row adds only features outside the profiles");
+    let features: BTreeSet<&str> = all.keys().map(String::as_str).filter(|n| !n.starts_with("profile-") && *n != "default").collect();
+    assert_eq!(FEATURES.iter().copied().collect::<BTreeSet<_>>(), features);
+    assert_eq!(FEATURES.len(), features.len());
+    assert!(!all.contains_key(NONE));
+}
+
+#[test]
+fn the_profile_with_an_image_is_the_bulb_s() {
+    let tc32 = parse(&read("crates/bulb-tc32/Cargo.toml"));
+    let with: Vec<&str> = PROFILES.iter().filter(|p| p.tc32).map(|p| p.name).collect();
+    assert_eq!(with, ["router-light"]);
+    let bulb = &PROFILES[0];
+    assert!(bulb.tc32, "the bulb's profile comes first: it has the most tests");
+    assert_eq!(bulb.firmware, tc32["default"]);
+    assert_eq!(tc32["sense"], ["zigbee/sense"]);
+    assert_eq!(bulb.zigbee, ["profile-router-light", "sense"]);
+    assert!(PROFILES.iter().filter(|p| !p.tc32).all(|p| p.firmware.is_empty()));
+}
+
+#[test]
+fn ci_tests_every_other_profile_and_none_side_by_side() {
+    let ci = read(".github/workflows/ci.yml");
+    let line = ci.lines().find_map(|l| l.trim().strip_prefix("profile: [")).unwrap();
+    let matrix: Vec<&str> = line.trim_end_matches(']').split(", ").collect();
+    let want: Vec<&str> = PROFILES[1..].iter().map(|p| p.name).chain([NONE]).collect();
+    assert_eq!(matrix, want);
 }

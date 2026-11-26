@@ -73,6 +73,15 @@ fn tasks_that_only_read() {
     assert_eq!(out.lines().last(), Some("clippy: 10 clean under -D warnings; not checked yet: zigbee, bulb-tc32"));
     let o = xtask(&["--help"], &[]);
     assert!(text(&o.stdout).contains("mutants-report"));
+    let o = xtask(&["test-profiles", "--list"], &[]);
+    assert!(o.status.success());
+    assert_eq!(text(&o.stdout).lines().nth(1), Some("router-light   profile-router-light,sense  ble,sense          TC32 image"));
+    let o = xtask(&["test-profiles", "--profile", "none"], &[("CARGO", "true")]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    assert_eq!(text(&o.stdout).lines().last(), Some("none  -                ok"));
+    let o = xtask(&["check-profiles"], &[("CARGO", "true"), ("RUST_LIB_SRC", "/src")]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    assert_eq!(text(&o.stdout).lines().last(), Some("all                       --all-features                         ok"));
 }
 
 #[test]
@@ -93,6 +102,8 @@ fn tasks_that_stop_before_any_tool() {
     assert!(text(&o.stderr).starts_with("Error: starting cargo llvm-cov"), "{}", text(&o.stderr));
     let o = xtask(&["clippy"], &[("CARGO", "/nonexistent/cargo")]);
     assert!(text(&o.stderr).starts_with("Error: starting cargo clippy for memcap"), "{}", text(&o.stderr));
+    let o = xtask(&["test-profiles", "--profile", "huge"], &[]);
+    assert_eq!(text(&o.stderr).lines().next(), Some("Error: unknown profile huge; the profiles: router-light, router, end-device, sleepy-sensor, none"));
 }
 
 #[test]

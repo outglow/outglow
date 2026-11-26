@@ -87,6 +87,25 @@ emulator's workspace, and CI runs it; the crates not held to it yet
 `[workspace.lints.clippy]` of `Cargo.toml` and `emulator/rs/Cargo.toml`,
 with its reason, never by an attribute in the code.
 
+The Zigbee stack has no feature on by default and no dev-dependency on
+itself, so its tests take the features the command names: `cargo test -p
+zigbee` tests the stack without any, `--all-features` with every one, and
+`cargo test --workspace` with the bulb's (`profile-router-light` and
+`sense`, which `bulb-sim` names). The profiles are one table,
+`xtask/src/profiles.rs` (`cargo xtask test-profiles --list`), held to the
+features of `crates/zigbee/Cargo.toml` by xtask's tests.
+`cargo xtask test-profiles [--profile <name>]` runs the stack's host tests
+once per profile and once without features (`none`), each in a target
+directory of its own under `target/profiles/` (about 400 MB each, 2 GB for
+all five), and prints a table; CI runs the bulb's profile in the host job
+and the others side by side in `host-profiles`. `cargo xtask check-profiles`
+runs `cargo check -p zigbee` for the chip (`thumbv4t-none-eabi`, `core`
+built from source as `cargo xtask build` does it, no link and no
+llvm-tc32, in `target/check-profiles/`) for every profile, none, every
+feature alone and all of them at once: the features are additive, so each
+set must compile. `cargo xtask mutants` and cargo-mutants
+(`all_features` in `.cargo/mutants.toml`) test with every feature.
+
 `cargo xtask image-hash` prints the SHA-256 of an image built with a fixed
 file version and no touchlink key. `xtask/image.lock` holds it for the
 dimmable and the tunable white bulb and for the emulator's `--trace` image,
