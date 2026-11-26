@@ -742,8 +742,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: children that stopped polling are kept",
         file: "stack/parent.rs",
-        old: "} else if c.joined && c.capability & CAP_FFD == 0 && silent > c.timeout_ms() {",
-        new: "} else if false {",
+        old: "            if silent > if c.joined { c.timeout_ms() } else { UNAUTHENTICATED_MS } {",
+        new: "            if silent > if c.joined { u32::MAX } else { UNAUTHENTICATED_MS } {",
     },
     Mutation {
         name: "parent: joining through the bulb while the network is closed",
@@ -754,8 +754,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: a child that aged out is reported as having left",
         file: "stack/parent.rs",
-        old: "silent > c.timeout_ms() {\n                self.remove_child(i);",
-        new: "silent > c.timeout_ms() {\n                self.child_left(i);",
+        old: "{ c.timeout_ms() } else { UNAUTHENTICATED_MS } {\n                self.remove_child(i);",
+        new: "{ c.timeout_ms() } else { UNAUTHENTICATED_MS } {\n                self.child_left(i);",
     },
     Mutation {
         name: "parent: a child that leaves to rejoin is reported as having left",
@@ -1378,8 +1378,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "colour: RemainingTime runs on after the colour was stopped",
         file: "stack/mod.rs",
-        old: "            Command::StopColorTransition => (self.color_until, self.light.color_temp, self.light.hue, self.hue_move) = (None, ct, hue, None),",
-        new: "            Command::StopColorTransition => (self.light.color_temp, self.light.hue, self.hue_move) = (ct, hue, None),",
+        old: "            Command::StopColorTransition => (self.color_until, self.hue_move, self.stopped_colour) = (None, None, (ct, hue, sat)),",
+        new: "            Command::StopColorTransition => (self.hue_move, self.stopped_colour) = (None, (ct, hue, sat)),",
     },
     Mutation {
         name: "touchlink: responses addressed to the PAN they come from",
@@ -1876,8 +1876,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "rejoin: a network found on another channel is taken up without a rejoin",
         file: "stack/join.rs",
-        old: "                        None if found.is_some_and(|c| c.channel != home) => {",
-        new: "                        None if false => {",
+        old: "let moved = found.is_some_and(|c| c.channel != home || c.beacon.pan != self.nib.pan);",
+        new: "let moved = found.is_some_and(|c| c.beacon.pan != self.nib.pan);",
     },
     Mutation {
         name: "NWK: a broadcast every neighbor passed on is retransmitted all the same",
@@ -2428,8 +2428,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: a rejoin in the clear turns a router into an end device",
         file: "stack/parent.rs",
-        old: "                (None, Some(n)) => self.neighbors[n].short != h.src || capability & CAP_FFD == 0,",
-        new: "                (None, Some(n)) => self.neighbors[n].short != h.src,",
+        old: "(None, Some(n)) => self.neighbors[n].short != h.src || capability & CAP_FFD == 0 || current(&self.neighbors[n]),",
+        new: "(None, Some(n)) => self.neighbors[n].short != h.src || current(&self.neighbors[n]),",
     },
     Mutation {
         name: "parent: a rejoin in the clear restarts the frame counter of a router",
@@ -2444,10 +2444,10 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "        } else {\n            let c = &mut self.parent.children[i];",
     },
     Mutation {
-        name: "parent: the refusal of a rejoin is not kept for a device that sleeps",
+        name: "parent: the answer to a rejoin is not kept for a device that sleeps",
         file: "stack/parent.rs",
-        old: "        if capability & CAP_RX_ON != 0 || self.child_index(mac_src).is_some() {\n            self.transmit_nwk(mac_src, &rh, &response);\n            return;\n        }",
-        new: "        if true {\n            self.transmit_nwk(mac_src, &rh, &response);\n            return;\n        }",
+        old: "        if capability & CAP_RX_ON != 0 || self.child_index(mac_src).is_some() {\n            self.transmit_nwk(mac_src, rh, response);\n            return;\n        }",
+        new: "        if true {\n            self.transmit_nwk(mac_src, rh, response);\n            return;\n        }",
     },
     Mutation {
         name: "join: a refused rejoin is not asked of the next router",
@@ -2608,8 +2608,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "join: leave() leaves without telling the network",
         file: "stack/mod.rs",
-        old: "            self.leave_rejoin = false;\n            self.leave_at = Some(self.hal.now_ms());",
-        new: "            let now = self.hal.now_ms();\n            self.leave_network(now);",
+        old: "                self.leave_at = None;\n                self.send_leave();\n",
+        new: "                self.leave_at = None;\n                if self.leave_rejoin {\n                    self.send_leave();\n                }\n",
     },
     Mutation {
         name: "ZDO: permit joining for 255 s lasts 255 s",
@@ -2632,7 +2632,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: an unauthenticated child is answered for and sent frames",
         file: "stack/net.rs",
-        old: "        if self.child_index(h.dst).is_some_and(|i| !self.parent.children[i].joined) {\n            self.trace(trace::DROP, trace::DROP_UNAUTHENTICATED_CHILD, h, h.dst, 0);\n            return;\n        }\n",
+        old: "        if self.child_index(h.dst).is_some() && !self.child_joined(h.dst) && self.next_hop(h.dst).is_none() {\n            self.trace(trace::DROP, trace::DROP_UNAUTHENTICATED_CHILD, h, h.dst, 0);\n            return;\n        }\n",
         new: "",
     },
     Mutation {
