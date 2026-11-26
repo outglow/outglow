@@ -47,6 +47,12 @@ jobs:
           cargo test --manifest-path crates/bulb-tc32/Cargo.toml --features trace
       - name: Board tables up to date
         run: cargo xtask boards --check
+      # clippy's default set with warnings as errors, crate by crate and for
+      # the emulator's workspace; the crates not held to it yet are named in
+      # the output (xtask/src/clippy.rs). A lint is off only in
+      # [workspace.lints.clippy], with its reason
+      - name: Clippy
+        run: cargo xtask clippy
       - name: Emulator unit tests
         run: cargo test --manifest-path emulator/rs/Cargo.toml -p tc32emu -p ble -p zbnode && cargo test --manifest-path emulator/rs/Cargo.toml -p scenarios --lib
 
