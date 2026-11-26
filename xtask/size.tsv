@@ -2,17 +2,17 @@
 # exceed the sum of its lines by more than 64, 16 and 16. A commit that needs more rewrites them with
 # `cargo xtask size --update` and says why.
 board	profile	bucket	flash	ram_code	ram
-ESMLFzm_w6_Dimm-4.63	bulb	bulb_tc32	28368	1836	27413
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::net	26696	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zcl	23156	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	bulb_tc32	27910	1836	27429
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::net	26624	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zcl	25020	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	ble	20030	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	other	17616	1304	71
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::aps	12056	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack	10024	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	other	17658	1304	71
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::aps	11740	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack	9722	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	bulb_core	7342	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	compiler_builtins	7024	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::parent	5188	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	core	4456	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	core	4606	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee	4124	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	sense	3426	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::diag	3196	0	0
@@ -20,10 +20,11 @@ ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::join	3150	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zb_crypto	2746	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::gp	2482	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::blackbox	1962	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::nv	1406	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::objects	1068	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::nv	1280	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::ota	806	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::sense	772	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::touchlink	692	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::frag	658	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::touchlink	636	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zdo	84	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::objects	350	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zdo	180	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::app	144	0	0
