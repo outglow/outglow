@@ -21,6 +21,7 @@ pub mod rust_diag;
 pub mod rust_fw;
 pub mod rust_sense;
 pub mod sense_zcl;
+pub mod sleepy_node;
 pub mod rust_staging;
 pub mod rust_touchlink;
 pub mod stress;
@@ -68,6 +69,7 @@ pub fn sims() -> Vec<SimDef> {
         rust_sense::def(),
         rust_touchlink::def(),
         rust_staging::def(),
+        sleepy_node::def(),
         wireshark::def(),
         wireshark::def_ble(),
         zcl_audit::def(),

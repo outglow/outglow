@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use zbnode::{Frame, Node, RunEvent};
+use zbnode::{Frame, Node, NodeActivity, Pin, RunEvent};
 
 use crate::coord::{Coord, CoordEv};
 use crate::frames::Keys;
@@ -713,6 +713,32 @@ impl World {
             NodeId::Bulb(i) => self.air.bulbs[i as usize].t,
             _ => panic!("not a bulb: {id:?}"),
         }
+    }
+
+    pub fn t_off(&self, id: NodeId) -> f64 {
+        match id {
+            NodeId::Dut => self.air.t_off,
+            NodeId::Bulb(i) => self.air.bulbs[i as usize].t_off,
+            _ => panic!("not a bulb: {id:?}"),
+        }
+    }
+
+    pub fn press(&mut self, id: NodeId, pin: Pin, level: bool, at_ms: f64, for_ms: f64) {
+        let off = self.t_off(id);
+        self.node(id).press(pin, level, r6(at_ms - off), for_ms);
+    }
+
+    pub fn wakes(&self, id: NodeId) -> Vec<(f64, u8)> {
+        let off = self.t_off(id);
+        self.node(id).m.wakes.iter().map(|w| (r6(w.ms) + off, w.status)).collect()
+    }
+
+    pub fn activity(&self, id: NodeId) -> NodeActivity {
+        self.node(id).activity()
+    }
+
+    pub fn reset_activity(&mut self, id: NodeId) {
+        self.node_mut(id).reset_activity();
     }
 
     pub fn set_t_off(&mut self, id: NodeId, t_off: f64) {
