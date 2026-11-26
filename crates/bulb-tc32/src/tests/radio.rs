@@ -1368,7 +1368,7 @@ fn a_sent_frame_waits_120_us_in_transmit_mode_and_at_most_10_ms_for_the_end() {
     }
 }
 
-fn ack_after(wait: u32) -> TxStatus {
+fn ack_after(wait: u32) -> (TxStatus, u8) {
     let _s = sim::session();
     reset_radio_state();
     let mut kicked = false;
@@ -1389,17 +1389,16 @@ fn ack_after(wait: u32) -> TxStatus {
     });
     let r = transmit(&[0x61, 0x88, 0x33, 0x62, 0x1a, 0x00, 0x00, 0x01, 0x00], &mut || 0);
     sim::with(|c| c.hook = None);
-    r
+    (r, ACK_WANTED.get())
 }
 
 #[test]
 fn an_ack_is_awaited_for_2_ms_after_the_transmission() {
-    assert_eq!(ack_after(ACK_WAIT_US * 16), TxStatus::Acked { frame_pending: false });
-    assert_eq!(ACK_WANTED.get(), 0);
+    assert_eq!(ack_after(ACK_WAIT_US * 16), (TxStatus::Acked { frame_pending: false }, 0));
     let _s = sim::session();
     assert_eq!(sim::with(|c| c.tx_kicks), 0);
     drop(_s);
-    assert_eq!(ack_after(ACK_WAIT_US * 16 + 16), TxStatus::NoAck);
+    assert_eq!(ack_after(ACK_WAIT_US * 16 + 16).0, TxStatus::NoAck);
 }
 
 #[test]
