@@ -8,6 +8,7 @@ description = "Portable Bluetooth LE peripheral for the bulb (no_std, no allocat
 [dependencies]
 bulb-core = { path = "../bulb-core" }
 zigbee = { path = "../zigbee" }
+zb-crypto = { path = "../zb-crypto" }
 
 [lints.rust]
 unsafe_code = "forbid"

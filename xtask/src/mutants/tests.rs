@@ -244,6 +244,7 @@ fn the_lists_by_suite_and_filter() {
     run_in(&r.sp, &args(&["zigbee", "--list", "-f", "one|x"]), Some("ignored".into())).unwrap();
     assert!(chosen(Suite::All, "x") && chosen(Suite::Zigbee, "zigbee") && !chosen(Suite::Zigbee, "ble"));
     assert!(chosen(Suite::Ble, "ble") && !chosen(Suite::Ble, "zigbee"));
+    assert!(chosen(Suite::Zigbee, "zb-crypto") && !chosen(Suite::Ble, "zb-crypto"));
 }
 
 #[test]

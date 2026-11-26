@@ -15,6 +15,7 @@ sense = ["dep:sense"]
 
 [dependencies]
 bulb-core = { path = "../bulb-core" }
+zb-crypto = { path = "../zb-crypto" }
 sense = { path = "../sense", optional = true }
 
 # The tests build the stack with every feature: what a feature adds is off

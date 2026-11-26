@@ -93,6 +93,7 @@ dependencies = [
  "bulb-core",
  "bulb-sim",
  "memcap",
+ "zb-crypto",
  "zigbee",
 ]
 
@@ -1566,6 +1567,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zb-crypto"
+version = "0.1.0"
+dependencies = [
+ "memcap",
+]
+
+[[package]]
 name = "zeroize"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1578,6 +1586,7 @@ dependencies = [
  "bulb-core",
  "memcap",
  "sense",
+ "zb-crypto",
  "zigbee",
 ]
 

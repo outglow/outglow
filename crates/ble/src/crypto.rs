@@ -1,4 +1,4 @@
-use zigbee::aes::Aes128;
+use zb_crypto::aes::Aes128;
 
 pub fn tl_aes_encrypt(key: &[u8; 16], data: &[u8; 16]) -> [u8; 16] {
     let mut k = *key;

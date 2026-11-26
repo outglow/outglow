@@ -1094,24 +1094,6 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "        for c in self.children.iter().filter(|c| c.used) {\n            list[n] = c.short;",
     },
     Mutation {
-        name: "AES: the hardware engine is not used",
-        file: "aes.rs",
-        old: "            if engine(&key, &mut block) {\n                *s = block;\n                return;\n            }",
-        new: "            let _ = (engine, &key, &mut block);",
-    },
-    Mutation {
-        name: "AES: a block the engine gave up on is taken as it is",
-        file: "aes.rs",
-        old: "            if engine(&key, &mut block) {\n                *s = block;\n                return;\n            }",
-        new: "            engine(&key, &mut block);\n            *s = block;\n            return;",
-    },
-    Mutation {
-        name: "AES: the engine is given the expanded key's wrong part",
-        file: "aes.rs",
-        old: "            key.copy_from_slice(&self.rk[..16]);",
-        new: "            key.copy_from_slice(&self.rk[160..]);",
-    },
-    Mutation {
         name: "NWK: a frame under the previous key switches back to it",
         file: "stack/net.rs",
         old: "            if aux.key_seq != self.nib.key_seq && !self.nib.alt_old {",

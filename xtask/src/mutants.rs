@@ -1,4 +1,5 @@
 mod ble;
+mod crypto;
 mod zigbee;
 
 use anyhow::{bail, Context, Result};
@@ -51,7 +52,7 @@ pub struct Args {
     timeout: u64,
 }
 
-const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zigbee", "crates/ble"];
+const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/ble"];
 
 pub struct List {
     krate: &'static str,
@@ -59,6 +60,7 @@ pub struct List {
 }
 
 const LISTS: &[List] = &[
+    List { krate: "zb-crypto", mutations: crypto::MUTATIONS },
     List { krate: "zigbee", mutations: zigbee::MUTATIONS },
     List { krate: "ble", mutations: ble::MUTATIONS },
 ];
@@ -79,7 +81,7 @@ pub struct Space {
 fn chosen(suite: Suite, krate: &str) -> bool {
     match suite {
         Suite::All => true,
-        Suite::Zigbee => krate == "zigbee",
+        Suite::Zigbee => matches!(krate, "zb-crypto" | "zigbee"),
         Suite::Ble => krate == "ble",
     }
 }
