@@ -102,10 +102,10 @@ fn the_stack_of_the_bulb_is_held_to_its_limit_and_the_end_device_waits_for_an_im
     let (held, over) = judge(&stack_of(17232), "bulb");
     assert_eq!((held.len(), over.len()), (2, 0));
     let (held, over) = judge(&stack_of(17233), "bulb");
-    assert_eq!(held, [waits.clone()]);
+    assert_eq!(held, std::slice::from_ref(&waits));
     assert_eq!(over, ["profile-router-light (bulb): bulb_tc32::zb::LINK is 17233 B, 1 B more than the 17232 B of xtask/src/size/statics.rs"]);
     let (held, over) = judge(&statics(&ROWS[1..]), "bulb");
-    assert_eq!(held, [waits.clone()]);
+    assert_eq!(held, std::slice::from_ref(&waits));
     assert_eq!(over, ["profile-router-light (bulb): no bulb_tc32::zb::LINK in statics.tsv, so nothing to hold to its 17232 B"]);
     assert_eq!(judge(&stack_of(99999), "bulb-trace"), (vec![waits], vec![]));
 }
