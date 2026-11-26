@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use super::chips::*;
+use super::thumb::HALT;
 use crate::{AnalogKept, Chip, Config, KeptOver, Machine, RegBlock, Retention, WakeSource, CHIPS};
 
 const CAL_TICKS: u32 = 7812;
@@ -318,6 +319,60 @@ fn a_suspend_of_the_8258_with_the_baseband_powered_down_resets_the_radio_registe
     let mut other = m();
     other.cfg.suspend_lost = vec![RegBlock { first: 0xC00, end: 0xC02 }];
     assert_eq!(radio_registers_after_a_suspend(other, 0x87), [0xC00, 0xC01], "the blocks are a setting");
+}
+
+#[test]
+fn the_clock_and_the_32k_counter_run_through_a_deep_sleep_wake_and_start_again_at_any_other_reset() {
+    for chip in Chip::ALL {
+        let mut m = machine_of(chip);
+        m.cycles += 240_000;
+        set_mode(&mut m, 0x80);
+        let at = alarm_in(&mut m, 3_277);
+        sleep(&mut m);
+        sleep_for_ms(&mut m, 200.0);
+        assert_eq!((m.asleep, m.reset_count, m.cycles), (None, 2, 0), "{chip:?}");
+        assert!((m.ms() - 110.0).abs() < 0.05, "{chip:?}: {} ms", m.ms());
+        assert_eq!((m.ms(), m.wakes[0].ms), (m.elapsed_ms(), m.ms()), "{chip:?}");
+        assert_eq!(m.k32_now(), at, "{chip:?}");
+        m.cycles += 24_000;
+        assert_eq!(m.k32_now(), at + 32, "{chip:?}");
+        assert!((m.ms() - 111.0).abs() < 0.05, "{chip:?}");
+        m.reset(-1, false).unwrap();
+        assert_eq!((m.ms(), m.k32_now()), (0.0, 0), "{chip:?}");
+        assert!((m.elapsed_ms() - 111.0).abs() < 0.05, "{chip:?}");
+    }
+}
+
+#[test]
+fn a_run_to_a_time_ends_there_when_the_machine_wakes_from_a_deep_sleep_on_the_way() {
+    for chip in Chip::ALL {
+        let mut m = machine_of(chip);
+        m.flash.mem[..2].copy_from_slice(&crate::isa::to_tc32(HALT).to_le_bytes());
+        m.cycles += 240_000;
+        set_mode(&mut m, 0x80);
+        alarm_in(&mut m, 3_277);
+        sleep(&mut m);
+        m.run_ms(150.0, &[]).unwrap();
+        assert_eq!(m.r[15], 0, "{chip:?}: in the loop at the reset vector");
+        assert_eq!((m.asleep, m.reset_count), (None, 2), "{chip:?}");
+        assert!((150.0..150.01).contains(&m.ms()), "{chip:?}: at {} ms", m.ms());
+        assert!((m.wakes[0].ms - 110.0).abs() < 0.05, "{chip:?}: woke at {} ms", m.wakes[0].ms);
+    }
+}
+
+#[test]
+fn the_jittered_32k_counter_runs_through_a_deep_sleep_wake_too() {
+    let mut m = machine_of(Chip::Tlsr8258);
+    m.reg_write(0xFFFC, 4, 7).unwrap();
+    m.reg_write(0xFFF8, 4, 200).unwrap();
+    m.cycles += 240_000;
+    set_mode(&mut m, 0x07);
+    let at = alarm_in(&mut m, 3_277);
+    sleep(&mut m);
+    sleep_for_ms(&mut m, 200.0);
+    assert_eq!((m.asleep, m.reset_count), (None, 2));
+    let after = m.k32_now() as i64 - at as i64;
+    assert!(after.abs() <= 1, "{after} ticks after the alarm at {at}");
 }
 
 #[test]

@@ -14,7 +14,11 @@ impl Machine {
         let check_every = if check_every <= 0 { 32 } else { check_every };
         while self.cycles < max_cycles {
             if self.asleep.is_some() {
+                let resets = self.reset_count;
                 self.sleep_until(max_cycles);
+                if self.reset_count != resets {
+                    return Ok(());
+                }
                 continue;
             }
             if self.stalled {

@@ -694,13 +694,15 @@ impl Machine {
         self.z = 0;
         self.c = 0;
         self.v = 0;
-        self.elapsed_base += self.ms();
+        let now = self.ms();
+        let carried = if woke.is_some() { now } else { 0.0 };
+        self.elapsed_base += now - carried;
         self.tally.restart(self.cycles, self.cpu_hz);
         self.cycles = 0;
         self.idle_skipped = 0;
         self.idle_parked = false;
         self.cpu_hz = CPU_HZ;
-        self.ms_base = 0.0;
+        self.ms_base = carried;
         self.ms_base_cyc = 0;
         self.flash.busy_until = self.flash_busy_until(busy_left, busy_hz);
         self.tick_base = self.cfg.tick_offset;
