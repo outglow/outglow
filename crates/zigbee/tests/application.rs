@@ -1,0 +1,517 @@
+use crate::sim::*;
+use zigbee::hal::{Hal, NvItem};
+use zigbee::mac::{self, Addr};
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Stack, State, Status, ZclCommand};
+use zigbee::util::{Buf, Long, Reader};
+
+const EP: u8 = 5;
+const CLUSTER: u16 = 0xFC01;
+const OTHER_CLUSTER: u16 = 0x0006;
+const SETPOINT: u16 = 0x0010;
+const T_U16: u8 = 0x21;
+const CODE: u16 = 0x1234;
+const EXT: u64 = 0xA4C1_3800_0000_0055;
+const TABLES_APPLICATION_BYTES: usize = 1 + 8 * 2 + 8 * 12 + 3 * 6;
+
+const DIAGNOSTICS: u16 = 0x0B05;
+const RESETS: u16 = 0x0000;
+const WITH_DIAGNOSTICS: [Endpoint; 1] = [Endpoint { in_clusters: &[CLUSTER, DIAGNOSTICS], ..ENDPOINTS[0] }];
+
+const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 2, in_clusters: &[CLUSTER], out_clusters: &[OTHER_CLUSTER] }];
+
+const NONE: [[u8; 0]; 0] = [];
+
+const SET: u8 = 0x00;
+const SET_LATER: u8 = 0x01;
+const ANSWER: u8 = 0x02;
+
+fn setpoint(ep: u8, cluster: u16, each: &mut dyn FnMut(u16, AttrInfo)) {
+    if (ep, cluster) == (EP, CLUSTER) {
+        each(SETPOINT, AttrInfo { ty: T_U16, writable: true, reportable: true });
+    }
+}
+
+fn command<H: Hal>(value: &mut u16, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, rsp: &mut Long) -> Option<Status> {
+    let mut r = Reader::new(c.payload);
+    match c.id {
+        SET => *value = r.u16()?,
+        SET_LATER => {
+            *value = r.u16()?;
+            cx.hold_reply();
+        }
+        ANSWER => {
+            rsp.bytes(&[0x19, c.seq, ANSWER, c.src_ep]);
+            rsp.u16(c.src);
+        }
+        _ => return Some(Status::UNSUP_COMMAND),
+    }
+    Some(Status::SUCCESS)
+}
+
+struct Minimal {
+    value: u16,
+}
+
+impl Application for Minimal {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        ENDPOINTS.get(index).copied()
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        setpoint(ep, cluster, each);
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, out: &mut Long) {
+        out.u16(self.value);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, value: &[u8]) {
+        self.value = u16::from_le_bytes([value[0], value[1]]);
+    }
+
+    fn command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, rsp: &mut Long) -> Option<Status> {
+        command(&mut self.value, cx, c, rsp)
+    }
+}
+
+#[derive(Default)]
+struct Recorder {
+    value: u16,
+    read: Vec<Attr>,
+    written: Vec<(Attr, Vec<u8>)>,
+    commands: Vec<(u16, u8, u8, u16, Option<u16>, u8, bool, Vec<u8>)>,
+    ticks: Vec<(u32, u32, bool)>,
+    restored: Vec<bool>,
+    resets: u32,
+    identified: Vec<u16>,
+    busy: bool,
+    full: bool,
+    bytes: [u8; 3],
+    loaded: Vec<[Option<u8>; 3]>,
+}
+
+impl Application for Recorder {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        WITH_DIAGNOSTICS.get(index).copied()
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        match (mfr, cluster) {
+            (None, DIAGNOSTICS) => each(RESETS, AttrInfo { ty: T_U16, writable: true, reportable: true }),
+            (None, _) => setpoint(ep, cluster, each),
+            (Some(_), _) => each(0x0001, AttrInfo { ty: 0x20, writable: false, reportable: false }),
+        }
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
+        self.read.push(at);
+        match at.mfr {
+            None => out.u16(self.value),
+            Some(_) => out.u8(7),
+        }
+    }
+
+    fn check(&self, _at: Attr, value: &[u8]) -> Status {
+        match value {
+            [0, 0] => Status::INVALID_VALUE,
+            _ => Status::SUCCESS,
+        }
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
+        self.written.push((at, value.to_vec()));
+        self.value = u16::from_le_bytes([value[0], value[1]]);
+    }
+
+    fn commands(&self, ep: u8, cluster: u16, generated: bool) -> &[u8] {
+        match (ep, cluster, generated) {
+            (EP, CLUSTER, false) => &[SET, SET_LATER, ANSWER],
+            (EP, CLUSTER, true) => &[ANSWER],
+            _ => &[0x77],
+        }
+    }
+
+    fn command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, rsp: &mut Long) -> Option<Status> {
+        self.commands.push((c.src, c.src_ep, c.ep, c.cluster, c.mfr, c.seq, c.unicast, c.payload.to_vec()));
+        command(&mut self.value, cx, c, rsp)
+    }
+
+    fn manufacturer(&self, ep: u8, cluster: u16, code: u16) -> bool {
+        (ep, cluster, code) == (EP, CLUSTER, CODE)
+    }
+
+    fn tick<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
+        self.ticks.push((now, cx.now(), cx.joined()));
+    }
+
+    fn restore<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, joined: bool) {
+        self.restored.push(joined);
+    }
+
+    fn factory_reset<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {
+        self.resets += 1;
+    }
+
+    fn identify<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, seconds: u16) {
+        self.identified.push(seconds);
+    }
+
+    fn settled(&self) -> bool {
+        !self.busy
+    }
+
+    fn ready(&self) -> bool {
+        !self.full
+    }
+
+    fn tables_bytes(&self) -> [u8; 3] {
+        self.bytes
+    }
+
+    fn tables_bytes_loaded(&mut self, bytes: [Option<u8>; 3]) {
+        self.loaded.push(bytes);
+    }
+}
+
+struct Rig<A: Application> {
+    net: Net,
+    port: usize,
+    stack: Stack<SimHal, A>,
+    seq: u8,
+}
+
+fn hal(net: &Net, port: usize) -> SimHal {
+    SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) }
+}
+
+impl<A: Application> Rig<A> {
+    fn new(app: A) -> Self {
+        let net = Net::new();
+        let port = net.air.borrow_mut().add_port(EXT);
+        let stack = Stack::with(hal(&net, port), IDENTITY, |_| app);
+        Rig { net, port, stack, seq: 0x80 }
+    }
+
+    fn joined(app: A) -> Self {
+        let mut rig = Self::new(app);
+        for _ in 0..20_000 {
+            if rig.stack.state() == State::Up && rig.net.coord.devices.iter().any(|d| d.ext == EXT && d.announced && d.verified) {
+                return rig;
+            }
+            rig.run(1);
+        }
+        panic!("the application's node did not join");
+    }
+
+    fn run(&mut self, ms: u32) {
+        for _ in 0..ms {
+            self.net.run(1);
+            self.stack.step();
+        }
+    }
+
+    fn restart(&mut self, app: A) {
+        self.net.air.borrow_mut().ports[self.port].queue.clear();
+        self.stack = Stack::with(hal(&self.net, self.port), IDENTITY, |_| app);
+    }
+
+    fn short(&self) -> u16 {
+        self.stack.short_address()
+    }
+
+    fn send(&mut self, ep: u8, cluster: u16, header: &[u8], cmd: u8, payload: &[u8]) -> u8 {
+        self.seq += 1;
+        let mut zcl = header.to_vec();
+        zcl.extend_from_slice(&[self.seq, cmd]);
+        zcl.extend_from_slice(payload);
+        let aps = self.net.coord.aps_frame(0x40, ep, cluster, 0x0104, 1, &zcl);
+        self.net.coord.nwk_data(self.short(), &aps);
+        self.seq
+    }
+
+    fn answers(&self, cluster: u16, seq_at: usize, seq: u8) -> Vec<(u8, Vec<u8>)> {
+        let rx = &self.net.coord;
+        rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).filter(|((src, c, f), _)| *src == self.short() && *c == cluster && f.get(seq_at) == Some(&seq)).map(|((_, _, f), ep)| (*ep, f.clone())).collect()
+    }
+
+    fn asked(&mut self, ep: u8, cluster: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<(u8, Vec<u8>)> {
+        let seq = self.send(ep, cluster, &[fc], cmd, payload);
+        self.run(100);
+        self.answers(cluster, 1, seq).into_iter().map(|(ep, f)| (ep, [&f[..1], &f[2..]].concat())).collect()
+    }
+
+    fn zcl(&mut self, fc: u8, cmd: u8, payload: &[u8]) -> Vec<Vec<u8>> {
+        self.asked(EP, CLUSTER, fc, cmd, payload).into_iter().map(|(ep, f)| [&[ep][..], &f].concat()).collect()
+    }
+
+    fn zcl_mfr(&mut self, code: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<Vec<u8>> {
+        let c = code.to_le_bytes();
+        let seq = self.send(EP, CLUSTER, &[fc | 0x04, c[0], c[1]], cmd, payload);
+        self.run(100);
+        self.answers(CLUSTER, 3, seq).into_iter().map(|(_, f)| [&f[..3], &f[4..]].concat()).collect()
+    }
+
+    fn zdo(&mut self, cluster: u16, payload: &[u8]) -> Vec<u8> {
+        let short = self.short();
+        self.net.coord.zdo(short, cluster, payload);
+        self.run(100);
+        self.net.coord.last_zdo(short, cluster | 0x8000).unwrap()[1..].to_vec()
+    }
+
+    fn bind(&mut self, ep: u8) -> u8 {
+        let mut p = EXT.to_le_bytes().to_vec();
+        p.push(ep);
+        p.extend_from_slice(&CLUSTER.to_le_bytes());
+        p.push(3);
+        p.extend_from_slice(&COORD_EXT.to_le_bytes());
+        p.push(1);
+        self.zdo(0x0021, &p)[0]
+    }
+
+    fn reports(&self) -> Vec<(u8, Vec<u8>)> {
+        let rx = &self.net.coord;
+        rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).filter(|((_, c, f), _)| *c == CLUSTER && f.get(2) == Some(&0x0A)).map(|((_, _, f), ep)| (*ep, f[3..].to_vec())).collect()
+    }
+
+    fn tables(&self) -> Vec<u8> {
+        self.net.air.borrow().ports[self.port].nv[&(NvItem::Tables as u8)].clone()
+    }
+
+    fn interpan(&mut self, to: Option<u64>, cmd: u8, payload: &[u8]) {
+        let from = 0x00AA_BBCC_DDEE_FF01;
+        let ports = self.net.air.borrow().ports.len();
+        let port = (0..ports).find(|p| self.net.air.borrow().ports[*p].ext == from).unwrap_or_else(|| self.net.air.borrow_mut().add_port(from));
+        let mut f = Buf::new();
+        mac::Header {
+            frame_type: mac::FRAME_DATA,
+            security: false,
+            pending: false,
+            ack_request: to.is_some(),
+            seq: cmd,
+            dst_pan: 0xFFFF,
+            dst: to.map_or(Addr::Short(0xFFFF), Addr::Ext),
+            src_pan: 0x1234,
+            src: Addr::Ext(from),
+        }
+        .write(&mut f);
+        f.u16(0x000B);
+        f.u8(if to.is_some() { 0x03 } else { 0x0B });
+        f.u16(0x1000);
+        f.u16(0xC05E);
+        f.bytes(&[0x11, cmd, cmd, 0x78, 0x56, 0x34, 0x12]);
+        f.bytes(payload);
+        self.net.air.borrow_mut().transmit(port, f.as_slice());
+        self.run(20);
+    }
+
+    fn touchlink_identify(&mut self, seconds: u16) {
+        self.interpan(None, 0x00, &[0x05, 0x12]);
+        self.interpan(Some(EXT), 0x06, &seconds.to_le_bytes());
+    }
+}
+
+#[test]
+fn one_attribute_on_endpoint_5_is_read_written_and_discovered_by_the_global_commands() {
+    let mut rig = Rig::joined(Minimal { value: 0x1234 });
+    assert_eq!(rig.zcl(0x00, 0x00, &[0x10, 0x00, 0x11, 0x00]), [[EP, 0x18, 0x01, 0x10, 0x00, 0x00, T_U16, 0x34, 0x12, 0x11, 0x00, 0x86]], "Read Attributes");
+    assert_eq!(rig.zcl(0x00, 0x02, &[0x10, 0x00, T_U16, 0x78, 0x56]), [[EP, 0x18, 0x04, 0x00]], "Write Attributes");
+    assert_eq!(rig.stack.app().value, 0x5678);
+    assert_eq!(rig.zcl(0x00, 0x02, &[0x10, 0x00, 0x20, 0x01]), [[EP, 0x18, 0x04, 0x8D, 0x10, 0x00]], "of another type");
+    assert_eq!(rig.zcl(0x00, 0x02, &[0x11, 0x00, T_U16, 0x01, 0x00]), [[EP, 0x18, 0x04, 0x86, 0x11, 0x00]], "of an attribute it does not have");
+    assert_eq!(rig.stack.app().value, 0x5678);
+    assert_eq!(rig.zcl(0x00, 0x03, &[0x10, 0x00, T_U16, 0x01, 0x00, 0x11, 0x00, T_U16, 0x02, 0x00]), [[EP, 0x18, 0x04, 0x86, 0x11, 0x00]], "Write Attributes Undivided");
+    assert_eq!(rig.stack.app().value, 0x5678, "writes none when one fails");
+    assert_eq!(rig.zcl(0x00, 0x03, &[0x10, 0x00, T_U16, 0x01, 0x00]), [[EP, 0x18, 0x04, 0x00]]);
+    assert_eq!(rig.stack.app().value, 0x0001);
+    assert_eq!(rig.zcl(0x00, 0x05, &[0x10, 0x00, T_U16, 0x02, 0x00]), NONE, "Write Attributes No Response");
+    assert_eq!(rig.stack.app().value, 0x0002);
+    assert_eq!(rig.zcl(0x00, 0x0C, &[0x00, 0x00, 0x08]), [[EP, 0x18, 0x0D, 0x01, 0x10, 0x00, T_U16]], "Discover Attributes");
+    assert_eq!(rig.zcl(0x00, 0x0C, &[0x11, 0x00, 0x08]), [[EP, 0x18, 0x0D, 0x01]], "from the attribute after it");
+    assert_eq!(rig.zcl(0x00, 0x0C, &[0x00, 0x00, 0x00]), [[EP, 0x18, 0x0D, 0x00]], "with room for none");
+    assert_eq!(rig.zcl(0x00, 0x15, &[0x00, 0x00, 0x08]), [[EP, 0x18, 0x16, 0x01, 0x10, 0x00, T_U16, 0x07]], "Discover Attributes Extended");
+    assert_eq!(rig.zcl(0x00, 0x11, &[0x00, 0x08]), [[EP, 0x18, 0x12, 0x01]], "Discover Commands Received");
+    assert_eq!(rig.zcl(0x00, 0x13, &[0x00, 0x08]), [[EP, 0x18, 0x14, 0x01]], "Discover Commands Generated");
+}
+
+#[test]
+fn a_command_the_application_does_not_know_gets_the_default_response_of_the_core() {
+    let mut rig = Rig::joined(Minimal { value: 1 });
+    assert_eq!(rig.zcl(0x01, 0x7F, &[]), [[EP, 0x18, 0x0B, 0x7F, 0x81]], "an unknown command of the cluster");
+    assert_eq!(rig.zcl(0x11, 0x7F, &[]), [[EP, 0x18, 0x0B, 0x7F, 0x81]], "also when no default response is asked for");
+    assert_eq!(rig.zcl(0x00, 0x7F, &[]), [[EP, 0x18, 0x0B, 0x7F, 0x81]], "an unknown global command");
+    assert_eq!(rig.zcl(0x01, SET, &[0x22]), [[EP, 0x18, 0x0B, SET, 0x80]], "a command cut short");
+    assert_eq!(rig.stack.app().value, 1);
+    assert_eq!(rig.zcl(0x01, SET, &[0x22, 0x11]), [[EP, 0x18, 0x0B, SET, 0x00]], "a command it takes");
+    assert_eq!(rig.stack.app().value, 0x1122);
+    assert_eq!(rig.zcl(0x11, SET, &[0x44, 0x33]), NONE, "without a default response when none is asked for");
+    assert_eq!(rig.stack.app().value, 0x3344);
+    let coordinator = [0x00, 0x00];
+    assert_eq!(rig.zcl(0x01, ANSWER, &[]), [[EP, 0x19, ANSWER, 1, coordinator[0], coordinator[1]]], "a response of its own instead of the default one");
+    assert_eq!(rig.zcl_mfr(CODE, 0x01, SET, &[0x55, 0x55]), [[0x1C, 0x34, 0x12, 0x0B, SET, 0x81]], "a manufacturer code it did not claim");
+    assert_eq!(rig.zcl_mfr(CODE, 0x00, 0x00, &[0x10, 0x00]), [[0x1C, 0x34, 0x12, 0x0B, 0x00, 0x81]]);
+    assert_eq!(rig.stack.app().value, 0x3344);
+    assert_eq!(rig.asked(EP, OTHER_CLUSTER, 0x00, 0x00, &[0x10, 0x00]), [(EP, vec![0x18, 0x0B, 0x00, 0xC3])], "a cluster the endpoint does not have");
+    assert!(rig.asked(1, CLUSTER, 0x00, 0x00, &[0x10, 0x00]).is_empty(), "an endpoint the application does not have");
+    assert!(rig.asked(2, 0x000C, 0x00, 0x00, &[0x55, 0x00]).is_empty(), "nor the endpoints of the bulb");
+    assert_eq!(rig.asked(0xFF, CLUSTER, 0x00, 0x00, &[0x10, 0x00]), [(EP, vec![0x18, 0x01, 0x10, 0x00, 0x00, T_U16, 0x44, 0x33])], "every endpoint with the cluster");
+}
+
+#[test]
+fn zdo_describes_the_endpoints_of_the_application() {
+    let mut rig = Rig::joined(Minimal { value: 0 });
+    let me = rig.short().to_le_bytes();
+    assert_eq!(rig.zdo(0x0005, &me), [0x00, me[0], me[1], 2, EP, 242], "Active_EP_rsp: the endpoint and Green Power's");
+    let mut simple = me.to_vec();
+    simple.push(EP);
+    assert_eq!(rig.zdo(0x0004, &simple), [0x00, me[0], me[1], 12, EP, 0x04, 0x01, 0x02, 0x03, 2, 1, 0x01, 0xFC, 1, 0x06, 0x00], "Simple_Desc_rsp");
+    simple[2] = 1;
+    assert_eq!(rig.zdo(0x0004, &simple), [0x83, me[0], me[1], 0], "the endpoint of the light is not active");
+    let matching = |profile: u16, cluster: u16| [&me[..], &profile.to_le_bytes(), &[1], &cluster.to_le_bytes(), &[0]].concat();
+    assert_eq!(rig.zdo(0x0006, &matching(0x0104, CLUSTER)), [0x00, me[0], me[1], 1, EP], "Match_Desc_rsp");
+    assert_eq!(rig.zdo(0x0006, &matching(0xFFFF, CLUSTER)), [0x00, me[0], me[1], 1, EP]);
+    assert_eq!(rig.zdo(0x0006, &matching(0x0109, CLUSTER)), [0x00, me[0], me[1], 0], "under another profile");
+    assert_eq!(rig.zdo(0x0006, &matching(0x0104, OTHER_CLUSTER)), [0x00, me[0], me[1], 0], "an output cluster is not matched as an input");
+    let third = [&me[..], &[0x04, 0x01, 3, 0x01, 0x00, 0x02, 0x00], &CLUSTER.to_le_bytes(), &[0]].concat();
+    assert_eq!(rig.zdo(0x0006, &third), [0x00, me[0], me[1], 1, EP], "the last of three clusters asked for");
+    assert_eq!(rig.bind(1), 0x82, "a binding from an endpoint it does not have");
+    assert_eq!(rig.bind(EP), 0x00);
+}
+
+#[test]
+fn an_attribute_the_application_calls_reportable_is_reported_from_its_value() {
+    let mut rig = Rig::joined(Minimal { value: 5 });
+    assert_eq!(rig.bind(EP), 0x00);
+    assert_eq!(rig.zcl(0x00, 0x06, &[0x00, 0x10, 0x00, T_U16, 1, 0, 0x10, 0x0E, 2, 0]), [[EP, 0x18, 0x07, 0x00]], "Configure Reporting");
+    assert_eq!(rig.zcl(0x00, 0x08, &[0x00, 0x10, 0x00]), [[EP, 0x18, 0x09, 0x00, 0x00, 0x10, 0x00, T_U16, 1, 0, 0x10, 0x0E, 2, 0]], "Read Reporting Configuration");
+    assert_eq!(rig.zcl(0x00, 0x06, &[0x00, 0x11, 0x00, T_U16, 1, 0, 0x10, 0x0E, 2, 0]), [[EP, 0x18, 0x07, 0x86, 0x00, 0x11, 0x00]]);
+    rig.run(3_000);
+    assert!(rig.reports().is_empty(), "nothing changed");
+    assert_eq!(rig.zcl(0x11, SET, &[6, 0]), NONE);
+    rig.run(3_000);
+    assert!(rig.reports().is_empty(), "by less than the reportable change");
+    assert_eq!(rig.zcl(0x11, SET, &[7, 0]), NONE);
+    rig.run(3_000);
+    assert_eq!(rig.reports(), [(EP, vec![0x10, 0x00, T_U16, 7, 0])]);
+}
+
+#[test]
+fn a_default_response_the_application_holds_goes_out_when_it_has_settled() {
+    let mut rig = Rig::joined(Recorder::default());
+    let answers = |rig: &mut Rig<Recorder>, seq: u8| {
+        rig.net.run(1);
+        rig.answers(CLUSTER, 1, seq).len()
+    };
+    let seq = rig.send(EP, CLUSTER, &[0x01], SET, &[1, 0]);
+    rig.stack.step();
+    assert_eq!(answers(&mut rig, seq), 1, "not held: sent in the step that took the command");
+    let seq = rig.send(EP, CLUSTER, &[0x01], SET_LATER, &[2, 0]);
+    rig.stack.step();
+    assert_eq!(answers(&mut rig, seq), 0, "held");
+    rig.stack.step();
+    assert_eq!(answers(&mut rig, seq), 1, "an application that is settled gets it sent in the next step");
+    assert_eq!(rig.answers(CLUSTER, 1, seq), [(EP, vec![0x18, seq, 0x0B, SET_LATER, 0x00])]);
+    rig.stack.app_mut().busy = true;
+    let seq = rig.send(EP, CLUSTER, &[0x01], SET_LATER, &[3, 0]);
+    rig.run(500);
+    assert_eq!((rig.stack.app().value, answers(&mut rig, seq)), (3, 0), "one that is not keeps it waiting");
+    rig.stack.app_mut().busy = false;
+    rig.stack.step();
+    assert_eq!(answers(&mut rig, seq), 1);
+}
+
+#[test]
+fn an_application_that_is_not_ready_is_given_no_frame() {
+    let mut rig = Rig::joined(Recorder::default());
+    rig.stack.app_mut().full = true;
+    let seq = rig.send(EP, CLUSTER, &[0x11], SET, &[9, 0]);
+    rig.stack.step();
+    assert_eq!((rig.stack.app().value, rig.stack.app().commands.len()), (0, 0));
+    rig.stack.app_mut().full = false;
+    rig.stack.step();
+    assert_eq!(rig.stack.app().value, 9);
+    assert_eq!(rig.stack.app().commands, [(0x0000, 1, EP, CLUSTER, None, seq, true, vec![9, 0])]);
+}
+
+#[test]
+fn the_application_is_asked_about_its_manufacturer_codes_its_commands_and_its_values() {
+    let mut rig = Rig::joined(Recorder { value: 0x0101, ..Recorder::default() });
+    assert_eq!(rig.zcl_mfr(CODE, 0x00, 0x00, &[0x01, 0x00]), [[0x1C, 0x34, 0x12, 0x01, 0x01, 0x00, 0x00, 0x20, 7]], "a code it claims: its attributes under that code");
+    assert_eq!(rig.stack.app().read, [Attr { ep: EP, cluster: CLUSTER, id: 0x0001, mfr: Some(CODE) }]);
+    assert_eq!(rig.zcl_mfr(CODE + 1, 0x00, 0x00, &[0x01, 0x00]), [[0x1C, 0x35, 0x12, 0x0B, 0x00, 0x81]], "another code");
+    assert_eq!(rig.zcl_mfr(CODE, 0x01, SET, &[0x02, 0x02]), [[0x1C, 0x34, 0x12, 0x0B, SET, 0x00]]);
+    assert_eq!(rig.stack.app().commands.last().unwrap().4, Some(CODE));
+    assert_eq!(rig.zcl(0x00, 0x11, &[0x00, 0x08]), [[EP, 0x18, 0x12, 0x01, SET, SET_LATER, ANSWER]], "Discover Commands Received");
+    assert_eq!(rig.zcl(0x00, 0x11, &[0x01, 0x01]), [[EP, 0x18, 0x12, 0x00, SET_LATER]], "from the second, with room for one");
+    assert_eq!(rig.zcl(0x00, 0x13, &[0x00, 0x08]), [[EP, 0x18, 0x14, 0x01, ANSWER]], "Discover Commands Generated");
+    assert_eq!(rig.zcl_mfr(CODE, 0x00, 0x11, &[0x00, 0x08]), [[0x1C, 0x34, 0x12, 0x12, 0x01]], "none under a manufacturer code");
+    assert_eq!(rig.zcl(0x00, 0x02, &[0x10, 0x00, T_U16, 0x00, 0x00]), [[EP, 0x18, 0x04, 0x87, 0x10, 0x00]], "a value it refuses");
+    assert!(rig.stack.app().written.is_empty());
+    assert_eq!(rig.zcl(0x00, 0x02, &[0x10, 0x00, T_U16, 0x03, 0x00]), [[EP, 0x18, 0x04, 0x00]]);
+    assert_eq!(rig.stack.app().written, [(Attr { ep: EP, cluster: CLUSTER, id: SETPOINT, mfr: None }, vec![3, 0])]);
+}
+
+#[test]
+fn a_cluster_of_the_core_on_the_applications_endpoint_is_served_by_the_core_alone() {
+    let mut rig = Rig::joined(Recorder::default());
+    let me = rig.short().to_le_bytes();
+    assert_eq!(rig.zdo(0x0004, &[me[0], me[1], EP])[4..], [EP, 0x04, 0x01, 0x02, 0x03, 2, 2, 0x01, 0xFC, 0x05, 0x0B, 1, 0x06, 0x00], "the application lists Diagnostics");
+    assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x00, &[0x00, 0x00, 0xFD, 0xFF]), [(EP, vec![0x18, 0x01, 0x00, 0x00, 0x00, T_U16, 1, 0, 0xFD, 0xFF, 0x00, T_U16, 3, 0])], "resets and the revision");
+    assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x02, &[0x00, 0x00, T_U16, 9, 0]), [(EP, vec![0x18, 0x04, 0x88, 0x00, 0x00])], "read only, whatever the application says");
+    assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x06, &[0x00, 0x00, 0x00, T_U16, 1, 0, 9, 0, 1, 0]), [(EP, vec![0x18, 0x07, 0x8C, 0x00, 0x00, 0x00])], "reported from the first endpoint only");
+    assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x0C, &[0x00, 0x00, 0x02]), [(EP, vec![0x18, 0x0D, 0x00, 0x00, 0x00, T_U16, 0x01, 0x00, T_U16])], "its own attributes");
+    assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x11, &[0x00, 0x08]), [(EP, vec![0x18, 0x12, 0x01])], "no commands but under the manufacturer code of the node");
+    assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x01, SET, &[1, 0]), [(EP, vec![0x18, 0x0B, SET, 0x81])]);
+    let app = rig.stack.app();
+    assert!(app.read.is_empty() && app.written.is_empty() && app.commands.is_empty() && app.value == 0, "the application was not asked");
+}
+
+#[test]
+fn the_application_is_told_of_ticks_a_restart_a_touchlink_identify_and_a_leave() {
+    let mut rig = Rig::new(Recorder { bytes: [0xA1, 0xB2, 0xC3], ..Recorder::default() });
+    assert_eq!(rig.stack.app().restored, [false], "started without a network");
+    rig.run(1);
+    let now = rig.net.now();
+    assert_eq!(rig.stack.app().ticks, [(now, now, false)], "one tick a step, also off the network");
+    while !(rig.stack.state() == State::Up && rig.net.coord.devices.iter().any(|d| d.ext == EXT && d.verified)) {
+        rig.run(1);
+    }
+    let ticks = rig.stack.app().ticks.len();
+    rig.run(10);
+    let now = rig.net.now();
+    assert_eq!(rig.stack.app().ticks[ticks..].len(), 10);
+    assert_eq!(rig.stack.app().ticks.last(), Some(&(now, now, true)), "and one a step on it");
+    assert_eq!(rig.bind(EP), 0x00);
+    rig.run(10);
+    assert_eq!(rig.tables()[TABLES_APPLICATION_BYTES..][..3], [0xA1, 0xB2, 0xC3], "its three bytes in the record of the tables");
+    rig.restart(Recorder::default());
+    assert_eq!((rig.stack.state(), &rig.stack.app().restored[..]), (State::Up, &[true][..]), "restarted on its network");
+    assert_eq!(rig.stack.app().loaded, [[Some(0xA1), Some(0xB2), Some(0xC3)]]);
+    let short = TABLES_APPLICATION_BYTES + 1;
+    rig.net.air.borrow_mut().ports[rig.port].nv.get_mut(&(NvItem::Tables as u8)).unwrap().truncate(short);
+    rig.restart(Recorder::default());
+    assert_eq!(rig.stack.app().loaded, [[Some(0xA1), None, None]], "a record of an older firmware has fewer");
+    rig.touchlink_identify(4);
+    assert_eq!(rig.stack.app().identified, [4]);
+    assert_eq!(rig.stack.app().resets, 0);
+    rig.stack.leave();
+    rig.run(100);
+    assert_eq!((rig.stack.state() == State::Up, rig.stack.app().resets), (false, 1));
+}
+
+#[test]
+fn an_application_without_the_optional_hooks_restarts_identifies_and_leaves_all_the_same() {
+    let mut rig = Rig::joined(Minimal { value: 3 });
+    assert_eq!(rig.bind(EP), 0x00);
+    rig.run(10);
+    assert_eq!(rig.tables()[TABLES_APPLICATION_BYTES..][..3], [0, 0, 0], "three zero bytes where an application keeps its own");
+    rig.restart(Minimal { value: 4 });
+    assert_eq!(rig.stack.state(), State::Up);
+    assert_eq!(rig.zcl(0x00, 0x00, &[0x10, 0x00]), [[EP, 0x18, 0x01, 0x10, 0x00, 0x00, T_U16, 4, 0]]);
+    assert_eq!(rig.zcl(0x00, 0x08, &[0x00, 0x10, 0x00]), [[EP, 0x18, 0x09, 0x00, 0x00, 0x10, 0x00, T_U16, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0]], "reportable, not configured");
+    rig.touchlink_identify(4);
+    assert_eq!(rig.zcl(0x01, SET, &[5, 0]), [[EP, 0x18, 0x0B, SET, 0x00]]);
+    rig.stack.leave();
+    rig.run(100);
+    assert_ne!(rig.stack.state(), State::Up);
+    assert_eq!(rig.stack.app().value, 5);
+}

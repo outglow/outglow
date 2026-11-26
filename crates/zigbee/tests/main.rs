@@ -2,6 +2,7 @@ use memcap as _;
 
 mod sim;
 
+mod application;
 mod aps;
 mod clusters;
 mod colour;
