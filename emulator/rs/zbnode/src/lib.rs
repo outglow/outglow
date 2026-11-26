@@ -121,9 +121,8 @@ impl Node {
             if !u.is_empty() {
                 let (b, ok) = unhex(&u);
                 if ok {
-                    for i in 0..fl.uid.len().min(b.len()) {
-                        fl.uid[i] = b[i];
-                    }
+                    let n = fl.uid.len().min(b.len());
+                    fl.uid[..n].copy_from_slice(&b[..n]);
                 }
             }
         }
