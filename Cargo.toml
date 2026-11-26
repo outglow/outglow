@@ -16,6 +16,29 @@ members = ["crates/memcap", "crates/bulb-core", "crates/bulb-sim", "crates/zb-cr
 # rustc emits LLVM bitcode and the llvm-tc32 fork generates the TC32 code
 # (docs/rust-tc32.md).
 
+# Every crate that has `[lints] workspace = true` is clean under clippy's
+# default set (`cargo clippy --all-targets -- -D warnings`). A lint is switched off
+# only here, with its reason, never by an attribute in the code.
+[workspace.lints.clippy]
+# a frame or a record is built from its fields in one call; a struct to carry them would only move the list
+too_many_arguments = "allow"
+# test rigs keep tuples of plain values in their logs; a named alias for each would say nothing more
+type_complexity = "allow"
+# the index is a value as well (an item id, a byte to fill in), which the iterator form hides
+needless_range_loop = "allow"
+# the coefficients of published approximations stay digit for digit as printed
+excessive_precision = "allow"
+# the generators of the tests have a `next` that always returns a value: they are not iterators
+should_implement_trait = "allow"
+# `len` of a header is its size in octets, never zero: an `is_empty` would be dead code
+len_without_is_empty = "allow"
+# the large errors are those of rumqttc and btleplug, passed on as they come
+result_large_err = "allow"
+# a guard `if d != 0` also keeps the dividend from being computed (and from overflowing); `checked_div` would compute it first
+manual_checked_ops = "allow"
+# `(level + 1) / 2` of the BLE profile is the text a hand-written mutation of `cargo xtask mutants` replaces
+manual_div_ceil = "allow"
+
 [profile.release]
 opt-level = "z"
 lto = true

@@ -171,7 +171,6 @@ pub struct Station {
 }
 
 impl Station {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(id: NodeId, channel: i64, pan: u16, short: Option<u16>, ext: u64, nwk_key: Key,
                seqs: (u8, u8, u8, u8, u8), fc_out: u32, upper_retries: u32) -> Station {
         Station {

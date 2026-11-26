@@ -116,7 +116,6 @@ fn state(s: &BleSession) -> String {
     s.lk().st.state().to_string()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn update(s: &mut BleSession, old: i64, new: i64, off: i64, size: i64, pos: f64, lead: i64, timeout: i64,
           new_timeout: Option<i64>) -> R<(i64, Option<f64>)> {
     s.connect(

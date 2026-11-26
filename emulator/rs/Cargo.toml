@@ -4,6 +4,25 @@
 resolver = "2"
 members = ["tc32emu", "steptrace", "ble", "zbnode", "scenarios"]
 
+# The workspace is clean under clippy's default set (`cargo clippy --workspace
+# --all-targets -- -D warnings`). A lint is switched off only here, with its reason, never by
+# an attribute in the code.
+[workspace.lints.clippy]
+# a frame or a step of a scenario is built from its fields in one call
+too_many_arguments = "allow"
+# scenarios keep tuples of plain values in their logs and tables
+type_complexity = "allow"
+# the index is a value as well (a round, a node, a limb), which the iterator form hides
+needless_range_loop = "allow"
+# the coefficients of published approximations stay digit for digit as printed
+excessive_precision = "allow"
+# `cmp` of the big integers is named after the Go code it ports and is not `Ord::cmp`
+should_implement_trait = "allow"
+# `!(a < b)` on floats is not `a >= b` when one is NaN; the ported comparisons stay as written
+neg_cmp_op_on_partial_ord = "allow"
+# IEEE addresses are grouped as OUI and serial, register masks by field
+unusual_byte_groupings = "allow"
+
 # The emulator core is far too slow unoptimised; `cargo test -p scenarios`
 # (dev/test profile) still builds it with optimisations, the scenario code
 # itself stays debuggable.

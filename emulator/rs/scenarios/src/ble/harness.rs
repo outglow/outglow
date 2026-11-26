@@ -930,7 +930,6 @@ impl BleSession {
         self.bs(&format!("BSL2CAP {cid} {}", hx(payload))).map(|_| ())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn update(&mut self, interval: i64, instant: i64, winsize: i64, winoffset: i64, latency: i64,
                   timeout: Option<i64>) -> R<()> {
         let timeout = timeout.unwrap_or_else(|| self.lk().timeout());

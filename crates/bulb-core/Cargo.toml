@@ -5,8 +5,8 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Portable bulb firmware core (no_std): HAL, light logic, configuration, commands"
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true
 
 [dev-dependencies]
 memcap = { path = "../memcap" }

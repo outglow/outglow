@@ -6,6 +6,9 @@ license = "GPL-3.0-or-later"
 description = "Spec scenarios run in-process on any bulb image: the zbnode emulator node, a shared 802.15.4 air and an independent coordinator"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 tc32emu = { path = "../tc32emu" }
 zbnode = { path = "../zbnode" }

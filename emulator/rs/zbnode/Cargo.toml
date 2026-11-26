@@ -6,6 +6,9 @@ license = "GPL-3.0-or-later"
 description = "The emulator node of the scenario scripts: a port of emulator/go/cmd/zbnode"
 publish = false
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "zbnode"
 path = "src/main.rs"

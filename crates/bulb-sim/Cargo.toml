@@ -5,6 +5,9 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Bulb hardware emulator: HAL mocks (PWM, clock, flash, radio) + tests"
 
+[lints]
+workspace = true
+
 [dependencies]
 bulb-core = { path = "../bulb-core" }
 

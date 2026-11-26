@@ -375,7 +375,6 @@ impl Coord {
         self.send_psdu(air, mpdu, 0.4, if ar { Some(3) } else { None }, None);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn nwk_header(&mut self, ftype: u8, dst: u16, radius: u8, secure: bool, src_ieee: bool, dst_ieee: Option<u64>,
                   discover: u8, relays: Option<&Vec<u16>>) -> Vec<u8> {
         let mut fcf: u16 = ftype as u16 | (2 << 2) | (discover as u16) << 6;
@@ -418,7 +417,6 @@ impl Coord {
         secure(header, payload, &self.st.nwk_key, self.ext, fc, 1, Some(self.st.key_seq), true)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn nwk_send(&mut self, air: &mut Air, dst: u16, aps: &[u8], ftype: u8, secure: bool, radius: u8,
                     mac_dst: Option<u16>, src_ieee: bool) {
         let relays = if ftype == 0 { self.source_routes.get(&dst).cloned() } else { None };
@@ -723,7 +721,6 @@ impl Coord {
         *key
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn send_network_key(&mut self, air: &mut Air, dev_short: u16, dev_ext: u64, key: &Key, seq: u8,
                             link_key: Option<Key>, broadcast: bool, src_field: Option<u64>) {
         let src_field = src_field.unwrap_or(self.ext);
@@ -1009,7 +1006,6 @@ impl Coord {
     }
 
     pub fn zcl_send_with(&mut self, air: &mut Air, dst: u16, ep: u8, cluster: u16, cmd: u8, payload: &[u8], profile: u16,
-    #[allow(clippy::too_many_arguments)]
                          specific: bool, ddr: bool, seq: Option<u8>, server_to_client: bool) -> u8 {
         let seq = seq.unwrap_or_else(|| nx(&mut self.st.zcl_seq));
         let fc = if specific { 0x01 } else { 0 } | if ddr { 0x10 } else { 0 } | if server_to_client { 0x08 } else { 0 };

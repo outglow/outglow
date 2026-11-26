@@ -154,7 +154,6 @@ struct Lent {
     q: Vec<Deferred>,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn inject_154(node: &Node, off: f64, psdu: &[u8], ch: i64, t0: f64, t1: f64, rssi: i64, bad: bool) {
     let mut p = psdu.to_vec();
     if bad {

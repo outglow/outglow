@@ -6,6 +6,9 @@ license = "GPL-3.0-or-later"
 description = "Outglow command line: flash a bulb over Bluetooth, read its diagnostics and black box, inspect images"
 publish = false
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "outglow"
 path = "src/main.rs"

@@ -11,8 +11,8 @@ bulb-core = { path = "../bulb-core" }
 zigbee = { path = "../zigbee", features = ["diagnostics"] }
 zb-crypto = { path = "../zb-crypto" }
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true
 
 [dev-dependencies]
 memcap = { path = "../memcap" }

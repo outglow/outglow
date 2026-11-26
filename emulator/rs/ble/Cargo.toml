@@ -6,5 +6,8 @@ description = "BLE radio model and scripted central: a faithful port of tc32-dev
 license = "Apache-2.0"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 tc32emu = { path = "../tc32emu" }

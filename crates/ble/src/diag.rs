@@ -111,7 +111,6 @@ pub struct FrameLog {
 impl FrameLog {
     pub const EMPTY: FrameLog = FrameLog { bytes: [0; FRAMES_MAX] };
 
-    #[allow(clippy::too_many_arguments)]
     pub fn push(&mut self, time_s: u32, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8) {
         let e = &mut self.bytes[1..];
         e.copy_within(..(FRAMES - 1) * FRAME_ENTRY, FRAME_ENTRY);

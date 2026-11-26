@@ -116,7 +116,6 @@ pub fn mac_parse(psdu: &[u8]) -> Option<Mac> {
     Some(f)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn mac_build(ftype: u8, seq: u8, payload: &[u8], dpan: u16, dst: u64, dmode: u8, src: u64, smode: u8,
                  span: Option<u16>, ar: bool, pending: bool) -> Vec<u8> {
     let panc = dmode != 0 && smode != 0 && span.is_none_or(|s| s == dpan);
@@ -548,7 +547,6 @@ pub fn aps_parse(p: &[u8], keys: &Keys, nwk_src: Option<u16>) -> Option<Aps> {
     Some(a)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn aps_data(dst_ep: u8, cluster: u16, profile: u16, src_ep: u8, counter: u8, payload: &[u8], delivery: u8,
                 ack_req: bool, group: Option<u16>, frag: Option<(u8, u8)>, security: bool) -> Vec<u8> {
     let fc = APS_DATA | (delivery << 2) | if ack_req { 0x40 } else { 0 } | if frag.is_some() { 0x80 } else { 0 }
