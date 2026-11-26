@@ -45,7 +45,7 @@ fn the_objects_show_the_frames_lost_the_retries_and_whether_end_devices_may_join
     (s.diag.n[k::RELAY_DROP_NO_ROUTE], s.diag.n[k::APS_SENT], s.diag.n[k::APS_MAC_RETRIES]) = (3, 4, 9);
     assert_eq!([2, 3].map(|ep| f32::from_bits(present(&mut s, ep))), [3.0, 2.25]);
     assert_eq!(present(&mut s, 7), 1, "end devices may join");
-    s.allow_children = false;
+    s.parent.allow_children = false;
     assert_eq!(present(&mut s, 7), 0);
 }
 
