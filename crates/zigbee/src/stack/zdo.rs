@@ -1,8 +1,7 @@
 use super::aps::{ENDPOINT, PROFILE_HA, PROFILE_WILDCARD, PROFILE_ZDO};
-use super::parent::CAP_FFD;
 use super::{Binding, Stack, ROUTE_ACTIVE, ROUTE_FREE};
 use crate::hal::Hal;
-use crate::mac;
+use crate::mac::{self, CAP_FFD};
 use crate::nwk;
 use crate::util::{pack, Buf, Reader};
 
@@ -41,6 +40,13 @@ const PARENT_ANNCE_RSP_CHILDREN: usize = (super::frag::SINGLE_MAX - 3) / 8;
 
 const STACK_REVISION: u16 = 22;
 const MAX_FRAME: u16 = 82;
+
+fn logical_type(role: mac::Role) -> u8 {
+    match role {
+        mac::Role::Router => 0x01,
+        mac::Role::EndDevice { .. } => 0x02,
+    }
+}
 
 impl<H: Hal> Stack<H> {
     pub(crate) fn on_zdo(&mut self, src: u16, cluster: u16, p: &[u8], unicast: bool) {
@@ -134,9 +140,9 @@ impl<H: Hal> Stack<H> {
                     NODE_DESC_REQ => {
                         rsp.u8(SUCCESS);
                         rsp.u16(me);
-                        rsp.u8(0x01);
+                        rsp.u8(logical_type(self.role()));
                         rsp.u8(0x40);
-                        rsp.u8(mac::CAPABILITY_ROUTER);
+                        rsp.u8(self.capability());
                         rsp.u16(self.identity.manufacturer_code);
                         rsp.u8(MAX_FRAME as u8);
                         rsp.u16(crate::util::MAX_TRANSFER as u16);
@@ -501,7 +507,7 @@ impl<H: Hal> Stack<H> {
         self.parent_annce_from = 0;
         for i in from..self.children.len() {
             let c = self.children[i];
-            if c.used && c.capability & super::parent::CAP_FFD == 0 && !self.child_alive(i) {
+            if c.used && c.capability & CAP_FFD == 0 && !self.child_alive(i) {
                 if count == PARENT_ANNCE_CHILDREN {
                     self.parent_annce_from = i;
                     let now = self.hal.now_ms();
@@ -560,7 +566,7 @@ impl<H: Hal> Stack<H> {
         p.u8(self.next_zdo_seq());
         p.u16(self.nib.short);
         p.u64(self.ext);
-        p.u8(mac::CAPABILITY_ROUTER);
+        p.u8(self.capability());
         self.aps_data(nwk::BROADCAST_RX_ON, 0, DEVICE_ANNCE, PROFILE_ZDO, 0, p.as_slice());
     }
 

@@ -42,6 +42,8 @@ pub(crate) const IDENTITY: Identity = Identity {
     file_version: FILE_VERSION,
     touchlink_master_key: MASTER_KEY,
     install_code: None,
+    role: zigbee::mac::Role::Router,
+    mains_powered: true,
     ble: cfg!(feature = "ble"),
     #[cfg(feature = "sense")]
     sense: true,

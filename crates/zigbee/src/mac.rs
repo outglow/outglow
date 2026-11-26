@@ -14,8 +14,28 @@ pub const CMD_REALIGNMENT: u8 = 0x08;
 
 pub const BROADCAST: u16 = 0xFFFF;
 
-pub const CAPABILITY_ROUTER: u8 = 0x8E;
+pub const CAP_FFD: u8 = 0x02;
+pub const CAP_MAINS: u8 = 0x04;
+pub const CAP_RX_ON: u8 = 0x08;
 pub const CAPABILITY_ALLOCATE_ADDRESS: u8 = 0x80;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Router,
+    EndDevice { rx_on_when_idle: bool },
+}
+
+pub fn capability(role: Role, mains_powered: bool) -> u8 {
+    let (routes, rx_on_when_idle) = match role {
+        Role::Router => (true, true),
+        Role::EndDevice { rx_on_when_idle } => (false, rx_on_when_idle),
+    };
+    [(routes, CAP_FFD), (mains_powered, CAP_MAINS), (rx_on_when_idle, CAP_RX_ON), (true, CAPABILITY_ALLOCATE_ADDRESS)]
+        .iter()
+        .filter(|(set, _)| *set)
+        .map(|&(_, bit)| bit)
+        .sum()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Addr {
@@ -195,6 +215,41 @@ impl Beacon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capability_information_follows_the_role_and_the_power_source() {
+        let sleepy = Role::EndDevice { rx_on_when_idle: false };
+        let awake = Role::EndDevice { rx_on_when_idle: true };
+        for (role, mains_powered, byte) in
+            [(Role::Router, true, 0x8E), (Role::Router, false, 0x8A), (awake, true, 0x8C), (awake, false, 0x88), (sleepy, true, 0x84), (sleepy, false, 0x80)]
+        {
+            assert_eq!(capability(role, mains_powered), byte, "{role:?} {mains_powered}");
+        }
+    }
+
+    #[test]
+    fn every_capability_bit_has_one_cause() {
+        let sleepy = Role::EndDevice { rx_on_when_idle: false };
+        let awake = Role::EndDevice { rx_on_when_idle: true };
+        let bits = |role, mains_powered, mask: u8| capability(role, mains_powered) & mask;
+        for mains_powered in [false, true] {
+            assert_eq!(bits(Role::Router, mains_powered, CAP_FFD), 0x02);
+            assert_eq!(bits(Role::Router, mains_powered, CAP_RX_ON), 0x08);
+            for role in [sleepy, awake] {
+                assert_eq!(bits(role, mains_powered, CAP_FFD), 0x00);
+            }
+            assert_eq!(bits(awake, mains_powered, CAP_RX_ON), 0x08);
+            assert_eq!(bits(sleepy, mains_powered, CAP_RX_ON), 0x00);
+        }
+        for role in [Role::Router, sleepy, awake] {
+            assert_eq!(bits(role, true, CAP_MAINS), 0x04);
+            assert_eq!(bits(role, false, CAP_MAINS), 0x00);
+            for mains_powered in [false, true] {
+                assert_eq!(bits(role, mains_powered, CAPABILITY_ALLOCATE_ADDRESS), 0x80);
+                assert_eq!(bits(role, mains_powered, 0x71), 0x00, "alternate coordinator, reserved and security bits stay clear");
+            }
+        }
+    }
 
     #[test]
     fn data_frame_header_round_trip() {

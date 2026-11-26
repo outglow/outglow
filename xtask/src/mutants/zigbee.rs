@@ -2656,8 +2656,56 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "rejoin: the request asks for an address to be allocated",
         file: "stack/join.rs",
-        old: "mac::CAPABILITY_ROUTER & !mac::CAPABILITY_ALLOCATE_ADDRESS]);",
-        new: "mac::CAPABILITY_ROUTER]);",
+        old: "self.capability() & !mac::CAPABILITY_ALLOCATE_ADDRESS]);",
+        new: "self.capability()]);",
+    },
+    Mutation {
+        name: "role: an end device says it is a full function device",
+        file: "mac.rs",
+        old: "        Role::EndDevice { rx_on_when_idle } => (false, rx_on_when_idle),",
+        new: "        Role::EndDevice { rx_on_when_idle } => (true, rx_on_when_idle),",
+    },
+    Mutation {
+        name: "role: an end device always says its receiver stays on",
+        file: "mac.rs",
+        old: "        Role::EndDevice { rx_on_when_idle } => (false, rx_on_when_idle),",
+        new: "        Role::EndDevice { .. } => (false, true),",
+    },
+    Mutation {
+        name: "role: the power source bit is always mains",
+        file: "mac.rs",
+        old: "(mains_powered, CAP_MAINS)",
+        new: "(true, CAP_MAINS)",
+    },
+    Mutation {
+        name: "role: the node descriptor of an end device says router",
+        file: "stack/zdo.rs",
+        old: "        mac::Role::EndDevice { .. } => 0x02,",
+        new: "        mac::Role::EndDevice { .. } => 0x01,",
+    },
+    Mutation {
+        name: "role: the node descriptor carries the router's capability whatever the role",
+        file: "stack/zdo.rs",
+        old: "                        rsp.u8(self.capability());",
+        new: "                        rsp.u8(0x8E);",
+    },
+    Mutation {
+        name: "role: the announcement carries the router's capability whatever the role",
+        file: "stack/zdo.rs",
+        old: "        p.u8(self.capability());",
+        new: "        p.u8(0x8E);",
+    },
+    Mutation {
+        name: "role: the association request carries the router's capability whatever the role",
+        file: "stack/join.rs",
+        old: "        f.u8(self.capability());",
+        new: "        f.u8(0x8E);",
+    },
+    Mutation {
+        name: "role: the rejoin request carries the router's capability whatever the role",
+        file: "stack/join.rs",
+        old: "self.capability() & !mac::CAPABILITY_ALLOCATE_ADDRESS]);",
+        new: "0x8E & !mac::CAPABILITY_ALLOCATE_ADDRESS]);",
     },
     Mutation {
         name: "rejoin: the Trust Center is asked for the key where there is none",

@@ -93,6 +93,32 @@ fn the_node_descriptor_is_a_router_with_the_r22_stack_revision() {
 }
 
 #[test]
+fn the_node_descriptor_of_an_end_device_has_the_end_device_logical_type_and_the_capability_of_its_role() {
+    use zigbee::mac::Role;
+    let sleepy = Role::EndDevice { rx_on_when_idle: false };
+    let awake = Role::EndDevice { rx_on_when_idle: true };
+    for (role, mains_powered, logical_type, capability) in [
+        (Role::Router, true, 0x01u8, 0x8Eu8),
+        (Role::Router, false, 0x01, 0x8A),
+        (awake, true, 0x02, 0x8C),
+        (awake, false, 0x02, 0x88),
+        (sleepy, true, 0x02, 0x84),
+        (sleepy, false, 0x02, 0x80),
+    ] {
+        let mut net = Net::new();
+        net.identity = zigbee::stack::Identity { role, mains_powered, ..IDENTITY };
+        let n = net.join_node();
+        let short = net.nodes[n].short();
+        let s = short.to_le_bytes();
+        assert_eq!(
+            ask(&mut net, short, NODE_DESC_REQ, &s),
+            Some(vec![0x00, s[0], s[1], logical_type, 0x40, capability, 0x41, 0x11, 82, 0xFA, 0x00, 0x00, 22 << 1, 0xFA, 0x00, 0x00]),
+            "{role:?} {mains_powered}"
+        );
+    }
+}
+
+#[test]
 fn a_broadcast_simple_descriptor_request_for_a_missing_endpoint_is_not_answered_but_one_for_the_light_is() {
     let (mut net, _, short) = bulb();
     let s = short.to_le_bytes();

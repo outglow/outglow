@@ -1,7 +1,7 @@
 use super::{Neighbor, Nib, Stack, State, DEFAULT_TCLK};
 use crate::aes::Aes128;
 use crate::hal::{Hal, TxStatus};
-use crate::mac::{self, Addr};
+use crate::mac::{self, Addr, Role};
 use crate::nwk;
 use crate::util::{due, Buf};
 
@@ -34,6 +34,14 @@ const PAN_REPORT_QUIET_MS: u32 = 60_000;
 pub(crate) const RESUME_LINK_STATUS_MS: u32 = 3_000;
 
 impl<H: Hal> Stack<H> {
+    pub fn role(&self) -> Role {
+        self.identity.role
+    }
+
+    pub(crate) fn capability(&self) -> u8 {
+        mac::capability(self.identity.role, self.identity.mains_powered)
+    }
+
     pub(crate) fn search_network(&mut self, now: u32) {
         self.searching = Some(self.nib.channel);
         self.state = State::Scan;
@@ -90,7 +98,7 @@ impl<H: Hal> Stack<H> {
         self.hal.set_filter(c.beacon.pan, self.nib.short);
         let mut h = self.new_header(nwk::FRAME_CMD, parent, 1);
         h.security = secure;
-        self.transmit_nwk(parent, &h, &[nwk::CMD_REJOIN_REQUEST, mac::CAPABILITY_ROUTER & !mac::CAPABILITY_ALLOCATE_ADDRESS]);
+        self.transmit_nwk(parent, &h, &[nwk::CMD_REJOIN_REQUEST, self.capability() & !mac::CAPABILITY_ALLOCATE_ADDRESS]);
         self.rejoin_wait = Some((secure, now.wrapping_add(REJOIN_WAIT_MS), parent, c.beacon.depth));
     }
 
@@ -313,7 +321,7 @@ impl<H: Hal> Stack<H> {
         }
         .write(&mut f);
         f.u8(mac::CMD_ASSOC_REQ);
-        f.u8(mac::CAPABILITY_ROUTER);
+        f.u8(self.capability());
         if self.mac_transmit(f.as_slice()) == TxStatus::Ok {
             self.state = State::AssocPoll;
             self.timer = self.hal.now_ms().wrapping_add(RESPONSE_WAIT_MS);
@@ -500,7 +508,7 @@ impl<H: Hal> Stack<H> {
         self.state = State::Up;
         self.announce_at = Some(now.wrapping_add(200 + self.hal.random() % 300));
         self.booted = now;
-        if self.children.iter().any(|c| c.used && c.capability & super::parent::CAP_FFD == 0) {
+        if self.children.iter().any(|c| c.used && c.capability & mac::CAP_FFD == 0) {
             self.parent_annce_from = 0;
             self.parent_annce_at = Some(now.wrapping_add(PARENT_ANNCE_BASE_MS + self.hal.random() % PARENT_ANNCE_JITTER_MS));
         }

@@ -1,11 +1,9 @@
 use super::{Stack, CHILDREN, INDIRECT, INDIRECT_PER_CHILD, PENDING_SHORTS};
 use crate::hal::{Hal, TxStatus};
-use crate::mac::{self, Addr};
+use crate::mac::{self, Addr, CAP_FFD, CAP_RX_ON};
 use crate::nwk::{self, Header};
 use crate::util::{due, pack, Buf};
 
-pub(crate) const CAP_FFD: u8 = 0x02;
-pub(crate) const CAP_RX_ON: u8 = 0x08;
 const CAP_ROUTER: u8 = 0x0A;
 const ADDRESS_DRAWS: usize = 8;
 pub(crate) const CHILD_ADDRESSES: core::ops::Range<u16> = 0x0001..0xFFF8;

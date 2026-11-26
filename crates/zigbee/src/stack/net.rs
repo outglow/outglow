@@ -1,6 +1,6 @@
 use super::diag::k;
 use super::join::RESUME_LINK_STATUS_MS;
-use super::parent::CAP_FFD;
+use crate::mac::CAP_FFD;
 use super::{
     Discovery, Held, Neighbor, Route, Seen, Stack, State, AGE_LIMIT, MAX_NWK_PAYLOAD, ROUTED, ROUTE_ACTIVE,
     ROUTE_DISCOVERY, ROUTE_FREE,

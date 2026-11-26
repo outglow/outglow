@@ -560,7 +560,7 @@ fn relaying() -> Stack<Scripted> {
     for n in s.neighbors.iter_mut() {
         n.out_cost = 1;
     }
-    s.children[0].capability = super::super::parent::CAP_RX_ON;
+    s.children[0].capability = crate::mac::CAP_RX_ON;
     s.children[0].joined = true;
     s
 }
@@ -847,7 +847,7 @@ fn a_conflict_over_the_bulbs_own_address_or_an_end_device_childs_gives_a_new_one
     assert_eq!((s.nib.short, s.announce_at), (0x0777, Some(1_000 + 50 + 199)));
     let mut s = up();
     s.hal.random = [0x0888].to_vec();
-    s.children[0].capability = super::super::parent::CAP_RX_ON;
+    s.children[0].capability = crate::mac::CAP_RX_ON;
     s.address_conflict_resolve(0x2000);
     assert_eq!(s.children[0].short, 0x0888);
     assert_eq!(s.hal.sent.len(), 1, "a rejoin response with it");
@@ -1177,7 +1177,7 @@ fn a_child_not_yet_joined_hides_neither_a_route_nor_a_neighbour_with_its_address
         s.neighbors[5].age = if neighbour { 0 } else { AGE_LIMIT + 1 };
         s.children[1].used = true;
         s.children[1].short = 0x5000;
-        s.children[1].capability = super::super::parent::CAP_FFD | super::super::parent::CAP_RX_ON;
+        s.children[1].capability = crate::mac::CAP_FFD | crate::mac::CAP_RX_ON;
         s.children[1].joined = false;
         let t = try_route(&mut s, nwk::FRAME_DATA, 0x3000, 0, &[0x00], 2);
         let next = if neighbour { 0x5000 } else { 0x1002 };

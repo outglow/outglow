@@ -138,6 +138,8 @@ pub(crate) const IDENTITY: Identity = Identity {
     file_version: 1,
     touchlink_master_key: None,
     install_code: None,
+    role: crate::mac::Role::Router,
+    mains_powered: true,
     ble: false,
     sense: false,
 };

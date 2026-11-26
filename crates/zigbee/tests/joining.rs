@@ -21,6 +21,44 @@ fn waiting_for_the_response(net: &mut Net, n: usize) {
 }
 
 #[test]
+fn the_association_request_the_announcement_and_the_rejoin_request_carry_the_capability_of_the_role() {
+    use zigbee::mac::{self, Role};
+    let sleepy = Role::EndDevice { rx_on_when_idle: false };
+    let awake = Role::EndDevice { rx_on_when_idle: true };
+    for (role, mains_powered, capability) in
+        [(Role::Router, true, 0x8Eu8), (Role::Router, false, 0x8A), (awake, true, 0x8C), (awake, false, 0x88), (sleepy, true, 0x84), (sleepy, false, 0x80)]
+    {
+        let mut net = Net::new();
+        net.identity = zigbee::stack::Identity { role, mains_powered, ..IDENTITY };
+        let n = net.join_node();
+        let id = net.nodes[n].id;
+        let short = net.nodes[n].short();
+        assert_eq!(net.nodes[n].stack.role(), role);
+        let asked: Vec<Vec<u8>> = net
+            .sent_by(id, 0)
+            .into_iter()
+            .filter_map(|m| mac::Header::parse(&m).filter(|(h, _)| h.frame_type == mac::FRAME_CMD).map(|(_, at)| m[at..].to_vec()))
+            .filter(|c| c[0] == mac::CMD_ASSOC_REQ)
+            .collect();
+        assert_eq!(asked, vec![vec![mac::CMD_ASSOC_REQ, capability]], "{role:?} {mains_powered}");
+        let announced: Vec<u8> = net
+            .nwk_sent_by(id, 0)
+            .into_iter()
+            .filter(|(_, h, p)| h.frame_type == zigbee::nwk::FRAME_DATA && p.len() == 20 && p[2..4] == [0x13, 0x00])
+            .map(|(_, _, p)| p[19])
+            .collect();
+        assert!(!announced.is_empty() && announced.iter().all(|c| *c == capability), "{role:?} {mains_powered} {announced:02X?}");
+        net.coord.ignore_rejoin = true;
+        net.coord.permit_join = false;
+        net.coord.nwk_cmd_rx.clear();
+        net.coord.nwk_command(short, 1, &[zigbee::nwk::CMD_LEAVE, 0x60]);
+        net.run_until(10_000, "rejoin", |net| !net.coord.rejoins.is_empty());
+        let rejoin: Vec<&Vec<u8>> = net.coord.nwk_cmd_rx.iter().filter(|(_, p)| p[0] == zigbee::nwk::CMD_REJOIN_REQUEST).map(|(_, p)| p).collect();
+        assert_eq!(rejoin, vec![&vec![zigbee::nwk::CMD_REJOIN_REQUEST, capability & 0x7F]], "{role:?} {mains_powered}");
+    }
+}
+
+#[test]
 fn an_association_response_refusing_the_bulb_or_with_a_reserved_address_moves_on() {
     for (status, short) in [(0x01u8, 0x1234u16), (0x00, 0xFFF8)] {
         let mut net = Net::new();

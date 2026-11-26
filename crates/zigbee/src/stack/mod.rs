@@ -80,6 +80,8 @@ pub struct Identity {
     pub file_version: u32,
     pub touchlink_master_key: Option<[u8; 16]>,
     pub install_code: Option<[u8; 16]>,
+    pub role: crate::mac::Role,
+    pub mains_powered: bool,
     pub ble: bool,
     #[cfg(feature = "sense")]
     pub sense: bool,
