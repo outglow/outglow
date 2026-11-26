@@ -51,7 +51,7 @@ fn rbg_sources() {
         if mode == 3 {
             let ones: u32 = rbg_words(&mut m, 1024).iter().map(|w| w.count_ones()).sum();
             let f = ones as f64 / (1024.0 * 32.0);
-            assert!(f >= 243.0 / 256.0 - 0.01 && f <= 243.0 / 256.0 + 0.01, "biased: {}", f);
+            assert!((243.0 / 256.0 - 0.01..=243.0 / 256.0 + 0.01).contains(&f), "biased: {}", f);
         }
         m.reg_write(0xFFF4, 4, mode | param << 8).unwrap();
         assert_eq!(digest_u32(&rbg_words(&mut m, 64)), d[name], "{}: setting the source again", name);

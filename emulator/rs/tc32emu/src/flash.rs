@@ -383,7 +383,7 @@ impl Flash {
 
     pub fn protected(&self, addr: i64, n: i64) -> bool {
         let (r, protected, _) = self.protected_range();
-        protected && addr <= r.last && addr + n - 1 >= r.first
+        protected && addr <= r.last && addr + n > r.first
     }
 
     fn wrote(&mut self, op: &'static str, addr: usize, n: usize) {

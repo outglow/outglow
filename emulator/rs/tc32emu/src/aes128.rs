@@ -221,10 +221,10 @@ pub fn ccm(key: &[u8], nonce: &[u8], aad: &[u8], data: &[u8], mic_len: usize) ->
         a.extend_from_slice(aad);
         let pad = (16 - a.len() % 16) % 16;
         blocks.extend(a);
-        blocks.extend(std::iter::repeat(0u8).take(pad));
+        blocks.extend(std::iter::repeat_n(0u8, pad));
     }
     blocks.extend_from_slice(data);
-    blocks.extend(std::iter::repeat(0u8).take((16 - n % 16) % 16));
+    blocks.extend(std::iter::repeat_n(0u8, (16 - n % 16) % 16));
     let mut i = 0;
     while i < blocks.len() {
         let mut t = [0u8; 16];

@@ -65,7 +65,7 @@ impl Machine {
 
     #[inline(always)]
     fn chk(&mut self, a: u32, size: usize) -> Result<u32, Error> {
-        if a % size as u32 != 0 {
+        if !a.is_multiple_of(size as u32) {
             if let Some(h) = self.chk_hook.clone() {
                 if let Some(addr) = h(self, a, size) {
                     return Ok(addr);

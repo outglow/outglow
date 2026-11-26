@@ -852,10 +852,12 @@ impl Machine {
             self.adc_on = false;
         }
         let now = self.stimer_now();
-        if self.stimer_on && self.regs[0x748] & STIMER_IRQ != 0 {
-            if now.wrapping_sub(self.stimer_cmp) < 0x80000000 && self.last_tick.wrapping_sub(self.stimer_cmp) >= 0x80000000 {
-                self.irq_latch |= 1 << IRQ_STIMER;
-            }
+        if self.stimer_on
+            && self.regs[0x748] & STIMER_IRQ != 0
+            && now.wrapping_sub(self.stimer_cmp) < 0x80000000
+            && self.last_tick.wrapping_sub(self.stimer_cmp) >= 0x80000000
+        {
+            self.irq_latch |= 1 << IRQ_STIMER;
         }
         self.last_tick = now;
         self.timers_update();
@@ -1075,8 +1077,7 @@ impl Machine {
     pub fn read(&mut self, a: u32, size: usize) -> Result<u32, Error> {
         if (self.mem_read_hook.is_none() || a >= self.mem_read_hook_below)
             && a & (size as u32).wrapping_sub(1) == 0
-            && SRAM_BASE <= a
-            && a < REG_ALIAS
+            && (SRAM_BASE..REG_ALIAS).contains(&a)
             && a as usize >= self.cfg.flash_size
         {
             let o = (a - SRAM_BASE) as usize;
@@ -1179,7 +1180,7 @@ impl Machine {
 
     #[inline]
     pub fn write(&mut self, a: u32, size: usize, val: u32) -> Result<(), Error> {
-        if (self.mem_write_hook.is_none() || a >= self.mem_write_hook_below) && SRAM_BASE <= a && a < REG_ALIAS {
+        if (self.mem_write_hook.is_none() || a >= self.mem_write_hook_below) && (SRAM_BASE..REG_ALIAS).contains(&a) {
             let o = (a - SRAM_BASE) as usize;
             if o + size <= self.cfg.sram_size && o + size <= self.sram.len() {
                 for i in 0..size {
@@ -1295,7 +1296,7 @@ impl Machine {
             return Ok((self.regs[0xBA] & !0x01) as u32);
         } else if o == crate::pke::PKE_STAT
             || o == crate::pke::PKE_RT_CODE
-            || (crate::pke::PKE_RAM_A <= o && o < crate::pke::PKE_RAM_END)
+            || (crate::pke::PKE_RAM_A..crate::pke::PKE_RAM_END).contains(&o)
         {
             if let Some(v) = self.pke_read(o, size) {
                 return Ok(v);

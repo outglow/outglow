@@ -52,12 +52,7 @@ impl Machine {
                 } else {
                     code + self.adc_noise(or(p & 0xFF, 20))
                 };
-                if v < 0 {
-                    v = 0;
-                }
-                if v > 0x1FFF {
-                    v = 0x1FFF;
-                }
+                v = v.clamp(0, 0x1FFF);
                 return v as u32;
             }
             _ => {}
