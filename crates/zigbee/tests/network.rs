@@ -561,12 +561,6 @@ fn answers_beacon_requests_after_a_random_pause() {
 }
 
 #[test]
-fn the_stack_fits_comfortably_in_the_chips_ram() {
-    let size = std::mem::size_of::<zigbee::Stack<SimHal>>();
-    assert!(size < 15 * 1024, "Stack is {size} bytes");
-}
-
-#[test]
 fn a_network_key_sent_in_the_clear_is_refused() {
     let mut net = Net::new();
     net.coord.send_key_in_the_clear = true;

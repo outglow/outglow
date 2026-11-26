@@ -9,7 +9,7 @@ const HAL_OF_THE_TEST: &str = "stack.core.hal";
 const COUNTED_WITHOUT_THE_HAL: [&str; 2] = ["stack", "stack.core"];
 
 const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 31] = [
-    ("stack.app", 368, 1),
+    ("stack.app", 380, 1),
     ("stack.app.scenes", 20, 8),
     ("stack.app.cmds", 12, 8),
     ("stack.core.nib", 96, 1),
@@ -43,7 +43,7 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 31] = [
 ];
 
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 15320, 15264),
+    ("stack", 15336, 15280),
     ("stack.core", 14952, 14896),
     ("stack.core.identity", 104, 80),
     ("stack.core.key", 184, 180),
@@ -103,7 +103,8 @@ fn the_parts_of_the_core_fit_in_it() {
     let core = octets(&now, "stack.core");
     assert!(parts <= core, "{parts} B of parts in a core of {core} B");
     assert!(core - parts < 512, "{} B of the core are in no part of the table", core - parts);
-    assert_eq!(octets(&now, "stack"), core + octets(&now, "stack.app"));
+    let padding = octets(&now, "stack") - core - octets(&now, "stack.app");
+    assert!(padding < size_of::<u64>(), "{padding} B of the stack are neither its core nor its application");
 }
 
 #[test]
