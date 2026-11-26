@@ -34,7 +34,7 @@ const QUERY_PERIOD_MS: u32 = 86_400_000;
 const _: () = assert!(HELD_PERIOD_MS == 3600 * 1000 && MAX_WAIT_S == 20 * 24 * 3600 && QUERY_PERIOD_MS == 24 * 3600 * 1000, "an hour, twenty days, a day");
 const CHECKPOINT: u32 = 0x1000;
 const PROGRESS_VERSION: u8 = 1;
-
+#[doc = include_str!("../../docs/ota-state.md")]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OtaState {
     Idle,

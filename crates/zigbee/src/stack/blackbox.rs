@@ -49,7 +49,7 @@ pub(crate) struct RowNow {
     pub stale: u8,
     pub noise: i8,
 }
-
+#[doc = include_str!("../../docs/blackbox.md")]
 pub struct BlackBox {
     links: [[u8; LINK_FRAMES / 2]; NEIGHBORS],
     link_head: [u8; NEIGHBORS],

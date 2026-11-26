@@ -65,7 +65,7 @@ const SILENCE_MS: u32 = 180_000;
 const ADDR_QUERY_MS: u32 = 10_000;
 const KEY_MISSED_MS: u32 = 30_000;
 const COUNTER_STEP: u32 = 1024;
-
+#[doc = include_str!("../../docs/identity.md")]
 #[derive(Clone, Copy)]
 pub struct Identity {
     pub manufacturer: &'static str,
@@ -117,7 +117,7 @@ impl BleMode {
 
 pub const BLE_WINDOW_DEFAULT_MIN: u16 = 20;
 pub const BLE_WINDOW_MAX_MIN: u16 = 1440;
-
+#[doc = include_str!("../../docs/state.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Down,
@@ -558,7 +558,7 @@ pub struct Stats {
     pub indirect_dropped: u32,
     pub indirect_expired: u32,
 }
-
+#[doc = include_str!("../../docs/core.md")]
 pub struct Core<H: Hal> {
     pub hal: H,
     pub(crate) identity: Identity,
@@ -675,7 +675,7 @@ pub struct LightApp {
     pub(crate) ble_active: bool,
     pub(crate) light_known: bool,
 }
-
+#[doc = include_str!("../../docs/stack-type.md")]
 pub struct Stack<H: Hal, A: Application = LightApp> {
     pub(crate) core: Core<H>,
     pub(crate) app: A,

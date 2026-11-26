@@ -11,6 +11,7 @@ extern crate std;
 pub mod hal;
 pub mod mac;
 pub mod nwk;
+#[doc = include_str!("../docs/stack.md")]
 pub mod stack;
 pub mod util;
 
