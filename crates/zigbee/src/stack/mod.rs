@@ -619,35 +619,9 @@ pub struct Core<H: Hal> {
     pub(crate) frag_out: frag::Outgoing,
     pub(crate) frag_next: frag::Outgoing,
     pub(crate) reports: [Report; REPORTS],
-    pub(crate) scenes: [Scene; SCENES],
-    pub(crate) scene_current: (u16, u8),
-    pub(crate) scene_valid: bool,
-    pub(crate) level_options: u8,
-    pub(crate) color_options: u8,
-    pub(crate) on_level: u8,
-    pub(crate) global_scene_control: bool,
-    pub(crate) on_time: u16,
-    pub(crate) off_wait: u16,
-    pub(crate) on_tick_at: u32,
     pub(crate) rx_signal: (u8, i8),
-    pub(crate) level_until: Option<u32>,
-    pub(crate) level_off_until: Option<u32>,
-    pub(crate) color_until: Option<u32>,
-    pub(crate) level_from: u8,
-    pub(crate) level_to: u8,
-    pub(crate) stopped_level: Option<u8>,
-    pub(crate) colour_target: (ColorMode, u16, u16),
-    pub(crate) stopped_colour: (u16, u8, u8),
-    pub(crate) level_since: u32,
-    pub(crate) ct_from: u16,
-    pub(crate) sat_from: u8,
-    pub(crate) color_since: u32,
-    pub(crate) hue_move: Option<(u8, u32, i32)>,
-    pub(crate) scenes_dirty: bool,
     pub(crate) tables_dirty: bool,
     pub(crate) reply_secured: bool,
-    pub(crate) light: LightState,
-    pub(crate) cmds: [Option<Command>; CMDS],
     pub(crate) deferred: Option<Deferred>,
     pub(crate) link_status_at: u32,
     pub(crate) age_at: u32,
@@ -663,26 +637,56 @@ pub struct Core<H: Hal> {
     pub(crate) unknown_key_frames: u8,
     pub(crate) channel_at: Option<(u32, u8)>,
     pub(crate) pan_at: Option<(u32, u16)>,
-    pub(crate) identify_until: Option<u32>,
     pub(crate) tclk_step: u8,
     pub(crate) tclk_at: u32,
     pub(crate) tclk_tries: u8,
-    pub(crate) ble_mode: BleMode,
-    pub(crate) ble_window: u16,
-    pub(crate) ble_active: bool,
     pub stats: Stats,
     pub(crate) diag: diag::Diag,
     pub(crate) xreports: [objects::XReport; objects::XREPORTS],
     pub(crate) xreports_dirty: bool,
-    pub(crate) light_known: bool,
     pub(crate) xreport_at: u32,
     pub(crate) allow_children: bool,
     #[cfg(feature = "sense")]
     pub(crate) sense: sense::Sense,
 }
 
+pub(crate) struct LightApp {
+    pub(crate) scenes: [Scene; SCENES],
+    pub(crate) scene_current: (u16, u8),
+    pub(crate) scene_valid: bool,
+    pub(crate) level_options: u8,
+    pub(crate) color_options: u8,
+    pub(crate) on_level: u8,
+    pub(crate) global_scene_control: bool,
+    pub(crate) on_time: u16,
+    pub(crate) off_wait: u16,
+    pub(crate) on_tick_at: u32,
+    pub(crate) level_until: Option<u32>,
+    pub(crate) level_off_until: Option<u32>,
+    pub(crate) color_until: Option<u32>,
+    pub(crate) level_from: u8,
+    pub(crate) level_to: u8,
+    pub(crate) stopped_level: Option<u8>,
+    pub(crate) colour_target: (ColorMode, u16, u16),
+    pub(crate) stopped_colour: (u16, u8, u8),
+    pub(crate) level_since: u32,
+    pub(crate) ct_from: u16,
+    pub(crate) sat_from: u8,
+    pub(crate) color_since: u32,
+    pub(crate) hue_move: Option<(u8, u32, i32)>,
+    pub(crate) scenes_dirty: bool,
+    pub(crate) light: LightState,
+    pub(crate) cmds: [Option<Command>; CMDS],
+    pub(crate) identify_until: Option<u32>,
+    pub(crate) ble_mode: BleMode,
+    pub(crate) ble_window: u16,
+    pub(crate) ble_active: bool,
+    pub(crate) light_known: bool,
+}
+
 pub struct Stack<H: Hal> {
     pub(crate) core: Core<H>,
+    pub(crate) app: LightApp,
 }
 
 impl<H: Hal> core::ops::Deref for Stack<H> {
@@ -701,26 +705,63 @@ impl<H: Hal> core::ops::DerefMut for Stack<H> {
 
 impl<H: Hal> Stack<H> {
     pub fn new(hal: H, identity: Identity) -> Self {
-        let mut s = Stack { core: Core::blank(hal, identity) };
+        let mut s = Self::blank(hal, identity);
         let now = s.core.timer;
-        s.core.restore(now);
+        s.core.restore(&mut s.app, now);
         s
     }
 
-    pub fn new_in(slot: &mut Option<Self>, hal: H, identity: Identity) -> &mut Self {
-        let s = slot.get_or_insert_with(|| Stack { core: Core::blank(hal, identity) });
-        let now = s.core.timer;
-        s.core.restore(now);
-        s
-    }
-}
-
-impl<H: Hal> Core<H> {
     #[inline(always)]
     fn blank(mut hal: H, identity: Identity) -> Self {
         let ext = hal.ieee();
         let now = hal.now_ms();
         let seed = hal.random();
+        Stack { core: Core::blank(hal, identity, ext, now, seed), app: LightApp::new(now) }
+    }
+
+    pub fn new_in(slot: &mut Option<Self>, hal: H, identity: Identity) -> &mut Self {
+        let s = slot.get_or_insert_with(|| Self::blank(hal, identity));
+        let now = s.core.timer;
+        s.core.restore(&mut s.app, now);
+        s
+    }
+
+    pub fn ble_mode(&self) -> BleMode {
+        self.app.ble_mode
+    }
+
+    pub fn ble_window_minutes(&self) -> u16 {
+        self.app.ble_window
+    }
+
+    pub fn set_ble_active(&mut self, active: bool) {
+        self.app.ble_active = active;
+    }
+
+    pub fn set_light(&mut self, s: &StateReport) {
+        self.app.set_light(&mut self.core, s);
+    }
+
+    pub fn poll(&mut self) -> Option<Command> {
+        self.core.poll(&mut self.app)
+    }
+
+    pub fn light_settings(&mut self) -> LightSettings {
+        self.app.light_settings(&mut self.core)
+    }
+
+    pub fn set_level_options(&mut self, options: u8) -> bool {
+        self.core.write_options(&mut self.app, zcl::LEVEL, options)
+    }
+
+    pub fn set_color_options(&mut self, options: u8) -> bool {
+        self.core.write_options(&mut self.app, zcl::COLOR, options)
+    }
+}
+
+impl<H: Hal> Core<H> {
+    #[inline(always)]
+    fn blank(hal: H, identity: Identity, ext: u64, now: u32, seed: u32) -> Self {
         Core {
             hal,
             identity,
@@ -784,47 +825,9 @@ impl<H: Hal> Core<H> {
             frag_out: frag::Outgoing::EMPTY,
             frag_next: frag::Outgoing::EMPTY,
             reports: REPORT_DEFAULTS.map(|(min_s, max_s, change)| Report { min_s, max_s, change, last_value: 0, last_sent: now }),
-            scenes: [Scene::EMPTY; SCENES],
-            scene_current: (0, 0),
-            scene_valid: false,
-            level_options: 0,
-            color_options: zcl::COLOR_OPTIONS_DEFAULT,
-            on_level: 0xFF,
-            global_scene_control: true,
-            on_time: 0,
-            off_wait: 0,
-            on_tick_at: now,
             rx_signal: (0, 0),
-            level_until: None,
-            level_off_until: None,
-            color_until: None,
-            level_from: 0,
-            level_to: 0,
-            stopped_level: None,
-            colour_target: (ColorMode::Temperature, 0, 0),
-            stopped_colour: (0, 0, 0),
-            level_since: now,
-            ct_from: 0,
-            sat_from: 0,
-            color_since: now,
-            hue_move: None,
-            scenes_dirty: false,
             tables_dirty: false,
             reply_secured: false,
-            light: LightState {
-                on: false,
-                level: 254,
-                power_on: 0xFF,
-                startup_level: 0xFF,
-                color_temp: bulb_core::CT_DEFAULT,
-                startup_color_temp: 0xFFFF,
-                color_mode: 2,
-                hue: 170,
-                sat: 254,
-                x: 0,
-                y: 0,
-            },
-            cmds: [None; CMDS],
             deferred: None,
             link_status_at: now,
             age_at: now.wrapping_add(LINK_STATUS_MS),
@@ -840,17 +843,12 @@ impl<H: Hal> Core<H> {
             unknown_key_frames: 0,
             channel_at: None,
             pan_at: None,
-            identify_until: None,
             tclk_step: 0,
             tclk_at: now,
             tclk_tries: 0,
-            ble_mode: BleMode::On,
-            ble_window: BLE_WINDOW_DEFAULT_MIN,
-            ble_active: false,
             stats: Stats::default(),
             diag: diag::Diag::new(now),
             xreports: [objects::XReport::EMPTY; objects::XREPORTS],
-            light_known: false,
             xreports_dirty: false,
             xreport_at: now,
             allow_children: true,
@@ -859,15 +857,15 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn restore(&mut self, now: u32) {
+    fn restore(&mut self, app: &mut LightApp, now: u32) {
         self.load_counters();
-        self.load_settings();
+        app.load_settings(self);
         #[cfg(feature = "sense")]
         self.sense_load(now);
         if self.load_network() {
-            self.load_tables();
+            self.load_tables(app);
             self.load_xreports(now);
-            self.load_scenes();
+            app.load_scenes(self);
             self.load_proxies();
             self.load_children(now);
             self.resume(now);
@@ -904,23 +902,101 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub fn ble_mode(&self) -> BleMode {
-        self.ble_mode
-    }
-
-    pub fn ble_window_minutes(&self) -> u16 {
-        self.ble_window
-    }
-
-    pub fn set_ble_active(&mut self, active: bool) {
-        self.ble_active = active;
-    }
-
     pub fn child_count(&self) -> usize {
         self.children.iter().filter(|c| c.used && c.joined).count()
     }
 
-    pub fn set_light(&mut self, s: &StateReport) {
+    pub(crate) fn poll(&mut self, app: &mut LightApp) -> Option<Command> {
+        if app.cmds[0].is_none() {
+            self.send_deferred();
+        }
+        #[cfg(feature = "sense")]
+        {
+            self.sense.drained = false;
+        }
+        for _ in 0..4 {
+            if app.cmds[READ_ROOM_SLOT].is_some() {
+                break;
+            }
+            let mut buf = [0u8; 127];
+            match self.hal.receive(&mut buf) {
+                Some(meta) => {
+                    #[cfg(feature = "sense")]
+                    if self.sense_heard(buf.get(..meta.len).unwrap_or(&[]), meta.rssi) {
+                        continue;
+                    }
+                    self.stats.rx = self.stats.rx.wrapping_add(1);
+                    if let Some(mpdu) = buf.get(..meta.len) {
+                        self.rx_signal = (meta.lqi, meta.rssi);
+                        self.diag.rssi_add(meta.rssi);
+                        self.on_mpdu(app, mpdu, meta.lqi, meta.end_us);
+                    }
+                }
+                None => {
+                    #[cfg(feature = "sense")]
+                    {
+                        self.sense.drained = true;
+                    }
+                    break;
+                }
+            }
+        }
+        let now = self.hal.now_ms();
+        self.timers(app, now);
+        app.take_command()
+    }
+}
+
+impl LightApp {
+    #[inline(always)]
+    fn new(now: u32) -> Self {
+        LightApp {
+            scenes: [Scene::EMPTY; SCENES],
+            scene_current: (0, 0),
+            scene_valid: false,
+            level_options: 0,
+            color_options: zcl::COLOR_OPTIONS_DEFAULT,
+            on_level: 0xFF,
+            global_scene_control: true,
+            on_time: 0,
+            off_wait: 0,
+            on_tick_at: now,
+            level_until: None,
+            level_off_until: None,
+            color_until: None,
+            level_from: 0,
+            level_to: 0,
+            stopped_level: None,
+            colour_target: (ColorMode::Temperature, 0, 0),
+            stopped_colour: (0, 0, 0),
+            level_since: now,
+            ct_from: 0,
+            sat_from: 0,
+            color_since: now,
+            hue_move: None,
+            scenes_dirty: false,
+            light: LightState {
+                on: false,
+                level: 254,
+                power_on: 0xFF,
+                startup_level: 0xFF,
+                color_temp: bulb_core::CT_DEFAULT,
+                startup_color_temp: 0xFFFF,
+                color_mode: 2,
+                hue: 170,
+                sat: 254,
+                x: 0,
+                y: 0,
+            },
+            cmds: [None; CMDS],
+            identify_until: None,
+            ble_mode: BleMode::On,
+            ble_window: BLE_WINDOW_DEFAULT_MIN,
+            ble_active: false,
+            light_known: false,
+        }
+    }
+    pub(crate) fn set_light<H: Hal>(&mut self, core: &mut Core<H>, s: &StateReport) {
         let l = LightState {
             on: s.on,
             level: s.level,
@@ -936,7 +1012,7 @@ impl<H: Hal> Core<H> {
         };
         let was_on = self.light.on;
         let queued = |f: fn(&Command) -> bool| self.cmds.iter().flatten().any(f);
-        let now = self.hal.now_ms();
+        let now = core.hal.now_ms();
         let level = s.level_fade.filter(|_| s.on);
         let settled = !queued(|c| matches!(c, Command::MoveToLevel { .. } | Command::On | Command::Off | Command::FadeOff { .. } | Command::Toggle | Command::StopTransition));
         if settled && level.map(|f| f.to) != self.level_until.map(|_| self.level_to) {
@@ -970,54 +1046,14 @@ impl<H: Hal> Core<H> {
         }
         if !self.light_known {
             self.light_known = true;
-            self.xreports_take_values();
+            core.xreports_take_values(self);
         }
         #[cfg(feature = "sense")]
-        self.sense_light(s.on, s.level, s.color_temp);
+        core.sense_light(s.on, s.level, s.color_temp);
     }
 
-    pub fn poll(&mut self) -> Option<Command> {
-        if self.cmds[0].is_none() {
-            self.send_deferred();
-        }
-        #[cfg(feature = "sense")]
-        {
-            self.sense.drained = false;
-        }
-        for _ in 0..4 {
-            if self.cmds[READ_ROOM_SLOT].is_some() {
-                break;
-            }
-            let mut buf = [0u8; 127];
-            match self.hal.receive(&mut buf) {
-                Some(meta) => {
-                    #[cfg(feature = "sense")]
-                    if self.sense_heard(buf.get(..meta.len).unwrap_or(&[]), meta.rssi) {
-                        continue;
-                    }
-                    self.stats.rx = self.stats.rx.wrapping_add(1);
-                    if let Some(mpdu) = buf.get(..meta.len) {
-                        self.rx_signal = (meta.lqi, meta.rssi);
-                        self.diag.rssi_add(meta.rssi);
-                        self.on_mpdu(mpdu, meta.lqi, meta.end_us);
-                    }
-                }
-                None => {
-                    #[cfg(feature = "sense")]
-                    {
-                        self.sense.drained = true;
-                    }
-                    break;
-                }
-            }
-        }
-        let now = self.hal.now_ms();
-        self.timers(now);
-        self.take_command()
-    }
-
-    pub(crate) fn push_command(&mut self, c: Command) {
-        let now = self.hal.now_ms();
+    pub(crate) fn push_command<H: Hal>(&mut self, core: &mut Core<H>, c: Command) {
+        let now = core.hal.now_ms();
         let (level, ct, hue, sat) = (self.level_now(now), self.ct_now(now), self.hue_now(now), self.sat_now(now));
         match c {
             Command::MoveToLevel { level: to, transition_ms } => {
@@ -1130,7 +1166,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn take_command(&mut self) -> Option<Command> {
+    pub(crate) fn take_command(&mut self) -> Option<Command> {
         let c = self.cmds[0].take();
         if c.is_some() {
             self.cmds.rotate_left(1);
@@ -1138,7 +1174,16 @@ impl<H: Hal> Core<H> {
         c
     }
 
-    fn run_timers(&mut self, now: u32) {
+    pub(crate) fn factory_reset(&mut self) {
+        self.ble_mode = BleMode::On;
+        self.ble_window = BLE_WINDOW_DEFAULT_MIN;
+        self.scenes = [Scene::EMPTY; SCENES];
+        self.scene_valid = false;
+    }
+}
+
+impl<H: Hal> Core<H> {
+    fn run_timers(&mut self, app: &mut LightApp, now: u32) {
         self.diag_timers(now);
         if self.state == State::Up {
             self.diag_noise(now);
@@ -1151,7 +1196,7 @@ impl<H: Hal> Core<H> {
                 if core::mem::take(&mut self.leave_rejoin) {
                     self.start_rejoin(now, true);
                 } else {
-                    self.leave_network(now);
+                    self.leave_network(app, now);
                 }
                 return;
             }
@@ -1233,21 +1278,21 @@ impl<H: Hal> Core<H> {
         self.gp_timers(now);
         self.ota_timers(now);
         self.tclk_timers(now);
-        self.report_timers(now);
-        self.xreports_due(now);
-        self.on_off_timers(now);
-        if let Some(until) = self.identify_until {
+        self.report_timers(app, now);
+        self.xreports_due(app, now);
+        app.on_off_timers(self, now);
+        if let Some(until) = app.identify_until {
             if due(now, until) {
-                self.identify_until = None;
+                app.identify_until = None;
             }
         }
         if self.tables_dirty {
             self.tables_dirty = false;
-            self.store_tables();
+            self.store_tables(app);
         }
-        if self.scenes_dirty {
-            self.scenes_dirty = false;
-            self.store_scenes();
+        if app.scenes_dirty {
+            app.scenes_dirty = false;
+            app.store_scenes(self);
         }
         #[cfg(feature = "sense")]
         self.sense_timers(now);

@@ -1,5 +1,5 @@
 use super::parent::{Child, CHILD_ADDRESSES};
-use super::{Binding, BleMode, Nib, Core, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
+use super::{Binding, BleMode, Core, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
 use crate::aes::Aes128;
 use crate::hal::{Hal, NvItem};
 use crate::util::{pack, Reader};
@@ -138,28 +138,6 @@ impl<H: Hal> Core<H> {
         self.nv_put(NvItem::Counters, b.slice());
     }
 
-    pub(crate) fn store_settings(&mut self) {
-        let mut b = Blob::new();
-        b.u8(SETTINGS_VERSION);
-        b.u8(self.ble_mode.to_u8());
-        b.u16(self.ble_window);
-        self.hal.nv_store(NvItem::Settings, b.slice());
-    }
-
-    pub(crate) fn load_settings(&mut self) {
-        let mut raw = [0u8; 4];
-        if let Some(4) = self.hal.nv_load(NvItem::Settings, &mut raw) {
-            let mut r = Reader::new(&raw);
-            let (Some(SETTINGS_VERSION), Some(mode), Some(window)) = (r.u8(), r.u8(), r.u16()) else {
-                return;
-            };
-            if let (Some(mode), true) = (BleMode::from_u8(mode), (1..=BLE_WINDOW_MAX_MIN).contains(&window)) {
-                self.ble_mode = mode;
-                self.ble_window = window;
-            }
-        }
-    }
-
     pub(crate) fn load_counters(&mut self) {
         let mut raw = [0u8; 8];
         if let Some(8) = self.hal.nv_load(NvItem::Counters, &mut raw) {
@@ -177,7 +155,7 @@ impl<H: Hal> Core<H> {
         self.nv_written();
     }
 
-    pub(crate) fn store_tables(&mut self) {
+    pub(crate) fn store_tables(&mut self, app: &mut LightApp) {
         let mut b = Blob::new();
         b.u8(TABLES_VERSION);
         for g in self.groups {
@@ -194,14 +172,12 @@ impl<H: Hal> Core<H> {
             b.u16(r.max_s);
             b.u16(r.change);
         }
-        b.u8(self.level_options);
-        b.u8(self.color_options);
-        b.u8(self.on_level);
+        app.tables_put(&mut b);
         b.u8(self.allow_children as u8);
         self.nv_put(NvItem::Tables, b.slice());
     }
 
-    pub(crate) fn load_tables(&mut self) {
+    pub(crate) fn load_tables(&mut self, app: &mut LightApp) {
         let mut raw = [0u8; ITEM_MAX];
         let Some(len) = self.hal.nv_load(NvItem::Tables, &mut raw) else {
             return;
@@ -233,9 +209,7 @@ impl<H: Hal> Core<H> {
                 rep.max_s = r.u16()?;
                 rep.change = r.u16()?;
             }
-            self.level_options = r.u8().unwrap_or(0);
-            self.color_options = r.u8().unwrap_or(super::zcl::COLOR_OPTIONS_DEFAULT);
-            self.on_level = r.u8().unwrap_or(0xFF);
+            app.tables_take(&mut r);
             self.allow_children = r.u8().is_none_or(|v| v != 0);
             Some(())
         })();
@@ -243,54 +217,6 @@ impl<H: Hal> Core<H> {
             self.groups = groups;
             self.bindings = bindings;
             self.reports = reports;
-        }
-    }
-
-    pub(crate) fn store_scenes(&mut self) {
-        let mut b = Blob::new();
-        b.u8(SCENES_VERSION);
-        for s in self.scenes.iter().filter(|s| s.used) {
-            b.u16(s.group);
-            b.u8(s.id);
-            b.u8(pack(&[(s.on as u16, 0), (s.omitted as u16, 1)]) as u8);
-            b.u8(s.level);
-            b.u16(s.color_temp);
-            b.u16(s.transition);
-            b.u8(s.tenths);
-            b.u8(s.colour.mode);
-            b.u8(s.colour.hue);
-            b.u8(s.colour.sat);
-            b.u16(s.colour.x);
-            b.u16(s.colour.y);
-        }
-        self.nv_put(NvItem::Scenes, b.slice());
-    }
-
-    pub(crate) fn load_scenes(&mut self) {
-        let mut raw = [0u8; ITEM_MAX];
-        let Some(len) = self.hal.nv_load(NvItem::Scenes, &mut raw) else {
-            return;
-        };
-        let mut r = Reader::new(&raw[..len.min(ITEM_MAX)]);
-        let version = r.u8();
-        if !matches!(version, Some(2) | Some(SCENES_VERSION)) {
-            return;
-        }
-        for slot in self.scenes.iter_mut() {
-            let (Some(group), Some(id), Some(on), Some(level), Some(color_temp), Some(transition), Some(tenths)) =
-                (r.u16(), r.u8(), r.u8(), r.u8(), r.u16(), r.u16(), r.u8())
-            else {
-                break;
-            };
-            let colour = if version == Some(SCENES_VERSION) {
-                let (Some(mode), Some(hue), Some(sat), Some(x), Some(y)) = (r.u8(), r.u8(), r.u8(), r.u16(), r.u16()) else {
-                    break;
-                };
-                super::SceneColour { mode, hue, sat, x, y }
-            } else {
-                super::SceneColour::TEMPERATURE
-            };
-            *slot = super::Scene { used: true, group, id, on: on & 1 != 0, omitted: on >> 1, level, color_temp, colour, transition, tenths };
         }
     }
 
@@ -335,6 +261,90 @@ impl<H: Hal> Core<H> {
                 *slot = Child { used, ext, short, capability, joined: true, timeout, heard: now, ..Child::EMPTY };
             }
         }
+    }
+}
+
+impl LightApp {
+    pub(crate) fn store_settings<H: Hal>(&mut self, core: &mut Core<H>) {
+        let mut b = Blob::new();
+        b.u8(SETTINGS_VERSION);
+        b.u8(self.ble_mode.to_u8());
+        b.u16(self.ble_window);
+        core.hal.nv_store(NvItem::Settings, b.slice());
+    }
+
+    pub(crate) fn load_settings<H: Hal>(&mut self, core: &mut Core<H>) {
+        let mut raw = [0u8; 4];
+        if let Some(4) = core.hal.nv_load(NvItem::Settings, &mut raw) {
+            let mut r = Reader::new(&raw);
+            let (Some(SETTINGS_VERSION), Some(mode), Some(window)) = (r.u8(), r.u8(), r.u16()) else {
+                return;
+            };
+            if let (Some(mode), true) = (BleMode::from_u8(mode), (1..=BLE_WINDOW_MAX_MIN).contains(&window)) {
+                self.ble_mode = mode;
+                self.ble_window = window;
+            }
+        }
+    }
+
+    pub(crate) fn store_scenes<H: Hal>(&mut self, core: &mut Core<H>) {
+        let mut b = Blob::new();
+        b.u8(SCENES_VERSION);
+        for s in self.scenes.iter().filter(|s| s.used) {
+            b.u16(s.group);
+            b.u8(s.id);
+            b.u8(pack(&[(s.on as u16, 0), (s.omitted as u16, 1)]) as u8);
+            b.u8(s.level);
+            b.u16(s.color_temp);
+            b.u16(s.transition);
+            b.u8(s.tenths);
+            b.u8(s.colour.mode);
+            b.u8(s.colour.hue);
+            b.u8(s.colour.sat);
+            b.u16(s.colour.x);
+            b.u16(s.colour.y);
+        }
+        core.nv_put(NvItem::Scenes, b.slice());
+    }
+
+    pub(crate) fn load_scenes<H: Hal>(&mut self, core: &mut Core<H>) {
+        let mut raw = [0u8; ITEM_MAX];
+        let Some(len) = core.hal.nv_load(NvItem::Scenes, &mut raw) else {
+            return;
+        };
+        let mut r = Reader::new(&raw[..len.min(ITEM_MAX)]);
+        let version = r.u8();
+        if !matches!(version, Some(2) | Some(SCENES_VERSION)) {
+            return;
+        }
+        for slot in self.scenes.iter_mut() {
+            let (Some(group), Some(id), Some(on), Some(level), Some(color_temp), Some(transition), Some(tenths)) =
+                (r.u16(), r.u8(), r.u8(), r.u8(), r.u16(), r.u16(), r.u8())
+            else {
+                break;
+            };
+            let colour = if version == Some(SCENES_VERSION) {
+                let (Some(mode), Some(hue), Some(sat), Some(x), Some(y)) = (r.u8(), r.u8(), r.u8(), r.u16(), r.u16()) else {
+                    break;
+                };
+                super::SceneColour { mode, hue, sat, x, y }
+            } else {
+                super::SceneColour::TEMPERATURE
+            };
+            *slot = super::Scene { used: true, group, id, on: on & 1 != 0, omitted: on >> 1, level, color_temp, colour, transition, tenths };
+        }
+    }
+
+    fn tables_put(&self, b: &mut Blob) {
+        b.u8(self.level_options);
+        b.u8(self.color_options);
+        b.u8(self.on_level);
+    }
+
+    fn tables_take(&mut self, r: &mut Reader) {
+        self.level_options = r.u8().unwrap_or(0);
+        self.color_options = r.u8().unwrap_or(super::zcl::COLOR_OPTIONS_DEFAULT);
+        self.on_level = r.u8().unwrap_or(0xFF);
     }
 }
 

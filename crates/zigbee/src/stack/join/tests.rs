@@ -182,9 +182,9 @@ fn a_bulb_waiting_for_a_key_outside_a_join_goes_down_when_the_wait_is_over() {
     s.state = State::WaitKey;
     s.steering = 0;
     s.timer = 1_001;
-    s.timers(1_000);
+    s.core.timers(&mut s.app, 1_000);
     assert_eq!(s.state, State::WaitKey);
-    s.timers(1_001);
+    s.core.timers(&mut s.app, 1_001);
     assert_eq!(s.state, State::Down);
 }
 

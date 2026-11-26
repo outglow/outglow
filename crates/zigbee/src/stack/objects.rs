@@ -1,5 +1,5 @@
 use super::diag;
-use super::Core;
+use super::{Core, LightApp};
 use crate::hal::{Hal, NvItem};
 use crate::util::{due, Reader};
 
@@ -156,7 +156,7 @@ pub(crate) fn reportable(ep: u8, cluster: u16, attr: u16, mfr: bool) -> bool {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn object_present(&mut self, o: &Object) -> u32 {
+    pub(crate) fn object_present(&mut self, app: &mut LightApp, o: &Object) -> u32 {
         let now = self.hal.now_ms();
         let v: f32 = match o.value {
             Value::RelaysLost => self.diag.relays_lost() as f32,
@@ -170,19 +170,19 @@ impl<H: Hal> Core<H> {
             Value::Neighbors => self.live_neighbors() as f32,
             Value::Children => self.child_count() as f32,
             Value::AllowChildren => return self.allow_children as u32,
-            Value::BleWindow => match self.ble_mode {
-                super::BleMode::Window => self.ble_window as f32,
+            Value::BleWindow => match app.ble_mode {
+                super::BleMode::Window => app.ble_window as f32,
                 super::BleMode::On | super::BleMode::Off => 0.0,
             },
         };
         v.to_bits()
     }
 
-    pub(crate) fn xreport_value(&mut self, r: &XReport) -> Option<(u32, u8)> {
+    pub(crate) fn xreport_value(&mut self, app: &mut LightApp, r: &XReport) -> Option<(u32, u8)> {
         if r.ep == super::aps::ENDPOINT && !r.mfr && self.colour_reportable(r.cluster, r.attr) {
             let now = self.hal.now_ms();
-            let hue = self.hue_now(now);
-            let l = &self.light;
+            let hue = app.hue_now(now);
+            let l = &app.light;
             return Some(match r.attr {
                 0x0000 => (hue as u32, diag::T_U8),
                 0x0001 => (super::zcl::shown_sat(l.sat) as u32, diag::T_U8),
@@ -201,13 +201,13 @@ impl<H: Hal> Core<H> {
         }
         let o = object(r.ep)?;
         match r.attr {
-            A_PRESENT_VALUE => Some((self.object_present(o), if o.cluster == BINARY_OUTPUT { T_BOOL } else { T_SINGLE })),
+            A_PRESENT_VALUE => Some((self.object_present(app, o), if o.cluster == BINARY_OUTPUT { T_BOOL } else { T_SINGLE })),
             A_STATUS_FLAGS => Some((0, T_BITMAP8)),
             _ => None,
         }
     }
 
-    pub(crate) fn xreport_configure(&mut self, ep: u8, cluster: u16, attr: u16, mfr: bool, min_s: u16, max_s: u16, change: u32) -> Option<()> {
+    pub(crate) fn xreport_configure(&mut self, app: &mut LightApp, ep: u8, cluster: u16, attr: u16, mfr: bool, min_s: u16, max_s: u16, change: u32) -> Option<()> {
         let at = self.xreports.iter().position(|r| r.ep == ep && r.cluster == cluster && r.attr == attr && r.mfr == mfr);
         let now = self.hal.now_ms();
         if max_s == 0xFFFF || (min_s, max_s) == (0xFFFF, 0) {
@@ -219,7 +219,7 @@ impl<H: Hal> Core<H> {
         }
         let i = at.or_else(|| self.xreports.iter().position(|r| r.ep == 0))?;
         let mut r = XReport { ep, cluster, attr, mfr, min_s, max_s, change, last: 0, last_sent: now };
-        r.last = self.xreport_value(&r).map_or(0, |v| v.0);
+        r.last = self.xreport_value(app, &r).map_or(0, |v| v.0);
         self.xreports[i] = r;
         self.xreports_dirty = true;
         Some(())
@@ -229,7 +229,7 @@ impl<H: Hal> Core<H> {
         self.xreports.iter().find(|r| r.ep == ep && r.cluster == cluster && r.attr == attr && r.mfr == mfr).copied()
     }
 
-    pub(crate) fn xreport_timers(&mut self, now: u32) {
+    pub(crate) fn xreport_timers(&mut self, app: &mut LightApp, now: u32) {
         for i in 0..XREPORTS {
             let r = self.xreports[i];
             if r.ep == 0 {
@@ -239,7 +239,7 @@ impl<H: Hal> Core<H> {
             if since < r.min_s as u32 * 1000 {
                 continue;
             }
-            let Some((value, ty)) = self.xreport_value(&r) else {
+            let Some((value, ty)) = self.xreport_value(app, &r) else {
                 continue;
             };
             let changed = match ty {
@@ -297,14 +297,14 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn xreports_take_values(&mut self) {
+    pub(crate) fn xreports_take_values(&mut self, app: &mut LightApp) {
         for i in 0..XREPORTS {
             let r = self.xreports[i];
-            self.xreports[i].last = self.xreport_value(&r).map_or(0, |v| v.0);
+            self.xreports[i].last = self.xreport_value(app, &r).map_or(0, |v| v.0);
         }
     }
 
-    pub(crate) fn object_write(&mut self, o: &Object, value: &[u8]) {
+    pub(crate) fn object_write(&mut self, app: &mut LightApp, o: &Object, value: &[u8]) {
         if o.value == Value::AllowChildren {
             self.allow_children = value.first().is_some_and(|b| *b != 0);
             self.tables_dirty = true;
@@ -314,12 +314,12 @@ impl<H: Hal> Core<H> {
         v.copy_from_slice(value.get(..4).unwrap_or(&[0; 4]));
         let minutes = (f32::from_le_bytes(v) + 0.5) as u16;
         if minutes == 0 {
-            self.ble_mode = super::BleMode::On;
+            app.ble_mode = super::BleMode::On;
         } else {
-            self.ble_mode = super::BleMode::Window;
-            self.ble_window = minutes;
+            app.ble_mode = super::BleMode::Window;
+            app.ble_window = minutes;
         }
-        self.store_settings();
+        app.store_settings(self);
     }
 
     pub(crate) fn object_value_ok(o: &Object, value: &[u8]) -> bool {
@@ -336,14 +336,14 @@ impl<H: Hal> Core<H> {
         self.allow_children
     }
 
-    pub(crate) fn xreports_due(&mut self, now: u32) {
+    pub(crate) fn xreports_due(&mut self, app: &mut LightApp, now: u32) {
         if self.xreports_dirty {
             self.xreports_dirty = false;
             self.store_xreports();
         }
         if due(now, self.xreport_at) {
             self.xreport_at = now.wrapping_add(1000);
-            self.xreport_timers(now);
+            self.xreport_timers(app, now);
         }
     }
 }

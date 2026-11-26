@@ -1,4 +1,4 @@
-use super::{Neighbor, Nib, Core, State, DEFAULT_TCLK};
+use super::{Core, LightApp, Neighbor, Nib, State, DEFAULT_TCLK};
 use crate::aes::Aes128;
 use crate::hal::{Hal, TxStatus};
 use crate::mac::{self, Addr, Role};
@@ -162,12 +162,12 @@ impl<H: Hal> Core<H> {
         self.timer = now.wrapping_add(RETRY_MS + self.hal.random() % 2000);
     }
 
-    pub(crate) fn timers(&mut self, now: u32) {
+    pub(crate) fn timers(&mut self, app: &mut LightApp, now: u32) {
         self.touchlink = self.touchlink.filter(|t| !due(now, t.until));
-        self.transition_timers(now);
+        app.transition_timers(now);
         let touchlink = self.touchlink.filter(|_| self.searching.is_none());
         match self.state {
-            State::Up => self.run_timers(now),
+            State::Up => self.run_timers(app, now),
             _ if !due(now, self.timer) => {}
             State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until),
             State::Down => {
@@ -439,11 +439,11 @@ impl<H: Hal> Core<H> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn adopt_network(&mut self, now: u32, channel: u8, pan: u16, ext_pan: u64, update_id: u8, short: u16, key: [u8; 16]) {
+    pub(crate) fn adopt_network(&mut self, app: &mut LightApp, now: u32, channel: u8, pan: u16, ext_pan: u64, update_id: u8, short: u16, key: [u8; 16]) {
         if self.state == State::Up {
             self.send_leave();
         }
-        self.leave_network(now);
+        self.leave_network(app, now);
         self.nib.channel = channel;
         self.nib.pan = pan;
         self.nib.ext_pan = ext_pan;
@@ -523,14 +523,13 @@ impl<H: Hal> Core<H> {
         };
     }
 
-    pub(crate) fn leave_network(&mut self, now: u32) {
+    pub(crate) fn leave_network(&mut self, app: &mut LightApp, now: u32) {
         self.frag_in = super::frag::Incoming::EMPTY;
         self.frag_out = super::frag::Outgoing::EMPTY;
         self.frag_next = super::frag::Outgoing::EMPTY;
         self.log_event(super::diag::ev::LEFT, self.nib.short, 0);
         self.hal.nv_erase();
-        self.ble_mode = super::BleMode::On;
-        self.ble_window = super::BLE_WINDOW_DEFAULT_MIN;
+        app.factory_reset();
         #[cfg(feature = "sense")]
         self.sense_forget();
         self.children_stored = [super::nv::NO_CHILDREN; super::nv::CHILDREN_PARTS];
@@ -542,8 +541,6 @@ impl<H: Hal> Core<H> {
         self.clear_tables();
         self.groups = [0; super::GROUPS];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];
-        self.scenes = [super::Scene::EMPTY; super::SCENES];
-        self.scene_valid = false;
         self.proxies = [super::gp::ProxyEntry::EMPTY; super::gp::PROXIES];
         self.gp_mode = None;
         self.gp_tx = None;

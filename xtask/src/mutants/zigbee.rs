@@ -118,14 +118,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "settings: the BLE setting not stored",
         file: "stack/nv.rs",
-        old: "        self.hal.nv_store(NvItem::Settings, b.slice());\n",
+        old: "        core.hal.nv_store(NvItem::Settings, b.slice());\n",
         new: "",
     },
     Mutation {
         name: "settings: endpoint 8 sets the window but not the mode",
         file: "stack/objects.rs",
-        old: "            self.ble_mode = super::BleMode::Window;\n            self.ble_window = minutes;\n",
-        new: "            self.ble_window = minutes;\n",
+        old: "            app.ble_mode = super::BleMode::Window;\n            app.ble_window = minutes;\n",
+        new: "            app.ble_window = minutes;\n",
     },
     Mutation {
         name: "GP: stale frame counters accepted",
@@ -214,13 +214,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "scenes: recall does nothing",
         file: "stack/zcl.rs",
-        old: "            (true, true) => self.push_command(Command::MoveToLevel { level: s.level, transition_ms: ms }),",
+        old: "            (true, true) => self.push_command(core, Command::MoveToLevel { level: s.level, transition_ms: ms }),",
         new: "            (true, true) => {}",
     },
     Mutation {
         name: "scenes: stored for a group the bulb is not in",
         file: "stack/zcl.rs",
-        old: "        let status = self.scene_group_status(scene.group);\n        if status != SUCCESS {\n            return status;\n        }\n        let slot",
+        old: "        let status = core.scene_group_status(scene.group);\n        if status != SUCCESS {\n            return status;\n        }\n        let slot",
         new: "        let slot",
     },
     Mutation {
@@ -484,7 +484,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: timed off never turns off",
         file: "stack/zcl.rs",
-        old: "                if self.on_time == 0 {\n                    self.off_wait = 0;\n                    self.scene_valid = false;\n                    self.push_command(Command::Off);\n                }",
+        old: "                if self.on_time == 0 {\n                    self.off_wait = 0;\n                    self.scene_valid = false;\n                    self.push_command(core, Command::Off);\n                }",
         new: "",
     },
     Mutation {
@@ -508,7 +508,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: copy scene copies nothing",
         file: "stack/zcl.rs",
-        old: "                        let put = self.scene_put(copy);",
+        old: "                        let put = self.scene_put(core, copy);",
         new: "                        let put = SUCCESS;\n                        let _ = copy;",
     },
     Mutation {
@@ -520,8 +520,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: OnLevel ignored",
         file: "stack/zcl.rs",
-        old: "        if self.on_level == 0xFF {\n            self.push_command(Command::On);",
-        new: "        if true {\n            self.push_command(Command::On);",
+        old: "        if self.on_level == 0xFF {\n            self.push_command(core, Command::On);",
+        new: "        if true {\n            self.push_command(core, Command::On);",
     },
     Mutation {
         name: "ZCL: RemainingTime always zero",
@@ -634,7 +634,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: colour never follows the level",
         file: "stack/zcl.rs",
-        old: "                        if level != 0 && self.identity.color_temperature && self.light.color_mode == 2 {",
+        old: "                        if level != 0 && core.identity.color_temperature && self.light.color_mode == 2 {",
         new: "                        if false {",
     },
     Mutation {
@@ -1210,8 +1210,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "groups: Add Group If Identifying hides what went wrong",
         file: "stack/zcl.rs",
-        old: "                    return Some(Some(if self.identify_left().is_none() { SUCCESS } else { self.group_add(group) }));",
-        new: "                    if self.identify_left().is_some() {\n                        self.group_add(group);\n                    }\n                    return Some(Some(SUCCESS));",
+        old: "                    return Some(Some(if self.identify_left(core).is_none() { SUCCESS } else { core.group_add(group) }));",
+        new: "                    if self.identify_left(core).is_some() {\n                        core.group_add(group);\n                    }\n                    return Some(Some(SUCCESS));",
     },
     Mutation {
         name: "scenes: a group identifier out of range is an unknown group",
@@ -1246,13 +1246,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "scenes: a scene that says off leaves its level behind",
         file: "stack/zcl.rs",
-        old: "            (false, true) => self.push_command(Command::SetLevelWhileOff(s.level)),",
+        old: "            (false, true) => self.push_command(core, Command::SetLevelWhileOff(s.level)),",
         new: "            (false, true) => {}",
     },
     Mutation {
         name: "scenes: a scene that says on, without a level, turns nothing on",
         file: "stack/zcl.rs",
-        old: "            (true, false) if !self.light.on => self.push_command(Command::On),",
+        old: "            (true, false) if !self.light.on => self.push_command(core, Command::On),",
         new: "            (true, false) if !self.light.on => {}",
     },
     Mutation {
@@ -1300,8 +1300,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "On/Off: On with Timed Off leaves GlobalSceneControl",
         file: "stack/zcl.rs",
-        old: "                    self.scene_valid = false;\n                    self.global_scene_control = true;\n                    self.push_command(Command::On);",
-        new: "                    self.scene_valid = false;\n                    self.push_command(Command::On);",
+        old: "                    self.scene_valid = false;\n                    self.global_scene_control = true;\n                    self.push_command(core, Command::On);",
+        new: "                    self.scene_valid = false;\n                    self.push_command(core, Command::On);",
     },
     Mutation {
         name: "Level: with On/Off the lowest level leaves the light on",
@@ -1354,8 +1354,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: Write Attributes Undivided writes what it can",
         file: "stack/zcl.rs",
-        old: "                        Some(v) if status == SUCCESS && !undivided => self.write_at(c, cluster, id, v),",
-        new: "                        Some(v) if status == SUCCESS => self.write_at(c, cluster, id, v),",
+        old: "                        Some(v) if status == SUCCESS && !undivided => self.write_at(app, c, cluster, id, v),",
+        new: "                        Some(v) if status == SUCCESS => self.write_at(app, c, cluster, id, v),",
     },
     Mutation {
         name: "ZCL: Write Attributes Undivided writes nothing",
@@ -1804,7 +1804,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: the answer to a light command goes before the light has changed",
         file: "stack/zcl.rs",
-        old: "                if self.cmds.iter().filter(|c| c.is_some()).count() > queued {",
+        old: "                if app.cmds.iter().filter(|c| c.is_some()).count() > queued {",
         new: "                if false {",
     },
     Mutation {

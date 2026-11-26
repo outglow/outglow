@@ -2,7 +2,7 @@ use super::diag::k;
 use super::join::RESUME_LINK_STATUS_MS;
 use crate::mac::CAP_FFD;
 use super::{
-    Discovery, Held, Neighbor, Route, Seen, Core, State, AGE_LIMIT, MAX_NWK_PAYLOAD, ROUTED, ROUTE_ACTIVE,
+    Core, Discovery, Held, LightApp, Neighbor, Route, Seen, State, AGE_LIMIT, MAX_NWK_PAYLOAD, ROUTED, ROUTE_ACTIVE,
     ROUTE_DISCOVERY, ROUTE_FREE,
 };
 use crate::aes::Aes128;
@@ -53,7 +53,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn on_mpdu(&mut self, mpdu: &[u8], lqi: u8, end_us: u32) {
+    pub(crate) fn on_mpdu(&mut self, app: &mut LightApp, mpdu: &[u8], lqi: u8, end_us: u32) {
         let Some((h, off)) = mac::Header::parse(mpdu) else {
             self.diag.add(k::PACKET_VALIDATE_DROPS);
             return;
@@ -73,7 +73,7 @@ impl<H: Hal> Core<H> {
                     return;
                 }
                 if matches!(self.state, State::Up | State::Down | State::Scan) && payload.first().is_some_and(|b| b & 3 == 3) {
-                    let _ = self.on_interpan(&h, payload, lqi);
+                    let _ = self.on_interpan(app, &h, payload, lqi);
                     return;
                 }
                 if !matches!(self.state, State::Up | State::WaitKey) || h.dst_pan != self.nib.pan {
@@ -81,7 +81,7 @@ impl<H: Hal> Core<H> {
                 }
                 let to_us = matches!(h.dst, Addr::Short(d) if d == self.nib.short || d == mac::BROADCAST);
                 if let (true, Addr::Short(src)) = (to_us, h.src) {
-                    self.on_nwk(src, !broadcast, payload, lqi);
+                    self.on_nwk(app, src, !broadcast, payload, lqi);
                 }
             }
             _ => {}
@@ -283,7 +283,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn on_nwk(&mut self, mac_src: u16, mac_unicast: bool, p: &[u8], lqi: u8) {
+    pub(crate) fn on_nwk(&mut self, app: &mut LightApp, mac_src: u16, mac_unicast: bool, p: &[u8], lqi: u8) {
         let Some((mut h, hl)) = Header::parse(p) else {
             self.diag.add(k::PACKET_VALIDATE_DROPS);
             return;
@@ -441,20 +441,20 @@ impl<H: Hal> Core<H> {
                 self.broadcast_heard(h.src, h.seq, mac_src);
                 self.broadcast_to_sleepy(&fwd, payload);
             }
-            self.deliver(&h, mac_src, payload);
+            self.deliver(app, &h, mac_src, payload);
         } else if h.dst == self.nib.short {
             if h.relays.is_some() {
                 self.source_routed_by(h.src);
             }
-            self.deliver(&h, mac_src, payload);
+            self.deliver(app, &h, mac_src, payload);
         } else if self.state == State::Up {
             self.relay(h, mac_src, payload);
         }
     }
 
-    fn deliver(&mut self, h: &Header, mac_src: u16, payload: &[u8]) {
+    fn deliver(&mut self, app: &mut LightApp, h: &Header, mac_src: u16, payload: &[u8]) {
         match h.frame_type {
-            nwk::FRAME_DATA => self.on_aps(h, payload),
+            nwk::FRAME_DATA => self.on_aps(app, h, payload),
             nwk::FRAME_CMD => self.on_nwk_command(h, mac_src, payload),
             _ => {}
         }

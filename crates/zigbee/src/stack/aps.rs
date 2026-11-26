@@ -1,7 +1,7 @@
 use super::frag::{Addressing, SINGLE_MAX};
 use super::gp::{CLUSTER_GP, GP_ENDPOINT, PROFILE_GP};
 use super::diag::k;
-use super::{Seen, Core, State, APS_BROADCAST_RX_ON};
+use super::{Core, LightApp, Seen, State, APS_BROADCAST_RX_ON};
 use crate::aes::Aes128;
 use crate::crypto;
 use crate::hal::Hal;
@@ -39,11 +39,11 @@ fn aps_key(link: &[u8; 16], key_id: u8) -> Option<[u8; 16]> {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn on_aps(&mut self, h: &nwk::Header, p: &[u8]) {
+    pub(crate) fn on_aps(&mut self, app: &mut LightApp, h: &nwk::Header, p: &[u8]) {
         self.diag.add(if nwk::is_broadcast(h.dst) { k::APS_RX_BCAST } else { k::APS_RX_UCAST });
         match (p.first().map(|fc| fc & 3), self.state == State::Up) {
             (Some(0), true) => {
-                let _ = self.on_aps_data(h, p);
+                let _ = self.on_aps_data(app, h, p);
             }
             (Some(1), _) => {
                 let _ = self.on_aps_command(h, p);
@@ -55,7 +55,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn on_aps_data(&mut self, h: &nwk::Header, p: &[u8]) -> Option<()> {
+    fn on_aps_data(&mut self, app: &mut LightApp, h: &nwk::Header, p: &[u8]) -> Option<()> {
         let mut r = Reader::new(p);
         let fc = r.u8()?;
         let delivery = (fc >> 2) & 3;
@@ -83,7 +83,7 @@ impl<H: Hal> Core<H> {
                     return None;
                 }
                 let a = Addressing { peer: h.src, dst_ep, src_ep, cluster, profile, counter };
-                return self.on_fragment(a, kind, block, r.rest());
+                return self.on_fragment(app, a, kind, block, r.rest());
             }
         }
         let mut plain = [0u8; 96];
@@ -112,7 +112,7 @@ impl<H: Hal> Core<H> {
             return None;
         }
         self.reply_secured = secured;
-        self.aps_deliver(h.src, dst_ep, src_ep, cluster, profile, payload, unicast);
+        self.aps_deliver(app, h.src, dst_ep, src_ep, cluster, profile, payload, unicast);
         self.reply_secured = false;
         Some(())
     }
@@ -169,24 +169,24 @@ impl<H: Hal> Core<H> {
         f.set(aux_at, 0x20);
     }
 
-    pub(crate) fn aps_deliver(&mut self, src: u16, dst_ep: u8, src_ep: u8, cluster: u16, profile: u16, payload: &[u8], unicast: bool) {
+    pub(crate) fn aps_deliver(&mut self, app: &mut LightApp, src: u16, dst_ep: u8, src_ep: u8, cluster: u16, profile: u16, payload: &[u8], unicast: bool) {
         match (dst_ep, profile) {
             (0, PROFILE_ZDO) => self.on_zdo(src, cluster, payload, unicast),
-            (ENDPOINT, PROFILE_HA | PROFILE_WILDCARD) => self.on_zcl(src, src_ep, ENDPOINT, cluster, payload, unicast),
+            (ENDPOINT, PROFILE_HA | PROFILE_WILDCARD) => self.on_zcl(app, src, src_ep, ENDPOINT, cluster, payload, unicast),
             (0xFF, PROFILE_HA | PROFILE_WILDCARD) => {
                 let mut served = false;
                 for ep in core::iter::once(ENDPOINT).chain(super::objects::ENDPOINTS) {
                     if self.clusters_of(ep).contains(&cluster) {
-                        self.on_zcl(src, src_ep, ep, cluster, payload, unicast);
+                        self.on_zcl(app, src, src_ep, ep, cluster, payload, unicast);
                         served = true;
                     }
                 }
                 if !served {
-                    self.on_zcl(src, src_ep, ENDPOINT, cluster, payload, unicast);
+                    self.on_zcl(app, src, src_ep, ENDPOINT, cluster, payload, unicast);
                 }
             }
             (ep, PROFILE_HA | PROFILE_WILDCARD) if super::objects::object(ep).is_some() => {
-                self.on_zcl(src, src_ep, ep, cluster, payload, unicast)
+                self.on_zcl(app, src, src_ep, ep, cluster, payload, unicast)
             }
             (GP_ENDPOINT, PROFILE_GP) if cluster == CLUSTER_GP => {
                 let _ = self.on_gp(src, src_ep, payload, unicast);

@@ -651,7 +651,7 @@ fn secured(h: nwk::Header, ext: u64, counter: u32, key_seq: u8, key: &[u8; 16], 
 
 fn heard(s: &mut Stack<Scripted>, h: nwk::Header, counter: u32, payload: &[u8]) {
     let f = secured(h, SENDER, counter, 0, &[0; 16], payload);
-    s.on_nwk(0x1000, true, &f, 200);
+    s.core.on_nwk(&mut s.app, 0x1000, true, &f, 200);
 }
 
 #[test]
@@ -673,7 +673,7 @@ fn a_frame_from_another_pan_is_not_taken() {
         }
         .write(&mut f);
         f.bytes(&secured(nwk::Header::new(nwk::FRAME_DATA, 0x0042, 0x7001, 5, 1), 0x77, 1, 0, &[0; 16], &[0x40]));
-        s.on_mpdu(f.as_slice(), 200, 0);
+        s.core.on_mpdu(&mut s.app, f.as_slice(), 200, 0);
         assert_eq!(s.neighbor_index(0x7001).is_some(), taken, "{pan:04X}");
     }
 }
@@ -685,7 +685,7 @@ fn a_frame_under_a_key_number_neither_current_nor_kept_is_one_with_an_unknown_ke
         s.nib.alt_valid = alt_valid;
         s.nib.alt_seq = alt_seq;
         let f = secured(nwk::Header::new(nwk::FRAME_DATA, 0x0042, 0x1000, 5, 1), SENDER, 1, key_seq, &[0; 16], &[0x40]);
-        s.on_nwk(0x1000, true, &f, 200);
+        s.core.on_nwk(&mut s.app, 0x1000, true, &f, 200);
         assert_eq!(s.unknown_key_frames == 1, unknown, "{alt_valid} {alt_seq} {key_seq}");
     }
 }
@@ -978,7 +978,7 @@ fn an_unsecured_rejoin_request_is_answered_only_by_a_bulb_that_is_up() {
         let mut f = crate::util::Buf::new();
         h.write(&mut f);
         f.bytes(&[nwk::CMD_REJOIN_REQUEST, 0x8E]);
-        s.on_nwk(0x7001, true, f.as_slice(), 200);
+        s.core.on_nwk(&mut s.app, 0x7001, true, f.as_slice(), 200);
         assert_eq!(!s.hal.sent.is_empty(), answered, "{state:?}");
     }
 }
@@ -997,14 +997,14 @@ fn an_empty_command_from_an_end_device_that_is_no_child_is_no_rejoin_request_wha
 #[test]
 fn frames_that_cannot_be_read_are_dropped() {
     let mut s = relaying();
-    s.on_nwk(0x1000, true, &[0x08], 200);
+    s.core.on_nwk(&mut s.app, 0x1000, true, &[0x08], 200);
     assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], 1, "no header");
     let mut f = crate::util::Buf::new();
     let mut h = nwk::Header::new(nwk::FRAME_DATA, 0x0042, 0x1000, 5, 1);
     h.security = true;
     h.write(&mut f);
     f.bytes(&[0x28, 0x01]);
-    s.on_nwk(0x1000, true, f.as_slice(), 200);
+    s.core.on_nwk(&mut s.app, 0x1000, true, f.as_slice(), 200);
     assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], 2, "no whole auxiliary header");
     let h = nwk::Header::new(3, 0x0042, 0x1000, 5, 1);
     heard(&mut s, h, 1, &[0x01, 0x02]);
@@ -1093,7 +1093,7 @@ fn unsecured_aps_data_while_waiting_for_the_key_is_not_taken() {
     let mut f = crate::util::Buf::new();
     h.write(&mut f);
     f.bytes(&read_basic);
-    s.on_nwk(0x1000, true, f.as_slice(), 200);
+    s.core.on_nwk(&mut s.app, 0x1000, true, f.as_slice(), 200);
     assert!(s.hal.sent.is_empty());
 }
 
@@ -1508,7 +1508,7 @@ fn an_unsecured_rejoin_request_not_sent_straight_to_the_bulb_is_not_answered() {
         let mut f = crate::util::Buf::new();
         h.write(&mut f);
         f.bytes(&[nwk::CMD_REJOIN_REQUEST, 0x8E]);
-        s.on_nwk(mac_src, unicast, f.as_slice(), 200);
+        s.core.on_nwk(&mut s.app, mac_src, unicast, f.as_slice(), 200);
         assert_eq!((!s.hal.sent.is_empty(), s.child_by_ext(0x00124B00_0000_7777).is_some()), (answered, answered), "{mac_src:04X} {unicast}");
     }
 }

@@ -27,7 +27,7 @@ fn interpan(s: &mut Stack<Scripted>, cmd: u8, fields: &[u8]) {
     let mut p = std::vec![0x0B, 0x00, 0x0B, 0x00, 0x10, 0x5E, 0xC0, 0x11, 0x01, cmd];
     p.extend_from_slice(&TRANSACTION.to_le_bytes());
     p.extend_from_slice(fields);
-    let _ = s.on_interpan(&h, &p, 200);
+    let _ = s.core.on_interpan(&mut s.app, &h, &p, 200);
 }
 
 fn in_transaction(s: &mut Stack<Scripted>) {
@@ -130,12 +130,12 @@ fn a_bulb_looking_for_a_network_keeps_scanning_however_long_after_an_unfinished_
     s.state = State::Down;
     in_transaction(&mut s);
     s.timer = 9_001;
-    s.timers(9_001);
+    s.core.timers(&mut s.app, 9_001);
     assert_eq!(s.state, State::Scan, "the transaction is over, the bulb scans");
     let now = 9_000 + 0x8000_0001;
     s.hal.now = now;
     s.state = State::Down;
     s.timer = now;
-    s.timers(now);
+    s.core.timers(&mut s.app, now);
     assert_eq!(s.state, State::Scan, "24.9 days later it still scans");
 }

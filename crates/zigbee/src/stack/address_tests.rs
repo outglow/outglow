@@ -202,13 +202,13 @@ fn the_network_opens_after_a_join_only_once_the_device_announce_is_out() {
     s.state = super::State::Up;
     s.steering = super::join::STEERING_OPEN_DUE;
     s.announce_at = Some(50_000);
-    s.run_timers(1_000);
+    s.core.run_timers(&mut s.app, 1_000);
     assert_eq!((s.steering, s.permit_until), (super::join::STEERING_OPEN_DUE, None));
     s.announce_at = None;
-    s.run_timers(1_000);
+    s.core.run_timers(&mut s.app, 1_000);
     assert_eq!(s.steering, 0);
     assert!(s.permit_until.is_some());
     s.permit_until = None;
-    s.run_timers(1_000);
+    s.core.run_timers(&mut s.app, 1_000);
     assert_eq!(s.permit_until, None, "once");
 }

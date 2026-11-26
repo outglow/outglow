@@ -1,4 +1,4 @@
-use super::Core;
+use super::{Core, LightApp};
 use crate::hal::Hal;
 use crate::util::{due, Buf, MAX_TRANSFER};
 
@@ -91,7 +91,7 @@ impl Outgoing {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn on_fragment(&mut self, a: Addressing, kind: u8, block: u8, data: &[u8]) -> Option<()> {
+    pub(crate) fn on_fragment(&mut self, app: &mut LightApp, a: Addressing, kind: u8, block: u8, data: &[u8]) -> Option<()> {
         let now = self.hal.now_ms();
         self.frag_in_expire(now);
         let rx = &mut self.frag_in;
@@ -156,7 +156,7 @@ impl<H: Hal> Core<H> {
             rx.expires = now.wrapping_add(REASSEMBLY_MS);
             let len = (rx.total as usize - 1) * rx.block_len as usize + rx.last_len as usize;
             let whole = rx.buf;
-            self.aps_deliver(a.peer, a.dst_ep, a.src_ep, a.cluster, a.profile, &whole[..len], true);
+            self.aps_deliver(app, a.peer, a.dst_ep, a.src_ep, a.cluster, a.profile, &whole[..len], true);
         }
         Some(())
     }

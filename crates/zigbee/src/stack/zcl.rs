@@ -4,7 +4,7 @@ use super::aps::{ENDPOINT, PROFILE_HA};
 use super::{diag, objects};
 #[cfg(feature = "sense")]
 use super::sense::{self, OCCUPANCY, SENSE};
-use super::{BleMode, Scene, Core, BLE_WINDOW_DEFAULT_MIN, BLE_WINDOW_MAX_MIN, GROUPS, REPORT_COLOR_TEMP, REPORT_LEVEL, REPORT_ON_OFF};
+use super::{BleMode, Core, LightApp, Scene, BLE_WINDOW_DEFAULT_MIN, BLE_WINDOW_MAX_MIN, GROUPS, REPORT_COLOR_TEMP, REPORT_LEVEL, REPORT_ON_OFF};
 use crate::hal::Hal;
 use crate::util::{due, le, pack, Buf, Buffer, Long, Reader};
 
@@ -301,39 +301,12 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub fn light_settings(&mut self) -> LightSettings {
-        let tw = self.identity.color_temperature;
-        LightSettings {
-            start_up_on_off: self.light.power_on,
-            start_up_level: self.light.startup_level,
-            level_options: self.level_options,
-            color_options: tw.then_some(self.color_options),
-            start_up_color_temperature: if tw { self.light.startup_color_temp } else { 0xFFFF },
-            ct_min: if tw { self.identity.ct_min } else { 0 },
-            ct_max: if tw { self.identity.ct_max } else { 0 },
-            global_scene_control: self.global_scene_control,
-            on_time: self.on_time,
-            off_wait_time: self.off_wait,
-            remaining_tenths: self.remaining_tenths(self.level_until),
-            min_level: MIN_LEVEL,
-            max_level: 254,
-        }
-    }
-
-    pub fn set_level_options(&mut self, options: u8) -> bool {
-        self.write_options(LEVEL, options)
-    }
-
-    pub fn set_color_options(&mut self, options: u8) -> bool {
-        self.write_options(COLOR, options)
-    }
-
-    fn write_options(&mut self, cluster: u16, options: u8) -> bool {
+    pub(crate) fn write_options(&mut self, app: &mut LightApp, cluster: u16, options: u8) -> bool {
         let Some(ty) = attribute_type(cluster, 0x000F).filter(|_| self.in_clusters().contains(&cluster)) else { return false };
         if self.write_status(cluster, 0x000F, ty, &[options]) != SUCCESS {
             return false;
         }
-        self.attribute_write(cluster, 0x000F, &[options]);
+        app.attribute_write(self, cluster, 0x000F, &[options]);
         true
     }
 
@@ -344,7 +317,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn on_zcl(&mut self, src: u16, src_ep: u8, dst_ep: u8, cluster: u16, p: &[u8], unicast: bool) {
+    pub(crate) fn on_zcl(&mut self, app: &mut LightApp, src: u16, src_ep: u8, dst_ep: u8, cluster: u16, p: &[u8], unicast: bool) {
         let ep = dst_ep;
         let mut r = Reader::new(p);
         let Some(fc) = r.u8() else {
@@ -372,7 +345,7 @@ impl<H: Hal> Core<H> {
             return;
         }
         let mut rsp = Long::new();
-        let queued = self.cmds.iter().filter(|c| c.is_some()).count();
+        let queued = app.cmds.iter().filter(|c| c.is_some()).count();
         let diag_mfr = manufacturer == Some(self.identity.manufacturer_code) && cluster == DIAGNOSTICS && ep == ENDPOINT;
         let settings = cluster == SETTINGS && self.identity.ble && ep == ENDPOINT
             && manufacturer.is_none_or(|c| c == self.identity.manufacturer_code);
@@ -385,7 +358,7 @@ impl<H: Hal> Core<H> {
         } else if !self.clusters_of(ep).contains(&cluster) {
             Some(UNSUPPORTED_CLUSTER)
         } else if fc & 3 == 0 {
-            self.zcl_global(Ctx { ep, mfr: manufacturer }, cluster, cmd, r, seq, &mut rsp)
+            self.zcl_global(app, Ctx { ep, mfr: manufacturer }, cluster, cmd, r, seq, &mut rsp)
         } else if diag_mfr {
             if cmd == diag::CMD_CLEAR {
                 self.diag_clear();
@@ -396,7 +369,7 @@ impl<H: Hal> Core<H> {
         } else if ep != ENDPOINT {
             Some(UNSUP_COMMAND)
         } else {
-            match self.zcl_cluster(cluster, cmd, r, seq, unicast, &mut rsp) {
+            match app.zcl_cluster(self, cluster, cmd, r, seq, unicast, &mut rsp) {
                 Some(status) => status,
                 None => {
                     rsp.clear();
@@ -420,7 +393,7 @@ impl<H: Hal> Core<H> {
                     None => f.u8(FC_GLOBAL_RSP),
                 }
                 f.bytes(&[seq, DEFAULT_RSP, cmd, status]);
-                if self.cmds.iter().filter(|c| c.is_some()).count() > queued {
+                if app.cmds.iter().filter(|c| c.is_some()).count() > queued {
                     self.defer_reply(src, src_ep, cluster, f.as_slice());
                 } else {
                     self.aps_data(src, src_ep, cluster, PROFILE_HA, ep, f.as_slice());
@@ -443,74 +416,6 @@ impl<H: Hal> Core<H> {
         let secured = core::mem::replace(&mut self.reply_secured, d.secured);
         self.aps_data(d.dst, d.dst_ep, d.cluster, PROFILE_HA, ENDPOINT, &d.data[..d.len as usize]);
         self.reply_secured = secured;
-    }
-
-    fn attribute_value(&mut self, cluster: u16, id: u16, out: &mut Long) {
-        let string = |out: &mut Long, s: &str| {
-            out.u8(s.len() as u8);
-            out.bytes(s.as_bytes());
-        };
-        match (cluster, id) {
-            (_, CLUSTER_REVISION) => out.u16(match cluster {
-                SETTINGS => 1,
-                IDENTIFY | ON_OFF | LEVEL => 2,
-                _ => 3,
-            }),
-            (BASIC, 0x0012) => out.u8(1),
-            (LEVEL, 0x0002) => out.u8(1),
-            (LEVEL, 0x0003) => out.u8(254),
-            (BASIC, 0x0000) => out.u8(ZCL_VERSION),
-            (BASIC, 0x0001) => out.u8(self.identity.app_version),
-            (BASIC, 0x0002) => out.u8(2),
-            (BASIC, 0x0003) => out.u8(self.identity.hw_version),
-            (BASIC, 0x0004) => string(out, self.identity.manufacturer),
-            (BASIC, 0x0005) => string(out, self.identity.model),
-            (BASIC, 0x0006) => string(out, ""),
-            (BASIC, 0x0007) => out.u8(0x01),
-            (BASIC, 0x0008) => out.u8(0x00),
-            (BASIC, 0x0009) => out.u8(GENERIC_TYPE_LED_BULB),
-            (BASIC, 0x000A | 0x000B) => out.u8(0),
-            (BASIC, 0x4000) => string(out, self.identity.sw_build),
-            (IDENTIFY, 0x0000) => {
-                out.u16(self.identify_left().map_or(0, seconds_left));
-            }
-            (GROUPS_CLUSTER, 0x0000) => out.u8(0),
-            (ON_OFF, 0x0000) => out.u8(self.light.on as u8),
-            (ON_OFF, 0x4000) => out.u8(self.global_scene_control as u8),
-            (ON_OFF, 0x4001) => out.u16(self.on_time),
-            (ON_OFF, 0x4002) => out.u16(self.off_wait),
-            (ON_OFF, 0x4003) => out.u8(self.light.power_on),
-            (LEVEL, 0x0000) => out.u8(self.light.level),
-            (LEVEL, 0x0001) => out.u16(self.remaining_tenths(self.level_until)),
-            (LEVEL, 0x000F) => out.u8(self.level_options),
-            (LEVEL, 0x0011) => out.u8(self.on_level),
-            (LEVEL, 0x4000) => out.u8(self.light.startup_level),
-            (SCENES_CLUSTER, 0x0000) => out.u8(self.scenes.iter().filter(|s| s.used).count() as u8),
-            (SCENES_CLUSTER, 0x0001) => out.u8(self.scene_current.1),
-            (SCENES_CLUSTER, 0x0002) => out.u16(self.scene_current.0),
-            (SCENES_CLUSTER, 0x0003) => out.u8(self.scene_valid as u8),
-            (SCENES_CLUSTER, 0x0004) => out.u8(0),
-            (COLOR, 0x0002) => out.u16(self.remaining_tenths(self.color_until)),
-            (COLOR, 0x0010) => out.u8(0),
-            (COLOR, 0x0007) => out.u16(self.light.color_temp),
-            (COLOR, 0x0008 | 0x4001) => out.u8(self.light.color_mode),
-            (COLOR, 0x0000) => {
-                let now = self.hal.now_ms();
-                out.u8(self.hue_now(now));
-            }
-            (COLOR, 0x0001) => out.u8(shown_sat(self.light.sat)),
-            (COLOR, 0x0003) => out.u16(self.light.x),
-            (COLOR, 0x0004) => out.u16(self.light.y),
-            (COLOR, 0x000F) => out.u8(self.color_options),
-            (COLOR, 0x400A) => out.u16(if self.identity.color { COLOR_CAPABILITIES_FULL } else { 0x0010 }),
-            (COLOR, 0x400B) => out.u16(self.identity.ct_min),
-            (COLOR, 0x400C) => out.u16(self.identity.ct_max),
-            (COLOR, 0x400D) => out.u16(self.identity.ct_min),
-            (COLOR, 0x4010) => out.u16(self.light.startup_color_temp),
-            (SETTINGS, 0x0000) => out.u8(self.ble_mode.to_u8()),
-            (SETTINGS, 0x0001) => out.u16(self.ble_window),
-            _ => out.u8(self.ble_active as u8),
-        }
     }
 
     fn write_status(&self, cluster: u16, id: u16, ty: u8, value: &[u8]) -> u8 {
@@ -539,65 +444,6 @@ impl<H: Hal> Core<H> {
         } else {
             INVALID_VALUE
         }
-    }
-
-    fn attribute_write(&mut self, cluster: u16, id: u16, value: &[u8]) {
-        let v = le(value) as u16;
-        match (cluster, id) {
-            (ON_OFF, 0x4003) => {
-                self.push_command(Command::SetPowerOnBehavior(PowerOnBehavior::from_u8(v as u8)));
-            }
-            (LEVEL, 0x000F) => {
-                self.level_options = v as u8;
-                self.tables_dirty = true;
-            }
-            (COLOR, 0x000F) => {
-                self.color_options = v as u8;
-                self.tables_dirty = true;
-            }
-            (LEVEL, 0x0011) => {
-                self.on_level = v as u8;
-                self.tables_dirty = true;
-            }
-            (ON_OFF, 0x4001 | 0x4002) => {
-                if id == 0x4001 {
-                    self.on_time = v;
-                } else {
-                    self.off_wait = v;
-                }
-                self.on_tick_at = self.hal.now_ms().wrapping_add(100);
-            }
-            (LEVEL, 0x4000) => {
-                self.push_command(Command::SetStartupLevel(v as u8));
-            }
-            (IDENTIFY, 0x0000) => self.identify(v),
-            (COLOR, 0x4010) => {
-                self.push_command(Command::SetStartupColorTemperature(v));
-            }
-            (SETTINGS, 0x0000) => {
-                self.ble_mode = BleMode::from_u8(v as u8).unwrap_or(BleMode::On);
-                self.store_settings();
-            }
-            _ => {
-                self.ble_window = v;
-                self.store_settings();
-            }
-        }
-    }
-
-    fn identify_left(&mut self) -> Option<u32> {
-        let now = self.hal.now_ms();
-        self.identify_until.filter(|&until| !due(now, until)).map(|until| until.wrapping_sub(now))
-    }
-
-    fn identify(&mut self, seconds: u16) {
-        let now = self.hal.now_ms();
-        if seconds == 0 {
-            self.identify_until = None;
-        } else {
-            self.identify_until = Some(now.wrapping_add(seconds as u32 * 1000));
-        }
-        self.push_command(Command::Identify { times: seconds.min(255) as u8 });
     }
 
     fn type_of(&self, c: Ctx, cluster: u16, id: u16) -> Option<u8> {
@@ -709,7 +555,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn value_of(&mut self, c: Ctx, cluster: u16, id: u16, out: &mut Long) {
+    fn value_of(&mut self, app: &mut LightApp, c: Ctx, cluster: u16, id: u16, out: &mut Long) {
         if let Some(o) = objects::object(c.ep) {
             let single = |out: &mut Long, v: f32| out.u32(v.to_bits());
             match id {
@@ -720,10 +566,10 @@ impl<H: Hal> Core<H> {
                 objects::A_MAX_PRESENT => single(out, o.max),
                 objects::A_MIN_PRESENT => single(out, o.min),
                 objects::A_RESOLUTION => single(out, o.resolution),
-                objects::A_OUT_OF_SERVICE => out.u8((o.value == objects::Value::BleWindow && self.ble_mode == super::BleMode::Off) as u8),
+                objects::A_OUT_OF_SERVICE => out.u8((o.value == objects::Value::BleWindow && app.ble_mode == super::BleMode::Off) as u8),
                 objects::A_STATUS_FLAGS => out.u8(0),
                 objects::A_PRESENT_VALUE => {
-                    let v = self.object_present(o);
+                    let v = self.object_present(app, o);
                     if o.cluster == objects::BINARY_OUTPUT {
                         out.u8(v as u8);
                     } else {
@@ -745,7 +591,7 @@ impl<H: Hal> Core<H> {
             self.sense_value(cluster, id, out);
             return;
         }
-        self.attribute_value(cluster, id, out);
+        app.attribute_value(self, cluster, id, out);
     }
 
     fn write_status_at(&self, c: Ctx, cluster: u16, id: u16, ty: u8, value: &[u8]) -> u8 {
@@ -779,15 +625,15 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn write_at(&mut self, c: Ctx, cluster: u16, id: u16, value: &[u8]) {
+    fn write_at(&mut self, app: &mut LightApp, c: Ctx, cluster: u16, id: u16, value: &[u8]) {
         #[cfg(feature = "sense")]
         if self.sense_cluster(c.ep, cluster) {
             self.sense_write(cluster, id, value);
             return;
         }
         match objects::object(c.ep) {
-            Some(o) => self.object_write(o, value),
-            None => self.attribute_write(cluster, id, value),
+            Some(o) => self.object_write(app, o, value),
+            None => app.attribute_write(self, cluster, id, value),
         }
     }
 
@@ -831,7 +677,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn zcl_global(&mut self, c: Ctx, cluster: u16, cmd: u8, mut r: Reader, seq: u8, rsp: &mut Long) -> Option<u8> {
+    fn zcl_global(&mut self, app: &mut LightApp, c: Ctx, cluster: u16, cmd: u8, mut r: Reader, seq: u8, rsp: &mut Long) -> Option<u8> {
         let header = |rsp: &mut Long, id: u8| match c.mfr {
             Some(code) => {
                 rsp.u8(FC_GLOBAL_RSP_MFR);
@@ -855,7 +701,7 @@ impl<H: Hal> Core<H> {
                         Some(ty) => {
                             rsp.u8(SUCCESS);
                             rsp.u8(ty);
-                            self.value_of(c, cluster, id, rsp);
+                            self.value_of(app, c, cluster, id, rsp);
                         }
                         None => rsp.u8(UNSUPPORTED_ATTRIBUTE),
                     }
@@ -874,7 +720,7 @@ impl<H: Hal> Core<H> {
                         None => INVALID_DATA_TYPE,
                     };
                     match value {
-                        Some(v) if status == SUCCESS && !undivided => self.write_at(c, cluster, id, v),
+                        Some(v) if status == SUCCESS && !undivided => self.write_at(app, c, cluster, id, v),
                         _ => {}
                     }
                     if status != SUCCESS {
@@ -893,7 +739,7 @@ impl<H: Hal> Core<H> {
                         Some((id, value_len(ty, &r).and_then(|n| r.take(n))?))
                     };
                     while let Some((id, v)) = next() {
-                        self.write_at(c, cluster, id, v);
+                        self.write_at(app, c, cluster, id, v);
                     }
                 }
                 if !failed {
@@ -944,7 +790,7 @@ impl<H: Hal> Core<H> {
                                     self.tables_dirty = true;
                                     SUCCESS
                                 }
-                                None => match self.xreport_configure(c.ep, cluster, id, c.mfr.is_some(), min_s, max_s, change) {
+                                None => match self.xreport_configure(app, c.ep, cluster, id, c.mfr.is_some(), min_s, max_s, change) {
                                     Some(()) => SUCCESS,
                                     None => INSUFFICIENT_SPACE,
                                 },
@@ -1065,16 +911,243 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn zcl_cluster(&mut self, cluster: u16, cmd: u8, mut r: Reader, seq: u8, unicast: bool, rsp: &mut Long) -> Option<Option<u8>> {
+    fn scene_group_status(&self, group: u16) -> u8 {
+        if group > 0xFFF7 {
+            INVALID_VALUE
+        } else if group != 0 && !self.groups.contains(&group) {
+            INVALID_FIELD
+        } else {
+            SUCCESS
+        }
+    }
+
+    fn remaining_tenths(&mut self, until: Option<u32>) -> u16 {
+        let now = self.hal.now_ms();
+        until.map_or(0, |at| {
+            let left = at.wrapping_sub(now);
+            if left >= 0x8000_0000 {
+                0
+            } else {
+                (left / 100).min(0xFFFE) as u16
+            }
+        })
+    }
+
+    fn group_status(&self, group: u16) -> u8 {
+        if !(0x0001..=0xFFF7).contains(&group) {
+            INVALID_VALUE
+        } else if self.groups.contains(&group) {
+            SUCCESS
+        } else {
+            NOT_FOUND
+        }
+    }
+
+    fn group_add(&mut self, group: u16) -> u8 {
+        match self.group_status(group) {
+            NOT_FOUND => {}
+            status => return status,
+        }
+        if let Some(i) = self.groups.iter().position(|g| *g == 0) {
+            self.groups[i] = group;
+            self.tables_dirty = true;
+            SUCCESS
+        } else {
+            INSUFFICIENT_SPACE
+        }
+    }
+
+    pub(crate) fn report_timers(&mut self, app: &mut LightApp, now: u32) {
+        for i in 0..self.reports.len() {
+            let (cluster, attr, value, ty) = match i {
+                REPORT_ON_OFF => (ON_OFF, 0x0000u16, app.light.on as u16, T_BOOL),
+                REPORT_LEVEL => (LEVEL, 0x0000, app.light.level as u16, T_U8),
+                _ => {
+                    if !self.identity.color_temperature {
+                        continue;
+                    }
+                    (COLOR, 0x0007, app.light.color_temp, T_U16)
+                }
+            };
+            let e = self.reports[i];
+            if e.max_s == 0xFFFF {
+                continue;
+            }
+            let since = now.wrapping_sub(e.last_sent);
+            let changed = if ty == T_BOOL { value != e.last_value } else { value.abs_diff(e.last_value) >= e.change.max(1) };
+            let periodic = e.max_s != 0 && since >= e.max_s as u32 * 1000;
+            if !(periodic || (changed && since >= e.min_s as u32 * 1000)) {
+                continue;
+            }
+            self.reports[i].last_sent = now;
+            self.reports[i].last_value = value;
+            self.zcl_seq = self.zcl_seq.wrapping_add(1);
+            let a = attr.to_le_bytes();
+            let v = value.to_le_bytes();
+            let full = [FC_GLOBAL_RSP, self.zcl_seq, REPORT_ATTRIBUTES, a[0], a[1], ty, v[0], v[1]];
+            let frame = &full[..if ty == T_U16 { 8 } else { 7 }];
+            self.send_to_bindings(ENDPOINT, cluster, frame);
+        }
+    }
+}
+
+impl LightApp {
+    pub(crate) fn light_settings<H: Hal>(&mut self, core: &mut Core<H>) -> LightSettings {
+        let tw = core.identity.color_temperature;
+        LightSettings {
+            start_up_on_off: self.light.power_on,
+            start_up_level: self.light.startup_level,
+            level_options: self.level_options,
+            color_options: tw.then_some(self.color_options),
+            start_up_color_temperature: if tw { self.light.startup_color_temp } else { 0xFFFF },
+            ct_min: if tw { core.identity.ct_min } else { 0 },
+            ct_max: if tw { core.identity.ct_max } else { 0 },
+            global_scene_control: self.global_scene_control,
+            on_time: self.on_time,
+            off_wait_time: self.off_wait,
+            remaining_tenths: core.remaining_tenths(self.level_until),
+            min_level: MIN_LEVEL,
+            max_level: 254,
+        }
+    }
+
+    fn attribute_value<H: Hal>(&mut self, core: &mut Core<H>, cluster: u16, id: u16, out: &mut Long) {
+        let string = |out: &mut Long, s: &str| {
+            out.u8(s.len() as u8);
+            out.bytes(s.as_bytes());
+        };
+        match (cluster, id) {
+            (_, CLUSTER_REVISION) => out.u16(match cluster {
+                SETTINGS => 1,
+                IDENTIFY | ON_OFF | LEVEL => 2,
+                _ => 3,
+            }),
+            (BASIC, 0x0012) => out.u8(1),
+            (LEVEL, 0x0002) => out.u8(1),
+            (LEVEL, 0x0003) => out.u8(254),
+            (BASIC, 0x0000) => out.u8(ZCL_VERSION),
+            (BASIC, 0x0001) => out.u8(core.identity.app_version),
+            (BASIC, 0x0002) => out.u8(2),
+            (BASIC, 0x0003) => out.u8(core.identity.hw_version),
+            (BASIC, 0x0004) => string(out, core.identity.manufacturer),
+            (BASIC, 0x0005) => string(out, core.identity.model),
+            (BASIC, 0x0006) => string(out, ""),
+            (BASIC, 0x0007) => out.u8(0x01),
+            (BASIC, 0x0008) => out.u8(0x00),
+            (BASIC, 0x0009) => out.u8(GENERIC_TYPE_LED_BULB),
+            (BASIC, 0x000A | 0x000B) => out.u8(0),
+            (BASIC, 0x4000) => string(out, core.identity.sw_build),
+            (IDENTIFY, 0x0000) => {
+                out.u16(self.identify_left(core).map_or(0, seconds_left));
+            }
+            (GROUPS_CLUSTER, 0x0000) => out.u8(0),
+            (ON_OFF, 0x0000) => out.u8(self.light.on as u8),
+            (ON_OFF, 0x4000) => out.u8(self.global_scene_control as u8),
+            (ON_OFF, 0x4001) => out.u16(self.on_time),
+            (ON_OFF, 0x4002) => out.u16(self.off_wait),
+            (ON_OFF, 0x4003) => out.u8(self.light.power_on),
+            (LEVEL, 0x0000) => out.u8(self.light.level),
+            (LEVEL, 0x0001) => out.u16(core.remaining_tenths(self.level_until)),
+            (LEVEL, 0x000F) => out.u8(self.level_options),
+            (LEVEL, 0x0011) => out.u8(self.on_level),
+            (LEVEL, 0x4000) => out.u8(self.light.startup_level),
+            (SCENES_CLUSTER, 0x0000) => out.u8(self.scenes.iter().filter(|s| s.used).count() as u8),
+            (SCENES_CLUSTER, 0x0001) => out.u8(self.scene_current.1),
+            (SCENES_CLUSTER, 0x0002) => out.u16(self.scene_current.0),
+            (SCENES_CLUSTER, 0x0003) => out.u8(self.scene_valid as u8),
+            (SCENES_CLUSTER, 0x0004) => out.u8(0),
+            (COLOR, 0x0002) => out.u16(core.remaining_tenths(self.color_until)),
+            (COLOR, 0x0010) => out.u8(0),
+            (COLOR, 0x0007) => out.u16(self.light.color_temp),
+            (COLOR, 0x0008 | 0x4001) => out.u8(self.light.color_mode),
+            (COLOR, 0x0000) => {
+                let now = core.hal.now_ms();
+                out.u8(self.hue_now(now));
+            }
+            (COLOR, 0x0001) => out.u8(shown_sat(self.light.sat)),
+            (COLOR, 0x0003) => out.u16(self.light.x),
+            (COLOR, 0x0004) => out.u16(self.light.y),
+            (COLOR, 0x000F) => out.u8(self.color_options),
+            (COLOR, 0x400A) => out.u16(if core.identity.color { COLOR_CAPABILITIES_FULL } else { 0x0010 }),
+            (COLOR, 0x400B) => out.u16(core.identity.ct_min),
+            (COLOR, 0x400C) => out.u16(core.identity.ct_max),
+            (COLOR, 0x400D) => out.u16(core.identity.ct_min),
+            (COLOR, 0x4010) => out.u16(self.light.startup_color_temp),
+            (SETTINGS, 0x0000) => out.u8(self.ble_mode.to_u8()),
+            (SETTINGS, 0x0001) => out.u16(self.ble_window),
+            _ => out.u8(self.ble_active as u8),
+        }
+    }
+
+    fn attribute_write<H: Hal>(&mut self, core: &mut Core<H>, cluster: u16, id: u16, value: &[u8]) {
+        let v = le(value) as u16;
+        match (cluster, id) {
+            (ON_OFF, 0x4003) => {
+                self.push_command(core, Command::SetPowerOnBehavior(PowerOnBehavior::from_u8(v as u8)));
+            }
+            (LEVEL, 0x000F) => {
+                self.level_options = v as u8;
+                core.tables_dirty = true;
+            }
+            (COLOR, 0x000F) => {
+                self.color_options = v as u8;
+                core.tables_dirty = true;
+            }
+            (LEVEL, 0x0011) => {
+                self.on_level = v as u8;
+                core.tables_dirty = true;
+            }
+            (ON_OFF, 0x4001 | 0x4002) => {
+                if id == 0x4001 {
+                    self.on_time = v;
+                } else {
+                    self.off_wait = v;
+                }
+                self.on_tick_at = core.hal.now_ms().wrapping_add(100);
+            }
+            (LEVEL, 0x4000) => {
+                self.push_command(core, Command::SetStartupLevel(v as u8));
+            }
+            (IDENTIFY, 0x0000) => self.identify(core, v),
+            (COLOR, 0x4010) => {
+                self.push_command(core, Command::SetStartupColorTemperature(v));
+            }
+            (SETTINGS, 0x0000) => {
+                self.ble_mode = BleMode::from_u8(v as u8).unwrap_or(BleMode::On);
+                self.store_settings(core);
+            }
+            _ => {
+                self.ble_window = v;
+                self.store_settings(core);
+            }
+        }
+    }
+
+    fn identify_left<H: Hal>(&mut self, core: &mut Core<H>) -> Option<u32> {
+        let now = core.hal.now_ms();
+        self.identify_until.filter(|&until| !due(now, until)).map(|until| until.wrapping_sub(now))
+    }
+
+    fn identify<H: Hal>(&mut self, core: &mut Core<H>, seconds: u16) {
+        let now = core.hal.now_ms();
+        if seconds == 0 {
+            self.identify_until = None;
+        } else {
+            self.identify_until = Some(now.wrapping_add(seconds as u32 * 1000));
+        }
+        self.push_command(core, Command::Identify { times: seconds.min(255) as u8 });
+    }
+
+    fn zcl_cluster<H: Hal>(&mut self, core: &mut Core<H>, cluster: u16, cmd: u8, mut r: Reader, seq: u8, unicast: bool, rsp: &mut Long) -> Option<Option<u8>> {
         let header = |rsp: &mut Long, id: u8| rsp.bytes(&[FC_CLUSTER_RSP, seq, id]);
         let status = match (cluster, cmd) {
             (IDENTIFY, 0x00) => {
                 let seconds = r.u16()?;
-                self.identify(seconds);
+                self.identify(core, seconds);
                 SUCCESS
             }
             (IDENTIFY, 0x01) => {
-                if let Some(left) = self.identify_left() {
+                if let Some(left) = self.identify_left(core) {
                     header(rsp, 0x00);
                     rsp.u16(seconds_left(left));
                 }
@@ -1087,36 +1160,36 @@ impl<H: Hal> Core<H> {
                 self.global_scene_control = true;
                 self.on_time = 0;
                 self.off_wait = 0;
-                for (r, (min_s, max_s, change)) in self.reports.iter_mut().zip(super::REPORT_DEFAULTS) {
+                for (r, (min_s, max_s, change)) in core.reports.iter_mut().zip(super::REPORT_DEFAULTS) {
                     (r.min_s, r.max_s, r.change) = (min_s, max_s, change);
                 }
-                self.tables_dirty = true;
-                self.identify(0);
+                core.tables_dirty = true;
+                self.identify(core, 0);
                 self.light.startup_color_temp = 0xFFFF;
-                if self.identity.ble {
+                if core.identity.ble {
                     self.ble_mode = BleMode::On;
                     self.ble_window = BLE_WINDOW_DEFAULT_MIN;
-                    self.store_settings();
+                    self.store_settings(core);
                 }
                 #[cfg(feature = "sense")]
-                self.sense_reset();
-                self.push_command(Command::SetPowerOnBehavior(PowerOnBehavior::Previous));
-                self.push_command(Command::SetStartupLevel(0xFF));
-                if self.identity.color_temperature {
-                    self.push_command(Command::SetStartupColorTemperature(0xFFFF));
+                core.sense_reset();
+                self.push_command(core, Command::SetPowerOnBehavior(PowerOnBehavior::Previous));
+                self.push_command(core, Command::SetStartupLevel(0xFF));
+                if core.identity.color_temperature {
+                    self.push_command(core, Command::SetStartupColorTemperature(0xFFFF));
                 }
                 SUCCESS
             }
             (IDENTIFY, 0x40) => {
-                self.push_command(Command::Identify { times: 1 });
+                self.push_command(core, Command::Identify { times: 1 });
                 SUCCESS
             }
             (GROUPS_CLUSTER, 0x00 | 0x05) => {
                 let group = r.u16()?;
                 if cmd == 0x05 {
-                    return Some(Some(if self.identify_left().is_none() { SUCCESS } else { self.group_add(group) }));
+                    return Some(Some(if self.identify_left(core).is_none() { SUCCESS } else { core.group_add(group) }));
                 }
-                let status = self.group_add(group);
+                let status = core.group_add(group);
                 header(rsp, 0x00);
                 rsp.u8(status);
                 rsp.u16(group);
@@ -1125,7 +1198,7 @@ impl<H: Hal> Core<H> {
             (GROUPS_CLUSTER, 0x01) => {
                 let group = r.u16()?;
                 header(rsp, 0x01);
-                rsp.u8(self.group_status(group));
+                rsp.u8(core.group_status(group));
                 rsp.u16(group);
                 rsp.u8(0);
                 SUCCESS
@@ -1133,19 +1206,19 @@ impl<H: Hal> Core<H> {
             (GROUPS_CLUSTER, 0x02) => {
                 let asked = r.u8()?;
                 header(rsp, 0x02);
-                rsp.u8(self.groups.iter().filter(|g| **g == 0).count() as u8);
+                rsp.u8(core.groups.iter().filter(|g| **g == 0).count() as u8);
                 let count_at = rsp.len();
                 rsp.u8(0);
                 let mut count = 0;
                 if asked == 0 {
-                    for g in self.groups.iter().filter(|g| **g != 0) {
+                    for g in core.groups.iter().filter(|g| **g != 0) {
                         rsp.u16(*g);
                         count += 1;
                     }
                 } else {
                     for _ in 0..asked {
                         let g = r.u16()?;
-                        if g != 0 && self.groups.contains(&g) {
+                        if g != 0 && core.groups.contains(&g) {
                             rsp.u16(g);
                             count += 1;
                         }
@@ -1160,10 +1233,10 @@ impl<H: Hal> Core<H> {
             (GROUPS_CLUSTER, 0x03) => {
                 let group = r.u16()?;
                 header(rsp, 0x03);
-                let status = self.group_status(group);
+                let status = core.group_status(group);
                 if status == SUCCESS {
-                    self.groups.iter_mut().filter(|g| **g == group).for_each(|g| *g = 0);
-                    self.tables_dirty = true;
+                    core.groups.iter_mut().filter(|g| **g == group).for_each(|g| *g = 0);
+                    core.tables_dirty = true;
                     self.scenes_remove(|s| s.group == group);
                 }
                 rsp.u8(status);
@@ -1171,8 +1244,8 @@ impl<H: Hal> Core<H> {
                 SUCCESS
             }
             (GROUPS_CLUSTER, 0x04) => {
-                self.groups = [0; GROUPS];
-                self.tables_dirty = true;
+                core.groups = [0; GROUPS];
+                core.tables_dirty = true;
                 self.scenes_remove(|s| s.group != 0);
                 SUCCESS
             }
@@ -1182,21 +1255,21 @@ impl<H: Hal> Core<H> {
                 rsp.bytes(&[0, start, 0]);
                 SUCCESS
             }
-            (SCENES_CLUSTER, _) => return self.zcl_scenes(cmd, r, seq, unicast, rsp),
-            (COLOR, _) => return self.zcl_color(cmd, r),
+            (SCENES_CLUSTER, _) => return self.zcl_scenes(core, cmd, r, seq, unicast, rsp),
+            (COLOR, _) => return self.zcl_color(core, cmd, r),
             (ON_OFF, 0x00) => {
-                self.light_off();
+                self.light_off(core);
                 SUCCESS
             }
             (ON_OFF, 0x01) => {
-                self.light_on();
+                self.light_on(core);
                 SUCCESS
             }
             (ON_OFF, 0x02) => {
                 if self.light.on {
-                    self.light_off();
+                    self.light_off(core);
                 } else {
-                    self.light_on();
+                    self.light_on(core);
                 }
                 SUCCESS
             }
@@ -1210,15 +1283,15 @@ impl<H: Hal> Core<H> {
                 };
                 if self.global_scene_control {
                     self.global_scene_control = false;
-                    let (level, color_temp, colour) = self.scene_look();
-                    self.scene_put(Scene { used: true, group: 0, id: 0, on: self.light.on, level, color_temp, colour, transition: 0, tenths: 0, omitted: 0 });
+                    let (level, color_temp, colour) = self.scene_look(core);
+                    self.scene_put(core, Scene { used: true, group: 0, id: 0, on: self.light.on, level, color_temp, colour, transition: 0, tenths: 0, omitted: 0 });
                 }
                 self.scene_valid = false;
                 self.on_time = 0;
                 if self.light.on && fade_ms != 0 {
-                    self.push_command(Command::FadeOff { transition_ms: fade_ms });
+                    self.push_command(core, Command::FadeOff { transition_ms: fade_ms });
                 } else {
-                    self.push_command(Command::Off);
+                    self.push_command(core, Command::Off);
                 }
                 SUCCESS
             }
@@ -1226,8 +1299,8 @@ impl<H: Hal> Core<H> {
                 if !self.global_scene_control {
                     self.global_scene_control = true;
                     match self.scene_index(0, 0) {
-                        Some(i) => self.scene_recall(i, None),
-                        None => self.push_command(Command::On),
+                        Some(i) => self.scene_recall(core, i, None),
+                        None => self.push_command(core, Command::On),
                     }
                     if self.on_time == 0 {
                         self.off_wait = 0;
@@ -1249,16 +1322,16 @@ impl<H: Hal> Core<H> {
                     self.off_wait = off_wait;
                     self.scene_valid = false;
                     self.global_scene_control = true;
-                    self.push_command(Command::On);
+                    self.push_command(core, Command::On);
                 }
-                self.on_tick_at = self.hal.now_ms().wrapping_add(100);
+                self.on_tick_at = core.hal.now_ms().wrapping_add(100);
                 SUCCESS
             }
             (LEVEL, 0x00..=0x07) => {
                 let with_on_off = cmd >= 0x04 && cmd != 0x07;
                 let lowest = if with_on_off { 0 } else { MIN_LEVEL };
                 let to_level = |level: i32| if with_on_off && level <= MIN_LEVEL as i32 { 0 } else { level.clamp(MIN_LEVEL as i32, 254) as u8 };
-                let now = self.hal.now_ms();
+                let now = core.hal.now_ms();
                 let current = match (self.light.on, with_on_off) {
                     (true, _) => self.level_now(now) as i32,
                     (false, true) => 0,
@@ -1298,17 +1371,17 @@ impl<H: Hal> Core<H> {
                         self.on_off_set(level != 0);
                     }
                     if let (Command::MoveToLevel { level, transition_ms }, true) = (command, self.level_options & COUPLE_COLOR_TEMP != 0) {
-                        if level != 0 && self.identity.color_temperature && self.light.color_mode == 2 {
-                            let (lo, hi) = (self.identity.ct_min as u32, self.identity.ct_max as u32);
+                        if level != 0 && core.identity.color_temperature && self.light.color_mode == 2 {
+                            let (lo, hi) = (core.identity.ct_min as u32, core.identity.ct_max as u32);
                             let mireds = (hi - (level as u32 - 1) * (hi - lo) / 253) as u16;
-                            self.push_command(Command::MoveToColorTemperature { mireds, transition_ms });
+                            self.push_command(core, Command::MoveToColorTemperature { mireds, transition_ms });
                         }
                     }
-                    self.push_command(command);
+                    self.push_command(core, command);
                 } else if execute_if_off(self.level_options, &mut r) {
                     if let Command::MoveToLevel { level, .. } = command {
                         self.scene_valid = false;
-                        self.push_command(Command::SetLevelWhileOff(level));
+                        self.push_command(core, Command::SetLevelWhileOff(level));
                     }
                 }
                 SUCCESS
@@ -1329,8 +1402,8 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn scene_look(&mut self) -> (u8, u16, super::SceneColour) {
-        let now = self.hal.now_ms();
+    fn scene_look<H: Hal>(&mut self, core: &mut Core<H>) -> (u8, u16, super::SceneColour) {
+        let now = core.hal.now_ms();
         let l = &self.light;
         let colour = super::SceneColour { mode: l.color_mode, hue: self.hue_now(now), sat: l.sat, x: l.x, y: l.y };
         (self.level_now(now).max(MIN_LEVEL), self.ct_now(now), colour)
@@ -1349,18 +1422,8 @@ impl<H: Hal> Core<H> {
         self.scenes.iter().position(|s| s.used && s.group == group && s.id == id)
     }
 
-    fn scene_group_status(&self, group: u16) -> u8 {
-        if group > 0xFFF7 {
-            INVALID_VALUE
-        } else if group != 0 && !self.groups.contains(&group) {
-            INVALID_FIELD
-        } else {
-            SUCCESS
-        }
-    }
-
-    fn scene_put(&mut self, scene: Scene) -> u8 {
-        let status = self.scene_group_status(scene.group);
+    fn scene_put<H: Hal>(&mut self, core: &mut Core<H>, scene: Scene) -> u8 {
+        let status = core.scene_group_status(scene.group);
         if status != SUCCESS {
             return status;
         }
@@ -1375,7 +1438,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn scene_recall(&mut self, i: usize, transition_ms: Option<u32>) {
+    fn scene_recall<H: Hal>(&mut self, core: &mut Core<H>, i: usize, transition_ms: Option<u32>) {
         let s = self.scenes[i];
         let ms = transition_ms.unwrap_or(s.transition as u32 * 1000 + s.tenths as u32 * 100);
         let has = |set: u8| s.omitted & set == 0;
@@ -1383,47 +1446,47 @@ impl<H: Hal> Core<H> {
         if has(SCENE_NO_ON_OFF) {
             self.on_off_set(s.on);
             if !s.on {
-                self.push_command(Command::Off);
+                self.push_command(core, Command::Off);
             }
         }
-        if has(SCENE_NO_COLOR) && self.identity.color_temperature {
+        if has(SCENE_NO_COLOR) && core.identity.color_temperature {
             let transition_ms = if on { ms } else { 0 };
             let c = s.colour;
-            let command = match (self.identity.color, c.mode) {
+            let command = match (core.identity.color, c.mode) {
                 (true, 0) => Command::MoveToHueSaturation { hue: c.hue, sat: c.sat, direction: HueDirection::Shortest, transition_ms },
                 (true, 1) => Command::MoveToXy { x: c.x, y: c.y, transition_ms },
                 _ => Command::MoveToColorTemperature { mireds: s.color_temp, transition_ms },
             };
-            self.push_command(command);
+            self.push_command(core, command);
         }
         match (on, has(SCENE_NO_LEVEL)) {
-            (true, true) => self.push_command(Command::MoveToLevel { level: s.level, transition_ms: ms }),
-            (true, false) if !self.light.on => self.push_command(Command::On),
-            (false, true) => self.push_command(Command::SetLevelWhileOff(s.level)),
+            (true, true) => self.push_command(core, Command::MoveToLevel { level: s.level, transition_ms: ms }),
+            (true, false) if !self.light.on => self.push_command(core, Command::On),
+            (false, true) => self.push_command(core, Command::SetLevelWhileOff(s.level)),
             _ => {}
         }
     }
 
-    fn light_on(&mut self) {
+    fn light_on<H: Hal>(&mut self, core: &mut Core<H>) {
         self.scene_valid = false;
         self.global_scene_control = true;
         if self.on_time == 0 {
             self.off_wait = 0;
         }
         if self.on_level == 0xFF {
-            self.push_command(Command::On);
+            self.push_command(core, Command::On);
         } else {
-            self.push_command(Command::MoveToLevel { level: self.on_level, transition_ms: 0 });
+            self.push_command(core, Command::MoveToLevel { level: self.on_level, transition_ms: 0 });
         }
     }
 
-    fn light_off(&mut self) {
+    fn light_off<H: Hal>(&mut self, core: &mut Core<H>) {
         self.scene_valid = false;
         self.on_time = 0;
-        self.push_command(Command::Off);
+        self.push_command(core, Command::Off);
     }
 
-    pub(crate) fn on_off_timers(&mut self, now: u32) {
+    pub(crate) fn on_off_timers<H: Hal>(&mut self, core: &mut Core<H>, now: u32) {
         if !due(now, self.on_tick_at) {
             return;
         }
@@ -1434,24 +1497,12 @@ impl<H: Hal> Core<H> {
                 if self.on_time == 0 {
                     self.off_wait = 0;
                     self.scene_valid = false;
-                    self.push_command(Command::Off);
+                    self.push_command(core, Command::Off);
                 }
             }
         } else if self.off_wait != 0 && self.off_wait != 0xFFFF {
             self.off_wait -= 1;
         }
-    }
-
-    fn remaining_tenths(&mut self, until: Option<u32>) -> u16 {
-        let now = self.hal.now_ms();
-        until.map_or(0, |at| {
-            let left = at.wrapping_sub(now);
-            if left >= 0x8000_0000 {
-                0
-            } else {
-                (left / 100).min(0xFFFE) as u16
-            }
-        })
     }
 
     pub(crate) fn transition_timers(&mut self, now: u32) {
@@ -1460,12 +1511,12 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn zcl_scenes(&mut self, cmd: u8, mut r: Reader, seq: u8, unicast: bool, rsp: &mut Long) -> Option<Option<u8>> {
+    fn zcl_scenes<H: Hal>(&mut self, core: &mut Core<H>, cmd: u8, mut r: Reader, seq: u8, unicast: bool, rsp: &mut Long) -> Option<Option<u8>> {
         rsp.bytes(&[FC_CLUSTER_RSP, seq, cmd]);
         if cmd == 0x42 {
             let all = r.u8()? & 0x01 != 0;
             let (from, from_id, to, to_id) = (r.u16()?, r.u8()?, r.u16()?, r.u8()?);
-            let (s_from, s_to) = (self.scene_group_status(from), self.scene_group_status(to));
+            let (s_from, s_to) = (core.scene_group_status(from), core.scene_group_status(to));
             let mut status = match (s_from, s_to) {
                 (INVALID_VALUE, _) | (_, INVALID_VALUE) => INVALID_VALUE,
                 (SUCCESS, s) | (s, _) => s,
@@ -1478,7 +1529,7 @@ impl<H: Hal> Core<H> {
                     let s = self.scenes[i];
                     if s.used && s.group == from && (all || s.id == from_id) {
                         let copy = Scene { group: to, id: if all { s.id } else { to_id }, ..s };
-                        let put = self.scene_put(copy);
+                        let put = self.scene_put(core, copy);
                         if put != SUCCESS {
                             status = put;
                         }
@@ -1491,7 +1542,7 @@ impl<H: Hal> Core<H> {
             return Some(None);
         }
         let group = r.u16()?;
-        let group_status = self.scene_group_status(group);
+        let group_status = core.scene_group_status(group);
         let known_group = group_status == SUCCESS;
         let enhanced = cmd & 0x40 != 0;
         match cmd & !0x40 {
@@ -1529,10 +1580,10 @@ impl<H: Hal> Core<H> {
                             f.iter_mut().zip(d).for_each(|(a, b)| *a = *b);
                             let u = |i: usize| u16::from_le_bytes([f[i], f[i + 1]]);
                             scene.color_temp = match u(11) {
-                                0 => bulb_core::colour::xy_mireds(u(0), u(2)).clamp(self.identity.ct_min, self.identity.ct_max),
+                                0 => bulb_core::colour::xy_mireds(u(0), u(2)).clamp(core.identity.ct_min, core.identity.ct_max),
                                 ct => ct,
                             };
-                            if self.identity.color {
+                            if core.identity.color {
                                 let mode = match d.get(13) {
                                     Some(&m) if m <= 2 => m,
                                     _ if u(11) != 0 => 2,
@@ -1545,7 +1596,7 @@ impl<H: Hal> Core<H> {
                         _ => {}
                     }
                 }
-                let status = self.scene_put(scene);
+                let status = self.scene_put(core, scene);
                 rsp.u8(status);
                 rsp.u16(group);
                 rsp.u8(id);
@@ -1572,9 +1623,9 @@ impl<H: Hal> Core<H> {
                         rsp.u16(LEVEL);
                         rsp.bytes(&[1, s.level]);
                     }
-                    if self.identity.color_temperature && s.omitted & SCENE_NO_COLOR == 0 {
+                    if core.identity.color_temperature && s.omitted & SCENE_NO_COLOR == 0 {
                         rsp.u16(COLOR);
-                        if self.identity.color {
+                        if core.identity.color {
                             let c = s.colour;
                             rsp.u8(14);
                             rsp.u16(c.x);
@@ -1616,8 +1667,8 @@ impl<H: Hal> Core<H> {
             0x04 if !enhanced => {
                 let id = r.u8()?;
                 let (transition, tenths) = self.scene_index(group, id).map_or((0, 0), |i| (self.scenes[i].transition, self.scenes[i].tenths));
-                let (level, color_temp, colour) = self.scene_look();
-                let status = self.scene_put(Scene {
+                let (level, color_temp, colour) = self.scene_look(core);
+                let status = self.scene_put(core, Scene {
                     used: true,
                     group,
                     id,
@@ -1650,7 +1701,7 @@ impl<H: Hal> Core<H> {
                     Some(tenths) if tenths != 0xFFFF => Some(tenths as u32 * 100),
                     _ => None,
                 };
-                self.scene_recall(i, ms);
+                self.scene_recall(core, i, ms);
                 self.scene_current = (group, id);
                 self.scene_valid = true;
                 return Some(Some(SUCCESS));
@@ -1681,9 +1732,9 @@ impl<H: Hal> Core<H> {
         Some(None)
     }
 
-    fn zcl_color(&mut self, cmd: u8, mut r: Reader) -> Option<Option<u8>> {
-        let (lo, hi) = (self.identity.ct_min, self.identity.ct_max);
-        let now = self.hal.now_ms();
+    fn zcl_color<H: Hal>(&mut self, core: &mut Core<H>, cmd: u8, mut r: Reader) -> Option<Option<u8>> {
+        let (lo, hi) = (core.identity.ct_min, core.identity.ct_max);
+        let now = core.hal.now_ms();
         let current = self.ct_now(now);
         let time_ms = |tenths: u16| if tenths == 0xFFFF { 0 } else { tenths as u32 * 100 };
         let bounds = |min: u16, max: u16| (if min == 0 { lo } else { min.clamp(lo, hi) }, if max == 0 { hi } else { max.clamp(lo, hi) });
@@ -1691,7 +1742,7 @@ impl<H: Hal> Core<H> {
         let hue_sat = |hue: u8, sat: u8, direction: HueDirection, transition_ms: u32| Command::MoveToHueSaturation { hue, sat, direction, transition_ms };
         let at_rate = |distance: u32, rate: u32| distance * 1000 / rate.max(1);
         let command = match cmd {
-            _ if cmd <= 0x09 && !self.identity.color => return Some(Some(UNSUP_COMMAND)),
+            _ if cmd <= 0x09 && !core.identity.color => return Some(Some(UNSUP_COMMAND)),
             0x00 => {
                 let hue = r.u8()?;
                 let dir = HueDirection::from_u8(r.u8()?);
@@ -1830,7 +1881,7 @@ impl<H: Hal> Core<H> {
         };
         if self.light.on {
             self.scene_valid = false;
-            self.push_command(command);
+            self.push_command(core, command);
         } else if execute_if_off(self.color_options, &mut r) {
             let at_once = match command {
                 Command::MoveToColorTemperature { mireds, .. } => Some(Command::MoveToColorTemperature { mireds, transition_ms: 0 }),
@@ -1842,66 +1893,9 @@ impl<H: Hal> Core<H> {
             };
             if let Some(c) = at_once {
                 self.scene_valid = false;
-                self.push_command(c);
+                self.push_command(core, c);
             }
         }
         Some(Some(SUCCESS))
-    }
-
-    fn group_status(&self, group: u16) -> u8 {
-        if !(0x0001..=0xFFF7).contains(&group) {
-            INVALID_VALUE
-        } else if self.groups.contains(&group) {
-            SUCCESS
-        } else {
-            NOT_FOUND
-        }
-    }
-
-    fn group_add(&mut self, group: u16) -> u8 {
-        match self.group_status(group) {
-            NOT_FOUND => {}
-            status => return status,
-        }
-        if let Some(i) = self.groups.iter().position(|g| *g == 0) {
-            self.groups[i] = group;
-            self.tables_dirty = true;
-            SUCCESS
-        } else {
-            INSUFFICIENT_SPACE
-        }
-    }
-
-    pub(crate) fn report_timers(&mut self, now: u32) {
-        for i in 0..self.reports.len() {
-            let (cluster, attr, value, ty) = match i {
-                REPORT_ON_OFF => (ON_OFF, 0x0000u16, self.light.on as u16, T_BOOL),
-                REPORT_LEVEL => (LEVEL, 0x0000, self.light.level as u16, T_U8),
-                _ => {
-                    if !self.identity.color_temperature {
-                        continue;
-                    }
-                    (COLOR, 0x0007, self.light.color_temp, T_U16)
-                }
-            };
-            let e = self.reports[i];
-            if e.max_s == 0xFFFF {
-                continue;
-            }
-            let since = now.wrapping_sub(e.last_sent);
-            let changed = if ty == T_BOOL { value != e.last_value } else { value.abs_diff(e.last_value) >= e.change.max(1) };
-            let periodic = e.max_s != 0 && since >= e.max_s as u32 * 1000;
-            if !(periodic || (changed && since >= e.min_s as u32 * 1000)) {
-                continue;
-            }
-            self.reports[i].last_sent = now;
-            self.reports[i].last_value = value;
-            self.zcl_seq = self.zcl_seq.wrapping_add(1);
-            let a = attr.to_le_bytes();
-            let v = value.to_le_bytes();
-            let full = [FC_GLOBAL_RSP, self.zcl_seq, REPORT_ATTRIBUTES, a[0], a[1], ty, v[0], v[1]];
-            let frame = &full[..if ty == T_U16 { 8 } else { 7 }];
-            self.send_to_bindings(ENDPOINT, cluster, frame);
-        }
     }
 }

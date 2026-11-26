@@ -1,4 +1,4 @@
-use super::{Core, State};
+use super::{Core, LightApp, State};
 use crate::aes::Aes128;
 use crate::hal::Hal;
 use crate::mac::{self, Addr};
@@ -68,7 +68,7 @@ const LINK_INITIATOR: u8 = 0x10;
 const PRIMARY_CHANNELS: [u8; 4] = [11, 15, 20, 25];
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn on_interpan(&mut self, h: &mac::Header, p: &[u8], lqi: u8) -> Option<()> {
+    pub(crate) fn on_interpan(&mut self, app: &mut LightApp, h: &mac::Header, p: &[u8], lqi: u8) -> Option<()> {
         let Addr::Ext(initiator) = h.src else {
             return None;
         };
@@ -160,7 +160,7 @@ impl<H: Hal> Core<H> {
                     0xFFFF => DEFAULT_IDENTIFY_S,
                     s => s,
                 };
-                self.push_command(bulb_core::Command::Identify { times: seconds.min(255) as u8 });
+                app.push_command(self, bulb_core::Command::Identify { times: seconds.min(255) as u8 });
             }
             RESET_TO_FACTORY_NEW_REQUEST => {
                 self.touchlink = None;
@@ -220,7 +220,7 @@ impl<H: Hal> Core<H> {
                 self.mac_transmit(f.as_slice());
                 self.touchlink = None;
                 if valid {
-                    self.adopt_network(now, channel, pan, ext_pan, update_id, short, key?);
+                    self.adopt_network(app, now, channel, pan, ext_pan, update_id, short, key?);
                 }
             }
             _ => {}

@@ -12,7 +12,7 @@ fn stack() -> Stack<Scripted> {
 
 fn reported(s: &mut Stack<Scripted>, r: XReport) -> bool {
     s.xreports[0] = r;
-    s.xreport_timers(100_000);
+    s.core.xreport_timers(&mut s.app, 100_000);
     s.xreports[0].last_sent == 100_000
 }
 
@@ -21,7 +21,7 @@ fn a_number_is_reported_from_the_minimum_interval_on_for_a_change_of_at_least_th
     let x = XReport { ep: 1, cluster: 0x0300, attr: 0x0003, mfr: false, min_s: 5, max_s: 0, change: 0x0100, last: 0x1000, last_sent: 95_000 };
     for (now_x, since, want) in [(0x1200u16, 5_000u32, true), (0x1200, 4_999, false), (0x1010, 5_000, false), (0x0F00, 5_000, true), (0x1000, 5_000, false)] {
         let mut s = stack();
-        s.light.x = now_x;
+        s.app.light.x = now_x;
         assert_eq!(reported(&mut s, XReport { last_sent: 100_000 - since, ..x }), want, "{now_x:04X} {since}");
     }
 }
@@ -67,20 +67,20 @@ fn a_binding_whose_address_is_unknown_is_asked_for_again_however_long_after_the_
 fn the_remaining_time_of_a_transition_long_over_stays_zero_when_the_clock_wraps() {
     let mut s = stack();
     let t = s.hal.now;
-    s.level_until = Some(t + 1_000);
-    s.color_until = Some(t + 2_000);
-    s.timers(t + 999);
-    assert_eq!(s.level_until, Some(t + 1_000), "the transition is still running");
+    s.app.level_until = Some(t + 1_000);
+    s.app.color_until = Some(t + 2_000);
+    s.core.timers(&mut s.app, t + 999);
+    assert_eq!(s.app.level_until, Some(t + 1_000), "the transition is still running");
     s.hal.now = t;
     assert_eq!(s.light_settings().remaining_tenths, 10, "a second to go");
     s.hal.now = t + 999;
     assert_eq!(s.light_settings().remaining_tenths, 0);
     s.hal.now = t + 1_001;
     assert_eq!(s.light_settings().remaining_tenths, 0, "over before the timers tick");
-    s.timers(t + 1_000);
-    assert_eq!((s.level_until, s.color_until), (None, Some(t + 2_000)), "the timers end the transition that is over");
-    s.timers(t + 2_000);
-    assert_eq!(s.color_until, None);
+    s.core.timers(&mut s.app, t + 1_000);
+    assert_eq!((s.app.level_until, s.app.color_until), (None, Some(t + 2_000)), "the timers end the transition that is over");
+    s.core.timers(&mut s.app, t + 2_000);
+    assert_eq!(s.app.color_until, None);
     s.hal.now = t + 1_000 + 0x8000_0000 + 5_000;
     assert_eq!(s.light_settings().remaining_tenths, 0, "24.9 days after the transition ended");
 }
@@ -89,7 +89,7 @@ fn the_remaining_time_of_a_transition_long_over_stays_zero_when_the_clock_wraps(
 fn an_identify_over_before_the_timers_tick_is_no_longer_identifying() {
     let mut s = stack();
     let t = s.hal.now;
-    s.identify_until = Some(t - 5);
-    s.on_zcl(0x0000, 1, 1, 0x0004, &[0x01, 7, 0x05, 0x34, 0x12], true);
+    s.app.identify_until = Some(t - 5);
+    s.core.on_zcl(&mut s.app, 0x0000, 1, 1, 0x0004, &[0x01, 7, 0x05, 0x34, 0x12], true);
     assert!(!s.groups.contains(&0x1234), "Add Group If Identifying after the identify ended");
 }
