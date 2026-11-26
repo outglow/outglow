@@ -405,6 +405,10 @@ impl zigbee::hal::BlackBoxStore for Tc32Hal {
     fn black_box(&mut self) -> Option<&mut zigbee::BlackBox> {
         self.black_box.as_deref_mut()
     }
+
+    fn black_box_ref(&self) -> Option<&zigbee::BlackBox> {
+        self.black_box.as_deref()
+    }
 }
 
 impl zigbee::hal::ZclObserver for Tc32Hal {

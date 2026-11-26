@@ -560,6 +560,10 @@ impl BlackBoxStore for SimHal {
         }
         Some(&mut self.bx)
     }
+
+    fn black_box_ref(&self) -> Option<&zigbee::BlackBox> {
+        (!self.air.borrow().ports[self.id].no_black_box).then_some(&*self.bx)
+    }
 }
 
 impl ZclObserver for SimHal {

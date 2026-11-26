@@ -216,6 +216,7 @@ pub trait Retain {
 
 pub trait BlackBoxStore {
     fn black_box(&mut self) -> Option<&mut crate::BlackBox>;
+    fn black_box_ref(&self) -> Option<&crate::BlackBox>;
 }
 
 pub trait ZclObserver {

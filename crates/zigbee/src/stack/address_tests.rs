@@ -118,6 +118,10 @@ impl BlackBoxStore for Scripted {
     fn black_box(&mut self) -> Option<&mut crate::BlackBox> {
         self.bx.as_deref_mut()
     }
+
+    fn black_box_ref(&self) -> Option<&crate::BlackBox> {
+        self.bx.as_deref()
+    }
 }
 
 impl ZclObserver for Scripted {

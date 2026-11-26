@@ -283,6 +283,8 @@ fn only_the_first_hal_gets_the_black_box() {
     let mut b = Tc32Hal::new();
     assert!(a.black_box().is_some());
     assert!(b.black_box().is_none());
+    assert!(a.black_box_ref().is_some());
+    assert!(b.black_box_ref().is_none());
 }
 
 #[test]

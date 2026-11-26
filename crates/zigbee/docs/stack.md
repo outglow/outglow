@@ -173,7 +173,10 @@ HAL is the minimal one of the [`hal`](crate::hal) guide, hidden here):
 #     fn retain(&mut self, _: &[u8]) {}
 #     fn retained(&mut self, _: &mut [u8]) -> Option<usize> { None }
 # }
-# impl BlackBoxStore for Host { fn black_box(&mut self) -> Option<&mut BlackBox> { None } }
+# impl BlackBoxStore for Host {
+#     fn black_box(&mut self) -> Option<&mut BlackBox> { None }
+#     fn black_box_ref(&self) -> Option<&BlackBox> { None }
+# }
 # impl ZclObserver for Host { fn zcl_received(&mut self, _: u16, _: u16, _: u8, _: u8, _: u8, _: i8) {} }
 use bulb_core::colour::ColorMode;
 use bulb_core::command::{Command, PowerOnBehavior, Shown, StateReport};

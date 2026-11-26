@@ -127,6 +127,10 @@ impl BlackBoxStore for Bare {
     fn black_box(&mut self) -> Option<&mut zigbee::BlackBox> {
         None
     }
+
+    fn black_box_ref(&self) -> Option<&zigbee::BlackBox> {
+        None
+    }
 }
 
 impl ZclObserver for Bare {
@@ -172,6 +176,7 @@ fn the_parts_a_bare_hal_lacks_say_so() {
     assert!(!h.ota_begin(1000));
     assert!(!h.ota_resume(1000));
     assert!(h.black_box().is_none());
+    assert!(h.black_box_ref().is_none());
     assert_eq!(h.retained(&mut [0u8; 8]), None);
     h.indirect_pending(&[1], &[2]);
     h.poll_children(&[1]);

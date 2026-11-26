@@ -338,6 +338,10 @@ A HAL without such memory implements `retain` as empty and `retained` as
 [`BlackBox`](crate::BlackBox): about 6 kB in which the stack records recent
 frames and link statistics. The HAL owns it so that it can be placed where
 the device has room. Returning `None` switches the recorder off.
+[`BlackBoxStore::black_box_ref`](hal::BlackBoxStore::black_box_ref) hands out
+the same box for reading: the stack asks it when the next row is due, so it
+can tell when it next needs a poll without a mutable HAL.
+It returns `Some` exactly when `black_box` does.
 
 [`ZclObserver::zcl_received`](hal::ZclObserver::zcl_received) is called for every ZCL frame received for
 endpoint 1, before the stack handles it; frames to other endpoints do not
@@ -478,6 +482,9 @@ impl Retain for Host {
 
 impl BlackBoxStore for Host {
     fn black_box(&mut self) -> Option<&mut BlackBox> {
+        None
+    }
+    fn black_box_ref(&self) -> Option<&BlackBox> {
         None
     }
 }

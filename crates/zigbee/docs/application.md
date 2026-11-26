@@ -132,7 +132,10 @@ NWK (secured with the record's network key) and MAC headers and queues it.
 #     fn retain(&mut self, _: &[u8]) {}
 #     fn retained(&mut self, _: &mut [u8]) -> Option<usize> { None }
 # }
-# impl BlackBoxStore for Host { fn black_box(&mut self) -> Option<&mut BlackBox> { None } }
+# impl BlackBoxStore for Host {
+#     fn black_box(&mut self) -> Option<&mut BlackBox> { None }
+#     fn black_box_ref(&self) -> Option<&BlackBox> { None }
+# }
 # impl ZclObserver for Host { fn zcl_received(&mut self, _: u16, _: u16, _: u8, _: u8, _: u8, _: i8) {} }
 # const IDENTITY: Identity = Identity {
 #     manufacturer: "Example", model: "host-node", sw_build: "0.1.0", manufacturer_code: 0xFFFF,
