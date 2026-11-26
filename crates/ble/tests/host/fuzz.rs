@@ -140,10 +140,8 @@ impl Case {
                 } else {
                     self.ensure_connected();
                     self.settle();
-                    if self.rig.state() == LinkState::Connected {
-                        if self.rig.login(b"unpaired", b"1234") {
-                            LOGINS.fetch_add(1, Relaxed);
-                        }
+                    if self.rig.state() == LinkState::Connected && self.rig.login(b"unpaired", b"1234") {
+                        LOGINS.fetch_add(1, Relaxed);
                     }
                 }
             }

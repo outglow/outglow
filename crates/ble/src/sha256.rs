@@ -10,7 +10,7 @@ const K: [u32; 64] = [
 
 fn compress(h: &mut [u32; 8], block: &[u8; 64]) {
     let mut w = [0u32; 64];
-    for (i, c) in block.chunks_exact(4).enumerate() {
+    for (i, c) in block.as_chunks::<4>().0.iter().enumerate() {
         w[i] = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
     }
     for i in 16..64 {
@@ -42,7 +42,7 @@ pub fn sha256_short(msg: &[u8]) -> [u8; 32] {
     let mut h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
     compress(&mut h, &block);
     let mut out = [0u8; 32];
-    for (o, h) in out.chunks_exact_mut(4).zip(h) {
+    for (o, h) in out.as_chunks_mut::<4>().0.iter_mut().zip(h) {
         o.copy_from_slice(&h.to_be_bytes());
     }
     out

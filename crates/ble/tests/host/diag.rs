@@ -222,7 +222,7 @@ fn only_the_blink_works_without_a_login() {
     for _ in 0..3 {
         write_cmd(&mut rig, &[0x30]);
     }
-    assert_eq!(read_long(&mut rig, STATE)[39], 0x80 | 0x00);
+    assert_eq!(read_long(&mut rig, STATE)[39], 0x80);
     assert_eq!(rig.ble.borrow_mut().take_diag_command(), Some(DiagCommand::Restart));
 
     rig.central().terminate();

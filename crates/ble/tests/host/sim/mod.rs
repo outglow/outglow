@@ -628,7 +628,7 @@ impl Hal for SimHal {
 
     fn ota_erase(&mut self, offset: u32) {
         let mut w = self.0.borrow_mut();
-        assert!(offset % 0x1000 == 0 && (offset as usize) < STAGING);
+        assert!(offset.is_multiple_of(0x1000) && (offset as usize) < STAGING);
         w.staging[offset as usize..offset as usize + 0x1000].fill(0xff);
         w.erased_sectors.push(offset);
         let at = w.now;
@@ -962,7 +962,7 @@ impl Rig {
 
     pub fn app_statuses(&mut self) -> (Vec<[u8; 19]>, usize) {
         let key = self.key.expect("logged in");
-        let raw: Vec<Vec<u8>> = self.central().notifications.drain(..).collect();
+        let raw: Vec<Vec<u8>> = std::mem::take(&mut self.central().notifications);
         let mut out = Vec::new();
         let mut other = 0;
         for n in &raw {
@@ -984,7 +984,7 @@ impl Rig {
 
     pub fn statuses_from(&mut self) -> Vec<(u8, Vec<u8>, u16)> {
         let key = self.key.expect("logged in");
-        let raw: Vec<Vec<u8>> = self.central().notifications.drain(..).collect();
+        let raw: Vec<Vec<u8>> = std::mem::take(&mut self.central().notifications);
         let address = self.world.borrow().address;
         raw.iter()
             .filter_map(|n| {
