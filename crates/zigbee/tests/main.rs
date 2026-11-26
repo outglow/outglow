@@ -7,6 +7,7 @@ mod aps;
 mod clusters;
 mod colour;
 mod conflicts;
+mod deadlines;
 mod diagnostics;
 mod fragments;
 mod fuzz;

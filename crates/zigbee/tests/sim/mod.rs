@@ -15,6 +15,8 @@ use zigbee::nwk;
 use zigbee::stack::{Identity, Stack, State};
 use zigbee::util::{Buf, Reader};
 
+pub mod leap;
+
 pub const PAN: u16 = 0x1A62;
 pub const COORD_EXT: u64 = 0x00124B0000000001;
 pub const EXT_PAN: u64 = 0xDDDDDDDDDDDDDDDD;
@@ -2399,6 +2401,9 @@ impl Net {
     }
 
     pub fn run(&mut self, ms: u32) {
+        if leap::polling() != leap::Polling::Every {
+            return self.run_as(leap::polling(), ms);
+        }
         for _ in 0..ms {
             let mut air = self.air.borrow_mut();
             air.now = air.now.wrapping_add(1);
