@@ -114,7 +114,7 @@ fn nv_log_chained_cuts() {
             ops_done += 1;
             let after = op.after(&model);
             let fops = f.ops();
-            if fops.is_empty() || rng.next() % 3 != 0 {
+            if fops.is_empty() || !rng.next().is_multiple_of(3) {
                 let got = all(&f);
                 if got != after {
                     lost.push(format!("chain {chain} op {i}: without a cut the items differ"));
@@ -167,8 +167,8 @@ fn nv_log_chained_cuts() {
 fn rec(rng: &mut Rng) -> [u8; BLOCK_LEN] {
     Config {
         last_level: 1 + (rng.next() % 254) as u8,
-        last_on: rng.next() % 2 == 0,
-        power_on_behavior: if rng.next() % 3 == 0 { PowerOnBehavior::Previous } else { PowerOnBehavior::On },
+        last_on: rng.next().is_multiple_of(2),
+        power_on_behavior: if rng.next().is_multiple_of(3) { PowerOnBehavior::Previous } else { PowerOnBehavior::On },
         ..Config::default()
     }
     .encode()
@@ -197,8 +197,8 @@ fn light_log_chains(seed: u64, chains: u64, sizes: &[usize], erase_every: u64, c
         let mut model: Option<[u8; BLOCK_LEN]> = None;
         let ops = 300 + (rng.next() % 900) as usize;
         for i in 0..ops {
-            let erase = rng.next() % erase_every == 0;
-            let prepare = !erase && rng.next() % 4 == 0;
+            let erase = rng.next().is_multiple_of(erase_every);
+            let prepare = !erase && rng.next().is_multiple_of(4);
             let r = rec(&mut rng);
             let pre = f.snapshot();
             let mut log = LightLog::new(f.clone(), [A, B], size);
@@ -223,7 +223,7 @@ fn light_log_chains(seed: u64, chains: u64, sizes: &[usize], erase_every: u64, c
             };
             ops_done += 1;
             let fops = f.ops();
-            if fops.is_empty() || rng.next() % cut_every != 0 {
+            if fops.is_empty() || !rng.next().is_multiple_of(cut_every) {
                 model = after;
                 continue;
             }

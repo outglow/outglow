@@ -98,8 +98,8 @@ fn next_op(rng: &mut Rng, counter: &mut u32) -> Op {
 fn rec(rng: &mut Rng) -> [u8; BLOCK_LEN] {
     Config {
         last_level: 1 + (rng.next() % 254) as u8,
-        last_on: rng.next() % 2 == 0,
-        power_on_behavior: if rng.next() % 3 == 0 { PowerOnBehavior::Previous } else { PowerOnBehavior::On },
+        last_on: rng.next().is_multiple_of(2),
+        power_on_behavior: if rng.next().is_multiple_of(3) { PowerOnBehavior::Previous } else { PowerOnBehavior::On },
         ..Config::default()
     }
     .encode()
@@ -189,8 +189,8 @@ fn light_log_every_cut_in_a_sector_switch_or_erase() {
         let mut model: Option<[u8; BLOCK_LEN]> = None;
         let ops = 100 + (rng.next() % 600) as usize;
         for _ in 0..ops {
-            let erase = rng.next() % 40 == 0;
-            let prepare = !erase && rng.next() % 3 == 0;
+            let erase = rng.next().is_multiple_of(40);
+            let prepare = !erase && rng.next().is_multiple_of(3);
             let r = rec(&mut rng);
             let pre = f.snapshot();
             let mut log = LightLog::new(f.clone(), [A, B], size);
