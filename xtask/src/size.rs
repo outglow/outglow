@@ -358,7 +358,7 @@ pub fn write(c: &mut Ctx, llvm: &Path, board: &str, profile: &str, out: &Path) -
         r.totals.ram,
         r.margins.stack
     );
-    Ok(())
+    statics::write(out, &parse(&map))
 }
 
 fn read(json: &Path) -> Result<Report> {
@@ -409,7 +409,9 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
         (true, false) => {
             let budget = parse_budget(&std::fs::read_to_string(&path).with_context(|| path.display().to_string())?)?;
             let allowed = budget.get(&key).ok_or_else(|| anyhow!("no lines for {} {} in {BUDGET} (`cargo xtask size --update` writes them)", key.0, key.1))?;
-            let more = over(&r.buckets, allowed);
+            let (held, over_limit) = statics::judge(&statics::read(&dir)?, &r.profile);
+            held.iter().for_each(|h| println!("{h}"));
+            let more = [over(&r.buckets, allowed), over_limit].concat();
             match more.is_empty() {
                 true => Ok(println!("{} {}: within the budget of {BUDGET}", key.0, key.1)),
                 false => verdict(&more, &build::other_rustc(c)?),
@@ -425,6 +427,8 @@ pub fn verdict(more: &[String], other_rustc: &[String]) -> Result<()> {
         true => bail!("the image is over its budget. Make it smaller, or declare the growth with `cargo xtask size --update` and say why in the commit"),
     }
 }
+
+mod statics;
 
 #[cfg(test)]
 mod tests;

@@ -9,6 +9,7 @@ const SYMBOLS: &str = "\ntarget/tc32/bulb-tc32.elf:\tfile format elf32-littlearm
                        0084fc00 g       *ABS*\t00000000 _stack_end_\n\
                        00841600 g       .data\t00000000 _start_data_\n\
                        0084814c g       .bss\t00000000 _end_bss_\n";
+const STATICS: &str = "static\tsection\tram\nbulb_tc32::zb::LINK\t.bss\t17104\n";
 const DIMM: &str = "ESMLFzm_w6_Dimm-4.63";
 const TW: &str = "ESMLFzm_w6_TW-4.63";
 
@@ -295,6 +296,7 @@ fn the_report_of_a_build_is_shown_compared_and_held_to_the_budget() {
     let e = r.go(|c| run_in(c, &args(&[]))).0.unwrap_err().to_string();
     assert_eq!(e, format!("{}: no size report (`cargo xtask build` writes it)", r.t.path("target/tc32/size.json").display()));
     r.t.put("target/tc32/size.json", json(&now));
+    r.t.put("target/tc32/statics.tsv", STATICS);
     let summary = r.t.put("summary.md", "before\n");
     r.set("GITHUB_STEP_SUMMARY", summary.to_str().unwrap());
     let (res, log) = r.go(|c| run_in(c, &args(&[])));
@@ -335,6 +337,7 @@ fn the_report_of_a_build_is_shown_compared_and_held_to_the_budget() {
     let e = r.go(|c| run_in(c, &args(&["--board", TW, "--trace", "--budget"]))).0.unwrap_err().to_string();
     assert_eq!(e, "no lines for ESMLFzm_w6_TW-4.63 bulb-trace in xtask/size.tsv (`cargo xtask size --update` writes them)");
     r.t.put("grown/size.json", json(&report(DIMM, &[("net", [1070, 0, 0]), ("zcl", [600, 100, 300])])));
+    r.t.put("grown/statics.tsv", STATICS);
     let grown = r.t.path("grown");
     let (res, log) = r.go(|c| run_in(c, &args(&["--dir", grown.to_str().unwrap(), "--budget"])));
     assert!(res.unwrap_err().to_string().starts_with("the image is over its budget. "));
@@ -368,6 +371,7 @@ fn a_report_is_written_beside_the_image() {
     assert_eq!(written, measure(MAP, SYMBOLS, DIMM, "bulb").unwrap());
     assert!(std::fs::read_to_string(out.join("size.json")).unwrap().ends_with("}\n"));
     assert_eq!(std::fs::read_to_string(out.join("size.tsv")).unwrap(), tsv(&written));
+    assert_eq!(std::fs::read_to_string(out.join("statics.tsv")).unwrap(), statics::tsv(&statics::list(&parse(MAP))));
     assert!(tsv(&written).starts_with("bucket\tflash\tram_code\tram\nother\t183835\t2876\t9734\nbulb_tc32\t1531\t252\t17734\nble\t1072\t0\t0\n"));
     let mut c = Ctx { root: r.t.0.clone(), sh: &mut fake, env: &e, exe: "/bin/xtask".into(), toolchain: "/t".into() };
     assert!(write(&mut c, Path::new("/llvm"), DIMM, "bulb", &r.t.path("empty")).is_err());
