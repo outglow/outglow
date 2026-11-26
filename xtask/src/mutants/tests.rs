@@ -56,6 +56,14 @@ fn metadata(t: &Tmp, extra: &[String]) {
     t.put("metadata.json", format!("{{\"packages\":[{}]}}", ps.join(",")));
 }
 
+fn script(t: &Tmp, name: &str, body: &str) -> PathBuf {
+    let path = t.path(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let write = "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"";
+    assert!(Command::new("sh").args(["-c", write, "sh", body]).arg(&path).status().unwrap().success());
+    path
+}
+
 struct Rig {
     t: Tmp,
     sp: Space,
@@ -74,8 +82,7 @@ fn rig(name: &str) -> Rig {
     t.put("crates/dep2/src/lib.rs", "pub fn dep2() {}\n");
     t.put("crates/unused/src/lib.rs", "");
     metadata(&t, &[]);
-    let cargo = t.put("bin/cargo", CARGO);
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cargo = script(&t, "bin/cargo", CARGO);
     let sp = Space { root: t.0.clone(), crates: &["crates/demo", "crates/zigbee", "crates/ble"], lists: LISTS_T, cargo: cargo.into_os_string() };
     Rig { t, sp }
 }
@@ -205,8 +212,7 @@ fn the_path_dependencies_are_mirrored_too() {
     assert!(all(&sp).err().unwrap().ends_with("crates/zigbee/../nowhere is not a package of the workspace"));
     r.t.put("metadata.json", "{");
     assert_eq!(all(&sp).err().unwrap(), "reading the output of cargo metadata");
-    let bad = r.t.put("bin/bad-cargo", "#!/bin/sh\nexit 1\n");
-    std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let bad = script(&r.t, "bin/bad-cargo", "#!/bin/sh\nexit 1\n");
     let sp = Space { cargo: bad.into_os_string(), ..sp };
     assert_eq!(all(&sp).err().unwrap(), "cargo metadata failed");
     let sp = Space { root: r.t.path("nonexistent"), cargo: fake.clone(), ..sp };
