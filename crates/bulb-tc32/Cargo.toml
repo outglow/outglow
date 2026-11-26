@@ -29,7 +29,7 @@ sense = ["zigbee/sense"]
 
 [dependencies]
 bulb-core = { path = "../bulb-core" }
-zigbee = { path = "../zigbee" }
+zigbee = { path = "../zigbee", features = ["profile-router-light"] }
 ble = { path = "../ble", optional = true }
 
 [profile.release]

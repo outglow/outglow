@@ -12,7 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 outglow-image = { path = "../outglow-image" }
-zigbee = { path = "../zigbee" }
+# the layout of the black box it decodes
+zigbee = { path = "../zigbee", features = ["blackbox"] }
 libc = "0.2"
 anyhow = "1"
 clap = { version = "4.5", features = ["derive"] }
