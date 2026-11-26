@@ -4,14 +4,14 @@ use std::path::Path;
 use super::*;
 use crate::sh::fake::{describe, env, program, Fake, Tmp};
 
-const PINNED_VV: &str = "rustc 1.99.0 (b940084d7 2026-10-01)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\nrelease: 1.99.0\nLLVM version: 21.1.8\n";
+pub const PINNED_VV: &str = "rustc 1.99.0 (b940084d7 2026-10-01)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\nrelease: 1.99.0\nLLVM version: 21.1.8\n";
 
 const ATTRIBUTES: &[u8] = &[
     0x41, 0x1d, 0x00, 0x00, 0x00, 0x61, 0x65, 0x61, 0x62, 0x69, 0x00, 0x01, 0x13, 0x00, 0x00, 0x00, 0x05, 0x74, 0x63, 0x33,
     0x32, 0x00, 0x06, 0x02, 0x08, 0x00, 0x09, 0x01, 0x22, 0x00,
 ];
 
-fn tc32_elf(code: &[u8]) -> Vec<u8> {
+pub fn tc32_elf(code: &[u8]) -> Vec<u8> {
     let mut out = vec![0u8; 0x34 + 32];
     out[..6].copy_from_slice(b"\x7fELF\x01\x01");
     out[0x1C..0x20].copy_from_slice(&0x34u32.to_le_bytes());
@@ -35,7 +35,7 @@ fn tc32_elf(code: &[u8]) -> Vec<u8> {
     out
 }
 
-fn code() -> Vec<u8> {
+pub fn code() -> Vec<u8> {
     let mut c = vec![0u8; 64];
     c[8..12].copy_from_slice(b"KNLT");
     c
@@ -53,7 +53,7 @@ fn args(extra: &[&str]) -> Args {
     Cli::try_parse_from(v).unwrap().a
 }
 
-fn arg_after(c: &Command, flag: &str) -> PathBuf {
+pub fn arg_after(c: &Command, flag: &str) -> PathBuf {
     let a: Vec<_> = c.get_args().collect();
     PathBuf::from(a[a.iter().position(|x| *x == flag).unwrap() + 1])
 }
@@ -62,13 +62,13 @@ fn env_of(c: &Command, k: &str) -> PathBuf {
     PathBuf::from(c.get_envs().find(|(n, _)| *n == k).and_then(|(_, v)| v).unwrap())
 }
 
-struct Toolchain {
-    vv: String,
+pub struct Toolchain {
+    pub vv: String,
     machine_code: bool,
     deps_bc: bool,
-    elf: Vec<u8>,
+    pub elf: Vec<u8>,
     ll: &'static str,
-    fail: &'static str,
+    pub fail: &'static str,
     fail_ending: Option<&'static str>,
 }
 
@@ -85,7 +85,7 @@ impl Toolchain {
         }
     }
 
-    fn answer(&self, c: &Command) -> (i32, String) {
+    pub fn answer(&self, c: &Command) -> (i32, String) {
         let p = program(c);
         if p == self.fail || self.fail_ending.is_some_and(|e| describe(c).ends_with(e)) {
             return (1, "broken".into());
@@ -144,14 +144,14 @@ impl Toolchain {
     }
 }
 
-struct Rig {
-    t: Tmp,
-    tools: Toolchain,
-    vars: Vec<(String, String)>,
+pub struct Rig {
+    pub t: Tmp,
+    pub tools: Toolchain,
+    pub vars: Vec<(String, String)>,
 }
 
 impl Rig {
-    fn new(name: &str) -> Rig {
+    pub fn new(name: &str) -> Rig {
         let t = Tmp::new(name);
         t.put("llvm/clang", "");
         t.put("crates/bulb-tc32/boards.tsv", "# name\ttunable\timage_type\nESMLFzm_w6_Dimm-4.63\t0\t0x0390\n\nEGLO_ZM_TW-4.62\t1\t0x0395\n");
@@ -160,7 +160,7 @@ impl Rig {
         Rig { tools: Toolchain::good(), vars: vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), t }
     }
 
-    fn set(&mut self, k: &str, v: &str) {
+    pub fn set(&mut self, k: &str, v: &str) {
         self.vars.retain(|(n, _)| n != k);
         self.vars.push((k.into(), v.into()));
     }
@@ -169,7 +169,7 @@ impl Rig {
         self.vars.retain(|(n, _)| n != k);
     }
 
-    fn go<T>(&self, f: impl FnOnce(&mut Ctx) -> Result<T>) -> (Result<T>, Vec<String>) {
+    pub fn go<T>(&self, f: impl FnOnce(&mut Ctx) -> Result<T>) -> (Result<T>, Vec<String>) {
         let vars: Vec<(&str, &str)> = self.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         let e = env(&vars);
         let mut fake = Fake::new(|c| self.tools.answer(c));
@@ -584,10 +584,10 @@ fn names_features_and_versions() {
     assert_eq!(dir_name("ESMLFzm_w6_TW-4.63"), "tc32-tw");
     assert_eq!(dir_name("EGLO_ZM_TW-4.62"), "tc32-eglo_zm_tw-4.62");
     assert_eq!(default_dir(Path::new("/r"), "ESMLFzm_w6_TW-4.63"), PathBuf::from("/r/target/tc32-tw"));
-    assert_eq!(features(&args(&[])), (vec!["ble", "sense"], String::new()));
-    assert_eq!(features(&args(&["--no-ble"])), (vec!["sense"], "-noble".into()));
-    assert_eq!(features(&args(&["--no-sense", "--trace"])), (vec!["ble", "trace"], "-nosense-trace".into()));
-    assert_eq!(features(&args(&["--no-ble", "--no-sense", "--trace"])), (vec!["trace"], "-noble-nosense-trace".into()));
+    assert_eq!(features(&args(&[]).variant), (vec!["ble", "sense"], String::new()));
+    assert_eq!(features(&args(&["--no-ble"]).variant), (vec!["sense"], "-noble".into()));
+    assert_eq!(features(&args(&["--no-sense", "--trace"]).variant), (vec!["ble", "trace"], "-nosense-trace".into()));
+    assert_eq!(features(&args(&["--no-ble", "--no-sense", "--trace"]).variant), (vec!["trace"], "-noble-nosense-trace".into()));
     let none = env(&[]);
     let with = env(&[("BULB_FILE_VERSION", "02000001")]);
     assert_eq!(file_version(&args(&[]), &none).unwrap(), 0x0100_0000);

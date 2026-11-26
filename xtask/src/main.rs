@@ -7,6 +7,7 @@ mod build;
 mod comments;
 mod compare;
 mod coverage;
+mod image_hash;
 mod index;
 mod mutants;
 mod mutants_report;
@@ -30,6 +31,8 @@ enum Task {
     #[doc = " The website's comparison data: the conformance tests on the original firmware and on Outglow"]
     Compare(compare::Args),
     Coverage(coverage::Args),
+    #[doc = " The SHA-256 of a bulb image built with a fixed version and no touchlink key; --check compares with xtask/image.lock"]
+    ImageHash(image_hash::Args),
     #[doc = " The Zigbee2MQTT OTA index and the web flasher's release list from built images"]
     Index(index::Args),
     #[doc = " Hand-written mutation tests (xtask/src/mutants/): break the code on purpose, the tests must notice"]
@@ -52,6 +55,7 @@ fn main() -> anyhow::Result<()> {
         Task::Boards(a) => boards::run(a),
         Task::Compare(a) => compare::run(a),
         Task::Coverage(a) => coverage::run(a),
+        Task::ImageHash(a) => image_hash::run(a),
         Task::Index(a) => index::run(a),
         Task::Mutants(a) => mutants::run(a),
         Task::MutantsReport(a) => mutants_report::run(a),

@@ -110,6 +110,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build the firmware (dimmable filament bulb)
         run: cargo xtask build
+      # a change that only adds a Cargo feature or a #[cfg] must leave the
+      # bulb's image byte for byte the same; one that alters it says so by
+      # rewriting xtask/image.lock (`cargo xtask image-hash --update`). The
+      # images are built with file version 01000000 and no touchlink key
+      - name: The images are those of xtask/image.lock
+        run: cargo xtask image-hash --check
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-dimm

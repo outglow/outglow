@@ -79,6 +79,15 @@ Other tasks: `cargo xtask boards` (the board table from the stock profiles),
 `cargo xtask index` (the Zigbee2MQTT OTA index), `cargo xtask coverage`
 and `cargo xtask mutants` (coverage and mutation tests, under Testing).
 
+`cargo xtask image-hash` prints the SHA-256 of an image built with a fixed
+file version and no touchlink key. `xtask/image.lock` holds it for the
+dimmable and the tunable white bulb and for the emulator's `--trace` image,
+and CI runs `cargo xtask image-hash --check`: a change that only adds a Cargo
+feature or a `#[cfg]` leaves these images byte for byte the same, and a
+change meant to alter them commits the new lines of
+`cargo xtask image-hash --update` and says why (`Image: changed (R), <reason>`
+in the commit message, `Image: unchanged` otherwise).
+
 Output in `target/tc32*/`: `bulb-tc32-ota.bin` (BLE update image) and
 `bulb-tc32.ota` (Zigbee OTA file). Only `bulb-tc32` reads the board, so the
 crates under it (`core`, `zigbee`, `ble`, ...) compile once per set of

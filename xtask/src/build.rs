@@ -9,6 +9,7 @@ use crate::sh::{self, Env, Sh};
 
 const TARGET: &str = "thumbv4t-none-eabi";
 const MANUFACTURER: u16 = 0x1141;
+pub const DEFAULT_BOARD: &str = "ESMLFzm_w6_Dimm-4.63";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -18,6 +19,18 @@ pub struct Args {
     #[doc = " all boards of boards.tsv: the crates they share compiled once, the boards side by side"]
     #[arg(long, conflicts_with = "board")]
     all: bool,
+    #[command(flatten)]
+    variant: Variant,
+    #[doc = " OTA file version, hexadecimal: MAJOR, MINOR (a byte each), PATCH (16 bits); default $BULB_FILE_VERSION or 01000000 (1.0.0)"]
+    #[arg(long)]
+    file_version: Option<String>,
+    #[doc = " output directory (one board only)"]
+    #[arg(long, conflicts_with = "all")]
+    out_dir: Option<PathBuf>,
+}
+
+#[derive(clap::Args, Clone, Copy, Default)]
+pub struct Variant {
     #[doc = " Zigbee only: no Bluetooth LE (output directory suffix -noble)"]
     #[arg(long)]
     no_ble: bool,
@@ -28,12 +41,15 @@ pub struct Args {
     #[doc = " until switched on (Occupancy Sensing 0x0406, manufacturer cluster 0xFC5E)"]
     #[arg(long)]
     no_sense: bool,
-    #[doc = " OTA file version, hexadecimal: MAJOR, MINOR (a byte each), PATCH (16 bits); default $BULB_FILE_VERSION or 01000000 (1.0.0)"]
-    #[arg(long)]
-    file_version: Option<String>,
-    #[doc = " output directory (one board only)"]
-    #[arg(long, conflicts_with = "all")]
-    out_dir: Option<PathBuf>,
+}
+
+impl Variant {
+    pub const BULB: Variant = Variant { no_ble: false, trace: false, no_sense: false };
+    pub const TRACE: Variant = Variant { trace: true, ..Variant::BULB };
+
+    pub fn profile(&self) -> String {
+        format!("bulb{}", features(self).1)
+    }
 }
 
 pub struct Ctx<'a> {
@@ -92,6 +108,10 @@ pub fn unpinned(vv: &str) -> Vec<String> {
         .filter(|(k, v)| rustc_field(vv, k) != *v)
         .map(|(k, v)| format!("{k} {} (pinned {v})", rustc_field(vv, k)))
         .collect()
+}
+
+pub fn other_rustc(c: &mut Ctx) -> Result<Vec<String>> {
+    Ok(unpinned(&c.output(Command::new(c.rustc()).arg("-vV"))?))
 }
 
 fn check_rustc(c: &mut Ctx) -> Result<String> {
@@ -185,15 +205,20 @@ pub fn run(a: Args) -> Result<()> {
 pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
     let boards = match a.all {
         true => boards_tsv(&c.root)?,
-        false => vec![a.board.clone().unwrap_or_else(|| "ESMLFzm_w6_Dimm-4.63".into())],
+        false => vec![a.board.clone().unwrap_or_else(|| DEFAULT_BOARD.into())],
     };
     build(c, &boards, a)
 }
 
 pub fn board_default(c: &mut Ctx, board_name: &str) -> Result<PathBuf> {
-    let a = Args { board: Some(board_name.into()), all: false, no_ble: false, trace: false, no_sense: false, file_version: None, out_dir: None };
+    let a = Args { board: Some(board_name.into()), all: false, variant: Variant::BULB, file_version: None, out_dir: None };
     build(c, &[board_name.into()], &a)?;
     Ok(default_dir(&c.root, board_name))
+}
+
+pub fn image(c: &mut Ctx, board_name: &str, variant: Variant, file_version: &str, out: &Path) -> Result<()> {
+    let a = Args { board: Some(board_name.into()), all: false, variant, file_version: Some(file_version.into()), out_dir: Some(out.into()) };
+    build(c, &[board_name.into()], &a)
 }
 
 pub fn dir_name(board_name: &str) -> String {
@@ -208,7 +233,7 @@ pub fn default_dir(root: &Path, board_name: &str) -> PathBuf {
     root.join("target").join(dir_name(board_name))
 }
 
-pub fn features(a: &Args) -> (Vec<&'static str>, String) {
+pub fn features(a: &Variant) -> (Vec<&'static str>, String) {
     let flags = [(!a.no_ble, "ble", ""), (a.no_ble, "", "-noble"), (!a.no_sense, "sense", ""), (a.no_sense, "", "-nosense"), (a.trace, "trace", "-trace")];
     let on: Vec<_> = flags.iter().filter(|f| f.0).collect();
     (on.iter().map(|f| f.1).filter(|f| !f.is_empty()).collect(), on.iter().map(|f| f.2).collect())
@@ -300,7 +325,7 @@ fn plan(c: &mut Ctx, a: &Args) -> Result<Plan> {
         bail!("no clang in {}: run `cargo xtask toolchain` (downloads llvm-tc32) or set TC32_LLVM", llvm.display());
     }
     let file_version = file_version(a, c.env)?;
-    let (features, suffix) = features(a);
+    let (features, suffix) = features(&a.variant);
     let vv = check_rustc(c)?;
     let rust_src = rust_lib_src(c)?;
     let key = c.var("TOUCHLINK_MASTER_KEY").filter(|k| !k.is_empty());
@@ -550,4 +575,4 @@ fn retarget_module_asm(ll: &str) -> Result<String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;
