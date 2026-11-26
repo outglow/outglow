@@ -1,0 +1,5 @@
+# NV items of the dimm-rekeying bulb as commit e807a0f stored them: item number, name, bytes.
+# Written by the ignored test nv_snapshot::regenerate_the_snapshots run on that commit; never edit by hand.
+01 Network     010b621a217adddddddddddddddd0001000001030507090b0d0f00020406080a0c0d0001015a4b3c2d1e0ff0e1d2c3b4a59687786901000000004b12005a6967426565416c6c69616e63653039211e2cdcb2b8a8c457b08f6b9ed4c15a01
+02 Counters    0004000000040000
+16 Boot        0101000000
