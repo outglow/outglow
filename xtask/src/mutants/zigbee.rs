@@ -142,13 +142,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "GP: the device's repeats are forwarded one by one",
         file: "stack/gp.rs",
-        old: "        if self.gp_seen.iter().flatten().any(|s| s.0 == f.gpd && s.1 == f.counter && !due(now, s.2)) {\n            return None;\n        }\n",
+        old: "        if self.gp.seen.iter().flatten().any(|s| s.0 == f.gpd && s.1 == f.counter && !due(now, s.2)) {\n            return None;\n        }\n",
         new: "",
     },
     Mutation {
         name: "GP: commissioning notifications outside commissioning mode",
         file: "stack/gp.rs",
-        old: "            Some(c) if !due(now, c.until) => Some(c),\n            _ => {\n                self.gp_mode = None;\n                None\n            }",
+        old: "            Some(c) if !due(now, c.until) => Some(c),\n            _ => {\n                self.gp.mode = None;\n                None\n            }",
         new: "            Some(c) => Some(c),\n            None => Some(Commissioning { until: now, sink: 0, unicast: true, exit_on_pairing: false }),",
     },
     Mutation {
@@ -274,8 +274,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "GP: shared key attribute ignored",
         file: "stack/gp.rs",
-        old: "        } else if shared && self.gp_keys.shared_type == e.key_type && !is_null(&self.gp_keys.shared) {\n            Some(self.gp_keys.shared)\n",
-        new: "        } else if false {\n            Some(self.gp_keys.shared)\n",
+        old: "        } else if shared && self.gp.keys.shared_type == e.key_type && !is_null(&self.gp.keys.shared) {\n            Some(self.gp.keys.shared)\n",
+        new: "        } else if false {\n            Some(self.gp.keys.shared)\n",
     },
     Mutation {
         name: "GP: IEEE-addressed devices get the nonce of the other direction",
@@ -292,7 +292,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "GP: remove-device needs more than the device",
         file: "stack/gp.rs",
-        old: "        if options & 0x10 != 0 {\n            let i = found?;\n            self.proxies[i] = ProxyEntry::EMPTY;\n            self.store_proxy(i);\n            return Some(SUCCESS);\n        }\n",
+        old: "        if options & 0x10 != 0 {\n            let i = found?;\n            self.gp.proxies[i] = ProxyEntry::EMPTY;\n            self.store_proxy(i);\n            return Some(SUCCESS);\n        }\n",
         new: "",
     },
     Mutation {
@@ -364,8 +364,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "GP: every proxy answers the device",
         file: "stack/gp.rs",
-        old: "                self.gp_first = temp_master == self.nib.short;",
-        new: "                self.gp_first = true;",
+        old: "                self.gp.first = temp_master == self.nib.short;",
+        new: "                self.gp.first = true;",
     },
     Mutation {
         name: "GP: the answer goes out at once instead of in the window",
@@ -1594,25 +1594,25 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "GP: commissioning notifications wait for the link quality when the device does not listen",
         file: "stack/gp.rs",
-        old: "let delay = if f.rx_after_tx && !c.unicast && !self.gp_first {",
-        new: "let delay = if !c.unicast && !self.gp_first {",
+        old: "let delay = if f.rx_after_tx && !c.unicast && !self.gp.first {",
+        new: "let delay = if !c.unicast && !self.gp.first {",
     },
     Mutation {
         name: "GP: unicast commissioning notifications wait for the link quality",
         file: "stack/gp.rs",
-        old: "let delay = if f.rx_after_tx && !c.unicast && !self.gp_first {",
-        new: "let delay = if f.rx_after_tx && !self.gp_first {",
+        old: "let delay = if f.rx_after_tx && !c.unicast && !self.gp.first {",
+        new: "let delay = if f.rx_after_tx && !self.gp.first {",
     },
     Mutation {
         name: "GP: the proxy the sink picked waits like the others",
         file: "stack/gp.rs",
-        old: "let delay = if f.rx_after_tx && !c.unicast && !self.gp_first {",
+        old: "let delay = if f.rx_after_tx && !c.unicast && !self.gp.first {",
         new: "let delay = if f.rx_after_tx && !c.unicast {",
     },
     Mutation {
         name: "GP: a proxy picked in an earlier session still goes first",
         file: "stack/gp.rs",
-        old: "                self.gp_first = false;\n                let window",
+        old: "                self.gp.first = false;\n                let window",
         new: "                let window",
     },
     Mutation {
@@ -1648,20 +1648,20 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "GP: no word to a Zigbee device that took the address of an alias",
         file: "stack/gp.rs",
-        old: "        if !conflict || self.gp_commissioning(now).is_some() || self.gp_pending",
-        new: "        if true || self.gp_commissioning(now).is_some() || self.gp_pending",
+        old: "        if !conflict || self.gp_commissioning(now).is_some() || self.gp.pending",
+        new: "        if true || self.gp_commissioning(now).is_some() || self.gp.pending",
     },
     Mutation {
         name: "GP: Device_annce for an alias in commissioning mode",
         file: "stack/gp.rs",
-        old: "        if !conflict || self.gp_commissioning(now).is_some() || self.gp_pending",
-        new: "        if !conflict || self.gp_pending",
+        old: "        if !conflict || self.gp_commissioning(now).is_some() || self.gp.pending",
+        new: "        if !conflict || self.gp.pending",
     },
     Mutation {
         name: "GP: Device_annce for an address that is no alias of ours",
         file: "stack/gp.rs",
-        old: "        if !conflict || self.gp_commissioning(now).is_some() || self.gp_pending",
-        new: "        if self.gp_commissioning(now).is_some() || self.gp_pending",
+        old: "        if !conflict || self.gp_commissioning(now).is_some() || self.gp.pending",
+        new: "        if self.gp_commissioning(now).is_some() || self.gp.pending",
     },
     Mutation {
         name: "GP: Device_annce for an alias without the pause",

@@ -304,6 +304,39 @@ pub(crate) struct Pending {
     pub zcl: [u8; 96],
 }
 
+const SEEN: usize = 4;
+const PENDING: usize = 2;
+
+pub(crate) struct Gp {
+    proxies: [ProxyEntry; PROXIES],
+    mode: Option<Commissioning>,
+    tx: Option<Queued>,
+    seen: [Option<(Gpd, u32, u32)>; SEEN],
+    keys: Keys,
+    pending: [Option<Pending>; PENDING],
+    first: bool,
+}
+
+impl Gp {
+    pub(crate) const EMPTY: Gp = Gp {
+        proxies: [ProxyEntry::EMPTY; PROXIES],
+        mode: None,
+        tx: None,
+        seen: [None; SEEN],
+        keys: Keys::DEFAULT,
+        pending: [None; PENDING],
+        first: false,
+    };
+
+    pub(crate) fn reset(&mut self) {
+        self.proxies = [ProxyEntry::EMPTY; PROXIES];
+        self.mode = None;
+        self.tx = None;
+        self.pending = [None; PENDING];
+        self.keys = Keys::DEFAULT;
+    }
+}
+
 struct Gpdf<'a> {
     gpd: Gpd,
     endpoint: u8,
@@ -425,14 +458,14 @@ fn is_null(key: &[u8; 16]) -> bool {
 
 impl<H: Hal> Core<H> {
     fn proxy_index(&self, gpd: Gpd) -> Option<usize> {
-        self.proxies.iter().position(|e| e.used && e.gpd == gpd)
+        self.gp.proxies.iter().position(|e| e.used && e.gpd == gpd)
     }
 
     fn gp_commissioning(&mut self, now: u32) -> Option<Commissioning> {
-        match self.gp_mode {
+        match self.gp.mode {
             Some(c) if !due(now, c.until) => Some(c),
             _ => {
-                self.gp_mode = None;
+                self.gp.mode = None;
                 None
             }
         }
@@ -446,8 +479,8 @@ impl<H: Hal> Core<H> {
         }
         if !is_null(&e.key) {
             Some(e.key)
-        } else if shared && self.gp_keys.shared_type == e.key_type && !is_null(&self.gp_keys.shared) {
-            Some(self.gp_keys.shared)
+        } else if shared && self.gp.keys.shared_type == e.key_type && !is_null(&self.gp.keys.shared) {
+            Some(self.gp.keys.shared)
         } else if e.key_type == KEY_NWK {
             Some(self.nib.key)
         } else {
@@ -461,12 +494,12 @@ impl<H: Hal> Core<H> {
         if f.security != 3 && f.body.first().is_some_and(|cmd| *cmd >= GPD_TO_DEVICE) {
             return None;
         }
-        if self.gp_seen.iter().flatten().any(|s| s.0 == f.gpd && s.1 == f.counter && !due(now, s.2)) {
+        if self.gp.seen.iter().flatten().any(|s| s.0 == f.gpd && s.1 == f.counter && !due(now, s.2)) {
             return None;
         }
         let commissioning = self.gp_commissioning(now);
         let entry = self.proxy_index(f.gpd).filter(|i| {
-            let e = &self.proxies[*i];
+            let e = &self.gp.proxies[*i];
             matches!(f.gpd, Gpd::Src(_)) || f.endpoint == e.endpoint || matches!(f.endpoint, 0 | 0xFF) || matches!(e.endpoint, 0 | 0xFF)
         });
         let mut plain = [0u8; 96];
@@ -475,13 +508,13 @@ impl<H: Hal> Core<H> {
             plain.get_mut(..f.body.len())?.copy_from_slice(f.body);
             Some(f.body.len())
         } else if let Some(i) = entry {
-            let e = self.proxies[i];
+            let e = self.gp.proxies[i];
             key_type = e.key_type;
             let fits = f.security == e.security && f.counter > e.counter;
             self.gp_entry_key(&e, f.key_bit).filter(|_| fits).and_then(|key| unsecure(&key, H::AES, &f, &mut plain))
         } else if f.key_bit == 0 {
-            key_type = self.gp_keys.shared_type;
-            let key = self.gp_keys.shared;
+            key_type = self.gp.keys.shared_type;
+            let key = self.gp.keys.shared;
             if is_null(&key) {
                 None
             } else {
@@ -503,7 +536,7 @@ impl<H: Hal> Core<H> {
             return Some(());
         }
         let i = entry?;
-        let e = self.proxies[i];
+        let e = self.gp.proxies[i];
         let len = processed?;
         if f.maintenance || f.security != e.security || len == 0 {
             return None;
@@ -515,8 +548,8 @@ impl<H: Hal> Core<H> {
         if f.security == 0 && e.seq_cap && f.counter == e.counter {
             return None;
         }
-        self.proxies[i].counter = f.counter;
-        self.proxies[i].in_range = true;
+        self.gp.proxies[i].counter = f.counter;
+        self.gp.proxies[i].in_range = true;
         self.store_proxy(i);
         self.gp_remember(f.gpd, f.counter, now);
 
@@ -557,8 +590,8 @@ impl<H: Hal> Core<H> {
             len: z.len() as u8,
             zcl,
         };
-        match self.gp_pending.iter().position(|p| p.is_none()) {
-            Some(slot) => self.gp_pending[slot] = Some(pending),
+        match self.gp.pending.iter().position(|p| p.is_none()) {
+            Some(slot) => self.gp.pending[slot] = Some(pending),
             None => {
                 self.gp_notify(&pending, i as u8, true);
                 self.gp_notify(&pending, i as u8, false);
@@ -568,7 +601,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn gp_notify(&mut self, p: &Pending, i: u8, sinks: bool) {
-        let e = self.proxies[i as usize];
+        let e = self.gp.proxies[i as usize];
         let zcl = &p.zcl[..p.len as usize];
         let mut id: Buffer<9> = Buffer::new();
         e.gpd.write(&mut id, 0);
@@ -606,13 +639,13 @@ impl<H: Hal> Core<H> {
     }
 
     fn gp_answer(&mut self, f: &Gpdf, end_us: u32) {
-        let Some(q) = self.gp_tx else {
+        let Some(q) = self.gp.tx else {
             return;
         };
         if q.gpd != f.gpd {
             return;
         }
-        self.gp_tx = None;
+        self.gp.tx = None;
         let mut m = Buf::new();
         match q.gpd {
             Gpd::Ieee(ieee) => {
@@ -648,25 +681,25 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn gp_timers(&mut self, now: u32) {
         self.gp_commissioning(now);
-        for seen in self.gp_seen.iter_mut() {
+        for seen in self.gp.seen.iter_mut() {
             *seen = seen.filter(|s| !due(now, s.2));
         }
-        if let Some(q) = self.gp_tx {
+        if let Some(q) = self.gp.tx {
             if due(now, q.expires) {
-                self.gp_tx = None;
+                self.gp.tx = None;
                 if q.channel != self.nib.channel {
                     self.hal.set_channel(self.nib.channel);
                 }
             }
         }
-        for i in 0..self.gp_pending.len() {
-            let Some(p) = self.gp_pending[i] else {
+        for i in 0..self.gp.pending.len() {
+            let Some(p) = self.gp.pending[i] else {
                 continue;
             };
             if !due(now, p.at) {
                 continue;
             }
-            self.gp_pending[i] = None;
+            self.gp.pending[i] = None;
             let zcl = &p.zcl[..p.len as usize];
             match p.to {
                 Forward::Sink(sink) => self.aps_data(sink, GP_ENDPOINT, CLUSTER_GP, PROFILE_GP, GP_ENDPOINT, zcl),
@@ -686,7 +719,7 @@ impl<H: Hal> Core<H> {
                     if p.then == 0 {
                         self.gp_notify(&p, entry, false);
                     } else {
-                        self.gp_pending[i] = Some(Pending { at: now.wrapping_add(p.then as u32), to: Forward::Groups(entry), ..p });
+                        self.gp.pending[i] = Some(Pending { at: now.wrapping_add(p.then as u32), to: Forward::Groups(entry), ..p });
                     }
                 }
                 Forward::Groups(entry) => self.gp_notify(&p, entry, false),
@@ -713,7 +746,7 @@ impl<H: Hal> Core<H> {
         let now = self.hal.now_ms();
         let mut conflict = false;
         for i in 0..PROXIES {
-            let mut e = self.proxies[i];
+            let mut e = self.gp.proxies[i];
             if !e.used {
                 continue;
             }
@@ -723,7 +756,7 @@ impl<H: Hal> Core<H> {
                 moved = true;
             }
             if moved {
-                self.proxies[i] = e;
+                self.gp.proxies[i] = e;
                 self.store_proxy(i);
             }
             let derived = e.gpd.alias();
@@ -731,18 +764,18 @@ impl<H: Hal> Core<H> {
                 || (e.derived_group && e.alias == Some(short))
                 || e.groups[..e.group_count as usize].iter().any(|g| g.1 == short);
         }
-        if !conflict || self.gp_commissioning(now).is_some() || self.gp_pending.iter().flatten().any(|p| p.to == Forward::Announce && p.alias == short) {
+        if !conflict || self.gp_commissioning(now).is_some() || self.gp.pending.iter().flatten().any(|p| p.to == Forward::Announce && p.alias == short) {
             return;
         }
-        if let Some(slot) = self.gp_pending.iter().position(|p| p.is_none()) {
+        if let Some(slot) = self.gp.pending.iter().position(|p| p.is_none()) {
             let at = now.wrapping_add(DMIN_U + self.hal.random() % (DMAX - DMIN_U + 1));
-            self.gp_pending[slot] = Some(Pending { at, to: Forward::Announce, alias: short, seq: 0, then: 0, len: 0, zcl: [0; 96] });
+            self.gp.pending[slot] = Some(Pending { at, to: Forward::Announce, alias: short, seq: 0, then: 0, len: 0, zcl: [0; 96] });
         }
     }
 
     fn gp_remember(&mut self, gpd: Gpd, counter: u32, now: u32) {
-        self.gp_seen.rotate_right(1);
-        self.gp_seen[0] = Some((gpd, counter, now.wrapping_add(DUPLICATE_MS)));
+        self.gp.seen.rotate_right(1);
+        self.gp.seen[0] = Some((gpd, counter, now.wrapping_add(DUPLICATE_MS)));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -798,13 +831,13 @@ impl<H: Hal> Core<H> {
         if !z.ok() {
             return;
         }
-        let Some(slot) = self.gp_pending.iter().position(|p| p.is_none()) else {
+        let Some(slot) = self.gp.pending.iter().position(|p| p.is_none()) else {
             return;
         };
         let mut zcl = [0u8; 96];
         zcl[..z.len()].copy_from_slice(z.as_slice());
-        let delay = if f.rx_after_tx && !c.unicast && !self.gp_first { DMIN_B + quality_delay(lqi) } else { dmin(f.rx_after_tx) };
-        self.gp_pending[slot] = Some(Pending {
+        let delay = if f.rx_after_tx && !c.unicast && !self.gp.first { DMIN_B + quality_delay(lqi) } else { dmin(f.rx_after_tx) };
+        self.gp.pending[slot] = Some(Pending {
             at: now.wrapping_add(delay),
             to: if c.unicast { Forward::Sink(c.sink) } else { Forward::Broadcast },
             alias: f.gpd.alias(),
@@ -871,12 +904,12 @@ impl<H: Hal> Core<H> {
                     return Some(Some(SUCCESS));
                 }
                 if options & 1 == 0 {
-                    self.gp_mode = None;
+                    self.gp.mode = None;
                     return Some(Some(SUCCESS));
                 }
-                self.gp_first = false;
+                self.gp.first = false;
                 let window = if options & 0x02 != 0 { r.u16()? as u32 } else { DEFAULT_WINDOW_S };
-                self.gp_mode = Some(Commissioning {
+                self.gp.mode = Some(Commissioning {
                     until: now.wrapping_add(window * 1000),
                     sink: src,
                     unicast: options & 0x20 != 0,
@@ -898,10 +931,10 @@ impl<H: Hal> Core<H> {
                     n => n as usize,
                 };
                 let data = r.take(len)?;
-                self.gp_first = temp_master == self.nib.short;
-                if !self.gp_first {
-                    if self.gp_tx.is_some_and(|q| q.gpd == gpd) {
-                        self.gp_tx = None;
+                self.gp.first = temp_master == self.nib.short;
+                if !self.gp.first {
+                    if self.gp.tx.is_some_and(|q| q.gpd == gpd) {
+                        self.gp.tx = None;
                     }
                     return Some(Some(SUCCESS));
                 }
@@ -910,7 +943,7 @@ impl<H: Hal> Core<H> {
                 }
                 let mut payload = [0u8; MAX_TX_PAYLOAD];
                 payload[..len].copy_from_slice(data);
-                self.gp_tx = Some(Queued { gpd, endpoint, channel, cmd: gpd_cmd, len: len as u8, payload, expires: now.wrapping_add(TX_QUEUE_MS) });
+                self.gp.tx = Some(Queued { gpd, endpoint, channel, cmd: gpd_cmd, len: len as u8, payload, expires: now.wrapping_add(TX_QUEUE_MS) });
                 if channel != self.nib.channel {
                     self.hal.set_channel(channel);
                 }
@@ -919,7 +952,7 @@ impl<H: Hal> Core<H> {
             GP_PAIRING => Some(Some(self.gp_pairing(r)?)),
             GP_PROXY_TABLE_REQUEST => {
                 let options = r.u8()?;
-                let used = self.proxies.iter().filter(|e| e.used).count() as u8;
+                let used = self.gp.proxies.iter().filter(|e| e.used).count() as u8;
                 rsp.bytes(&[0x11, seq, GP_PROXY_TABLE_RESPONSE]);
                 let by_index = (options >> 3) & 3 == 1;
                 let (first, one) = if by_index {
@@ -930,7 +963,7 @@ impl<H: Hal> Core<H> {
                 let status_at = rsp.len();
                 rsp.bytes(&[NOT_FOUND, used, first, 0]);
                 let mut count = 0;
-                for (n, e) in self.proxies.iter().filter(|e| e.used).enumerate() {
+                for (n, e) in self.gp.proxies.iter().filter(|e| e.used).enumerate() {
                     let wanted = match one {
                         Some(gpd) => e.gpd == gpd,
                         None => n >= first as usize,
@@ -962,7 +995,7 @@ impl<H: Hal> Core<H> {
         let found = self.proxy_index(gpd);
         if options & 0x10 != 0 {
             let i = found?;
-            self.proxies[i] = ProxyEntry::EMPTY;
+            self.gp.proxies[i] = ProxyEntry::EMPTY;
             self.store_proxy(i);
             return Some(SUCCESS);
         }
@@ -980,7 +1013,7 @@ impl<H: Hal> Core<H> {
         let add = options & 0x08 != 0;
         if !add {
             let i = found?;
-            let e = &mut self.proxies[i];
+            let e = &mut self.gp.proxies[i];
             match mode {
                 MODE_LIGHTWEIGHT_UNICAST => {
                     let n = e.sink_count as usize;
@@ -1007,8 +1040,8 @@ impl<H: Hal> Core<H> {
         let key = if options & (1 << 15) != 0 { Some(r.key()?) } else { None };
         let alias = if options & (1 << 16) != 0 { Some(r.u16()?) } else { None };
         let radius = if options & (1 << 17) != 0 { Some(r.u8()?) } else { None };
-        let i = found.or_else(|| self.proxies.iter().position(|e| !e.used))?;
-        let mut e = self.proxies[i];
+        let i = found.or_else(|| self.gp.proxies.iter().position(|e| !e.used))?;
+        let mut e = self.gp.proxies[i];
         if !e.used {
             e = ProxyEntry { used: true, gpd, ..ProxyEntry::EMPTY };
         }
@@ -1047,10 +1080,10 @@ impl<H: Hal> Core<H> {
         e.counter = counter.unwrap_or(e.counter);
         e.key = key.unwrap_or(e.key);
         e.radius = radius.unwrap_or(e.radius);
-        self.proxies[i] = e;
+        self.gp.proxies[i] = e;
         self.store_proxy(i);
-        if self.gp_mode.is_some_and(|c| c.exit_on_pairing) {
-            self.gp_mode = None;
+        if self.gp.mode.is_some_and(|c| c.exit_on_pairing) {
+            self.gp.mode = None;
         }
         let aliases = [Some(gpd.alias()), alias];
         if aliases.contains(&Some(self.nib.short)) {
@@ -1071,7 +1104,7 @@ impl<H: Hal> Core<H> {
                         ATTR_MAX_PROXY_TABLE_ENTRIES => rsp.bytes(&[T_U8, PROXIES as u8]),
                         ATTR_PROXY_TABLE => {
                             let mut table = Long::new();
-                            for e in self.proxies.iter().filter(|e| e.used) {
+                            for e in self.gp.proxies.iter().filter(|e| e.used) {
                                 e.write(&mut table);
                             }
                             if table.ok() && rsp.len() + 3 + table.len() <= SINGLE_MAX {
@@ -1087,10 +1120,10 @@ impl<H: Hal> Core<H> {
                             rsp.u8(T_BITMAP24);
                             rsp.bytes(&v.to_le_bytes()[..3]);
                         }
-                        ATTR_SHARED_KEY_TYPE => rsp.bytes(&[T_BITMAP8, self.gp_keys.shared_type]),
+                        ATTR_SHARED_KEY_TYPE => rsp.bytes(&[T_BITMAP8, self.gp.keys.shared_type]),
                         ATTR_SHARED_KEY | ATTR_LINK_KEY => {
                             rsp.u8(T_KEY);
-                            rsp.bytes(if id == ATTR_SHARED_KEY { &self.gp_keys.shared } else { &self.gp_keys.link });
+                            rsp.bytes(if id == ATTR_SHARED_KEY { &self.gp.keys.shared } else { &self.gp.keys.link });
                         }
                         ATTR_CLUSTER_REVISION => {
                             rsp.u8(T_U16);
@@ -1103,7 +1136,7 @@ impl<H: Hal> Core<H> {
             }
             0x02 | 0x03 | 0x05 => {
                 rsp.bytes(&[rsp_fc, seq, 0x04]);
-                let mut keys = self.gp_keys;
+                let mut keys = self.gp.keys;
                 let mut failed = false;
                 while let Some(id) = r.u16() {
                     let Some(ty) = r.u8() else { break };
@@ -1148,7 +1181,7 @@ impl<H: Hal> Core<H> {
                     rsp.u8(SUCCESS);
                 }
                 if !(failed && cmd == 0x03) {
-                    self.gp_keys = keys;
+                    self.gp.keys = keys;
                     self.store_gp_keys();
                 }
                 if cmd == 0x05 {
@@ -1172,7 +1205,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn store_proxy(&mut self, i: usize) {
-        let e = self.proxies[i];
+        let e = self.gp.proxies[i];
         let mut b: Buffer<ENTRY_MAX> = Buffer::new();
         b.u8(ENTRY_VERSION);
         if e.used {
@@ -1213,9 +1246,9 @@ impl<H: Hal> Core<H> {
     pub(crate) fn store_gp_keys(&mut self) {
         let mut b: Buffer<40> = Buffer::new();
         b.u8(KEYS_VERSION);
-        b.u8(self.gp_keys.shared_type);
-        b.bytes(&self.gp_keys.shared);
-        b.bytes(&self.gp_keys.link);
+        b.u8(self.gp.keys.shared_type);
+        b.bytes(&self.gp.keys.shared);
+        b.bytes(&self.gp.keys.link);
         self.nv_put(NvItem::GpKeys, b.as_slice());
     }
 
@@ -1260,13 +1293,13 @@ impl<H: Hal> Core<H> {
                 Some(e)
             })();
             if let Some(e) = entry {
-                self.proxies[i] = e;
+                self.gp.proxies[i] = e;
             }
         }
         if let Some(len) = self.hal.nv_load(NvItem::GpKeys, &mut raw) {
             let mut r = Reader::new(&raw[..len.min(raw.len())]);
             if let (Some(KEYS_VERSION), Some(shared_type), Some(shared), Some(link)) = (r.u8(), r.u8(), r.key(), r.key()) {
-                self.gp_keys = Keys { shared_type, shared, link };
+                self.gp.keys = Keys { shared_type, shared, link };
             }
         }
     }

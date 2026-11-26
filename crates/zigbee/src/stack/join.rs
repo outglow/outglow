@@ -539,11 +539,7 @@ impl<H: Hal> Core<H> {
         self.clear_tables();
         self.groups = [0; super::GROUPS];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];
-        self.proxies = [super::gp::ProxyEntry::EMPTY; super::gp::PROXIES];
-        self.gp_mode = None;
-        self.gp_tx = None;
-        self.gp_pending = [None; 2];
-        self.gp_keys = super::gp::Keys::DEFAULT;
+        self.gp.reset();
         self.children = [super::parent::Child::EMPTY; super::CHILDREN];
         self.indirect = [super::parent::Indirect::EMPTY; super::INDIRECT];
         self.permit_until = None;
