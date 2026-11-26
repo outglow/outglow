@@ -82,7 +82,7 @@ pub fn image_good<F: Flash>(flash: &F, base: usize, area: u32, image_type: u16, 
         for b in &chunk[..n] {
             crc = crc32_update(crc, *b);
         }
-        if (at + n) % 0x4000 == 0 {
+        if (at + n).is_multiple_of(0x4000) {
             feed();
         }
     }

@@ -100,7 +100,7 @@ mod tests {
         }
         assert!(changes.len() > 100, "it flickers: {} changes in a minute", changes.len());
         let gaps: Vec<u64> = changes.windows(2).map(|w| w[1] - w[0]).collect();
-        assert!(gaps.iter().any(|&g| g == 64) && gaps.iter().any(|&g| g == 128));
+        assert!(gaps.contains(&64) && gaps.contains(&128));
         assert!(gaps.iter().all(|&g| g >= 64), "never faster than a step at speed 2: {gaps:?}");
     }
 

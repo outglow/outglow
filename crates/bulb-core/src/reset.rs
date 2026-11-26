@@ -30,7 +30,7 @@ impl<S: WordStore> PowerCycles<S> {
         let mut s = PowerCycles { store, slot: 0, open: false, step: 0, long_done: false };
         let slots = s.store.slots();
         let active = (1..slots).find(|&k| s.store.read(k) != 0);
-        let sound = s.store.read(0) == 0 && active.map_or(true, |a| (a + 1..slots).all(|k| s.store.read(k) == 0xFFFF));
+        let sound = s.store.read(0) == 0 && active.is_none_or(|a| (a + 1..slots).all(|k| s.store.read(k) == 0xFFFF));
         let w = match active {
             Some(slot) if sound => {
                 s.slot = slot;
