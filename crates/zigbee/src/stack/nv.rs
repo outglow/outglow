@@ -1,5 +1,5 @@
 use super::parent::{Child, CHILD_ADDRESSES};
-use super::{Binding, BleMode, Nib, Stack, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
+use super::{Binding, BleMode, Nib, Core, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
 use crate::aes::Aes128;
 use crate::hal::{Hal, NvItem};
 use crate::util::{pack, Reader};
@@ -58,7 +58,7 @@ impl Blob {
     }
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub(crate) fn nv_put(&mut self, item: NvItem, data: &[u8]) {
         self.hal.nv_store(item, data);
         self.nv_written();

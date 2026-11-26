@@ -2,7 +2,7 @@ use super::diag::k;
 use super::join::RESUME_LINK_STATUS_MS;
 use crate::mac::CAP_FFD;
 use super::{
-    Discovery, Held, Neighbor, Route, Seen, Stack, State, AGE_LIMIT, MAX_NWK_PAYLOAD, ROUTED, ROUTE_ACTIVE,
+    Discovery, Held, Neighbor, Route, Seen, Core, State, AGE_LIMIT, MAX_NWK_PAYLOAD, ROUTED, ROUTE_ACTIVE,
     ROUTE_DISCOVERY, ROUTE_FREE,
 };
 use crate::aes::Aes128;
@@ -42,7 +42,7 @@ fn about_of(payload: &[u8]) -> Option<u16> {
     Some(u16::from_le_bytes([*payload.get(2)?, *payload.get(3)?]))
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     fn trace(&mut self, kind: u8, detail: u8, h: &Header, peer: u16, aux: u32) {
         self.hal.trace(Trace { kind, detail, seq: h.seq, src: h.src, peer, aux });
     }

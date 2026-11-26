@@ -4,7 +4,7 @@ use super::aps::{ENDPOINT, PROFILE_HA};
 use super::{diag, objects};
 #[cfg(feature = "sense")]
 use super::sense::{self, OCCUPANCY, SENSE};
-use super::{BleMode, Scene, Stack, BLE_WINDOW_DEFAULT_MIN, BLE_WINDOW_MAX_MIN, GROUPS, REPORT_COLOR_TEMP, REPORT_LEVEL, REPORT_ON_OFF};
+use super::{BleMode, Scene, Core, BLE_WINDOW_DEFAULT_MIN, BLE_WINDOW_MAX_MIN, GROUPS, REPORT_COLOR_TEMP, REPORT_LEVEL, REPORT_ON_OFF};
 use crate::hal::Hal;
 use crate::util::{due, le, pack, Buf, Buffer, Long, Reader};
 
@@ -272,7 +272,7 @@ pub struct LightSettings {
     pub max_level: u8,
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub(crate) fn in_clusters(&self) -> &'static [u16] {
         #[cfg(feature = "sense")]
         if self.identity.sense {

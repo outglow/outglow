@@ -97,9 +97,9 @@ fn a_child_heard_after_25_days_of_uptime_is_still_claimed_in_a_parent_announce()
         let mut s = stack();
         s.booted = 1_000;
         s.hal.now = 1_000u32.wrapping_add(uptime);
-        let c = &mut s.children[0];
+        let c = &mut s.core.children[0];
         (c.used, c.joined, c.capability, c.ext, c.short) = (true, true, 0x80, 0xA, 0x2000);
-        c.hear(s.hal.now);
+        c.hear(s.core.hal.now);
         let mut p = std::vec![1u8];
         p.extend_from_slice(&0xAu64.to_le_bytes());
         let _ = s.on_parent_announce(0x1000, 7, Reader::new(&p));

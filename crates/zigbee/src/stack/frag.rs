@@ -1,4 +1,4 @@
-use super::Stack;
+use super::Core;
 use crate::hal::Hal;
 use crate::util::{due, Buf, MAX_TRANSFER};
 
@@ -90,7 +90,7 @@ impl Outgoing {
     }
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub(crate) fn on_fragment(&mut self, a: Addressing, kind: u8, block: u8, data: &[u8]) -> Option<()> {
         let now = self.hal.now_ms();
         self.frag_in_expire(now);

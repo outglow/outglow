@@ -1,4 +1,4 @@
-use super::{Stack, CHILDREN, INDIRECT, INDIRECT_PER_CHILD, PENDING_SHORTS};
+use super::{Core, CHILDREN, INDIRECT, INDIRECT_PER_CHILD, PENDING_SHORTS};
 use crate::hal::{Hal, TxStatus};
 use crate::mac::{self, Addr, CAP_FFD, CAP_RX_ON};
 use crate::nwk::{self, Header};
@@ -104,7 +104,7 @@ enum Owner {
     Broadcasts,
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub(crate) fn permit_open(&mut self) -> bool {
         match self.permit_until {
             Some(until) => {

@@ -1,5 +1,5 @@
 use super::diag;
-use super::Stack;
+use super::Core;
 use crate::hal::{Hal, NvItem};
 use crate::util::{due, Reader};
 
@@ -155,7 +155,7 @@ pub(crate) fn reportable(ep: u8, cluster: u16, attr: u16, mfr: bool) -> bool {
     !mfr && object(ep).is_some_and(|o| o.cluster == cluster) && matches!(attr, A_PRESENT_VALUE | A_STATUS_FLAGS)
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub(crate) fn object_present(&mut self, o: &Object) -> u32 {
         let now = self.hal.now_ms();
         let v: f32 = match o.value {

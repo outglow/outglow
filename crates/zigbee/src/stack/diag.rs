@@ -1,5 +1,5 @@
 use super::blackbox;
-use super::Stack;
+use super::Core;
 use crate::hal::{Hal, HalCounters, NvItem, ResetCause, TxStatus};
 use crate::util::{due, pack, Reader};
 
@@ -598,7 +598,7 @@ impl Diag {
     }
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub(crate) fn mac_transmit(&mut self, mpdu: &[u8]) -> TxStatus {
         let status = self.hal.transmit(mpdu);
         let attempts = self.hal.tx_attempts();

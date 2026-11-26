@@ -1,5 +1,5 @@
 use super::aps::{ENDPOINT, PROFILE_HA, PROFILE_ZDO};
-use super::Stack;
+use super::Core;
 use crate::hal::{Hal, NvItem};
 use crate::nwk;
 use crate::util::{due, pack, Buf, Reader};
@@ -107,7 +107,7 @@ fn crc32_update(mut crc: u32, byte: u8) -> u32 {
     (crc >> 4) ^ TABLE[(crc & 0x0F) as usize]
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub fn ota_state(&self) -> OtaState {
         self.ota.state
     }

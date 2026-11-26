@@ -2,7 +2,7 @@ use sense::probe::{self, Heard};
 use sense::{Core, LINES, NO_SRC};
 
 use super::aps::{ENDPOINT, PROFILE_HA};
-use super::{Stack, State};
+use super::State;
 use crate::hal::{Hal, NvItem, TxStatus};
 use crate::util::{due, le, pack, Long};
 
@@ -130,7 +130,7 @@ impl Sense {
     }
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> super::Core<H> {
     pub fn sense_on(&self) -> bool {
         self.identity.sense && self.sense.rate != 0
     }

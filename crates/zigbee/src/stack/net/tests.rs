@@ -1320,11 +1320,11 @@ fn a_conflict_about_the_same_address_waits_out_its_quiet_time_and_is_handled_aga
     s.net_timers(t + 100);
     assert!(s.conflict_due.is_none(), "reported");
     s.hal.now = t + 4_999;
-    s.net_timers(s.hal.now);
+    s.core.net_timers(s.core.hal.now);
     s.address_conflict(0x1234);
     assert!(s.conflict_due.is_none(), "still quiet");
     s.hal.now = t + 5_000;
-    s.net_timers(s.hal.now);
+    s.core.net_timers(s.core.hal.now);
     s.hal.now = t + 5_000 + 0x8000_0000;
     s.address_conflict(0x1234);
     assert!(s.conflict_due.is_some(), "24.9 days later");
@@ -1382,7 +1382,7 @@ fn a_conflict_heard_about_another_address_does_not_replace_the_own_one_waiting_f
     let h = nwk::Header::new(nwk::FRAME_CMD, nwk::BROADCAST_RX_ON, 0x1000, 5, 9);
     s.on_nwk_command(&h, 0x1000, &[nwk::CMD_NETWORK_STATUS, nwk::STATUS_ADDRESS_CONFLICT, 0x34, 0x12]);
     s.hal.now = 1_000 + super::CONFLICT_JITTER_MS;
-    s.net_timers(s.hal.now);
+    s.core.net_timers(s.core.hal.now);
     assert_eq!(s.nib.short, 0x0777, "the bulb's own address, found in conflict first, is never given up");
 }
 
@@ -1395,7 +1395,7 @@ fn a_frame_relayed_on_a_busy_channel_keeps_the_route_and_reports_no_link_failure
     s.relay(h, 0x1000, &[0x00, 0x01]);
     for _ in 0..4 {
         s.hal.now += 100;
-        s.net_timers(s.hal.now);
+        s.core.net_timers(s.core.hal.now);
     }
     let statuses = s.hal.sent.iter().filter(|f| f.len() > 9 && f[9] & 3 == nwk::FRAME_CMD).count();
     assert_eq!((s.routes[0].status, s.neighbors[2].failures), (super::ROUTE_ACTIVE, 0));
@@ -1451,7 +1451,7 @@ fn a_next_hop_that_never_acked_before_the_channel_went_busy_still_loses_its_rout
     s.relay(h, 0x1000, &[0x00, 0x01]);
     for _ in 0..4 {
         s.hal.now += 100;
-        s.net_timers(s.hal.now);
+        s.core.net_timers(s.core.hal.now);
     }
     assert_eq!(s.routes[0].status, super::ROUTE_FREE, "three unacked frames then one CCA failure: the route is kept");
 }

@@ -1,7 +1,7 @@
 use super::frag::{Addressing, SINGLE_MAX};
 use super::gp::{CLUSTER_GP, GP_ENDPOINT, PROFILE_GP};
 use super::diag::k;
-use super::{Seen, Stack, State, APS_BROADCAST_RX_ON};
+use super::{Seen, Core, State, APS_BROADCAST_RX_ON};
 use crate::aes::Aes128;
 use crate::crypto;
 use crate::hal::Hal;
@@ -38,7 +38,7 @@ fn aps_key(link: &[u8; 16], key_id: u8) -> Option<[u8; 16]> {
     }
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub(crate) fn on_aps(&mut self, h: &nwk::Header, p: &[u8]) {
         self.diag.add(if nwk::is_broadcast(h.dst) { k::APS_RX_BCAST } else { k::APS_RX_UCAST });
         match (p.first().map(|fc| fc & 3), self.state == State::Up) {

@@ -556,7 +556,7 @@ pub struct Stats {
     pub indirect_expired: u32,
 }
 
-pub struct Stack<H: Hal> {
+pub struct Core<H: Hal> {
     pub hal: H,
     pub(crate) identity: Identity,
     pub(crate) ext: u64,
@@ -681,20 +681,47 @@ pub struct Stack<H: Hal> {
     pub(crate) sense: sense::Sense,
 }
 
+pub struct Stack<H: Hal> {
+    pub(crate) core: Core<H>,
+}
+
+impl<H: Hal> core::ops::Deref for Stack<H> {
+    type Target = Core<H>;
+
+    fn deref(&self) -> &Core<H> {
+        &self.core
+    }
+}
+
+impl<H: Hal> core::ops::DerefMut for Stack<H> {
+    fn deref_mut(&mut self) -> &mut Core<H> {
+        &mut self.core
+    }
+}
+
 impl<H: Hal> Stack<H> {
     pub fn new(hal: H, identity: Identity) -> Self {
-        let mut s = Self::blank(hal, identity);
-        let now = s.timer;
-        s.restore(now);
+        let mut s = Stack { core: Core::blank(hal, identity) };
+        let now = s.core.timer;
+        s.core.restore(now);
         s
     }
 
+    pub fn new_in(slot: &mut Option<Self>, hal: H, identity: Identity) -> &mut Self {
+        let s = slot.get_or_insert_with(|| Stack { core: Core::blank(hal, identity) });
+        let now = s.core.timer;
+        s.core.restore(now);
+        s
+    }
+}
+
+impl<H: Hal> Core<H> {
     #[inline(always)]
     fn blank(mut hal: H, identity: Identity) -> Self {
         let ext = hal.ieee();
         let now = hal.now_ms();
         let seed = hal.random();
-        Stack {
+        Core {
             hal,
             identity,
             ext,
@@ -830,13 +857,6 @@ impl<H: Hal> Stack<H> {
             #[cfg(feature = "sense")]
             sense: sense::Sense::new(now),
         }
-    }
-
-    pub fn new_in(slot: &mut Option<Self>, hal: H, identity: Identity) -> &mut Self {
-        let s = slot.get_or_insert_with(|| Self::blank(hal, identity));
-        let now = s.timer;
-        s.restore(now);
-        s
     }
 
     fn restore(&mut self, now: u32) {

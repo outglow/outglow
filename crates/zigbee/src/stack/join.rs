@@ -1,4 +1,4 @@
-use super::{Neighbor, Nib, Stack, State, DEFAULT_TCLK};
+use super::{Neighbor, Nib, Core, State, DEFAULT_TCLK};
 use crate::aes::Aes128;
 use crate::hal::{Hal, TxStatus};
 use crate::mac::{self, Addr, Role};
@@ -33,7 +33,7 @@ pub(crate) const PARENT_ANNCE_JITTER_MS: u32 = 10_000;
 const PAN_REPORT_QUIET_MS: u32 = 60_000;
 pub(crate) const RESUME_LINK_STATUS_MS: u32 = 3_000;
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub fn role(&self) -> Role {
         self.identity.role
     }

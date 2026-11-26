@@ -1,5 +1,5 @@
 use super::frag::SINGLE_MAX;
-use super::Stack;
+use super::Core;
 use crate::aes::Aes128;
 use crate::crypto;
 use crate::hal::{Hal, NvItem};
@@ -423,7 +423,7 @@ fn is_null(key: &[u8; 16]) -> bool {
     key.iter().all(|b| *b == 0)
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     fn proxy_index(&self, gpd: Gpd) -> Option<usize> {
         self.proxies.iter().position(|e| e.used && e.gpd == gpd)
     }

@@ -82,7 +82,7 @@ fn a_bulb_that_is_not_up_answers_no_mac_command() {
     s.on_mac_command(&header(Addr::Short(0x0A00), me), &[crate::mac::CMD_DATA_REQ]);
     s.on_mac_command(&header(Addr::Ext(7), Addr::Short(0xFFFF)), &[crate::mac::CMD_ORPHAN]);
     s.on_mac_command(&header(Addr::None, Addr::Short(0xFFFF)), &[crate::mac::CMD_BEACON_REQ]);
-    s.on_mac_command(&header(Addr::Ext(9), Addr::Ext(s.ext)), &[crate::mac::CMD_ASSOC_RSP, 0x34, 0x12, 0x00]);
+    s.core.on_mac_command(&header(Addr::Ext(9), Addr::Ext(s.core.ext)), &[crate::mac::CMD_ASSOC_RSP, 0x34, 0x12, 0x00]);
     assert!(s.hal.sent.is_empty());
     assert!(s.beacon_at.is_none());
     assert_eq!(s.nib.short, 0x1234, "an association response while not waiting for one is no address");
@@ -424,7 +424,7 @@ fn a_pan_conflict_heard_long_after_the_last_report_is_reported_again() {
 fn a_pan_conflict_reported_just_before_leaving_does_not_quiet_the_next_network() {
     let mut s = stack();
     s.pan_report_at = Some(s.hal.now + 60_000);
-    s.network_up(s.hal.now);
+    s.core.network_up(s.core.hal.now);
     assert_eq!(s.pan_report_at, None);
 }
 

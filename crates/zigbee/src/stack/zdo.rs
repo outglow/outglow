@@ -1,5 +1,5 @@
 use super::aps::{ENDPOINT, PROFILE_HA, PROFILE_WILDCARD, PROFILE_ZDO};
-use super::{Binding, Stack, ROUTE_ACTIVE, ROUTE_FREE};
+use super::{Binding, Core, ROUTE_ACTIVE, ROUTE_FREE};
 use crate::hal::Hal;
 use crate::mac::{self, CAP_FFD};
 use crate::nwk;
@@ -48,7 +48,7 @@ fn logical_type(role: mac::Role) -> u8 {
     }
 }
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub(crate) fn on_zdo(&mut self, src: u16, cluster: u16, p: &[u8], unicast: bool) {
         let mut r = Reader::new(p);
         let Some(seq) = r.u8() else {

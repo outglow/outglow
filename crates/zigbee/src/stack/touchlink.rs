@@ -1,4 +1,4 @@
-use super::{Stack, State};
+use super::{Core, State};
 use crate::aes::Aes128;
 use crate::hal::Hal;
 use crate::mac::{self, Addr};
@@ -67,7 +67,7 @@ const DEFAULT_IDENTIFY_S: u16 = 3;
 const LINK_INITIATOR: u8 = 0x10;
 const PRIMARY_CHANNELS: [u8; 4] = [11, 15, 20, 25];
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal> Core<H> {
     pub(crate) fn on_interpan(&mut self, h: &mac::Header, p: &[u8], lqi: u8) -> Option<()> {
         let Addr::Ext(initiator) = h.src else {
             return None;
