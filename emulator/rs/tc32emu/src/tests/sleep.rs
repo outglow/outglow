@@ -147,3 +147,29 @@ fn suspend_keeps_all_of_sram_whatever_the_table_says() {
     let size = m.sram.len();
     assert_eq!(kept_after_deep_sleep(&mut m, 0), size);
 }
+
+#[test]
+fn a_sleeping_machine_run_to_a_time_stops_at_the_first_cycle_there_however_the_run_is_cut() {
+    let target = 123.4567;
+    let first = (target * 24_000.0f64).ceil() as i64;
+    for steps in [&[target][..], &[0.3, 50.0, 123.4, target][..], &[100.00001, 123.45669, target][..]] {
+        let mut m = machine();
+        sleep(&mut m);
+        for to in steps {
+            m.run_ms(*to, &[]).unwrap();
+        }
+        assert!(m.asleep.is_some());
+        assert_eq!(m.cycles, first, "steps {:?}", steps);
+        m.run_ms(target, &[]).unwrap();
+        assert_eq!(m.cycles, first, "already there");
+    }
+}
+
+#[test]
+fn an_awake_machine_run_to_a_time_goes_a_cycle_past_it_as_before() {
+    let mut m = machine();
+    put(&mut m, CODE, &[HALT]);
+    m.r[15] = CODE;
+    m.run_ms(1.0, &[]).unwrap();
+    assert_eq!(m.cycles, 24_032);
+}

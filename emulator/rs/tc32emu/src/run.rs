@@ -155,7 +155,8 @@ impl Machine {
 
     pub fn run_ms(&mut self, target_ms: f64, idle_ranges: &[Range]) -> Result<(), Error> {
         while self.ms() < target_ms {
-            let mut left = ((target_ms - self.ms()) * self.cpu_hz as f64 / 1000.0) as i64 + 1;
+            let past = i64::from(self.asleep.is_none());
+            let mut left = (((target_ms - self.ms()) * self.cpu_hz as f64 / 1000.0) as i64 + past).max(1);
             let c = self.cpu_hz / 100;
             if c < left {
                 left = c;
