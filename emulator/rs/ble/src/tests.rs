@@ -4,7 +4,7 @@ use std::rc::Rc;
 use tc32emu::{aes128, Config, Flash, Machine};
 
 use crate::air::{Air, MILLION, TO_HOST, TO_KEYBOARD, WAY_NAMES};
-use crate::central::{default_options, fmt_pdu, Central, CentralRc, Options, ParamRequest, ScriptValue};
+use crate::central::{default_options, fmt_pdu, Central, CentralRc, Options, ParamRequest};
 use crate::gofmt::hex;
 use crate::pyrandom::PyRandom;
 use crate::radio::{ll_name_of, rf_suspend_regs, Peer, PeerRc, RadioRef, TpllPeer, TpllTx, ADV_AA, DONE, RX, TX};

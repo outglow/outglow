@@ -131,7 +131,7 @@ pub fn le_to_big(b: &[u8]) -> BigUint {
 }
 
 pub fn big_to_le(x: &BigUint, n: usize) -> Vec<u8> {
-    let words = x.to_words((n + 3) / 4);
+    let words = x.to_words(n.div_ceil(4));
     let mut le = Vec::with_capacity(n);
     for w in words {
         le.extend_from_slice(&w.to_le_bytes());
@@ -183,8 +183,8 @@ fn cmac_shift(k: &[u8]) -> [u8; 16] {
 pub fn aes_cmac(key: &[u8], m: &[u8]) -> Vec<u8> {
     let k1 = cmac_shift(&aes128::encrypt(key, &[0u8; 16]));
     let k2 = cmac_shift(&k1);
-    let blocks = ((m.len() + 15) / 16).max(1);
-    let whole = !m.is_empty() && m.len() % 16 == 0;
+    let blocks = m.len().div_ceil(16).max(1);
+    let whole = !m.is_empty() && m.len().is_multiple_of(16);
     let mut last = [0u8; 16];
     let tail = &m[(blocks - 1) * 16..];
     last[..tail.len()].copy_from_slice(tail);

@@ -34,7 +34,7 @@ pub struct Air {
 
 pub fn millionths(p: f64) -> Result<i64, String> {
     let n = (p * MILLION as f64).round_ties_even() as i64;
-    if n < 0 || n > MILLION {
+    if !(0..=MILLION).contains(&n) {
         return Err(format!("probability {}: not in 0..1", crate::gofmt::g(p)));
     }
     Ok(n)
@@ -43,7 +43,7 @@ pub fn millionths(p: f64) -> Result<i64, String> {
 impl Air {
     pub fn new(seed: u32, loss_keyboard: i64, loss_host: i64, bad: &[u8], bad_loss: i64, clock_ppm: f64, jitter_us: i64) -> Result<Air, String> {
         for (name, n) in [("loss_keyboard", loss_keyboard), ("loss_host", loss_host), ("bad_loss", bad_loss)] {
-            if n < 0 || n > MILLION {
+            if !(0..=MILLION).contains(&n) {
                 return Err(format!("{}: {} is not 0..{} millionths", name, n, MILLION));
             }
         }
