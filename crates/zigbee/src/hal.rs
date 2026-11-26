@@ -107,6 +107,7 @@ pub enum ResetCause {
     Software = 2,
 }
 
+#[doc = include_str!("../docs/nv.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NvItem {
     Network = 1,

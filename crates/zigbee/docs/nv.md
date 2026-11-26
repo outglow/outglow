@@ -1,0 +1,95 @@
+The register of non-volatile records.
+
+Everything the stack keeps across a reset is in these records. The stack
+reads and writes them through [`Nv`]; where and how they are stored is the
+HAL's business (see the [`hal`](crate::hal) guide for what the storage must
+guarantee).
+
+# The identifiers are a contract
+
+The number of a variant (`NvItem::Network as u8` is 1) is the identifier the
+HAL stores the record under. Devices in the field are updated over the air
+and must find their network again afterwards, so:
+
+- an identifier is never reused for another record and never renumbered;
+  that is why the numbers of the proxy and child records are not contiguous
+  — they were added at different times;
+- the format of a record changes only in ways an older or newer firmware
+  survives (see [Compatibility](#compatibility)).
+
+`NvItem::MAX_ID` is the highest identifier, for a store that sizes a table by
+it. No record is longer than 160 octets.
+
+# The records
+
+All multi-octet values are little-endian.
+
+| Id | Record | Version octet | Holds | Written |
+|---|---|---|---|---|
+| 1 | `Network` | 1 | channel, PAN id, short address, extended PAN id, update id, depth, parent; the network key with its sequence number, the alternate network key; the Trust Center's address, the Trust Center link key, a link key being verified and the state of that exchange | on joining; when the channel, PAN id, address or a key changes |
+| 2 | `Counters` | none | two `u32`: the bounds of the outgoing NWK and APS frame counters | at every start; every 1024 secured frames |
+| 3 | `Tables` | 2 | 8 group addresses; 8 bindings; the reporting configuration of the three built-in lamp attributes; three option octets of the lamp; whether end devices may join | when one of them changes |
+| 4, 13, 14 | `Children`, `Children1`, `Children2` | 1 | the end-device children that completed joining, 13 per record: EUI-64, short address, capability information, timeout | when a child joins, leaves or changes |
+| 5 | `Scenes` | 3 | up to 8 scenes of the lamp | when a scene changes |
+| 6, 8–11 | `Proxy0` … `Proxy4` | 2 | one Green Power proxy table entry each: the device's identifier, key, frame counter and sinks | when the entry changes |
+| 7 | `OtaProgress` | 1 | the checkpoint of an OTA download: file version and size, position, parser state, running CRC. A single zero octet means "none" | every 4 KiB of image; when a download ends |
+| 12 | `GpKeys` | 1 | the Green Power shared key, its type, and the link key | when a sink sets them |
+| 15 | `Diagnostics` | 1 | a snapshot of the diagnostics counters | 30 min after start, then hourly; at a start that was not a power-on |
+| 16 | `Boot` | 1 | the number of starts and of watchdog resets | at every start |
+| 17 | `Reports` | 1 | up to 11 further reporting configurations (endpoint, cluster, attribute, intervals, change) | when one is configured |
+| 18 | `Settings` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
+| 19 | `Sense` | 3 | configuration and calibration of motion sensing. **Exists only with the `sense` feature** | when calibration changes |
+
+`NvItem::proxy(i)` and `NvItem::children(k)` map an index to the record of
+that proxy entry or that third of the child table.
+
+Several records hold data of the built-in lamp application or of the Outglow
+product (`Scenes`, `Settings`, part of `Tables`, `Sense`). They are in the
+register because the application is still part of the stack.
+
+# Keys are stored in the clear
+
+`Network`, `GpKeys` and the proxy records contain key material as it is used.
+The stack does not encrypt its records. Protecting the storage (read-out
+protection of the flash, a secure element) is up to the device.
+
+# The frame counters
+
+A device must never send a secured frame with a frame counter it has used
+before with the same key; receivers drop such frames as replays. Storing the
+counter after every frame would wear out flash, so the stack stores a
+**bound**: it may use counters below the stored value without writing, and
+when it reaches the bound it stores a new one 1024 higher first.
+
+At every start the stack cannot know how far below the bound it got, so it
+continues from the stored bound — skipping the rest of the block — and
+stores the next bound at once. That is the NV write every construction
+makes, and why the counters jump by up to 1024 at each reset.
+
+`Counters` is the one record that should survive
+[`Nv::nv_erase`](Nv::nv_erase): the stack rewrites it immediately after
+erasing, but a HAL that keeps it leaves no moment in which a power cut loses
+the counters.
+
+# Compatibility
+
+What the code does today when it meets a record it did not write itself:
+
+- Every record except `Counters` starts with a version octet. A record whose
+  version the firmware does not know, or which is shorter than its fixed
+  part, is treated as absent: the stack starts with the defaults for that
+  record and overwrites it when it next stores. For `Network` "absent" means
+  the device is on no network and will look for one.
+- A newer firmware keeps reading the formats it replaced where a reader for
+  them exists (`Scenes` version 2, `Sense` version 2).
+- `Tables` was extended by appending: its last fields (the lamp's option
+  octets, the permission for end devices to join) may be missing, and a
+  record that ends before them loads with their defaults, so the shorter
+  record of an older firmware is still valid.
+
+The rule for a change that follows from this: add fields at the end, or
+raise the version and keep a reader for the previous one; never change the
+meaning of an identifier. A firmware that cannot read the `Network` record of
+its predecessor throws every updated device off its network.
+
+There is no migration step and no version of the register as a whole.
