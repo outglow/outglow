@@ -37,7 +37,7 @@ end). Narrower bounds per role are in progress. `SleepyRadio` is the one part
 outside the sum: the stack does not call it on this branch.
 
 All methods take `&mut self` and are called from the context that calls
-[`Stack::poll`](crate::Stack::poll) (or the constructor). The stack is not
+[`Stack::step`](crate::Stack::step) or [`Stack::poll`](crate::Stack::poll) (or the constructor). The stack is not
 re-entrant and has no interrupt entry points: whatever the radio does in an
 interrupt handler (receiving, acknowledging) is the HAL's own business, and
 the HAL hands the results over when the stack asks.
@@ -57,7 +57,7 @@ the HAL hands the results over when the stack asks.
   to wait).
 - **The starting value is free.** The stack only uses differences. The value
   at construction is remembered as the start of the up-time.
-- **Cheap.** `now_ms` is called many times per `poll`.
+- **Cheap.** `now_ms` is called many times per `step` or `poll`.
 - **Sleep.** A clock that stops while the chip sleeps makes every timer late
   by the time slept. How time is kept across sleep is not specified yet (the
   end-device role is in progress).
@@ -95,7 +95,8 @@ drops frames that fail.
 
 [`Radio::receive`](hal::Radio::receive) takes the next received frame out of the HAL's queue, or
 returns `None` when there is none. The stack calls it up to four times per
-`poll` and stops at the first `None`.
+`step` or `poll` and stops at the first `None` (or earlier when the
+application is not [`ready`](crate::stack::Application::ready)).
 
 The HAL is expected to have done, before the frame is handed over:
 
@@ -263,7 +264,7 @@ What the stack assumes:
   Green Power pairing, reporting configuration, scene); one per hour for the
   diagnostics snapshot; one per 4 KiB of a downloading image. Flash storage
   needs wear levelling sized for this.
-- **Time.** `nv_store` runs inside `poll`. A store that erases a flash sector
+- **Time.** `nv_store` runs inside `step` or `poll`. A store that erases a flash sector
   stops the stack for the duration; the firmware erases its spare sector
   ahead of time, in idle moments, for this reason.
 
@@ -338,8 +339,9 @@ A HAL without such memory implements `retain` as empty and `retained` as
 frames and link statistics. The HAL owns it so that it can be placed where
 the device has room. Returning `None` switches the recorder off.
 
-[`ZclObserver::zcl_received`](hal::ZclObserver::zcl_received) is called for every ZCL frame received on the
-application endpoint, before the stack handles it. The firmware feeds its BLE
+[`ZclObserver::zcl_received`](hal::ZclObserver::zcl_received) is called for every ZCL frame received for
+endpoint 1, before the stack handles it; frames to other endpoints do not
+reach it. The firmware feeds its BLE
 diagnostics from it. An empty body is valid.
 
 # A minimal HAL

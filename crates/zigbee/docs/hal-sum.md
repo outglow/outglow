@@ -5,7 +5,7 @@ module and is implemented for every type that implements all of them, so a
 device never writes `impl Hal`.
 
 [`Stack`](crate::Stack) and [`Core`](crate::stack::Core) are generic over
-`H: Hal`. On this branch that means every part is required whatever the
+`H: Hal` (and `Stack` also over its application). On this branch that means every part is required whatever the
 device does; an unused part is implemented with empty bodies, as the example
 in the documentation of [this module](self) shows.
 

@@ -15,7 +15,7 @@ is known to differ, and how much testing stands behind it.
 | Zigbee Cluster Library | 07-5123 revision 8 | ZCL foundation and clusters, OTA Upgrade (chapter 11), touchlink (chapter 13). Basic reports ZCLVersion 8 |
 | Base Device Behavior | 16-02828-012, version 3.0.1 | commissioning, Trust Center link key exchange, reset |
 | Green Power Basic | 14-0563-19, version 1.1.2 | the Green Power proxy |
-| Lighting & Occupancy Device Specification | 15-0014-05, version 1.0 | the device types of the built-in lamp |
+| Lighting & Occupancy Device Specification | 15-0014-05, version 1.0 | the device types of the lamp application, `LightApp` |
 
 The MAC frame formats follow IEEE 802.15.4 as Zigbee uses it: the 2.4 GHz
 band, channels 11 to 26, a non-beacon PAN, short and extended addresses, no
@@ -60,10 +60,13 @@ what it needs itself.
 **ZCL.** Foundation: read and write attributes (also undivided and without
 response), configure reporting, read reporting configuration, attribute
 reports, discover attributes (also extended), discover commands, default
-response. Clusters, all as server and all part of the built-in lamp: Basic,
-Identify, Groups, Scenes, On/Off, Level Control, Color Control, Diagnostics;
-the OTA Upgrade client; the touchlink commissioning target; the Green Power
-proxy on endpoint 242. Clusters of the Outglow product share the crate.
+response; these are the core's, for any application. Clusters, all as
+server: Basic, Identify, Groups, Scenes, On/Off, Level Control and Color
+Control in the lamp application (`LightApp`), the crate's only
+implementation of the `Application` trait; Diagnostics, served by the core
+on any endpoint that lists it; the OTA Upgrade client; the touchlink
+commissioning target; the Green Power proxy on endpoint 242. Clusters of the
+Outglow product share the crate.
 
 **Green Power.** Proxy basic: commissioning mode, the proxy table (5
 entries), forwarding of Green Power frames to sinks as notifications, and

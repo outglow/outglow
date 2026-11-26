@@ -1,14 +1,17 @@
 The Zigbee stack of one device.
 
-A `Stack` is the network half, [`Core`], together with the application built
-into the crate today (a lamp). It dereferences to [`Core`], so the network
-methods — [`Core::state`], [`Core::leave`], the diagnostics — are called on
-the stack directly, and the HAL is reachable as `stack.hal`.
+A `Stack<H, A>` is the network half, [`Core`], together with the device's
+application `A`, a type that implements [`Application`]; without a second
+parameter it is the lamp, [`LightApp`] ([`LightStack<H>`](LightStack)). It
+dereferences to [`Core`], so the network methods — [`Core::state`],
+[`Core::leave`], the diagnostics — are called on the stack directly, and the
+HAL is reachable as `stack.hal`.
 
-The methods defined on `Stack` itself are the constructors, [`Stack::poll`],
-and the interface of the built-in lamp application ([`Stack::set_light`] and
-the settings accessors). The documentation of the [`stack`](self) module
-describes how to construct and drive it and has a complete example.
-
-The lamp-specific methods will go when the generic application interface
-lands; that work is in progress.
+The methods defined on every `Stack` are the constructor [`Stack::with`],
+the main loop [`Stack::step`], and [`Stack::app`] and [`Stack::app_mut`],
+which reach the application. `Stack<H, LightApp>` adds the lamp's:
+the constructors [`Stack::new`] and [`Stack::new_in`], [`Stack::poll`],
+[`Stack::set_light`] and the settings accessors. The documentation of the
+[`stack`](self) module describes how to construct and drive it and has a
+complete example of the lamp; the page of [`Application`] has one of
+another application.

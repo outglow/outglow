@@ -1,19 +1,27 @@
 The stack itself: construction, the main loop, joining, persistence, diagnostics and OTA.
 
-A device owns one [`Stack`], generic over its HAL
-([`Hal`](crate::hal::Hal)). The stack is a plain value with no threads, no
-interrupts and no callbacks: it does something only inside a call, and
-almost everything happens inside [`Stack::poll`].
+A device owns one [`Stack<H, A>`](Stack), generic over its HAL
+([`Hal`](crate::hal::Hal)) and its application
+([`Application`](stack::Application), by default the lamp
+[`LightApp`](stack::LightApp)). The stack is a plain value with no threads,
+no interrupts and no callbacks the device registers: it does something only
+inside a call, and almost everything happens inside [`Stack::step`] (for
+the lamp, [`Stack::poll`]). The application is called by the core from
+inside those calls; how, and what the core does for it, is on the page of
+the [`Application`](stack::Application) trait.
 
 # Construction
 
 ```text
-Stack::new(hal, identity)            -> Stack<H>
-Stack::new_in(&mut slot, hal, identity) -> &mut Stack<H>
+Stack::with(hal, identity, |now| app)    -> Stack<H, A>
+Stack::new(hal, identity)                -> Stack<H, LightApp>
+Stack::new_in(&mut slot, hal, identity)  -> &mut Stack<H, LightApp>
 ```
 
-Both take the HAL by value and an [`Identity`](stack::Identity), the constant description of
-the device. Both read the persistent records through the HAL and, if a
+All take the HAL by value and an [`Identity`](stack::Identity), the constant description of
+the device. [`Stack::with`] takes the application as a closure, called once
+with the clock reading at construction; `new` and `new_in` build the lamp
+from the identity. All read the persistent records through the HAL and, if a
 network is stored, resume it; the stack that comes back is already in
 [`State::Up`](stack::State::Up) in that case.
 
@@ -22,10 +30,12 @@ routing, broadcast and child tables, the queues of held frames, the Green
 Power proxy — is about 15 kB (measured on a 64-bit host with the `sense`
 feature; the layout on a 32-bit chip differs somewhat). A chip with a call
 stack of a few kilobytes cannot build that as a temporary and move it into
-place. `new_in` takes the `Option<Stack<H>>` the stack is going to live in,
-normally a field of a `static`, and builds the value there. If the slot
+place. `new_in` takes the `Option<LightStack<H>>` the stack is going to live
+in, normally a field of a `static`, and builds the value there. If the slot
 already holds a stack, `new_in` keeps it and only reads the persistent
-records again.
+records again. It exists for the lamp only: an application of another type
+is constructed with [`Stack::with`], by value; there is no in-place
+constructor for it on this branch.
 
 [`Stack::new`] returns the stack by value and is meant for hosts and tests.
 
@@ -41,6 +51,29 @@ once per wake-up.
 
 ```text
 loop {
+    stack.step();
+    // the device's own work, through stack.app() and stack.app_mut();
+    // wait for a frame or the next millisecond
+}
+```
+
+One call of [`Stack::step`]:
+
+1. sends a Default Response the application held back, if the application
+   has [`settled`](stack::Application::settled);
+2. takes up to four received frames from the HAL, while the application is
+   [`ready`](stack::Application::ready), and handles each completely:
+   decryption, routing, relaying, answering, calling the application for
+   the ZCL frames to its endpoints. Frames to transmit are sent from inside
+   the call, and `step` blocks while the HAL transmits;
+3. reads the clock, runs every timer that is due and calls the
+   application's [`tick`](stack::Application::tick).
+
+The lamp is driven by [`Stack::poll`] instead, which is a `step` that then
+returns the oldest queued lamp command, or `None`:
+
+```text
+loop {
     while let Some(command) = stack.poll() {
         apply(command);                 // the device's own code
         stack.set_light(&state());      // tell the stack what is true now
@@ -48,14 +81,6 @@ loop {
     // the device's own work; wait for a frame or the next millisecond
 }
 ```
-
-One call of [`Stack::poll`]:
-
-1. takes up to four received frames from the HAL and handles each
-   completely: decryption, routing, relaying, answering. Frames to transmit
-   are sent from inside the call, and `poll` blocks while the HAL transmits;
-2. reads the clock and runs every timer that is due;
-3. returns the oldest queued application command, or `None`.
 
 What follows from that:
 
@@ -67,38 +92,42 @@ What follows from that:
   after its frame, a device scanning for a network listens on each channel
   only briefly. The HAL's receive queue must hold whatever arrives between
   two calls.
-- **One command per call.** A single received frame can queue several
-  commands (a scene recall, for example). The stack stops taking frames from
-  the HAL while its command queue is filling, so calling `poll` until it
-  returns `None`, as above, is what keeps frames moving.
-- **Report the state back.** The stack answers attribute reads and sends
-  reports from its own copy of the application state. When it queues a
-  command it predicts the result; [`Stack::set_light`] replaces the
-  prediction with what the device really did. Call it once after
-  construction and after every change of the state, whatever caused the
-  change.
+- **The lamp: one command per call.** A single received frame can queue
+  several lamp commands (a scene recall, for example). The lamp stops the
+  stack taking frames from the HAL while its command queue is filling, so
+  calling `poll` until it returns `None`, as above, is what keeps frames
+  moving.
+- **The lamp: report the state back.** The lamp answers attribute reads and
+  the core sends reports from the lamp's own copy of the light's state.
+  When the lamp queues a command it predicts the result;
+  [`Stack::set_light`] replaces the prediction with what the device really
+  did. Call it once after construction and after every change of the state,
+  whatever caused the change. Another application keeps its values in its
+  own fields, which the device changes through [`Stack::app_mut`].
 - **Nothing happens between calls.** No timer fires, no frame is answered.
   The HAL acknowledges frames on its own; that is all.
 
-## The application side today
+## The application
 
-The commands are `bulb_core::command::Command` and the state is
-`bulb_core::command::StateReport`: the vocabulary of a lamp (on, off, move to
-level, move to colour temperature, identify, start-up behaviour). The stack
-parses the ZCL commands of the lamp clusters into these, keeps the lamp's
-attributes, scenes and transitions, and builds the reports. The other
-methods of [`Stack`] itself (`light_settings`, `set_level_options`,
+The [`Application`](stack::Application) trait is how the core asks the
+device about its endpoints, attributes and commands; its page has a
+complete application that runs, with `Stack::with` and `step`. The rest of
+this section is about the lamp.
+
+The lamp, [`LightApp`](stack::LightApp), speaks
+`bulb_core::command::Command` and `bulb_core::command::StateReport`: the
+vocabulary of a lamp (on, off, move to level, move to colour temperature,
+identify, start-up behaviour). It parses the ZCL commands of the lamp
+clusters into these and keeps the lamp's attributes, scenes and
+transitions. The methods of `Stack<H, LightApp>` beyond those of every
+stack (`poll`, `set_light`, `light_settings`, `set_level_options`,
 `set_color_options`, `ble_mode`, `ble_window_minutes`, `set_ble_active`)
-belong to the same built-in lamp application and to the Outglow product.
+belong to the lamp and to the Outglow product. Expect them, and the
+lamp-specific fields of [`Identity`](stack::Identity), to change while the
+rest of the lamp moves out of the core.
 
-> **In progress.** A generic `Application` trait is replacing the built-in
-> lamp: the device will describe its own endpoints and handle its own
-> attributes and commands, and `poll` will no longer return lamp commands.
-> Its interface is not on this branch and is not described here. Expect
-> `poll`, `set_light` and the lamp-specific fields of [`Identity`](stack::Identity) to change.
-
-A complete loop on a host, with a HAL that receives nothing (the HAL is the
-minimal one of the [`hal`](crate::hal) guide, hidden here):
+A complete loop of the lamp on a host, with a HAL that receives nothing (the
+HAL is the minimal one of the [`hal`](crate::hal) guide, hidden here):
 
 ```
 # use zigbee::hal::*;
@@ -150,7 +179,7 @@ use bulb_core::colour::ColorMode;
 use bulb_core::command::{Command, PowerOnBehavior, Shown, StateReport};
 use zigbee::mac::Role;
 use zigbee::stack::{Identity, OtaState, State};
-use zigbee::Stack;
+use zigbee::{LightStack, Stack};
 
 const IDENTITY: Identity = Identity {
     manufacturer: "Example",
@@ -213,7 +242,7 @@ impl Lamp {
     }
 }
 
-let mut slot: Option<Stack<Host>> = None;
+let mut slot: Option<LightStack<Host>> = None;
 let stack = Stack::new_in(&mut slot, Host::default(), IDENTITY);
 let mut lamp = Lamp { on: true, level: 254 };
 stack.set_light(&lamp.state());
@@ -241,7 +270,7 @@ per channel every 140 ms, and nobody answered.
 There is no call that starts joining and none that stops it.
 
 A stack without a stored network is in [`State::Down`](stack::State::Down) and starts to scan at
-the first `poll`:
+the first `step` or `poll`:
 
 1. **Scan.** A beacon request on each channel, 140 ms of listening per
    channel, the four primary channels 11, 15, 20, 25 first and then the
@@ -303,7 +332,9 @@ Leaving, whoever asked for it, does this:
 - clears the network parameters and keys, the neighbour, routing, child,
   group, binding and Green Power tables, and the reporting configuration
   goes back to its defaults;
-- resets the built-in application's BLE settings and scenes;
+- calls the application's
+  [`factory_reset`](stack::Application::factory_reset) (the lamp forgets
+  its scenes and its BLE settings);
 - goes to `Down` and, 3 to 5 s later, scans for a network to join.
 
 So leaving *is* the factory reset of the stack's own data. A device that has
@@ -314,8 +345,10 @@ constructs the stack, keeping
 latter, in which case no Leave is sent. Data the device keeps outside the
 stack's records is the device's to erase.
 
-The ZCL Basic command "Reset to Factory Defaults" is something else: it
-resets attributes of the application and keeps the network.
+The ZCL Basic command "Reset to Factory Defaults" is something else: the
+lamp serves it by resetting its own attributes and the reporting of its
+three attributes, and the node keeps its network. Another application
+serves Basic itself, or not at all.
 
 # Persistence
 
@@ -326,8 +359,11 @@ and continues where it was:
 
 - kept: the network (channel, PAN, addresses, keys), the outgoing frame
   counters, groups, bindings, reporting configuration, end-device children,
-  Green Power pairings, the progress of an OTA download, the application's
-  settings and scenes, diagnostics counters;
+  Green Power pairings, the progress of an OTA download, diagnostics
+  counters, three octets of the application in `Tables`
+  ([`tables_bytes`](stack::Application::tables_bytes)), and whatever the
+  application stores itself (the lamp: its settings and scenes), which it
+  reads back in [`restore`](stack::Application::restore);
 - not kept: the neighbour table and the routes (rebuilt from Link Status and
   route discovery within seconds), incoming frame counters of neighbours,
   frames in flight.

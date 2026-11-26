@@ -9,7 +9,7 @@ method of the stack.
 Two fields are public:
 
 - `hal` — the HAL the stack was constructed with. The device may use it
-  between calls of `poll` (to read its own clock, to reach its driver).
+  between calls of `step` or `poll` (to read its own clock, to reach its driver).
 - `stats` — a few running totals, [`Stats`].
 
 The public methods fall into three groups: where the stack is in the network
