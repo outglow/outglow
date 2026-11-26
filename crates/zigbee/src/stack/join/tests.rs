@@ -251,12 +251,12 @@ fn mac_commands_of_a_bulb_that_is_up_answer_only_its_own_address_and_its_childre
     s.state = State::Up;
     s.nib.short = 0x0042;
     s.nib.pan = 0x1A62;
-    s.allow_children = true;
-    s.permit_until = Some(100_000);
+    s.parent.allow_children = true;
+    s.parent.permit_until = Some(100_000);
     mac_cmd(&mut s, Addr::Short(0x0042), 0x1A62, Addr::Short(0x0005), &[mac::CMD_ASSOC_REQ, 0x8E]);
     mac_cmd(&mut s, Addr::Short(0x0042), 0x1A62, Addr::Ext(0x77), &[mac::CMD_ASSOC_REQ]);
     mac_cmd(&mut s, Addr::Short(0x0043), 0x1A62, Addr::Ext(0x77), &[mac::CMD_ASSOC_REQ, 0x8E]);
-    assert!(s.children.iter().all(|c| !c.used));
+    assert!(s.parent.children.iter().all(|c| !c.used));
     mac_cmd(&mut s, Addr::Short(0xFFFF), 0xFFFF, Addr::Short(0x0005), &[mac::CMD_ORPHAN]);
     mac_cmd(&mut s, Addr::Short(0xFFFF), 0xFFFF, Addr::Ext(0x77), &[mac::CMD_ORPHAN]);
     assert!(s.hal.sent.is_empty(), "an orphan that is no child is not realigned");
@@ -302,11 +302,11 @@ fn association_answers_requests_and_polls_count_only_in_the_state_they_belong_to
         s.state = state;
         s.nib.short = 0x0042;
         s.nib.pan = 0x1A62;
-        s.allow_children = true;
-        s.permit_until = Some(100_000);
+        s.parent.allow_children = true;
+        s.parent.permit_until = Some(100_000);
         mac_cmd(&mut s, Addr::Short(0x0042), 0x1A62, Addr::Ext(0x77), &[mac::CMD_ASSOC_REQ, 0x8E]);
         mac_cmd(&mut s, Addr::Short(0x0042), 0x1A62, Addr::Short(0x1234), &[mac::CMD_DATA_REQ]);
-        assert!(s.children.iter().all(|c| !c.used), "{state:?}");
+        assert!(s.parent.children.iter().all(|c| !c.used), "{state:?}");
         assert!(s.hal.sent.is_empty(), "{state:?}");
     }
 }
@@ -334,28 +334,28 @@ fn an_association_through_a_router_makes_it_the_neighbour_and_a_request_for_anot
     s.state = State::Up;
     s.nib.short = 0x0042;
     s.nib.pan = 0x1A62;
-    s.allow_children = true;
-    s.permit_until = Some(100_000);
+    s.parent.allow_children = true;
+    s.parent.permit_until = Some(100_000);
     mac_cmd(&mut s, Addr::Short(0x0043), 0x1A62, Addr::Ext(0x77), &[mac::CMD_ASSOC_REQ, 0x8E]);
     mac_cmd(&mut s, Addr::Short(0x0042), 0x1B00, Addr::Ext(0x77), &[mac::CMD_ASSOC_REQ, 0x8E]);
-    assert!(s.children.iter().all(|c| !c.used));
+    assert!(s.parent.children.iter().all(|c| !c.used));
     mac_cmd(&mut s, Addr::Short(0x0042), 0x1A62, Addr::Ext(0x77), &[mac::CMD_ASSOC_REQ, 0x8E]);
-    assert!(s.children[0].used, "its own address and PAN");
+    assert!(s.parent.children[0].used, "its own address and PAN");
 }
 
 #[test]
 fn a_resumed_bulb_announces_its_children_only_when_it_has_end_devices() {
     let mut s = stack();
     s.resume(1_000);
-    assert_eq!(s.parent_annce_at, None);
-    s.children[3].used = true;
-    s.children[3].capability = 0x8E;
+    assert_eq!(s.parent.annce_at, None);
+    s.parent.children[3].used = true;
+    s.parent.children[3].capability = 0x8E;
     s.resume(1_000);
-    assert_eq!(s.parent_annce_at, None, "a router child");
-    s.children[4].used = true;
-    s.children[4].capability = 0x80;
+    assert_eq!(s.parent.annce_at, None, "a router child");
+    s.parent.children[4].used = true;
+    s.parent.children[4].capability = 0x80;
     s.resume(1_000);
-    assert!(s.parent_annce_at.is_some());
+    assert!(s.parent.annce_at.is_some());
 }
 
 #[test]
@@ -376,12 +376,12 @@ fn a_poll_for_another_address_or_an_orphan_notice_before_the_bulb_is_up_is_not_a
     s.state = State::Up;
     s.nib.short = 0x0042;
     s.nib.pan = 0x1A62;
-    let c = &mut s.children[0];
+    let c = &mut s.parent.children[0];
     (c.used, c.joined, c.short, c.ext) = (true, true, 0x2000, 0x77);
-    let e = &mut s.indirect[0];
+    let e = &mut s.parent.indirect[0];
     (e.used, e.ext, e.addr, e.expires) = (true, false, 0x2000, 50_000);
     mac_cmd(&mut s, Addr::Short(0x0043), 0x1A62, Addr::Short(0x2000), &[mac::CMD_DATA_REQ]);
-    assert!(s.hal.sent.is_empty() && s.indirect[0].used, "a poll for another address");
+    assert!(s.hal.sent.is_empty() && s.parent.indirect[0].used, "a poll for another address");
     s.state = State::Scan;
     mac_cmd(&mut s, Addr::Short(0xFFFF), 0xFFFF, Addr::Ext(0x77), &[mac::CMD_ORPHAN]);
     assert!(s.hal.sent.is_empty(), "an orphan notice while scanning");

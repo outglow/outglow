@@ -169,7 +169,7 @@ impl<H: Hal> Core<H> {
             }
             Value::Neighbors => self.live_neighbors() as f32,
             Value::Children => self.child_count() as f32,
-            Value::AllowChildren => return self.allow_children as u32,
+            Value::AllowChildren => return self.allows_children() as u32,
             Value::BleWindow => match app.ble_mode {
                 super::BleMode::Window => app.ble_window as f32,
                 super::BleMode::On | super::BleMode::Off => 0.0,
@@ -306,7 +306,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn object_write(&mut self, app: &mut LightApp, o: &Object, value: &[u8]) {
         if o.value == Value::AllowChildren {
-            self.allow_children = value.first().is_some_and(|b| *b != 0);
+            self.set_allow_children(value.first().is_some_and(|b| *b != 0));
             self.tables_dirty = true;
             return;
         }
@@ -330,10 +330,6 @@ impl<H: Hal> Core<H> {
         v.copy_from_slice(value.get(..4).unwrap_or(&[0; 4]));
         let f = f32::from_le_bytes(v);
         f >= o.min && f <= o.max && f == (f as u16) as f32
-    }
-
-    pub fn allows_children(&self) -> bool {
-        self.allow_children
     }
 
     pub(crate) fn xreports_due(&mut self, app: &mut LightApp, now: u32) {

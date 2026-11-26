@@ -1,8 +1,12 @@
+use super::aps::PROFILE_ZDO;
+use super::join::{PARENT_ANNCE_BASE_MS, PARENT_ANNCE_JITTER_MS};
+use super::nv::{digest, Blob, CHILDREN_PARTS, CHILDREN_PER_ITEM, CHILDREN_VERSION, ITEM_MAX, NO_CHILDREN};
+use super::zdo::{PARENT_ANNCE, PARENT_ANNCE_CHILDREN};
 use super::{Core, CHILDREN, INDIRECT, INDIRECT_PER_CHILD, PENDING_SHORTS};
-use crate::hal::Hal;
+use crate::hal::{Hal, NvItem};
 use crate::mac::{self, Addr, CAP_FFD, CAP_RX_ON};
 use crate::nwk::{self, Header};
-use crate::util::{due, pack, Buf};
+use crate::util::{due, pack, Buf, Reader};
 
 const CAP_ROUTER: u8 = 0x0A;
 const ADDRESS_DRAWS: usize = 8;
@@ -92,6 +96,50 @@ impl Indirect {
         Indirect { used: false, ext: false, addr: 0, frame: Buf::new(), expires: 0, association: false, broadcast: false, due: 0 };
 }
 
+pub(crate) struct Parent {
+    pub(crate) children: [Child; CHILDREN],
+    pub(crate) children_stored: [u32; CHILDREN_PARTS],
+    pub(crate) polled: [u16; CHILDREN],
+    pub(crate) indirect: [Indirect; INDIRECT],
+    pub(crate) permit_until: Option<u32>,
+    pub(crate) children_checked_at: u32,
+    pub(crate) key_due: Option<(u32, u64)>,
+    pub(crate) annce_at: Option<u32>,
+    pub(crate) annce_from: usize,
+    pub(crate) allow_children: bool,
+}
+
+impl Parent {
+    #[inline(always)]
+    pub(crate) fn new(now: u32) -> Self {
+        Parent {
+            children: [Child::EMPTY; CHILDREN],
+            children_stored: [NO_CHILDREN; CHILDREN_PARTS],
+            polled: [0; CHILDREN],
+            indirect: [Indirect::EMPTY; INDIRECT],
+            permit_until: None,
+            children_checked_at: now,
+            key_due: None,
+            annce_at: None,
+            annce_from: 0,
+            allow_children: true,
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.children_stored = [NO_CHILDREN; CHILDREN_PARTS];
+        self.allow_children = true;
+        self.children = [Child::EMPTY; CHILDREN];
+        self.indirect = [Indirect::EMPTY; INDIRECT];
+        self.permit_until = None;
+    }
+}
+
+pub(crate) enum ChildKind {
+    EndDevice,
+    Router,
+}
+
 const _: () = assert!(CHILDREN <= 32);
 
 const MAC_SEQ: usize = 2;
@@ -105,12 +153,225 @@ enum Owner {
 }
 
 impl<H: Hal> Core<H> {
+    pub fn child_count(&self) -> usize {
+        self.parent.children.iter().filter(|c| c.used && c.joined).count()
+    }
+
+    pub fn allows_children(&self) -> bool {
+        self.parent.allow_children
+    }
+
+    pub(crate) fn set_allow_children(&mut self, allow: bool) {
+        self.parent.allow_children = allow;
+    }
+
+    pub(crate) fn permit_join_until(&mut self, until: Option<u32>) {
+        self.parent.permit_until = until;
+    }
+
+    pub(crate) fn child_sleepy(&self, short: u16) -> bool {
+        self.child_index(short).is_some_and(|i| self.parent.children[i].sleepy())
+    }
+
+    pub(crate) fn child_joined(&self, short: u16) -> bool {
+        self.child_index(short).is_some_and(|i| self.parent.children[i].joined)
+    }
+
+    pub(crate) fn child_ext(&self, short: u16) -> Option<u64> {
+        self.child_index(short).map(|i| self.parent.children[i].ext)
+    }
+
+    pub(crate) fn end_device_ext(&self, short: u16) -> Option<u64> {
+        self.end_device_child(short).map(|i| self.parent.children[i].ext)
+    }
+
+    pub(crate) fn router_child(&self, short: u16) -> Option<usize> {
+        self.child_index(short).filter(|&i| self.parent.children[i].capability & CAP_FFD != 0)
+    }
+
+    pub(crate) fn child_frame_counter(&self, ext: u64) -> Option<(u8, u32)> {
+        self.child_by_ext(ext).map(|i| (self.parent.children[i].fc_seq, self.parent.children[i].fc_next))
+    }
+
+    pub(crate) fn child_heard(&mut self, ext: u64, counter: u32, key_seq: u8) -> Option<ChildKind> {
+        let i = self.child_by_ext(ext)?;
+        self.parent.children[i].fc_next = counter.wrapping_add(1);
+        self.parent.children[i].fc_seq = key_seq;
+        let now = self.hal.now_ms();
+        self.parent.children[i].hear(now);
+        if !self.parent.children[i].joined {
+            self.parent.children[i].joined = true;
+            self.store_children();
+        }
+        if self.parent.children[i].capability & CAP_FFD == 0 {
+            return Some(ChildKind::EndDevice);
+        }
+        Some(ChildKind::Router)
+    }
+
+    pub(crate) fn children_forget_counters(&mut self, seq: u8) {
+        for c in self.parent.children.iter_mut().filter(|c| c.fc_seq == seq) {
+            c.fc_next = 0;
+        }
+    }
+
+    pub(crate) fn child_announced(&mut self, short: u16, ext: u64) {
+        if let Some(i) = self.child_by_ext(ext) {
+            if self.parent.children[i].short != short {
+                self.remove_child(i);
+            }
+        }
+    }
+
+    pub(crate) fn parent_annce_resume(&mut self, now: u32) {
+        if self.parent.children.iter().any(|c| c.used && c.capability & CAP_FFD == 0) {
+            self.parent.annce_from = 0;
+            self.parent.annce_at = Some(now.wrapping_add(PARENT_ANNCE_BASE_MS + self.hal.random() % PARENT_ANNCE_JITTER_MS));
+        }
+    }
+
+    pub(crate) fn parent_annce_timer(&mut self, now: u32) {
+        if let Some(at) = self.parent.annce_at {
+            if due(now, at) {
+                self.parent.annce_at = None;
+                self.parent_announce();
+            }
+        }
+    }
+
+    pub(crate) fn children_timer(&mut self, now: u32) {
+        if due(now, self.parent.children_checked_at) {
+            self.parent.children_checked_at = now.wrapping_add(5_000);
+            self.parent_timers(now);
+        }
+    }
+
+    pub(crate) fn child_address_conflict(&mut self, i: usize, short: u16) {
+        let c = self.parent.children[i];
+        if c.capability & CAP_FFD == 0 {
+            let new = self.new_address();
+            let mut rh = self.new_header(nwk::FRAME_CMD, short, 1);
+            rh.dst_ext = Some(c.ext);
+            let s = new.to_le_bytes();
+            self.transmit_nwk(short, &rh, &[nwk::CMD_REJOIN_RESPONSE, s[0], s[1], 0x00]);
+            self.parent.children[i].short = new;
+            self.store_children();
+        }
+    }
+
+    pub(crate) fn on_orphan(&mut self, ext: u64) {
+        if let Some(i) = self.child_by_ext(ext) {
+            let short = self.parent.children[i].short;
+            let mut f = Buf::new();
+            mac::Header {
+                frame_type: mac::FRAME_CMD,
+                security: false,
+                pending: false,
+                ack_request: true,
+                seq: self.next_mac_seq(),
+                dst_pan: 0xFFFF,
+                dst: Addr::Ext(ext),
+                src_pan: self.nib.pan,
+                src: Addr::Ext(self.ext),
+            }
+            .write(&mut f);
+            f.u8(mac::CMD_REALIGNMENT);
+            f.u16(self.nib.pan);
+            f.u16(self.nib.short);
+            f.u8(self.nib.channel);
+            f.u16(short);
+            self.mac_transmit(f.as_slice());
+            let now = self.hal.now_ms();
+            self.parent.children[i].hear(now);
+        }
+    }
+
+    pub(crate) fn end_devices(&self) -> impl Iterator<Item = &Child> {
+        self.parent.children.iter().filter(|c| c.used && c.joined && c.capability & CAP_FFD == 0)
+    }
+
+    pub(crate) fn child_alive(&self, i: usize) -> bool {
+        self.parent.children[i].heard_up
+    }
+
+    pub(crate) fn parent_announce(&mut self) {
+        let mut p = Buf::new();
+        p.u8(self.next_zdo_seq());
+        let count_at = p.len();
+        p.u8(0);
+        let mut count = 0;
+        let from = self.parent.annce_from;
+        self.parent.annce_from = 0;
+        for i in from..self.parent.children.len() {
+            let c = self.parent.children[i];
+            if c.used && c.capability & CAP_FFD == 0 && !self.child_alive(i) {
+                if count == PARENT_ANNCE_CHILDREN {
+                    self.parent.annce_from = i;
+                    let now = self.hal.now_ms();
+                    let wait = PARENT_ANNCE_BASE_MS + self.hal.random() % PARENT_ANNCE_JITTER_MS;
+                    self.parent.annce_at = Some(now.wrapping_add(wait));
+                    break;
+                }
+                p.u64(c.ext);
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return;
+        }
+        p.set(count_at, count as u8);
+        self.aps_data(nwk::BROADCAST_ROUTERS, 0, PARENT_ANNCE, PROFILE_ZDO, 0, p.as_slice());
+    }
+
+    pub(crate) fn store_children(&mut self) {
+        for k in 0..CHILDREN_PARTS {
+            let mut b = Blob::new();
+            b.u8(CHILDREN_VERSION);
+            let part = &self.parent.children[k * CHILDREN_PER_ITEM..((k + 1) * CHILDREN_PER_ITEM).min(CHILDREN)];
+            for c in part.iter().filter(|c| c.used && c.joined) {
+                b.u64(c.ext);
+                b.u16(c.short);
+                b.u8(c.capability);
+                b.u8(c.timeout);
+            }
+            let d = digest(b.slice());
+            if d != self.parent.children_stored[k] {
+                self.nv_put(NvItem::children(k), b.slice());
+                self.parent.children_stored[k] = d;
+            }
+        }
+    }
+
+    pub(crate) fn load_children(&mut self, now: u32) {
+        for k in 0..CHILDREN_PARTS {
+            let mut raw = [0u8; ITEM_MAX];
+            let Some(len) = self.hal.nv_load(NvItem::children(k), &mut raw) else {
+                continue;
+            };
+            let len = len.min(ITEM_MAX);
+            self.parent.children_stored[k] = digest(&raw[..len]);
+            let mut r = Reader::new(&raw[..len]);
+            if r.u8() != Some(CHILDREN_VERSION) {
+                continue;
+            }
+            let never = self.never_a_child();
+            let part = &mut self.parent.children[k * CHILDREN_PER_ITEM..((k + 1) * CHILDREN_PER_ITEM).min(CHILDREN)];
+            for slot in part.iter_mut() {
+                let (Some(ext), Some(short), Some(capability), Some(timeout)) = (r.u64(), r.u16(), r.u8(), r.u8()) else {
+                    break;
+                };
+                let used = CHILD_ADDRESSES.contains(&short) && !never.contains(&ext);
+                *slot = Child { used, ext, short, capability, joined: true, timeout, heard: now, ..Child::EMPTY };
+            }
+        }
+    }
+
     pub(crate) fn permit_open(&mut self) -> bool {
-        match self.permit_until {
+        match self.parent.permit_until {
             Some(until) => {
                 let now = self.hal.now_ms();
                 if due(now, until) {
-                    self.permit_until = None;
+                    self.parent.permit_until = None;
                     false
                 } else {
                     true
@@ -121,23 +382,23 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn child_index(&self, short: u16) -> Option<usize> {
-        self.children.iter().position(|c| c.used && c.short == short)
+        self.parent.children.iter().position(|c| c.used && c.short == short)
     }
 
     pub(crate) fn child_by_ext(&self, ext: u64) -> Option<usize> {
-        self.children.iter().position(|c| c.used && c.ext == ext)
+        self.parent.children.iter().position(|c| c.used && c.ext == ext)
     }
 
     pub(crate) fn end_device_child(&self, short: u16) -> Option<usize> {
-        self.child_index(short).filter(|&i| self.children[i].capability & CAP_FFD == 0)
+        self.child_index(short).filter(|&i| self.parent.children[i].capability & CAP_FFD == 0)
     }
 
     pub(crate) fn has_child_room(&self) -> bool {
-        self.children.iter().any(|c| !c.used)
+        self.parent.children.iter().any(|c| !c.used)
     }
 
     pub(crate) fn has_end_device_room(&self) -> bool {
-        self.allow_children && self.has_child_room()
+        self.parent.allow_children && self.has_child_room()
     }
 
     pub(crate) fn new_address(&mut self) -> u16 {
@@ -173,14 +434,14 @@ impl<H: Hal> Core<H> {
         }
         let now = self.hal.now_ms();
         let known = self.child_by_ext(ext);
-        let mut slot = known.or_else(|| self.children.iter().position(|c| !c.used));
-        if known.is_none() && capability & CAP_FFD == 0 && !self.allow_children {
+        let mut slot = known.or_else(|| self.parent.children.iter().position(|c| !c.used));
+        if known.is_none() && capability & CAP_FFD == 0 && !self.parent.allow_children {
             slot = None;
         }
         let (short, status) = match (self.permit_open(), slot) {
             (true, Some(i)) => {
-                let known = if self.children[i].used {
-                    Some((self.children[i].short, self.children[i].capability))
+                let known = if self.parent.children[i].used {
+                    Some((self.parent.children[i].short, self.parent.children[i].capability))
                 } else {
                     self.neighbor_by_ext(ext).map(|n| (self.neighbors[n].short, CAP_FFD))
                 };
@@ -188,7 +449,7 @@ impl<H: Hal> Core<H> {
                     Some((short, was)) if (was ^ capability) & CAP_FFD == 0 => short,
                     _ => self.new_address(),
                 };
-                self.children[i] =
+                self.parent.children[i] =
                     Child { used: true, ext, short, capability, heard: now, heard_up: true, ..Child::EMPTY };
                 self.diag.add(super::diag::k::JOIN_INDICATION);
                 (short, 0x00)
@@ -234,7 +495,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn indirect_expire(&mut self, now: u32) {
-        for e in self.indirect.iter_mut() {
+        for e in self.parent.indirect.iter_mut() {
             if e.used && due(now, e.expires) {
                 e.used = false;
                 self.stats.indirect_expired = self.stats.indirect_expired.wrapping_add(1);
@@ -245,7 +506,7 @@ impl<H: Hal> Core<H> {
 
     fn too_late(&self, owner: Owner, expires: u32) -> Option<u32> {
         let Owner::Child(c) = owner else { return None };
-        let c = &self.children[c];
+        let c = &self.parent.children[c];
         let next = c.polled_at.wrapping_add(c.poll_ms);
         let late = next.wrapping_sub(expires);
         (c.poll_ms != 0 && late != 0 && late < 0x8000_0000).then_some(late)
@@ -257,31 +518,31 @@ impl<H: Hal> Core<H> {
         let mut count = [0u8; INDIRECT];
         let mut oldest = [0usize; INDIRECT];
         let mut owners = [Owner::Broadcasts; INDIRECT];
-        for (i, e) in self.indirect.iter().enumerate().filter(|(_, e)| e.used) {
+        for (i, e) in self.parent.indirect.iter().enumerate().filter(|(_, e)| e.used) {
             owners[i] = self.owner(e);
         }
         for i in 0..INDIRECT {
             oldest[i] = i;
-            if !self.indirect[i].used {
+            if !self.parent.indirect[i].used {
                 continue;
             }
             for j in 0..INDIRECT {
-                if self.indirect[j].used && owners[j] == owners[i] {
+                if self.parent.indirect[j].used && owners[j] == owners[i] {
                     count[i] += 1;
-                    if self.indirect[j].expires.wrapping_sub(now) < self.indirect[oldest[i]].expires.wrapping_sub(now) {
+                    if self.parent.indirect[j].expires.wrapping_sub(now) < self.parent.indirect[oldest[i]].expires.wrapping_sub(now) {
                         oldest[i] = j;
                     }
                 }
             }
         }
-        let mine = (0..INDIRECT).find(|&i| self.indirect[i].used && owners[i] == owner);
+        let mine = (0..INDIRECT).find(|&i| self.parent.indirect[i].used && owners[i] == owner);
         let slot = match mine {
             Some(i) if count[i] as usize >= INDIRECT_PER_CHILD => Some(oldest[i]),
-            _ => match self.indirect.iter().position(|e| !e.used) {
+            _ => match self.parent.indirect.iter().position(|e| !e.used) {
                 Some(free) => return Some(free),
                 None => {
                     let mut latest: Option<(usize, u32)> = None;
-                    for (i, e) in self.indirect.iter().enumerate() {
+                    for (i, e) in self.parent.indirect.iter().enumerate() {
                         if let Some(late) = self.too_late(owners[i], e.expires) {
                             if latest.is_none_or(|(_, l)| late > l) {
                                 latest = Some((i, late));
@@ -313,7 +574,7 @@ impl<H: Hal> Core<H> {
         };
         let Some(slot) = self.indirect_slot(owner) else { return };
         let now = self.hal.now_ms();
-        self.indirect[slot] = Indirect {
+        self.parent.indirect[slot] = Indirect {
             used: true,
             ext,
             addr,
@@ -336,9 +597,9 @@ impl<H: Hal> Core<H> {
                 ns += 1;
             }
         };
-        for e in self.indirect.iter().filter(|e| e.used) {
+        for e in self.parent.indirect.iter().filter(|e| e.used) {
             if e.broadcast {
-                for (i, c) in self.children.iter().enumerate() {
+                for (i, c) in self.parent.children.iter().enumerate() {
                     if e.due & 1 << i != 0 {
                         add_short(c.short);
                     }
@@ -346,7 +607,7 @@ impl<H: Hal> Core<H> {
                 continue;
             }
             let (short, ext) = match self.indirect_child(e.ext, e.addr) {
-                Some(i) => (Some(self.children[i].short), Some(self.children[i].ext)),
+                Some(i) => (Some(self.parent.children[i].short), Some(self.parent.children[i].ext)),
                 None if e.ext => (None, Some(e.addr)),
                 None => (Some(e.addr as u16), None),
             };
@@ -359,7 +620,7 @@ impl<H: Hal> Core<H> {
             }
         }
         self.hal.indirect_pending(&shorts[..ns], &exts[..ne]);
-        let held = self.indirect.iter().filter(|e| e.used).count() as u32;
+        let held = self.parent.indirect.iter().filter(|e| e.used).count() as u32;
         self.diag.peak(super::diag::k::INDIRECT_PEAK, held);
     }
 
@@ -371,7 +632,7 @@ impl<H: Hal> Core<H> {
             Addr::None => None,
         };
         if let Some(i) = child {
-            let c = &mut self.children[i];
+            let c = &mut self.parent.children[i];
             c.hear(now);
             if c.polled_at != 0 && !c.more {
                 c.poll_ms = now.wrapping_sub(c.polled_at).max(1);
@@ -398,7 +659,7 @@ impl<H: Hal> Core<H> {
             };
             direct
                 || child.is_some_and(|i| {
-                    let c = &self.children[i];
+                    let c = &self.parent.children[i];
                     if e.ext {
                         e.addr == c.ext
                     } else {
@@ -406,31 +667,31 @@ impl<H: Hal> Core<H> {
                     }
                 })
         };
-        let waiting = self.indirect.iter().filter(|e| matches(e) && !due(now, e.expires)).count();
+        let waiting = self.parent.indirect.iter().filter(|e| matches(e) && !due(now, e.expires)).count();
         let mut first: Option<usize> = None;
-        for (i, e) in self.indirect.iter().enumerate() {
+        for (i, e) in self.parent.indirect.iter().enumerate() {
             if matches(e) && !due(now, e.expires) {
-                if first.is_none_or(|f| e.expires.wrapping_sub(now) < self.indirect[f].expires.wrapping_sub(now)) {
+                if first.is_none_or(|f| e.expires.wrapping_sub(now) < self.parent.indirect[f].expires.wrapping_sub(now)) {
                     first = Some(i);
                 }
             }
         }
         if let Some(i) = first {
-            let mut frame = self.indirect[i].frame;
-            let (broadcast, association, addr) = (self.indirect[i].broadcast, self.indirect[i].association, self.indirect[i].addr);
+            let mut frame = self.parent.indirect[i].frame;
+            let (broadcast, association, addr) = (self.parent.indirect[i].broadcast, self.parent.indirect[i].association, self.parent.indirect[i].addr);
             if waiting > 1 {
                 let fc0 = frame.get(0);
                 frame.set(0, pack(&[(fc0, 0), (0x10, 0)]));
             }
             let to = child.filter(|_| broadcast);
             if let Some(c) = to {
-                let [lo, hi] = self.children[c].short.to_le_bytes();
+                let [lo, hi] = self.parent.children[c].short.to_le_bytes();
                 frame.set(MAC_SEQ, self.next_mac_seq());
                 frame.set(MAC_DST, lo);
                 frame.set(MAC_DST + 1, hi);
             }
             if self.mac_transmit(frame.as_slice()).delivered() {
-                let e = &mut self.indirect[i];
+                let e = &mut self.parent.indirect[i];
                 match to {
                     Some(c) => {
                         e.due &= !(1 << c);
@@ -442,7 +703,7 @@ impl<H: Hal> Core<H> {
                     self.update_device(c, UPDATE_DEVICE_JOINED);
                 }
                 if let (Some(c), true) = (child, waiting > 1) {
-                    self.children[c].more = true;
+                    self.parent.children[c].more = true;
                 }
             }
         }
@@ -463,10 +724,10 @@ impl<H: Hal> Core<H> {
         }
         let now = self.hal.now_ms();
         let waiting = |e: &Indirect| e.used && !due(now, e.expires);
-        if self.indirect.iter().any(|e| waiting(e) && !e.ext && self.child_index(e.addr as u16).is_none()) {
+        if self.parent.indirect.iter().any(|e| waiting(e) && !e.ext && self.child_index(e.addr as u16).is_none()) {
             return;
         }
-        if self.indirect.iter().all(waiting) {
+        if self.parent.indirect.iter().all(waiting) {
             return;
         }
         let f = self.nwk_frame(short, &h, &leave);
@@ -476,18 +737,18 @@ impl<H: Hal> Core<H> {
     }
 
     fn update_device(&mut self, i: usize, status: u8) {
-        let ext = self.children[i].ext;
+        let ext = self.parent.children[i].ext;
         if self.nib.tc_ext == super::NO_TRUST_CENTER {
             if matches!(status, UPDATE_DEVICE_JOINED | UPDATE_DEVICE_TC_REJOIN) {
                 let now = self.hal.now_ms();
-                self.key_due = Some((now.wrapping_add(KEY_DELAY_MS), ext));
+                self.parent.key_due = Some((now.wrapping_add(KEY_DELAY_MS), ext));
             }
             return;
         }
         let mut p = Buf::new();
         p.u8(super::aps::CMD_UPDATE_DEVICE);
         p.u64(ext);
-        p.u16(self.children[i].short);
+        p.u16(self.parent.children[i].short);
         p.u8(status);
         self.aps_command(p.as_slice(), true);
         if self.nib.tclk == super::DEFAULT_TCLK {
@@ -499,7 +760,7 @@ impl<H: Hal> Core<H> {
         let Some(i) = self.child_by_ext(ext) else {
             return;
         };
-        let short = self.children[i].short;
+        let short = self.parent.children[i].short;
         let seq = self.next_nwk_seq();
         let mut h = Header::new(nwk::FRAME_DATA, short, self.nib.short, 1, seq);
         h.security = false;
@@ -521,7 +782,7 @@ impl<H: Hal> Core<H> {
             let current = |n: &super::Neighbor| n.fc_next != 0 && n.fc_seq == self.nib.key_seq;
             let differs = capability & kind == CAP_FFD
                 || match (known, neighbor) {
-                    (Some(i), _) => self.children[i].short != h.src || (self.children[i].capability ^ capability) & kind != 0,
+                    (Some(i), _) => self.parent.children[i].short != h.src || (self.parent.children[i].capability ^ capability) & kind != 0,
                     (None, Some(n)) => self.neighbors[n].short != h.src || capability & CAP_FFD == 0 || current(&self.neighbors[n]),
                     (None, None) => false,
                 };
@@ -530,8 +791,8 @@ impl<H: Hal> Core<H> {
                 return;
             }
         }
-        let room = known.or_else(|| self.children.iter().position(|c| !c.used)).filter(|_| {
-            known.is_some() || capability & CAP_FFD != 0 || self.allow_children
+        let room = known.or_else(|| self.parent.children.iter().position(|c| !c.used)).filter(|_| {
+            known.is_some() || capability & CAP_FFD != 0 || self.parent.allow_children
         });
         let Some(i) = room else {
             self.rejoin_refuse(h, mac_src, ext, capability, secured, STATUS_AT_CAPACITY);
@@ -544,15 +805,15 @@ impl<H: Hal> Core<H> {
             || self.child_index(h.src).is_some_and(|c| c != i)
             || self.neighbor_index(h.src).is_some_and(|n| ![0, ext].contains(&self.neighbors[n].ext));
         let short = if taken { self.new_address() } else { h.src };
-        if !self.children[i].used {
-            for e in self.indirect.iter_mut().filter(|e| !e.ext && e.addr == h.src as u64) {
+        if !self.parent.children[i].used {
+            for e in self.parent.indirect.iter_mut().filter(|e| !e.ext && e.addr == h.src as u64) {
                 e.used = false;
             }
             let (fc_next, fc_seq) = neighbor.map_or((0, 0), |n| (self.neighbors[n].fc_next, self.neighbors[n].fc_seq));
-            self.children[i] =
+            self.parent.children[i] =
                 Child { used: true, ext, short, capability, joined: secured, fc_next, fc_seq, heard: now, heard_up: true, ..Child::EMPTY };
         } else if secured {
-            let c = &mut self.children[i];
+            let c = &mut self.parent.children[i];
             (c.short, c.capability, c.joined, c.timeout) = (short, capability, true, DEFAULT_TIMEOUT);
             c.hear(now);
         }
@@ -587,7 +848,7 @@ impl<H: Hal> Core<H> {
             return;
         }
         let now = self.hal.now_ms();
-        if self.indirect.iter().any(|e| !e.used || due(now, e.expires)) {
+        if self.parent.indirect.iter().any(|e| !e.used || due(now, e.expires)) {
             let f = self.nwk_frame(mac_src, rh, response);
             if f.ok() {
                 self.indirect_put(false, mac_src as u64, &f, false);
@@ -605,7 +866,7 @@ impl<H: Hal> Core<H> {
             None => return,
             Some(_) if configuration != 0 => 0x01,
             Some(i) => {
-                self.children[i].timeout = timeout;
+                self.parent.children[i].timeout = timeout;
                 self.store_children();
                 0x00
             }
@@ -618,19 +879,19 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn child_left(&mut self, i: usize) {
-        if self.children[i].joined {
+        if self.parent.children[i].joined {
             self.update_device(i, UPDATE_DEVICE_LEFT);
         }
         self.remove_child(i);
     }
 
     pub(crate) fn remove_child(&mut self, i: usize) {
-        let c = self.children[i];
+        let c = self.parent.children[i];
         if c.used {
             self.diag.add(super::diag::k::CHILD_MOVED);
         }
-        self.children[i].used = false;
-        for e in self.indirect.iter_mut().filter(|e| e.used) {
+        self.parent.children[i].used = false;
+        for e in self.parent.indirect.iter_mut().filter(|e| e.used) {
             if e.broadcast {
                 e.due &= !(1 << i);
                 e.used = e.due != 0;
@@ -655,7 +916,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn dismiss_child(&mut self, i: usize, options: u8) {
-        let c = self.children[i];
+        let c = self.parent.children[i];
         self.remove_child(i);
         if !c.joined {
             return;
@@ -679,7 +940,7 @@ impl<H: Hal> Core<H> {
         }
         let mut due = 0u32;
         let mut first = None;
-        for (i, c) in self.children.iter().enumerate() {
+        for (i, c) in self.parent.children.iter().enumerate() {
             if c.used && c.joined && c.sleepy() && c.short != h.src {
                 due |= 1 << i;
                 first = first.or(Some(c.short));
@@ -692,7 +953,7 @@ impl<H: Hal> Core<H> {
         }
         let Some(slot) = self.indirect_slot(Owner::Broadcasts) else { return };
         let now = self.hal.now_ms();
-        self.indirect[slot] =
+        self.parent.indirect[slot] =
             Indirect { used: true, ext: false, addr: 0, frame, expires: now.wrapping_add(INDIRECT_MS), association: false, broadcast: true, due };
         self.publish_pending();
     }
@@ -702,18 +963,18 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn key_timer(&mut self, now: u32) {
-        let Some((at, ext)) = self.key_due else {
+        let Some((at, ext)) = self.parent.key_due else {
             return;
         };
         if !due(now, at) {
             return;
         }
-        self.key_due = None;
+        self.parent.key_due = None;
         if let Some(i) = self.child_by_ext(ext) {
-            let short = self.children[i].short;
+            let short = self.parent.children[i].short;
             self.distribute_key(short, ext);
-            self.children[i].joined = true;
-            self.children[i].hear(now);
+            self.parent.children[i].joined = true;
+            self.parent.children[i].hear(now);
             self.store_children();
         }
     }
@@ -721,22 +982,22 @@ impl<H: Hal> Core<H> {
     pub(crate) fn publish_children(&mut self) {
         let mut list = [0xFFFFu16; CHILDREN];
         let mut n = 0;
-        for c in self.children.iter().filter(|c| c.used && c.capability & CAP_FFD == 0) {
+        for c in self.parent.children.iter().filter(|c| c.used && c.capability & CAP_FFD == 0) {
             list[n] = c.short;
             n += 1;
         }
-        if list != self.polled {
-            self.polled = list;
+        if list != self.parent.polled {
+            self.parent.polled = list;
             self.hal.poll_children(&list[..n]);
         }
     }
 
     pub(crate) fn parent_timers(&mut self, now: u32) {
-        if self.permit_until.is_some_and(|until| due(now, until)) {
-            self.permit_until = None;
+        if self.parent.permit_until.is_some_and(|until| due(now, until)) {
+            self.parent.permit_until = None;
         }
         for i in 0..CHILDREN {
-            let c = self.children[i];
+            let c = self.parent.children[i];
             if !c.used {
                 continue;
             }

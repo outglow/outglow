@@ -1,4 +1,3 @@
-use super::parent::{Child, CHILD_ADDRESSES};
 use super::{Binding, BleMode, Core, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
 use crate::aes::Aes128;
 use crate::hal::{Hal, NvItem};
@@ -7,16 +6,16 @@ use crate::util::{pack, Reader};
 const NETWORK_VERSION: u8 = 1;
 const TABLES_VERSION: u8 = 2;
 const SCENES_VERSION: u8 = 3;
-const CHILDREN_VERSION: u8 = 1;
+pub(crate) const CHILDREN_VERSION: u8 = 1;
 const SETTINGS_VERSION: u8 = 1;
-const ITEM_MAX: usize = 160;
-const CHILDREN_PER_ITEM: usize = 13;
+pub(crate) const ITEM_MAX: usize = 160;
+pub(crate) const CHILDREN_PER_ITEM: usize = 13;
 const _: () = assert!(CHILDREN_PER_ITEM == (ITEM_MAX - 1) / 12, "children of 12 bytes after the version byte");
 const _: () = assert!(CHILDREN <= 3 * CHILDREN_PER_ITEM, "three items (NvItem::children) hold the child table");
 pub(crate) const CHILDREN_PARTS: usize = CHILDREN.div_ceil(CHILDREN_PER_ITEM);
 pub(crate) const NO_CHILDREN: u32 = digest(&[CHILDREN_VERSION]);
 
-const fn digest(b: &[u8]) -> u32 {
+pub(crate) const fn digest(b: &[u8]) -> u32 {
     let mut h = 0x811C_9DC5u32;
     let mut i = 0;
     while i < b.len() {
@@ -26,13 +25,13 @@ const fn digest(b: &[u8]) -> u32 {
     h
 }
 
-struct Blob {
+pub(crate) struct Blob {
     d: [u8; ITEM_MAX],
     n: usize,
 }
 
 impl Blob {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Blob { d: [0; ITEM_MAX], n: 0 }
     }
     fn put(&mut self, s: &[u8]) {
@@ -41,19 +40,19 @@ impl Blob {
             self.n += s.len();
         }
     }
-    fn u8(&mut self, v: u8) {
+    pub(crate) fn u8(&mut self, v: u8) {
         self.put(&[v]);
     }
-    fn u16(&mut self, v: u16) {
+    pub(crate) fn u16(&mut self, v: u16) {
         self.put(&v.to_le_bytes());
     }
     fn u32(&mut self, v: u32) {
         self.put(&v.to_le_bytes());
     }
-    fn u64(&mut self, v: u64) {
+    pub(crate) fn u64(&mut self, v: u64) {
         self.put(&v.to_le_bytes());
     }
-    fn slice(&self) -> &[u8] {
+    pub(crate) fn slice(&self) -> &[u8] {
         &self.d[..self.n]
     }
 }
@@ -173,7 +172,7 @@ impl<H: Hal> Core<H> {
             b.u16(r.change);
         }
         app.tables_put(&mut b);
-        b.u8(self.allow_children as u8);
+        b.u8(self.allows_children() as u8);
         self.nv_put(NvItem::Tables, b.slice());
     }
 
@@ -210,56 +209,13 @@ impl<H: Hal> Core<H> {
                 rep.change = r.u16()?;
             }
             app.tables_take(&mut r);
-            self.allow_children = r.u8().is_none_or(|v| v != 0);
+            self.set_allow_children(r.u8().is_none_or(|v| v != 0));
             Some(())
         })();
         if ok.is_some() {
             self.groups = groups;
             self.bindings = bindings;
             self.reports = reports;
-        }
-    }
-
-    pub(crate) fn store_children(&mut self) {
-        for k in 0..CHILDREN_PARTS {
-            let mut b = Blob::new();
-            b.u8(CHILDREN_VERSION);
-            let part = &self.children[k * CHILDREN_PER_ITEM..((k + 1) * CHILDREN_PER_ITEM).min(CHILDREN)];
-            for c in part.iter().filter(|c| c.used && c.joined) {
-                b.u64(c.ext);
-                b.u16(c.short);
-                b.u8(c.capability);
-                b.u8(c.timeout);
-            }
-            let d = digest(b.slice());
-            if d != self.children_stored[k] {
-                self.nv_put(NvItem::children(k), b.slice());
-                self.children_stored[k] = d;
-            }
-        }
-    }
-
-    pub(crate) fn load_children(&mut self, now: u32) {
-        for k in 0..CHILDREN_PARTS {
-            let mut raw = [0u8; ITEM_MAX];
-            let Some(len) = self.hal.nv_load(NvItem::children(k), &mut raw) else {
-                continue;
-            };
-            let len = len.min(ITEM_MAX);
-            self.children_stored[k] = digest(&raw[..len]);
-            let mut r = Reader::new(&raw[..len]);
-            if r.u8() != Some(CHILDREN_VERSION) {
-                continue;
-            }
-            let never = self.never_a_child();
-            let part = &mut self.children[k * CHILDREN_PER_ITEM..((k + 1) * CHILDREN_PER_ITEM).min(CHILDREN)];
-            for slot in part.iter_mut() {
-                let (Some(ext), Some(short), Some(capability), Some(timeout)) = (r.u64(), r.u16(), r.u8(), r.u8()) else {
-                    break;
-                };
-                let used = CHILD_ADDRESSES.contains(&short) && !never.contains(&ext);
-                *slot = Child { used, ext, short, capability, joined: true, timeout, heard: now, ..Child::EMPTY };
-            }
         }
     }
 }

@@ -15,14 +15,14 @@ fn the_digest_is_32_bit_fnv_1a() {
 fn only_joined_children_are_stored() {
     let stored = |unjoined: bool| {
         let mut s = Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
-        let c = &mut s.children[0];
+        let c = &mut s.parent.children[0];
         (c.used, c.joined, c.ext, c.short) = (true, true, 0xA, 0x2000);
         if unjoined {
-            let c = &mut s.children[1];
+            let c = &mut s.parent.children[1];
             (c.used, c.joined, c.ext, c.short) = (true, false, 0xB, 0x2001);
         }
         s.store_children();
-        s.children_stored[0]
+        s.parent.children_stored[0]
     };
     assert_eq!(stored(true), stored(false));
 }

@@ -101,8 +101,8 @@ fn a_frame_sent_is_counted_as_unicast_or_broadcast_and_one_not_sent_on_a_busy_ch
     s.state = crate::stack::State::Up;
     s.neighbors[0].used = true;
     s.neighbors[0].short = 0x1000;
-    s.children[0].used = true;
-    s.children[0].ext = 0x00124B00_0000_1000;
+    s.parent.children[0].used = true;
+    s.parent.children[0].ext = 0x00124B00_0000_1000;
     let mh = crate::mac::Header {
         frame_type: crate::mac::FRAME_CMD,
         security: false,
@@ -217,10 +217,10 @@ fn a_hop_that_is_no_address_is_not_measured_even_by_a_neighbour_listed_under_it(
 #[test]
 fn a_neighbour_page_lists_its_four_neighbours_and_marks_those_that_are_children() {
     let mut s = with_neighbors();
-    s.children[0].used = true;
-    s.children[0].joined = true;
-    s.children[0].ext = s.neighbors[5].ext;
-    s.children[0].capability = 0x8E;
+    s.parent.children[0].used = true;
+    s.parent.children[0].joined = true;
+    s.parent.children[0].ext = s.neighbors[5].ext;
+    s.parent.children[0].capability = 0x8E;
     let mut out = [0u8; 64];
     let n = s.diag_bytes(Octets::NeighborPage(1), &mut out);
     assert_eq!(n, 4 * super::NEIGHBOR_ENTRY);
@@ -233,7 +233,7 @@ fn a_neighbour_page_lists_its_four_neighbours_and_marks_those_that_are_children(
 fn end_devices_counted_are_joined_children_that_are_no_routers() {
     let mut s = with_neighbors();
     for (i, (joined, capability)) in [(true, 0x80u8), (false, 0x80), (true, 0x8E)].into_iter().enumerate() {
-        let c = &mut s.children[i];
+        let c = &mut s.parent.children[i];
         c.used = true;
         c.joined = joined;
         c.capability = capability;

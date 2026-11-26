@@ -163,9 +163,9 @@ fn the_scripted_hal_has_no_energy_scan_no_timed_transmission_no_image_store_and_
 fn a_new_address_is_none_of_those_in_use_and_never_a_reserved_one() {
     let mut s = Stack::new(Scripted { random: Vec::new(), now: 0, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
     s.nib.short = 0x0101;
-    s.children[3].used = true;
-    s.children[3].short = 0x0202;
-    s.children[4].short = 0x0606;
+    s.parent.children[3].used = true;
+    s.parent.children[3].short = 0x0202;
+    s.parent.children[4].short = 0x0606;
     s.neighbors[2].used = true;
     s.neighbors[2].short = 0x0303;
     s.routing.routes[1].status = ROUTE_ACTIVE;
@@ -184,8 +184,8 @@ fn a_new_address_is_none_of_those_in_use_and_never_a_reserved_one() {
 fn after_eight_taken_draws_the_lowest_free_address_is_given() {
     let mut s = Stack::new(Scripted { random: Vec::new(), now: 0, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
     s.nib.short = 0x0001;
-    s.children[0].used = true;
-    s.children[0].short = 0x0002;
+    s.parent.children[0].used = true;
+    s.parent.children[0].short = 0x0002;
     s.hal.random = [0x0001, 0x0002, 0x0001, 0x0002, 0x0001, 0x0002, 0x0001, 0x0002, 0x0909].to_vec();
     assert_eq!(s.new_address(), 0x0003);
     assert_eq!(s.hal.random, [0x0909].to_vec(), "eight draws and no more");
@@ -204,12 +204,12 @@ fn the_network_opens_after_a_join_only_once_the_device_announce_is_out() {
     s.steering = super::join::STEERING_OPEN_DUE;
     s.announce_at = Some(50_000);
     s.core.run_timers(&mut s.app, 1_000);
-    assert_eq!((s.steering, s.permit_until), (super::join::STEERING_OPEN_DUE, None));
+    assert_eq!((s.steering, s.parent.permit_until), (super::join::STEERING_OPEN_DUE, None));
     s.announce_at = None;
     s.core.run_timers(&mut s.app, 1_000);
     assert_eq!(s.steering, 0);
-    assert!(s.permit_until.is_some());
-    s.permit_until = None;
+    assert!(s.parent.permit_until.is_some());
+    s.parent.permit_until = None;
     s.core.run_timers(&mut s.app, 1_000);
-    assert_eq!(s.permit_until, None, "once");
+    assert_eq!(s.parent.permit_until, None, "once");
 }

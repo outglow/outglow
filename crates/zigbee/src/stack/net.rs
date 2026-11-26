@@ -1,6 +1,6 @@
 use super::diag::k;
 use super::join::RESUME_LINK_STATUS_MS;
-use crate::mac::CAP_FFD;
+use super::parent::ChildKind;
 use super::{
     Core, Discovery, Held, LightApp, Neighbor, Route, Seen, State, AGE_LIMIT, BCAST, DISCOVERIES, HELD, LINK_STATUS_MS,
     MAX_NWK_PAYLOAD, ROUTED, ROUTES, ROUTE_ACTIVE, ROUTE_DISCOVERY, ROUTE_FREE,
@@ -154,16 +154,14 @@ impl<H: Hal> Core<H> {
             self.trace(trace::TX, trace::TX_TOO_LONG, h, mac_dst, 0);
             return TxStatus::Sent;
         }
-        if let Some(i) = self.child_index(mac_dst) {
-            if self.children[i].sleepy() {
-                self.hold_for_child(mac_dst, &f);
-                self.box_frame(mac_dst, h, payload, 0, 3);
-                self.trace(trace::TX, trace::TX_FOR_CHILD, h, mac_dst, 0);
-                if h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {
-                    self.diag.add(k::APS_TX_UCAST_SUCCESS);
-                }
-                return TxStatus::Sent;
+        if self.child_sleepy(mac_dst) {
+            self.hold_for_child(mac_dst, &f);
+            self.box_frame(mac_dst, h, payload, 0, 3);
+            self.trace(trace::TX, trace::TX_FOR_CHILD, h, mac_dst, 0);
+            if h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {
+                self.diag.add(k::APS_TX_UCAST_SUCCESS);
             }
+            return TxStatus::Sent;
         }
         self.stats.tx = self.stats.tx.wrapping_add(1);
         let status = self.mac_transmit(f.as_slice());
@@ -246,8 +244,8 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn ext_of(&self, short: u16) -> Option<u64> {
-        if let Some(i) = self.child_index(short) {
-            return Some(self.children[i].ext);
+        if let Some(ext) = self.child_ext(short) {
+            return Some(ext);
         }
         self.neighbor_index(short).map(|i| self.neighbors[i].ext).filter(|e| *e != 0)
     }
@@ -332,8 +330,8 @@ impl<H: Hal> Core<H> {
                 self.diag.add(k::PACKET_VALIDATE_DROPS);
                 return;
             };
-            let (fc_seq, fc_next) = match (self.child_by_ext(aux.ext), self.neighbor_by_ext(aux.ext)) {
-                (Some(i), _) => (self.children[i].fc_seq, self.children[i].fc_next),
+            let (fc_seq, fc_next) = match (self.child_frame_counter(aux.ext), self.neighbor_by_ext(aux.ext)) {
+                (Some(counter), _) => counter,
                 (None, Some(i)) => (self.neighbors[i].fc_seq, self.neighbors[i].fc_next),
                 (None, None) => (aux.key_seq, 0),
             };
@@ -633,16 +631,16 @@ impl<H: Hal> Core<H> {
     }
 
     fn route_record_for_child(&mut self, h: &Header) {
-        let (Some(c), Some(r)) = (self.end_device_child(h.src), self.route_index(h.dst)) else {
+        let (Some(ext), Some(r)) = (self.end_device_ext(h.src), self.route_index(h.dst)) else {
             return;
         };
-        let (child, route) = (self.children[c], self.routing.routes[r]);
+        let route = self.routing.routes[r];
         if route.status != ROUTE_ACTIVE || !route.many_to_one {
             return;
         }
         let seq = self.next_nwk_seq();
-        let mut rh = Header::new(nwk::FRAME_CMD, h.dst, child.short, nwk::DEFAULT_RADIUS, seq);
-        rh.src_ext = Some(child.ext);
+        let mut rh = Header::new(nwk::FRAME_CMD, h.dst, h.src, nwk::DEFAULT_RADIUS, seq);
+        rh.src_ext = Some(ext);
         rh.dst_ext = self.ext_of(h.dst);
         let me = self.nib.short.to_le_bytes();
         self.transmit_nwk(route.next, &rh, &[nwk::CMD_ROUTE_RECORD, 1, me[0], me[1]]);
@@ -683,7 +681,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn next_hop(&self, dst: u16) -> Option<u16> {
-        if self.child_index(dst).is_some_and(|i| self.children[i].joined) {
+        if self.child_joined(dst) {
             return Some(dst);
         }
         if let Some(i) = self.route_index(dst) {
@@ -736,7 +734,7 @@ impl<H: Hal> Core<H> {
 
     fn route_try(&mut self, h: &Header, payload: &[u8], retries: u8) {
         let originated = h.src == self.nib.short;
-        if self.child_index(h.dst).is_some_and(|i| !self.children[i].joined) && self.next_hop(h.dst).is_none() {
+        if self.child_index(h.dst).is_some() && !self.child_joined(h.dst) && self.next_hop(h.dst).is_none() {
             self.trace(trace::DROP, trace::DROP_UNAUTHENTICATED_CHILD, h, h.dst, 0);
             return;
         }
@@ -837,7 +835,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn link_lost(&mut self, next: u16, dst: u16) {
-        if let Some(i) = self.child_index(next).filter(|&i| self.children[i].capability & CAP_FFD != 0) {
+        if let Some(i) = self.router_child(next) {
             self.remove_child(i);
         }
         if self.neighbor_index(next).is_none() || self.link_failed(next) {
@@ -1073,9 +1071,9 @@ impl<H: Hal> Core<H> {
             let i = self.route_set(h.src, mac_src, ROUTE_ACTIVE, true, no_cache, now);
             self.routing.routes[i].record_due = no_cache || !settled;
         } else {
-            let child = self.end_device_child(dst).filter(|&i| self.children[i].joined);
+            let child = self.end_device_ext(dst).filter(|_| self.child_joined(dst));
             let responder = match child {
-                Some(i) => Some(self.children[i].ext),
+                Some(ext) => Some(ext),
                 None if dst == self.nib.short => Some(self.ext),
                 None => None,
             };
@@ -1189,8 +1187,8 @@ impl<H: Hal> Core<H> {
         }
         let clash = if short == self.nib.short {
             ext != self.ext
-        } else if let Some(i) = self.child_index(short) {
-            self.children[i].ext != ext
+        } else if let Some(known) = self.child_ext(short) {
+            known != ext
         } else {
             self.neighbors.iter().any(|n| n.used && n.short == short && n.ext != ext && n.ext != 0)
                 || self.addr_map.iter().any(|e| e.1 == short && e.0 != ext && e.0 != 0)
@@ -1234,16 +1232,7 @@ impl<H: Hal> Core<H> {
             return;
         }
         if let Some(i) = self.child_index(short) {
-            let c = self.children[i];
-            if c.capability & CAP_FFD == 0 {
-                let new = self.new_address();
-                let mut rh = self.new_header(nwk::FRAME_CMD, short, 1);
-                rh.dst_ext = Some(c.ext);
-                let s = new.to_le_bytes();
-                self.transmit_nwk(short, &rh, &[nwk::CMD_REJOIN_RESPONSE, s[0], s[1], 0x00]);
-                self.children[i].short = new;
-                self.store_children();
-            }
+            self.child_address_conflict(i, short);
             return;
         }
         for n in self.neighbors.iter_mut().filter(|n| n.used && n.short == short) {
@@ -1341,21 +1330,10 @@ impl<H: Hal> Core<H> {
 
     fn neighbor_heard(&mut self, short: u16, ext: u64, lqi: u8, counter: u32, key_seq: u8) {
         let mut out_cost = 0;
-        if let Some(i) = self.child_by_ext(ext) {
-            self.children[i].fc_next = counter.wrapping_add(1);
-            self.children[i].fc_seq = key_seq;
-            let now = self.hal.now_ms();
-            self.children[i].hear(now);
-            if !self.children[i].joined {
-                self.children[i].joined = true;
-                self.store_children();
-            }
-            if self.children[i].capability & CAP_FFD == 0 {
-                return;
-            }
-            if self.children[i].joined {
-                out_cost = nwk::cost_from_lqi(lqi);
-            }
+        match self.child_heard(ext, counter, key_seq) {
+            Some(ChildKind::EndDevice) => return,
+            Some(ChildKind::Router) => out_cost = nwk::cost_from_lqi(lqi),
+            None => {}
         }
         let known = self.neighbor_by_ext(ext).or_else(|| self.neighbor_index(short));
         let i = match known {

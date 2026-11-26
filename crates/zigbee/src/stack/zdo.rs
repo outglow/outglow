@@ -1,7 +1,7 @@
 use super::aps::{ENDPOINT, PROFILE_HA, PROFILE_WILDCARD, PROFILE_ZDO};
 use super::{Binding, Core, ROUTE_ACTIVE};
 use crate::hal::Hal;
-use crate::mac::{self, CAP_FFD};
+use crate::mac;
 use crate::nwk;
 use crate::util::{pack, Buf, Reader};
 
@@ -23,7 +23,7 @@ const SIMPLE_DESC_REQ: u16 = 0x0004;
 const ACTIVE_EP_REQ: u16 = 0x0005;
 const MATCH_DESC_REQ: u16 = 0x0006;
 const DEVICE_ANNCE: u16 = 0x0013;
-const PARENT_ANNCE: u16 = 0x001F;
+pub(crate) const PARENT_ANNCE: u16 = 0x001F;
 const BIND_REQ: u16 = 0x0021;
 const UNBIND_REQ: u16 = 0x0022;
 const MGMT_LQI_REQ: u16 = 0x0031;
@@ -35,7 +35,7 @@ const MGMT_PERMIT_JOINING_REQ: u16 = 0x0036;
 const MGMT_NWK_UPDATE_REQ: u16 = 0x0038;
 const RESPONSE: u16 = 0x8000;
 const PARENT_ANNCE_RSP: u16 = 0x801F;
-const PARENT_ANNCE_CHILDREN: usize = (super::frag::SINGLE_MAX - 2) / 8;
+pub(crate) const PARENT_ANNCE_CHILDREN: usize = (super::frag::SINGLE_MAX - 2) / 8;
 const PARENT_ANNCE_RSP_CHILDREN: usize = (super::frag::SINGLE_MAX - 3) / 8;
 
 const STACK_REVISION: u16 = 22;
@@ -63,11 +63,7 @@ impl<H: Hal> Core<H> {
                 self.address_seen(short, ext);
                 self.learn_address(ext, short);
                 self.gp_device_announced(short, ext);
-                if let Some(i) = self.child_by_ext(ext) {
-                    if self.children[i].short != short {
-                        self.remove_child(i);
-                    }
-                }
+                self.child_announced(short, ext);
             }
             return;
         }
@@ -288,8 +284,7 @@ impl<H: Hal> Core<H> {
             MGMT_LQI_REQ => {
                 let start = r.u8()? as usize;
                 let neighbors = self.neighbors.iter().filter(|n| n.used).count();
-                let listed = |c: &&super::parent::Child| c.used && c.joined && c.capability & CAP_FFD == 0;
-                let children = self.children.iter().filter(listed).count();
+                let children = self.end_devices().count();
                 rsp.u8(SUCCESS);
                 rsp.u8((neighbors + children) as u8);
                 rsp.u8(start as u8);
@@ -307,7 +302,7 @@ impl<H: Hal> Core<H> {
                         };
                         (n.ext, n.short, if n.short == 0 { 0 } else { 1 }, 1, relation, depth, n.lqi)
                     } else {
-                        let c = self.children.iter().filter(listed).nth(index - neighbors)?;
+                        let c = self.end_devices().nth(index - neighbors)?;
                         (c.ext, c.short, 2, if c.sleepy() { 0 } else { 1 }, 1, self.nib.depth + 1, 255)
                     };
                     rsp.u64(self.nib.ext_pan);
@@ -385,10 +380,10 @@ impl<H: Hal> Core<H> {
             MGMT_PERMIT_JOINING_REQ => {
                 let seconds = r.u8()?.min(0xFE);
                 let now = self.hal.now_ms();
-                self.permit_until = match seconds {
+                self.permit_join_until(match seconds {
                     0 => None,
                     s => Some(now.wrapping_add(s as u32 * 1000)),
-                };
+                });
                 if !unicast {
                     return None;
                 }
@@ -489,43 +484,6 @@ impl<H: Hal> Core<H> {
         Some(())
     }
 
-    fn end_devices(&self) -> impl Iterator<Item = &super::parent::Child> {
-        self.children.iter().filter(|c| c.used && c.joined && c.capability & CAP_FFD == 0)
-    }
-
-    fn child_alive(&self, i: usize) -> bool {
-        self.children[i].heard_up
-    }
-
-    pub(crate) fn parent_announce(&mut self) {
-        let mut p = Buf::new();
-        p.u8(self.next_zdo_seq());
-        let count_at = p.len();
-        p.u8(0);
-        let mut count = 0;
-        let from = self.parent_annce_from;
-        self.parent_annce_from = 0;
-        for i in from..self.children.len() {
-            let c = self.children[i];
-            if c.used && c.capability & CAP_FFD == 0 && !self.child_alive(i) {
-                if count == PARENT_ANNCE_CHILDREN {
-                    self.parent_annce_from = i;
-                    let now = self.hal.now_ms();
-                    let wait = super::join::PARENT_ANNCE_BASE_MS + self.hal.random() % super::join::PARENT_ANNCE_JITTER_MS;
-                    self.parent_annce_at = Some(now.wrapping_add(wait));
-                    break;
-                }
-                p.u64(c.ext);
-                count += 1;
-            }
-        }
-        if count == 0 {
-            return;
-        }
-        p.set(count_at, count as u8);
-        self.aps_data(nwk::BROADCAST_ROUTERS, 0, PARENT_ANNCE, PROFILE_ZDO, 0, p.as_slice());
-    }
-
     fn on_parent_announce(&mut self, src: u16, seq: u8, mut r: Reader) -> Option<()> {
         let mut rsp = Buf::new();
         let mut count = 0;
@@ -556,7 +514,7 @@ impl<H: Hal> Core<H> {
         Some(())
     }
 
-    fn next_zdo_seq(&mut self) -> u8 {
+    pub(crate) fn next_zdo_seq(&mut self) -> u8 {
         self.zdo_seq = self.zdo_seq.wrapping_add(1);
         self.zdo_seq
     }

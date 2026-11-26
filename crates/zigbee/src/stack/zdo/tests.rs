@@ -32,7 +32,7 @@ fn a_node_descriptor_that_failed_or_is_not_the_coordinators_leaves_the_key_step_
 fn a_parent_announce_response_takes_away_only_children_not_heard_lately() {
     let mut s = stack();
     for (i, (ext, heard, heard_up)) in [(0xA, 1_000, false), (0xB, 1_500, true)].into_iter().enumerate() {
-        let c = &mut s.children[i];
+        let c = &mut s.parent.children[i];
         c.used = true;
         c.joined = true;
         c.ext = ext;
@@ -44,7 +44,7 @@ fn a_parent_announce_response_takes_away_only_children_not_heard_lately() {
         p.extend_from_slice(&ext.to_le_bytes());
     }
     let _ = s.on_zdo_response(0x1000, PARENT_ANNCE | RESPONSE, Reader::new(&p));
-    assert_eq!((s.children[0].used, s.children[1].used), (false, true));
+    assert_eq!((s.parent.children[0].used, s.parent.children[1].used), (false, true));
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn the_neighbour_table_lists_the_neighbours_and_the_joined_end_device_children()
     s.neighbors[0].used = true;
     s.neighbors[0].short = 0x0000;
     for (i, (joined, capability, short)) in [(true, 0x80u8, 0x2000u16), (false, 0x80, 0x2001), (true, 0x8E, 0x2002), (true, 0x88, 0x2003)].into_iter().enumerate() {
-        let c = &mut s.children[i];
+        let c = &mut s.parent.children[i];
         (c.used, c.joined, c.capability, c.short) = (true, joined, capability, short);
     }
     let mut rsp = Buf::new();
@@ -97,7 +97,7 @@ fn a_child_heard_after_25_days_of_uptime_is_still_claimed_in_a_parent_announce()
         let mut s = stack();
         s.booted = 1_000;
         s.hal.now = 1_000u32.wrapping_add(uptime);
-        let c = &mut s.core.children[0];
+        let c = &mut s.core.parent.children[0];
         (c.used, c.joined, c.capability, c.ext, c.short) = (true, true, 0x80, 0xA, 0x2000);
         c.hear(s.core.hal.now);
         let mut p = std::vec![1u8];

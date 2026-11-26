@@ -51,12 +51,12 @@ fn a_new_neighbour_starts_from_what_was_heard() {
 #[test]
 fn a_joined_router_child_is_a_confirmed_neighbour_with_its_link_cost() {
     let mut s = stack();
-    let c = &mut s.children[0];
+    let c = &mut s.parent.children[0];
     c.used = true;
     c.joined = true;
     c.short = 0x2222;
     c.ext = 0x00124B00_0000_2222;
-    c.capability = super::CAP_FFD;
+    c.capability = crate::mac::CAP_FFD;
     s.neighbor_heard(0x2222, 0x00124B00_0000_2222, 255, 7, 0);
     let n = s.neighbors[0];
     assert_eq!((n.out_cost, n.age, n.confirmed), (1, 0, true));
@@ -138,7 +138,7 @@ fn up() -> Stack<Scripted> {
     s.state = State::Up;
     s.nib.short = 0x0042;
     s.ext = 0x00124B00_0000_0042;
-    let c = &mut s.children[0];
+    let c = &mut s.parent.children[0];
     c.used = true;
     c.short = 0x2000;
     c.ext = 0xA;
@@ -560,8 +560,8 @@ fn relaying() -> Stack<Scripted> {
     for n in s.neighbors.iter_mut() {
         n.out_cost = 1;
     }
-    s.children[0].capability = crate::mac::CAP_RX_ON;
-    s.children[0].joined = true;
+    s.parent.children[0].capability = crate::mac::CAP_RX_ON;
+    s.parent.children[0].joined = true;
     s
 }
 
@@ -737,8 +737,8 @@ fn a_frame_from_an_end_device_that_is_no_child_tells_it_to_rejoin_unless_it_is_a
 fn a_frame_kept_for_a_sleepy_child_counts_as_sent_only_when_it_is_the_bulbs_own_data() {
     for (frame_type, src, counted) in [(nwk::FRAME_DATA, 0x0042, true), (nwk::FRAME_DATA, 0x3000, false), (nwk::FRAME_CMD, 0x0042, false)] {
         let mut s = up();
-        s.children[0].joined = true;
-        s.children[0].capability = 0;
+        s.parent.children[0].joined = true;
+        s.parent.children[0].capability = 0;
         let status = s.transmit_nwk(0x2000, &nwk::Header::new(frame_type, 0x2000, src, 5, 1), &[0x40]);
         assert_eq!(status, crate::hal::TxStatus::Sent);
         assert!(s.hal.sent.is_empty(), "kept for the child's poll");
@@ -847,14 +847,14 @@ fn a_conflict_over_the_bulbs_own_address_or_an_end_device_childs_gives_a_new_one
     assert_eq!((s.nib.short, s.announce_at), (0x0777, Some(1_000 + 50 + 199)));
     let mut s = up();
     s.hal.random = [0x0888].to_vec();
-    s.children[0].capability = crate::mac::CAP_RX_ON;
+    s.parent.children[0].capability = crate::mac::CAP_RX_ON;
     s.address_conflict_resolve(0x2000);
-    assert_eq!(s.children[0].short, 0x0888);
+    assert_eq!(s.parent.children[0].short, 0x0888);
     assert_eq!(s.hal.sent.len(), 1, "a rejoin response with it");
     let mut s = up();
-    s.children[0].capability = super::CAP_FFD;
+    s.parent.children[0].capability = crate::mac::CAP_FFD;
     s.address_conflict_resolve(0x2000);
-    assert_eq!((s.children[0].short, s.hal.sent.len(), s.nib.short), (0x2000, 0, 0x0042), "a router child picks its own");
+    assert_eq!((s.parent.children[0].short, s.hal.sent.len(), s.nib.short), (0x2000, 0, 0x0042), "a router child picks its own");
 }
 
 #[test]
@@ -1075,11 +1075,11 @@ fn a_link_status_from_a_device_that_is_no_neighbour_or_without_options_is_ignore
 fn a_link_status_from_a_neighbour_takes_it_off_the_children_joined_or_not() {
     for joined in [false, true] {
         let mut s = relaying();
-        s.children[1].used = true;
-        s.children[1].short = 0x1003;
-        s.children[1].joined = joined;
+        s.parent.children[1].used = true;
+        s.parent.children[1].short = 0x1003;
+        s.parent.children[1].joined = joined;
         s.on_link_status(0x1003, &[nwk::CMD_LINK_STATUS, 0x60]);
-        assert!(!s.children[1].used, "{joined}");
+        assert!(!s.parent.children[1].used, "{joined}");
     }
 }
 
@@ -1162,9 +1162,9 @@ fn a_broadcast_lost_to_a_busy_channel_goes_out_again_with_its_retry() {
 #[test]
 fn a_frame_for_a_child_not_yet_joined_is_not_passed_on() {
     let mut s = relaying();
-    s.children[1].used = true;
-    s.children[1].short = 0x5000;
-    s.children[1].joined = false;
+    s.parent.children[1].used = true;
+    s.parent.children[1].short = 0x5000;
+    s.parent.children[1].joined = false;
     let t = try_route(&mut s, nwk::FRAME_DATA, 0x3000, 0, &[0x00], 2);
     assert_eq!((t.to, t.counts), (Vec::new(), [0, 0, 0, 0]));
 }
@@ -1175,14 +1175,14 @@ fn a_child_not_yet_joined_hides_neither_a_route_nor_a_neighbour_with_its_address
         let mut s = if neighbour { relaying() } else { routed(false, &[]) };
         s.neighbors[5].short = 0x5000;
         s.neighbors[5].age = if neighbour { 0 } else { AGE_LIMIT + 1 };
-        s.children[1].used = true;
-        s.children[1].short = 0x5000;
-        s.children[1].capability = crate::mac::CAP_FFD | crate::mac::CAP_RX_ON;
-        s.children[1].joined = false;
+        s.parent.children[1].used = true;
+        s.parent.children[1].short = 0x5000;
+        s.parent.children[1].capability = crate::mac::CAP_FFD | crate::mac::CAP_RX_ON;
+        s.parent.children[1].joined = false;
         let t = try_route(&mut s, nwk::FRAME_DATA, 0x3000, 0, &[0x00], 2);
         let next = if neighbour { 0x5000 } else { 0x1002 };
         assert_eq!((t.to, t.counts), (std::vec![next], [1, 0, 0, 0]), "{neighbour}");
-        s.children[1].joined = true;
+        s.parent.children[1].joined = true;
         s.hal.sent.clear();
         let t = try_route(&mut s, nwk::FRAME_DATA, 0x3000, 0, &[0x00], 2);
         assert_eq!(t.to, std::vec![0x5000], "{neighbour}: a joined child is its own next hop");
@@ -1488,12 +1488,12 @@ fn a_frame_lost_to_a_busy_channel_with_no_room_to_wait_for_a_retry_counts_as_a_f
 
 #[test]
 fn a_router_child_whose_link_fails_is_no_longer_a_child_and_an_end_device_child_stays() {
-    for (capability, kept) in [(super::CAP_FFD, false), (0x00, true), (super::CAP_FFD | 0x08, false), (0x08, true)] {
+    for (capability, kept) in [(crate::mac::CAP_FFD, false), (0x00, true), (crate::mac::CAP_FFD | 0x08, false), (0x08, true)] {
         let mut s = stack();
-        let c = &mut s.children[0];
+        let c = &mut s.parent.children[0];
         (c.used, c.joined, c.short, c.ext, c.capability) = (true, true, 0x2222, 0x00124B00_0000_2222, capability);
         s.link_lost(0x2222, 0x0000);
-        assert_eq!(s.children[0].used, kept, "{capability:02X}");
+        assert_eq!(s.parent.children[0].used, kept, "{capability:02X}");
     }
 }
 

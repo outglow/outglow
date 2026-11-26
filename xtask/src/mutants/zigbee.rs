@@ -88,7 +88,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "objects: end devices join while not allowed",
         file: "stack/parent.rs",
-        old: "        if known.is_none() && capability & CAP_FFD == 0 && !self.allow_children {",
+        old: "        if known.is_none() && capability & CAP_FFD == 0 && !self.parent.allow_children {",
         new: "        if false {",
     },
     Mutation {
@@ -112,7 +112,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "objects: settings not stored",
         file: "stack/nv.rs",
-        old: "        b.u8(self.allow_children as u8);\n",
+        old: "        b.u8(self.allows_children() as u8);\n",
         new: "",
     },
     Mutation {
@@ -411,8 +411,8 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "NWK: a child in conflict keeps its address",
-        file: "stack/net.rs",
-        old: "                self.children[i].short = new;\n                self.store_children();",
+        file: "stack/parent.rs",
+        old: "            self.parent.children[i].short = new;\n            self.store_children();",
         new: "",
     },
     Mutation {
@@ -429,9 +429,9 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "MAC: orphans are answered whoever they are",
-        file: "stack/join.rs",
-        old: "                    if let Some(i) = self.child_by_ext(ext) {\n                        let short = self.children[i].short;\n                        let mut f = Buf::new();",
-        new: "                    if let Some(i) = self.child_by_ext(ext).or(Some(0)) {\n                        let short = self.children[i].short;\n                        let mut f = Buf::new();",
+        file: "stack/parent.rs",
+        old: "        if let Some(i) = self.child_by_ext(ext) {\n            let short = self.parent.children[i].short;\n            let mut f = Buf::new();",
+        new: "        if let Some(i) = self.child_by_ext(ext).or(Some(0)) {\n            let short = self.parent.children[i].short;\n            let mut f = Buf::new();",
     },
     Mutation {
         name: "ZDO: children claimed by another router are kept",
@@ -447,8 +447,8 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "ZDO: Parent_annce stops after the first message",
-        file: "stack/zdo.rs",
-        old: "                    self.parent_annce_at = Some(now.wrapping_add(wait));",
+        file: "stack/parent.rs",
+        old: "                    self.parent.annce_at = Some(now.wrapping_add(wait));",
         new: "                    let _ = (now, wait);",
     },
     Mutation {
@@ -712,8 +712,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: frames for a sleeping child sent at once",
         file: "stack/net.rs",
-        old: "            if self.children[i].sleepy() {\n                self.hold_for_child(mac_dst, &f);",
-        new: "            if false {\n                self.hold_for_child(mac_dst, &f);",
+        old: "        if self.child_sleepy(mac_dst) {\n            self.hold_for_child(mac_dst, &f);",
+        new: "        if false {\n            self.hold_for_child(mac_dst, &f);",
     },
     Mutation {
         name: "APS: a network key in the clear is taken",
@@ -783,8 +783,8 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "parent: a child announced under another address is kept",
-        file: "stack/zdo.rs",
-        old: "                    if self.children[i].short != short {\n                        self.remove_child(i);\n                    }",
+        file: "stack/parent.rs",
+        old: "            if self.parent.children[i].short != short {\n                self.remove_child(i);\n            }",
         new: "",
     },
     Mutation {
@@ -802,19 +802,19 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: a leave is queued with every poll",
         file: "stack/parent.rs",
-        old: "        if self.indirect.iter().any(|e| waiting(e) && !e.ext && self.child_index(e.addr as u16).is_none()) {\n            return;\n        }\n",
+        old: "        if self.parent.indirect.iter().any(|e| waiting(e) && !e.ext && self.child_index(e.addr as u16).is_none()) {\n            return;\n        }\n",
         new: "",
     },
     Mutation {
         name: "parent: a leave for a stranger pushes out a child's frame",
         file: "stack/parent.rs",
-        old: "        if self.indirect.iter().all(waiting) {\n            return;\n        }\n",
+        old: "        if self.parent.indirect.iter().all(waiting) {\n            return;\n        }\n",
         new: "",
     },
     Mutation {
         name: "parent: the leave that waited is handed to the device that rejoined",
         file: "stack/parent.rs",
-        old: "            for e in self.indirect.iter_mut().filter(|e| !e.ext && e.addr == h.src as u64) {\n                e.used = false;\n            }",
+        old: "            for e in self.parent.indirect.iter_mut().filter(|e| !e.ext && e.addr == h.src as u64) {\n                e.used = false;\n            }",
         new: "",
     },
     Mutation {
@@ -916,7 +916,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a child's route record in the router's name",
         file: "stack/net.rs",
-        old: "        let mut rh = Header::new(nwk::FRAME_CMD, h.dst, child.short, nwk::DEFAULT_RADIUS, seq);\n        rh.src_ext = Some(child.ext);",
+        old: "        let mut rh = Header::new(nwk::FRAME_CMD, h.dst, h.src, nwk::DEFAULT_RADIUS, seq);\n        rh.src_ext = Some(ext);",
         new: "        let mut rh = Header::new(nwk::FRAME_CMD, h.dst, self.nib.short, nwk::DEFAULT_RADIUS, seq);\n        rh.src_ext = Some(self.ext);",
     },
     Mutation {
@@ -969,8 +969,8 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "NWK: a child's counter under a reused key number not restarted",
-        file: "stack/aps.rs",
-        old: "                            for c in self.children.iter_mut().filter(|c| c.fc_seq == seq) {\n                                c.fc_next = 0;\n                            }",
+        file: "stack/parent.rs",
+        old: "        for c in self.parent.children.iter_mut().filter(|c| c.fc_seq == seq) {\n            c.fc_next = 0;\n        }",
         new: "",
     },
     Mutation {
@@ -1071,27 +1071,27 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "NV: only the first part of the child table is stored",
-        file: "stack/nv.rs",
+        file: "stack/parent.rs",
         old: "    pub(crate) fn store_children(&mut self) {\n        for k in 0..CHILDREN_PARTS {",
         new: "    pub(crate) fn store_children(&mut self) {\n        for k in 0..1 {",
     },
     Mutation {
         name: "NV: a part of the child table is written only the first time",
-        file: "stack/nv.rs",
-        old: "            if d != self.children_stored[k] {",
-        new: "            if self.children_stored[k] == NO_CHILDREN && d != NO_CHILDREN {",
+        file: "stack/parent.rs",
+        old: "            if d != self.parent.children_stored[k] {",
+        new: "            if self.parent.children_stored[k] == NO_CHILDREN && d != NO_CHILDREN {",
     },
     Mutation {
         name: "parent: the radio is not told when the children change",
         file: "stack/parent.rs",
-        old: "        if list != self.polled {\n            self.polled = list;\n            self.hal.poll_children(&list[..n]);\n        }",
-        new: "        if self.polled[0] == 0 {\n            self.polled = list;\n            self.hal.poll_children(&list[..n]);\n        }",
+        old: "        if list != self.parent.polled {\n            self.parent.polled = list;\n            self.hal.poll_children(&list[..n]);\n        }",
+        new: "        if self.parent.polled[0] == 0 {\n            self.parent.polled = list;\n            self.hal.poll_children(&list[..n]);\n        }",
     },
     Mutation {
         name: "parent: routers among the children listed as end devices for the radio",
         file: "stack/parent.rs",
-        old: "        for c in self.children.iter().filter(|c| c.used && c.capability & CAP_FFD == 0) {\n            list[n] = c.short;",
-        new: "        for c in self.children.iter().filter(|c| c.used) {\n            list[n] = c.short;",
+        old: "        for c in self.parent.children.iter().filter(|c| c.used && c.capability & CAP_FFD == 0) {\n            list[n] = c.short;",
+        new: "        for c in self.parent.children.iter().filter(|c| c.used) {\n            list[n] = c.short;",
     },
     Mutation {
         name: "NWK: a frame under the previous key switches back to it",
@@ -2158,8 +2158,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: the link to a router that joined through us counts as unknown until its Link Status",
         file: "stack/net.rs",
-        old: "            if self.children[i].joined {\n                out_cost = nwk::cost_from_lqi(lqi);\n            }",
-        new: "",
+        old: "            Some(ChildKind::Router) => out_cost = nwk::cost_from_lqi(lqi),",
+        new: "            Some(ChildKind::Router) => {}",
     },
     Mutation {
         name: "join: only the best beacon of a scan is tried",
@@ -2218,7 +2218,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "join: the bulb does not let others join through it after its own join",
         file: "stack/join.rs",
-        old: "        self.permit_until = Some(now.wrapping_add(COMMISSIONING_S as u32 * 1000));\n",
+        old: "        self.permit_join_until(Some(now.wrapping_add(COMMISSIONING_S as u32 * 1000)));\n",
         new: "",
     },
     Mutation {
@@ -2374,8 +2374,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: a refused timeout request changes the timeout",
         file: "stack/parent.rs",
-        old: "        let status = match child {\n            _ if timeout > 14 => 0x01,\n            None => return,\n            Some(_) if configuration != 0 => 0x01,\n            Some(i) => {\n                self.children[i].timeout = timeout;",
-        new: "        if let Some(i) = child {\n            self.children[i].timeout = timeout.min(14);\n        }\n        let status = match child {\n            _ if timeout > 14 => 0x01,\n            None => return,\n            Some(_) if configuration != 0 => 0x01,\n            Some(i) => {\n                self.children[i].timeout = timeout;",
+        old: "        let status = match child {\n            _ if timeout > 14 => 0x01,\n            None => return,\n            Some(_) if configuration != 0 => 0x01,\n            Some(i) => {\n                self.parent.children[i].timeout = timeout;",
+        new: "        if let Some(i) = child {\n            self.parent.children[i].timeout = timeout.min(14);\n        }\n        let status = match child {\n            _ if timeout > 14 => 0x01,\n            None => return,\n            Some(_) if configuration != 0 => 0x01,\n            Some(i) => {\n                self.parent.children[i].timeout = timeout;",
     },
     Mutation {
         name: "parent: a timeout request of a device that is no end-device child is answered",
@@ -2416,14 +2416,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: a rejoin in the clear moves a child to another address",
         file: "stack/parent.rs",
-        old: "                (Some(i), _) => self.children[i].short != h.src || (self.children[i].capability ^ capability) & kind != 0,",
-        new: "                (Some(i), _) => (self.children[i].capability ^ capability) & kind != 0,",
+        old: "                (Some(i), _) => self.parent.children[i].short != h.src || (self.parent.children[i].capability ^ capability) & kind != 0,",
+        new: "                (Some(i), _) => (self.parent.children[i].capability ^ capability) & kind != 0,",
     },
     Mutation {
         name: "parent: a rejoin in the clear changes what kind of device a child is",
         file: "stack/parent.rs",
-        old: "                (Some(i), _) => self.children[i].short != h.src || (self.children[i].capability ^ capability) & kind != 0,",
-        new: "                (Some(i), _) => self.children[i].short != h.src,",
+        old: "                (Some(i), _) => self.parent.children[i].short != h.src || (self.parent.children[i].capability ^ capability) & kind != 0,",
+        new: "                (Some(i), _) => self.parent.children[i].short != h.src,",
     },
     Mutation {
         name: "parent: a rejoin in the clear turns a router into an end device",
@@ -2440,8 +2440,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: a rejoin in the clear rewrites the record of a child",
         file: "stack/parent.rs",
-        old: "        } else if secured {\n            let c = &mut self.children[i];",
-        new: "        } else {\n            let c = &mut self.children[i];",
+        old: "        } else if secured {\n            let c = &mut self.parent.children[i];",
+        new: "        } else {\n            let c = &mut self.parent.children[i];",
     },
     Mutation {
         name: "parent: the refusal of a rejoin is not kept for a device that sleeps",
@@ -2632,7 +2632,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: an unauthenticated child is answered for and sent frames",
         file: "stack/net.rs",
-        old: "        if self.child_index(h.dst).is_some_and(|i| !self.children[i].joined) {\n            self.trace(trace::DROP, trace::DROP_UNAUTHENTICATED_CHILD, h, h.dst, 0);\n            return;\n        }\n",
+        old: "        if self.child_index(h.dst).is_some_and(|i| !self.parent.children[i].joined) {\n            self.trace(trace::DROP, trace::DROP_UNAUTHENTICATED_CHILD, h, h.dst, 0);\n            return;\n        }\n",
         new: "",
     },
     Mutation {

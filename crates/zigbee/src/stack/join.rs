@@ -367,30 +367,7 @@ impl<H: Hal> Core<H> {
             }
             Some(&mac::CMD_ORPHAN) if self.state == State::Up => {
                 if let Addr::Ext(ext) = h.src {
-                    if let Some(i) = self.child_by_ext(ext) {
-                        let short = self.children[i].short;
-                        let mut f = Buf::new();
-                        mac::Header {
-                            frame_type: mac::FRAME_CMD,
-                            security: false,
-                            pending: false,
-                            ack_request: true,
-                            seq: self.next_mac_seq(),
-                            dst_pan: 0xFFFF,
-                            dst: Addr::Ext(ext),
-                            src_pan: self.nib.pan,
-                            src: Addr::Ext(self.ext),
-                        }
-                        .write(&mut f);
-                        f.u8(mac::CMD_REALIGNMENT);
-                        f.u16(self.nib.pan);
-                        f.u16(self.nib.short);
-                        f.u8(self.nib.channel);
-                        f.u16(short);
-                        self.mac_transmit(f.as_slice());
-                        let now = self.hal.now_ms();
-                        self.children[i].hear(now);
-                    }
+                    self.on_orphan(ext);
                 }
             }
             Some(&mac::CMD_BEACON_REQ) if self.state == State::Up => {
@@ -488,7 +465,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn open_after_join(&mut self, now: u32) {
         self.steering = 0;
-        self.permit_until = Some(now.wrapping_add(COMMISSIONING_S as u32 * 1000));
+        self.permit_join_until(Some(now.wrapping_add(COMMISSIONING_S as u32 * 1000)));
         self.zdo_permit_joining_request(COMMISSIONING_S);
     }
 
@@ -507,10 +484,7 @@ impl<H: Hal> Core<H> {
         self.state = State::Up;
         self.announce_at = Some(now.wrapping_add(200 + self.hal.random() % 300));
         self.booted = now;
-        if self.children.iter().any(|c| c.used && c.capability & mac::CAP_FFD == 0) {
-            self.parent_annce_from = 0;
-            self.parent_annce_at = Some(now.wrapping_add(PARENT_ANNCE_BASE_MS + self.hal.random() % PARENT_ANNCE_JITTER_MS));
-        }
+        self.parent_annce_resume(now);
         self.routing_start(now, RESUME_LINK_STATUS_MS);
         self.tclk_tries = 0;
         self.tclk_at = now.wrapping_add(1000);
@@ -528,19 +502,15 @@ impl<H: Hal> Core<H> {
         app.factory_reset();
         #[cfg(feature = "sense")]
         self.sense_forget();
-        self.children_stored = [super::nv::NO_CHILDREN; super::nv::CHILDREN_PARTS];
         self.store_counters();
         self.diag_keep();
         self.xreports = [super::objects::XReport::EMPTY; super::objects::XREPORTS];
-        self.allow_children = true;
         self.nib = Nib::empty();
         self.clear_tables();
         self.groups = [0; super::GROUPS];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];
         self.gp.reset();
-        self.children = [super::parent::Child::EMPTY; super::CHILDREN];
-        self.indirect = [super::parent::Indirect::EMPTY; super::INDIRECT];
-        self.permit_until = None;
+        self.parent.reset();
         self.hal.indirect_pending(&[], &[]);
         self.addr_map = [(0, 0xFFFF); super::ADDR_MAP];
         self.manager = 0x0000;

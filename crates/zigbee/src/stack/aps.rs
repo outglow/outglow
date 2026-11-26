@@ -385,9 +385,7 @@ impl<H: Hal> Core<H> {
                             for n in self.neighbors.iter_mut().filter(|n| n.fc_seq == seq) {
                                 n.fc_next = 0;
                             }
-                            for c in self.children.iter_mut().filter(|c| c.fc_seq == seq) {
-                                c.fc_next = 0;
-                            }
+                            self.children_forget_counters(seq);
                             self.store_network();
                         }
                     }

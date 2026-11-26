@@ -588,13 +588,7 @@ pub struct Core<H: Hal> {
     pub(crate) addr_next: u8,
     pub(crate) addr_asked_at: u32,
     pub(crate) addr_asked_slot: u8,
-    pub(crate) children: [parent::Child; CHILDREN],
-    pub(crate) children_stored: [u32; nv::CHILDREN_PARTS],
-    pub(crate) polled: [u16; CHILDREN],
-    pub(crate) indirect: [parent::Indirect; INDIRECT],
-    pub(crate) permit_until: Option<u32>,
-    pub(crate) children_checked_at: u32,
-    pub(crate) key_due: Option<(u32, u64)>,
+    pub(crate) parent: parent::Parent,
     pub(crate) ota: ota::Ota,
     pub(crate) gp: gp::Gp,
     pub(crate) conflict: (u16, u32),
@@ -602,8 +596,6 @@ pub struct Core<H: Hal> {
     pub(crate) pan_report_at: Option<u32>,
     pub(crate) manager: u16,
     pub(crate) booted: u32,
-    pub(crate) parent_annce_at: Option<u32>,
-    pub(crate) parent_annce_from: usize,
     pub(crate) touchlink: Option<touchlink::Transaction>,
     pub(crate) frag: frag::Frag,
     pub(crate) reports: [Report; REPORTS],
@@ -630,7 +622,6 @@ pub struct Core<H: Hal> {
     pub(crate) xreports: [objects::XReport; objects::XREPORTS],
     pub(crate) xreports_dirty: bool,
     pub(crate) xreport_at: u32,
-    pub(crate) allow_children: bool,
     #[cfg(feature = "sense")]
     pub(crate) sense: sense::Sense,
 }
@@ -779,13 +770,7 @@ impl<H: Hal> Core<H> {
             addr_next: 0,
             addr_asked_at: now.wrapping_sub(ADDR_QUERY_MS),
             addr_asked_slot: 0,
-            children: [parent::Child::EMPTY; CHILDREN],
-            children_stored: [nv::NO_CHILDREN; nv::CHILDREN_PARTS],
-            polled: [0; CHILDREN],
-            indirect: [parent::Indirect::EMPTY; INDIRECT],
-            permit_until: None,
-            children_checked_at: now,
-            key_due: None,
+            parent: parent::Parent::new(now),
             ota: ota::Ota::new(now),
             gp: gp::Gp::EMPTY,
             conflict: (0xFFFF, now),
@@ -793,8 +778,6 @@ impl<H: Hal> Core<H> {
             pan_report_at: None,
             manager: 0x0000,
             booted: now,
-            parent_annce_at: None,
-            parent_annce_from: 0,
             touchlink: None,
             frag: frag::Frag::EMPTY,
             reports: REPORT_DEFAULTS.map(|(min_s, max_s, change)| Report { min_s, max_s, change, last_value: 0, last_sent: now }),
@@ -821,7 +804,6 @@ impl<H: Hal> Core<H> {
             xreports: [objects::XReport::EMPTY; objects::XREPORTS],
             xreports_dirty: false,
             xreport_at: now,
-            allow_children: true,
             #[cfg(feature = "sense")]
             sense: sense::Sense::new(now),
         }
@@ -870,10 +852,6 @@ impl<H: Hal> Core<H> {
             self.leave_rejoin = false;
             self.leave_at = Some(self.hal.now_ms());
         }
-    }
-
-    pub fn child_count(&self) -> usize {
-        self.children.iter().filter(|c| c.used && c.joined).count()
     }
 
     pub(crate) fn poll(&mut self, app: &mut LightApp) -> Option<Command> {
@@ -1198,12 +1176,7 @@ impl<H: Hal> Core<H> {
         if self.steering == join::STEERING_OPEN_DUE && self.announce_at.is_none() {
             self.open_after_join(now);
         }
-        if let Some(at) = self.parent_annce_at {
-            if due(now, at) {
-                self.parent_annce_at = None;
-                self.parent_announce();
-            }
-        }
+        self.parent_annce_timer(now);
         if let Some(at) = self.beacon_at {
             if due(now, at) {
                 self.beacon_at = None;
@@ -1233,10 +1206,7 @@ impl<H: Hal> Core<H> {
         self.net_timers(now);
         self.key_timer(now);
         self.publish_children();
-        if due(now, self.children_checked_at) {
-            self.children_checked_at = now.wrapping_add(5_000);
-            self.parent_timers(now);
-        }
+        self.children_timer(now);
         self.frag_timers(now);
         self.gp_timers(now);
         self.ota_timers(now);

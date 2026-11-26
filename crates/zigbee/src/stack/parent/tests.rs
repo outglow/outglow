@@ -9,7 +9,7 @@ fn stack() -> Stack<Scripted> {
 }
 
 fn child(s: &mut Stack<Scripted>, i: usize, short: u16, polled_at: u32, poll_ms: u32) {
-    let c = &mut s.children[i];
+    let c = &mut s.parent.children[i];
     c.used = true;
     c.joined = true;
     c.short = short;
@@ -18,7 +18,7 @@ fn child(s: &mut Stack<Scripted>, i: usize, short: u16, polled_at: u32, poll_ms:
 }
 
 fn put(s: &mut Stack<Scripted>, slot: usize, short: u16, expires: u32) {
-    let e = &mut s.indirect[slot];
+    let e = &mut s.parent.indirect[slot];
     e.used = true;
     e.ext = false;
     e.addr = short as u64;
@@ -70,53 +70,53 @@ fn a_poll_that_leaves_frames_waiting_does_not_count_as_the_childs_poll_interval(
     put(&mut s, 0, 0x0A00, 1_000 + INDIRECT_MS);
     put(&mut s, 1, 0x0A00, 1_000 + INDIRECT_MS + 1);
     s.on_data_request(crate::mac::Addr::Short(0x0A00));
-    assert!(s.children[0].more, "another frame waits");
+    assert!(s.parent.children[0].more, "another frame waits");
     s.hal.now = 1_050;
     s.on_data_request(crate::mac::Addr::Short(0x0A00));
-    assert!(!s.children[0].more);
-    assert_eq!(s.children[0].poll_ms, 0, "50 ms after a poll that had more is no interval");
+    assert!(!s.parent.children[0].more);
+    assert_eq!(s.parent.children[0].poll_ms, 0, "50 ms after a poll that had more is no interval");
     s.hal.now = 8_050;
     s.on_data_request(crate::mac::Addr::Short(0x0A00));
-    assert_eq!(s.children[0].poll_ms, 7_000);
+    assert_eq!(s.parent.children[0].poll_ms, 7_000);
 }
 
 #[test]
 fn an_unauthenticated_child_goes_after_thirty_seconds_and_a_joined_end_device_after_its_timeout() {
     let mut s = stack();
     child(&mut s, 0, 0x0A00, 0, 0);
-    s.children[0].joined = false;
-    s.children[0].heard = 500;
+    s.parent.children[0].joined = false;
+    s.parent.children[0].heard = 500;
     s.parent_timers(500 + 30_000);
-    assert!(s.children[0].used);
+    assert!(s.parent.children[0].used);
     s.parent_timers(500 + 30_001);
-    assert!(!s.children[0].used);
+    assert!(!s.parent.children[0].used);
     child(&mut s, 1, 0x0B00, 0, 0);
-    s.children[1].heard = 500;
-    s.children[1].timeout = 0;
-    let limit = s.children[1].timeout_ms();
+    s.parent.children[1].heard = 500;
+    s.parent.children[1].timeout = 0;
+    let limit = s.parent.children[1].timeout_ms();
     s.parent_timers(500 + limit);
-    assert!(s.children[1].used);
+    assert!(s.parent.children[1].used);
     s.parent_timers(500 + limit + 1);
-    assert!(!s.children[1].used);
+    assert!(!s.parent.children[1].used);
     child(&mut s, 2, 0x0C00, 0, 0);
-    s.children[2].heard = 500;
-    s.children[2].capability = 0x8E;
+    s.parent.children[2].heard = 500;
+    s.parent.children[2].capability = 0x8E;
     s.parent_timers(500 + 60_000);
-    assert!(s.children[2].used);
+    assert!(s.parent.children[2].used);
     s.parent_timers(500 + 60_001);
-    assert!(!s.children[2].used, "a router child silent for four link status periods");
+    assert!(!s.parent.children[2].used, "a router child silent for four link status periods");
 }
 
 #[test]
 fn an_associating_device_is_heard_now_and_unauthenticated() {
     let mut s = stack();
     s.hal.now = 100_000;
-    s.permit_until = Some(160_000);
+    s.parent.permit_until = Some(160_000);
     s.on_association_request(0x00124B00000000C3, 0x80);
-    let c = s.children.iter().find(|c| c.used).copied().expect("a child");
+    let c = s.parent.children.iter().find(|c| c.used).copied().expect("a child");
     assert_eq!((c.ext, c.heard, c.heard_up, c.joined, c.capability), (0x00124B00000000C3, 100_000, true, false, 0x80));
     s.parent_timers(100_000 + 5_000);
-    assert!(s.children.iter().any(|c| c.used), "kept while it gets its key");
+    assert!(s.parent.children.iter().any(|c| c.used), "kept while it gets its key");
 }
 
 const EXT: u64 = 0x00124B00_0000_7777;
@@ -150,7 +150,7 @@ fn an_unsecured_rejoin_is_taken_only_from_a_known_device_with_its_address_and_ki
     ];
     for (short, capability, src, asked, answer) in cases {
         let mut s = up_parent();
-        let c = &mut s.children[0];
+        let c = &mut s.parent.children[0];
         c.used = true;
         c.ext = EXT;
         c.short = short;
@@ -183,7 +183,7 @@ fn an_unsecured_rejoin_of_a_neighbour_heard_with_the_network_key_in_use_is_refus
         n.fc_next = fc_next;
         n.fc_seq = fc_seq;
         assert_eq!(rejoin(&mut s, 0x3000, 0x8E, false), Some((0x3000, status)), "{fc_next} {fc_seq}");
-        assert_eq!(s.children.iter().any(|c| c.used), status == 0x00);
+        assert_eq!(s.parent.children.iter().any(|c| c.used), status == 0x00);
     }
 }
 
@@ -192,7 +192,7 @@ fn an_unsecured_rejoin_of_a_router_with_its_receiver_off_is_refused() {
     for (asked, taken) in [(0x02, false), (0x82, false), (0x8E, true), (0x80, true), (0x0A, true)] {
         let mut s = up_parent();
         rejoin(&mut s, 0x3000, asked, false);
-        assert_eq!(s.children.iter().any(|c| c.used), taken, "{asked:02X}");
+        assert_eq!(s.parent.children.iter().any(|c| c.used), taken, "{asked:02X}");
     }
 }
 
@@ -200,12 +200,12 @@ fn an_unsecured_rejoin_of_a_router_with_its_receiver_off_is_refused() {
 fn a_key_tunnelled_to_a_child_does_not_make_it_joined_or_heard() {
     let mut s = up_parent();
     child(&mut s, 0, 0x0A00, 0, 0);
-    s.children[0].ext = EXT;
-    s.children[0].capability = 0x88;
-    s.children[0].joined = false;
-    s.children[0].heard = 500;
+    s.parent.children[0].ext = EXT;
+    s.parent.children[0].capability = 0x88;
+    s.parent.children[0].joined = false;
+    s.parent.children[0].heard = 500;
     s.on_tunnel(EXT, &[0x21, 0x00]);
-    assert_eq!((s.children[0].joined, s.children[0].heard), (false, 500));
+    assert_eq!((s.parent.children[0].joined, s.parent.children[0].heard), (false, 500));
     assert_eq!(s.hal.sent.len(), 1, "the key goes on");
 }
 
@@ -232,9 +232,9 @@ fn a_rejoining_device_keeps_its_address_unless_it_is_taken() {
         assert_eq!((short == src, status), (kept, 0x00), "{src:04X} {neighbor:?}");
     }
     let mut s = up_parent();
-    s.children[3].used = true;
-    s.children[3].short = 0x5000;
-    s.children[3].capability = 0x8E;
+    s.parent.children[3].used = true;
+    s.parent.children[3].short = 0x5000;
+    s.parent.children[3].capability = 0x8E;
     s.hal.random = [0x0777].to_vec();
     assert_eq!(rejoin(&mut s, 0x5000, 0x8E, false), Some((0x0777, 0x00)), "another child's");
 }
@@ -242,7 +242,7 @@ fn a_rejoining_device_keeps_its_address_unless_it_is_taken() {
 #[test]
 fn a_secured_rejoin_renews_a_known_child_and_an_end_device_is_no_longer_a_neighbour() {
     let mut s = up_parent();
-    let c = &mut s.children[2];
+    let c = &mut s.parent.children[2];
     c.used = true;
     c.ext = EXT;
     c.short = 0x2000;
@@ -255,7 +255,7 @@ fn a_secured_rejoin_renews_a_known_child_and_an_end_device_is_no_longer_a_neighb
     n.ext = EXT;
     s.hal.now = 4_000;
     rejoin(&mut s, 0x2000, 0x88, true);
-    let c = s.children[2];
+    let c = s.parent.children[2];
     assert_eq!((c.short, c.capability, c.joined, c.timeout, c.heard, c.heard_up), (0x2000, 0x88, true, super::DEFAULT_TIMEOUT, 4_000, true));
     assert!(!s.neighbors[0].used);
     let mut s = up_parent();
@@ -267,7 +267,7 @@ fn a_secured_rejoin_renews_a_known_child_and_an_end_device_is_no_longer_a_neighb
     n.fc_seq = 2;
     s.hal.now = 4_000;
     rejoin(&mut s, 0x3000, 0x8E, true);
-    let c = s.children[0];
+    let c = s.parent.children[0];
     assert_eq!((c.used, c.ext, c.joined, c.fc_next, c.fc_seq, c.heard, c.heard_up), (true, EXT, true, 77, 2, 4_000, true));
     assert!(s.neighbors[0].used, "a router stays a neighbour");
 }
@@ -275,7 +275,7 @@ fn a_secured_rejoin_renews_a_known_child_and_an_end_device_is_no_longer_a_neighb
 #[test]
 fn a_child_removed_takes_its_frames_and_its_share_of_broadcasts_with_it() {
     let mut s = up_parent();
-    let c = &mut s.children[2];
+    let c = &mut s.parent.children[2];
     c.used = true;
     c.joined = true;
     c.ext = EXT;
@@ -289,7 +289,7 @@ fn a_child_removed_takes_its_frames_and_its_share_of_broadcasts_with_it() {
         (false, 0, true, 1 << 2),
     ];
     for (k, (ext, addr, broadcast, due)) in entries.into_iter().enumerate() {
-        let e = &mut s.indirect[k];
+        let e = &mut s.parent.indirect[k];
         e.used = true;
         e.ext = ext;
         e.addr = addr;
@@ -298,10 +298,10 @@ fn a_child_removed_takes_its_frames_and_its_share_of_broadcasts_with_it() {
         e.expires = 50_000;
     }
     s.remove_child(2);
-    let used: Vec<bool> = s.indirect[..6].iter().map(|e| e.used).collect();
+    let used: Vec<bool> = s.parent.indirect[..6].iter().map(|e| e.used).collect();
     assert_eq!(used, [false, false, true, true, true, false]);
-    assert_eq!(s.indirect[4].due, 1 << 5);
-    assert!(!s.children[2].used);
+    assert_eq!(s.parent.indirect[4].due, 1 << 5);
+    assert!(!s.parent.children[2].used);
     assert_eq!(s.diag.n[crate::stack::diag::k::CHILD_MOVED], 1);
 }
 
@@ -309,14 +309,14 @@ fn a_child_removed_takes_its_frames_and_its_share_of_broadcasts_with_it() {
 fn a_timeout_request_of_up_to_fourteen_is_taken_from_an_end_device_child_without_configuration() {
     for (timeout, configuration, taken) in [(14, 0, true), (15, 0, false), (3, 1, false)] {
         let mut s = up_parent();
-        let c = &mut s.children[0];
+        let c = &mut s.parent.children[0];
         c.used = true;
         c.joined = true;
         c.short = 0x2000;
         c.capability = 0x88;
         let h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0x0042, 0x2000, 1, 1);
         s.on_timeout_request(&h, &[crate::nwk::CMD_TIMEOUT_REQUEST, timeout, configuration]);
-        assert_eq!(s.children[0].timeout == timeout, taken, "{timeout} {configuration}");
+        assert_eq!(s.parent.children[0].timeout == timeout, taken, "{timeout} {configuration}");
         assert_eq!(s.hal.sent.len(), 1, "answered either way");
     }
 }
@@ -327,19 +327,19 @@ fn a_refused_rejoin_of_a_sleepy_device_waits_for_its_poll_when_there_is_room() {
     s.nib.tc_ext = crate::stack::NO_TRUST_CENTER;
     rejoin(&mut s, 0x5000, 0x80, false);
     assert!(s.hal.sent.is_empty());
-    assert!(s.indirect.iter().any(|e| e.used && !e.ext && e.addr == 0x5000));
+    assert!(s.parent.indirect.iter().any(|e| e.used && !e.ext && e.addr == 0x5000));
     let mut s = up_parent();
     s.nib.tc_ext = crate::stack::NO_TRUST_CENTER;
-    for e in s.indirect.iter_mut() {
+    for e in s.parent.indirect.iter_mut() {
         e.used = true;
         e.addr = 0x7000;
         e.expires = 50_000;
     }
     rejoin(&mut s, 0x5000, 0x80, false);
-    assert!(s.indirect.iter().all(|e| e.addr == 0x7000), "no room");
-    s.indirect[3].expires = 900;
+    assert!(s.parent.indirect.iter().all(|e| e.addr == 0x7000), "no room");
+    s.parent.indirect[3].expires = 900;
     rejoin(&mut s, 0x5000, 0x80, false);
-    assert_eq!(s.indirect.iter().filter(|e| e.addr == 0x5000).count(), 1, "an expired one makes room");
+    assert_eq!(s.parent.indirect.iter().filter(|e| e.addr == 0x5000).count(), 1, "an expired one makes room");
 }
 
 fn frame(s: &mut Stack<Scripted>, slot: usize) {
@@ -357,32 +357,32 @@ fn frame(s: &mut Stack<Scripted>, slot: usize) {
     }
     .write(&mut f);
     f.u8(0x55);
-    s.indirect[slot].frame = f;
+    s.parent.indirect[slot].frame = f;
 }
 
 #[test]
 fn a_poll_takes_a_frame_kept_for_the_childs_extended_address_and_one_without_a_source_takes_nothing() {
     let mut s = up_parent();
     child(&mut s, 0, 0x2000, 0, 7_500);
-    s.children[0].ext = EXT;
+    s.parent.children[0].ext = EXT;
     put(&mut s, 0, 0x2000, 50_000);
-    s.indirect[0].ext = true;
-    s.indirect[0].addr = EXT;
+    s.parent.indirect[0].ext = true;
+    s.parent.indirect[0].addr = EXT;
     frame(&mut s, 0);
     s.on_data_request(crate::mac::Addr::None);
     assert!(s.hal.sent.is_empty());
     s.on_data_request(crate::mac::Addr::Short(0x2000));
     assert_eq!(s.hal.sent.len(), 1);
-    assert!(!s.indirect[0].used);
+    assert!(!s.parent.indirect[0].used);
 }
 
 #[test]
 fn an_association_response_delivered_after_its_child_is_gone_tells_the_trust_center_nothing() {
     let mut s = up_parent();
     put(&mut s, 0, 0, 50_000);
-    s.indirect[0].ext = true;
-    s.indirect[0].addr = EXT;
-    s.indirect[0].association = true;
+    s.parent.indirect[0].ext = true;
+    s.parent.indirect[0].addr = EXT;
+    s.parent.indirect[0].association = true;
     frame(&mut s, 0);
     s.on_data_request(crate::mac::Addr::Ext(EXT));
     assert_eq!(s.hal.sent.len(), 1, "the response, no update device");
@@ -406,24 +406,24 @@ fn a_broadcast_too_long_to_keep_for_sleeping_children_is_not_kept() {
     child(&mut s, 0, 0x2000, 0, 7_500);
     let h = crate::nwk::Header::new(crate::nwk::FRAME_DATA, 0xFFFF, 0x0000, 5, 1);
     s.broadcast_to_sleepy(&h, &[0; 120]);
-    assert!(s.indirect.iter().all(|e| !e.used));
+    assert!(s.parent.indirect.iter().all(|e| !e.used));
     s.broadcast_to_sleepy(&h, &[0; 10]);
-    assert!(s.indirect.iter().any(|e| e.used && e.broadcast));
+    assert!(s.parent.indirect.iter().any(|e| e.used && e.broadcast));
 }
 
 #[test]
 fn a_router_already_a_neighbour_associating_keeps_its_address_and_an_end_device_in_its_place_gets_a_new_one() {
     for (capability, kept) in [(0x8Eu8, true), (0x80, false)] {
         let mut s = up_parent();
-        s.permit_until = Some(100_000);
-        s.allow_children = true;
+        s.parent.permit_until = Some(100_000);
+        s.parent.allow_children = true;
         let n = &mut s.neighbors[0];
         n.used = true;
         n.short = 0x3000;
         n.ext = EXT;
         s.hal.random = std::vec![0x0777];
         s.on_association_request(EXT, capability);
-        assert_eq!(s.children[0].short == 0x3000, kept, "{capability:02X}");
+        assert_eq!(s.parent.children[0].short == 0x3000, kept, "{capability:02X}");
     }
 }
 
@@ -449,7 +449,7 @@ fn a_frame_late_by_half_the_clock_or_more_is_not_late_but_early() {
 }
 
 fn marked(s: &mut Stack<Scripted>, slot: usize, ext: bool, addr: u64, expires: u32, mark: u8) {
-    let e = &mut s.indirect[slot];
+    let e = &mut s.parent.indirect[slot];
     e.used = true;
     e.ext = ext;
     e.addr = addr;
@@ -484,16 +484,16 @@ fn a_new_child_rejoining_takes_away_only_the_frames_kept_for_its_short_address()
     marked(&mut s, 1, true, 0x77, 50_000, 2);
     marked(&mut s, 2, false, 0x5001, 50_000, 3);
     rejoin(&mut s, 0x5000, 0x8E, true);
-    assert_eq!([s.indirect[0].used, s.indirect[1].used, s.indirect[2].used], [false, true, true]);
+    assert_eq!([s.parent.indirect[0].used, s.parent.indirect[1].used, s.parent.indirect[2].used], [false, true, true]);
 }
 
 #[test]
 fn an_expired_permit_join_window_is_closed_by_the_timers_and_does_not_reopen_when_the_clock_wraps() {
     let mut s = stack();
     s.state = crate::stack::State::Up;
-    s.permit_until = Some(1_000 + 180_000);
+    s.parent.permit_until = Some(1_000 + 180_000);
     s.parent_timers(1_000 + 179_999);
-    assert!(s.permit_until.is_some());
+    assert!(s.parent.permit_until.is_some());
     s.parent_timers(1_000 + 180_000);
     s.hal.now = 1_000 + 180_000 + 0x8000_0000;
     assert!(!s.permit_open());
@@ -511,11 +511,11 @@ fn a_sleepy_device_rejoining_on_a_taken_address_gets_its_answer_at_its_poll() {
     let mut h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0x0042, 0x5000, 1, 1);
     h.src_ext = Some(EXT);
     s.on_rejoin_request(&h, 0x5000, &[crate::nwk::CMD_REJOIN_REQUEST, 0x80], false);
-    let c = s.children.iter().find(|c| c.used).copied().unwrap();
+    let c = s.parent.children.iter().find(|c| c.used).copied().unwrap();
     assert_eq!(c.short, 0x0777);
     let answer = [crate::nwk::CMD_REJOIN_RESPONSE, 0x77, 0x07, 0x00];
     let on_air = |s: &Stack<Scripted>| s.hal.sent.iter().filter(|f| f.ends_with(&answer)).count();
-    let held = s.indirect.iter().filter(|e| e.used).count();
+    let held = s.parent.indirect.iter().filter(|e| e.used).count();
     assert_eq!((on_air(&s), held), (0, 1), "the rejoin response to a sleepy child went straight on air instead of waiting for its poll");
     s.hal.sent.clear();
     s.on_data_request(crate::mac::Addr::Short(0x5000));
@@ -557,14 +557,14 @@ fn a_device_rejoining_from_an_address_no_child_may_have_gets_a_new_one() {
 #[test]
 fn neither_the_trust_center_nor_a_device_with_the_bulbs_own_address_is_taken_as_a_child_on_association() {
     let mut s = up_parent();
-    s.permit_until = Some(100_000);
-    s.allow_children = true;
+    s.parent.permit_until = Some(100_000);
+    s.parent.allow_children = true;
     let own = s.ext;
     for ext in [0x00124B00_0000_0001, own] {
         s.on_association_request(ext, 0x8E);
-        assert!(s.children.iter().all(|c| !c.used), "{ext:X}");
-        assert!(s.indirect.iter().all(|e| !e.used), "nor answered");
+        assert!(s.parent.children.iter().all(|c| !c.used), "{ext:X}");
+        assert!(s.parent.indirect.iter().all(|e| !e.used), "nor answered");
     }
     s.on_association_request(EXT, 0x8E);
-    assert_eq!(s.children.iter().filter(|c| c.used).count(), 1);
+    assert_eq!(s.parent.children.iter().filter(|c| c.used).count(), 1);
 }

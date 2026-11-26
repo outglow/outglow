@@ -31,7 +31,7 @@ fn a_single_value_is_reported_for_a_change_either_way_of_at_least_the_reportable
     let r = XReport { ep: 6, cluster: ANALOG_INPUT, attr: 0x0055, mfr: false, min_s: 0, max_s: 0, change: 0, last: 0, last_sent: 0 };
     for (children, last, step, want) in [(4usize, 5.0f32, 1.2f32, false), (4, 5.0, 1.0, true), (6, 5.0, 1.0, true), (4, 5.0, 3.0, false)] {
         let mut s = stack();
-        for c in s.children[..children].iter_mut() {
+        for c in s.parent.children[..children].iter_mut() {
             c.used = true;
             c.joined = true;
         }

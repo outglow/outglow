@@ -886,7 +886,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub fn neighbor_counts(&self) -> NeighborCounts {
-        let end_devices = self.children.iter().filter(|c| c.used && c.joined && c.capability & 0x02 == 0).count();
+        let end_devices = self.end_devices().count();
         NeighborCounts { routers: self.live_neighbors().min(255) as u8, end_devices: end_devices.min(255) as u8 }
     }
 
