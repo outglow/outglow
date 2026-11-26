@@ -56,7 +56,10 @@ pub(crate) struct Frag {
 }
 
 impl Frag {
-    pub(crate) const EMPTY: Frag = Frag { rx: Incoming::EMPTY, tx: Outgoing::EMPTY, next: Outgoing::EMPTY };
+    #[inline(always)]
+    pub(crate) fn new() -> Self {
+        Frag { rx: Incoming::EMPTY, tx: Outgoing::EMPTY, next: Outgoing::EMPTY }
+    }
 
     pub(crate) fn reset(&mut self) {
         self.rx = Incoming::EMPTY;

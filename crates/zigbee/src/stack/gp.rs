@@ -318,15 +318,18 @@ pub(crate) struct Gp {
 }
 
 impl Gp {
-    pub(crate) const EMPTY: Gp = Gp {
-        proxies: [ProxyEntry::EMPTY; PROXIES],
-        mode: None,
-        tx: None,
-        seen: [None; SEEN],
-        keys: Keys::DEFAULT,
-        pending: [None; PENDING],
-        first: false,
-    };
+    #[inline(always)]
+    pub(crate) fn new() -> Self {
+        Gp {
+            proxies: [ProxyEntry::EMPTY; PROXIES],
+            mode: None,
+            tx: None,
+            seen: [None; SEEN],
+            keys: Keys::DEFAULT,
+            pending: [None; PENDING],
+            first: false,
+        }
+    }
 
     pub(crate) fn reset(&mut self) {
         self.proxies = [ProxyEntry::EMPTY; PROXIES];
