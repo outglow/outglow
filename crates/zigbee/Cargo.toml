@@ -6,7 +6,50 @@ license = "GPL-3.0-or-later"
 description = "Portable Zigbee PRO router stack (no_std, no allocation): 802.15.4 MAC framing, NWK with security and mesh routing, APS, ZDO and the ZCL light clusters"
 autotests = false
 
+# Every feature adds code and none takes any away: the stack without features
+# is an end device, a consumer names a profile (default is empty, so nothing
+# reaches an image through feature unification unasked). What each feature
+# gates and the clause of the specification behind it: docs/zigbee-crate/features.md
+# of the lab. Declared ahead of the code: a feature without a `cfg` in src/
+# changes nothing yet.
 [features]
+default = []
+
+# Mesh routing, route discovery, Link Status, rebroadcasting. A router has
+# to be a Green Power proxy (BDB 6.10).
+router = ["green-power-proxy"]
+# End device children, indirect frames, their rejoin, Parent_annce.
+parent = ["router"]
+# Green Power proxy basic, endpoint 242.
+green-power-proxy = []
+# Touchlink target (inter-PAN).
+touchlink-target = []
+# Reserved name: there is no touchlink initiator in the stack.
+touchlink-initiator = []
+# Client of the OTA Upgrade cluster 0x0019.
+ota-client = []
+# APS fragmentation, both directions.
+fragmentation = []
+# Group table, the APS group filter, the Groups cluster.
+groups = []
+# Counters, the event log, the snapshot in NV.
+diagnostics = []
+# Recorder of frames and rows.
+blackbox = ["diagnostics"]
+# Polling the parent and sleeping.
+sleepy = []
+# Power Configuration cluster.
+power-config = []
+# Poll Control cluster.
+poll-control = ["sleepy"]
+
+# Profiles: aliases without code of their own.
+profile-end-device = ["groups"]
+profile-sleepy-sensor = ["sleepy", "power-config", "poll-control"]
+profile-router = ["router", "parent", "green-power-proxy", "groups", "fragmentation"]
+# The bulb as it is today; `sense` and BLE are the product's to add.
+profile-router-light = ["profile-router", "touchlink-target", "ota-client", "diagnostics", "blackbox"]
+
 # Motion sensing from the RSSI of frames between bulbs (docs/rf-sensing.md):
 # probes, the detector of the `sense` crate, Occupancy Sensing and the
 # manufacturer cluster 0xFC5E. Only for a stack whose `Identity::sense` is
@@ -18,12 +61,12 @@ bulb-core = { path = "../bulb-core" }
 zb-crypto = { path = "../zb-crypto" }
 sense = { path = "../sense", optional = true }
 
-# The tests build the stack with every feature: what a feature adds is off
-# unless the test's `Identity` asks for it, so the others see the stack as
-# it is without.
+# The tests build the stack with the bulb's profile and `sense`: what a
+# feature adds is off unless the test's `Identity` asks for it, so the others
+# see the stack as it is without.
 [dev-dependencies]
 memcap = { path = "../memcap" }
-zigbee = { path = ".", features = ["sense"] }
+zigbee = { path = ".", features = ["profile-router-light", "sense"] }
 
 # One test binary for every file of tests/ (autotests is off): the stack is
 # generic over its HAL, so each binary compiles all of it again for the
