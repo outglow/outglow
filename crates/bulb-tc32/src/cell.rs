@@ -13,23 +13,37 @@ impl<T: Copy> Shared<T> {
 
     #[inline(always)]
     pub fn get(&self) -> T {
+        #[cfg(test)]
+        crate::sim::touch();
         unsafe { self.0.get().read_volatile() }
     }
 
     #[inline(always)]
-    pub fn set(&self, v: T) {
+    pub fn set(&'static self, v: T) {
+        #[cfg(test)]
+        self.keep();
         unsafe { self.0.get().write_volatile(v) }
     }
 
     #[inline(always)]
-    pub fn update(&self, f: impl FnOnce(T) -> T) {
+    pub fn update(&'static self, f: impl FnOnce(T) -> T) {
         self.set(f(self.get()));
+    }
+
+    #[cfg(test)]
+    fn keep(&'static self) {
+        crate::sim::keep(self.0.get() as usize, || {
+            let old = unsafe { self.0.get().read_volatile() };
+            Box::new(move || unsafe { self.0.get().write_volatile(old) })
+        });
     }
 }
 
 impl<T: Copy, const N: usize> Shared<[T; N]> {
     #[inline(always)]
     pub fn at(&self, i: usize) -> Option<T> {
+        #[cfg(test)]
+        crate::sim::touch();
         if i < N {
             Some(unsafe { (self.0.get() as *const T).add(i).read_volatile() })
         } else {
@@ -39,7 +53,9 @@ impl<T: Copy, const N: usize> Shared<[T; N]> {
 
     #[inline(always)]
     #[cfg_attr(not(feature = "ble"), allow(dead_code))]
-    pub fn set_at(&self, i: usize, v: T) {
+    pub fn set_at(&'static self, i: usize, v: T) {
+        #[cfg(test)]
+        self.keep();
         if i < N {
             unsafe { (self.0.get() as *mut T).add(i).write_volatile(v) }
         }
@@ -58,6 +74,8 @@ impl<const N: usize> SharedBuf<N> {
 
     #[inline(always)]
     pub fn read(&self, i: usize) -> u8 {
+        #[cfg(test)]
+        crate::sim::touch();
         if i < N {
             unsafe { (self.0.get() as *const u8).add(i).read_volatile() }
         } else {
@@ -66,7 +84,9 @@ impl<const N: usize> SharedBuf<N> {
     }
 
     #[inline(always)]
-    pub fn write(&self, i: usize, v: u8) {
+    pub fn write(&'static self, i: usize, v: u8) {
+        #[cfg(test)]
+        self.keep();
         if i < N {
             unsafe { (self.0.get() as *mut u8).add(i).write_volatile(v) }
         }
@@ -74,6 +94,8 @@ impl<const N: usize> SharedBuf<N> {
 
     #[inline(always)]
     pub fn read32(&self, i: usize) -> u32 {
+        #[cfg(test)]
+        crate::sim::touch();
         if i % 4 == 0 && i + 4 <= N {
             unsafe { ((self.0.get() as *const u8).add(i) as *const u32).read_volatile() }
         } else {
@@ -82,14 +104,16 @@ impl<const N: usize> SharedBuf<N> {
     }
 
     #[inline(always)]
-    pub fn write32(&self, i: usize, v: u32) {
+    pub fn write32(&'static self, i: usize, v: u32) {
+        #[cfg(test)]
+        self.keep();
         if i % 4 == 0 && i + 4 <= N {
             unsafe { ((self.0.get() as *mut u8).add(i) as *mut u32).write_volatile(v) }
         }
     }
 
     #[inline(always)]
-    pub fn copy_from(&self, at: usize, src: &[u8]) {
+    pub fn copy_from(&'static self, at: usize, src: &[u8]) {
         for (i, b) in src.iter().enumerate() {
             self.write(at + i, *b);
         }
@@ -105,6 +129,14 @@ impl<const N: usize> SharedBuf<N> {
     #[inline(always)]
     pub fn addr(&self) -> usize {
         self.0.get() as usize
+    }
+
+    #[cfg(test)]
+    fn keep(&'static self) {
+        crate::sim::keep(self.addr(), || {
+            let old = unsafe { self.0.get().read_volatile() };
+            Box::new(move || unsafe { self.0.get().write_volatile(old) })
+        });
     }
 }
 
@@ -130,7 +162,7 @@ impl<T> TakeOnce<T> {
     }
 
     #[cfg(test)]
-    pub fn release(&self) {
+    pub fn release(&'static self) {
         self.taken.set(false);
     }
 }

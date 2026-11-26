@@ -357,8 +357,23 @@ const TX_FIFO_PUSH: usize = 0xc2c;
 const DMA_TX_READY: usize = 0xc24;
 const W1C: [usize; 2] = [0xf20, 0xf21];
 
+pub type Undo = Box<dyn FnOnce()>;
+
 thread_local! {
     static CHIP: RefCell<Option<Chip>> = const { RefCell::new(None) };
+    static JOURNAL: RefCell<Option<HashMap<usize, Undo>>> = const { RefCell::new(None) };
+}
+
+pub const OUTSIDE: &str = "the simulated chip or the driver's state was touched by a thread that holds no session";
+
+pub fn touch() {
+    assert!(JOURNAL.with(|j| j.borrow().is_some()), "{OUTSIDE}");
+}
+
+pub fn keep(addr: usize, undo: impl FnOnce() -> Undo) {
+    JOURNAL.with(|j| {
+        j.borrow_mut().as_mut().expect(OUTSIDE).entry(addr).or_insert_with(undo);
+    });
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -403,8 +418,7 @@ pub fn session() -> Session {
     });
     *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), test_name()));
     CHIP.with(|c| *c.borrow_mut() = Some(Chip::new()));
-    #[cfg(test)]
-    crate::tests::reset_statics();
+    JOURNAL.with(|j| *j.borrow_mut() = Some(HashMap::new()));
     Session { _guard: guard }
 }
 
@@ -412,13 +426,15 @@ impl Drop for Session {
     fn drop(&mut self) {
         *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
         CHIP.with(|c| *c.borrow_mut() = None);
+        let journal = JOURNAL.with(|j| j.borrow_mut().take());
+        journal.into_iter().flatten().for_each(|(_, undo)| undo());
     }
 }
 
 pub fn with<R>(f: impl FnOnce(&mut Chip) -> R) -> R {
     let (r, reset) = CHIP.with(|c| {
         let mut c = c.borrow_mut();
-        let chip = c.get_or_insert_with(Chip::new);
+        let chip = c.as_mut().expect(OUTSIDE);
         let r = f(chip);
         let reset = std::mem::take(&mut chip.reset_requested);
         (r, reset)
