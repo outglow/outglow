@@ -432,22 +432,46 @@ starts acting on another register must add it to the mask.**
 
 ### Sleep
 
-What a sleeping chip does comes from the analysis of the vendor's start-up
-code and of the original firmware; no Outglow image sleeps yet and none of it
-is measured on a board.
+What a sleeping chip does comes from public sources (the datasheet, the SDK
+headers, a disassembly of the vendor's power management library); no Outglow
+image sleeps yet and none of it is measured on a board.
+
+The chip is a setting: `Config::chip`, `Chip::Tlsr8258` by default,
+`Chip::Tlsr8278` for the register block the model was first written after
+(`TC32EMU_CHIP=8258|8278`, `Config::with_chip`, `Node::with_config`). Every
+image here is an 8258 image; the Rust image and the original firmware read
+none of the registers that differ, so they run the same on either.
+
+| | 8258 | 8278 |
+|---|---|---|
+| wake enables in analog 0x26 | pins 0x10, core 0x20 (suspend only), 32 k alarm 0x40, comparator 0x80; 0x08 is the pin filter and wakes nothing | pins 0x08, core 0x10, alarm 0x20, comparator 0x80 |
+| 32 k alarm | the word at 0x754, latched by bit 3 of 0x74f (reads back clear) while the tick mode at 0x74c has bits 3 and 2 set (the library writes 0x2c) | the word at 0x74c, set by bit 3 of 0x74b |
+| 32 k counter | analog 0x40..0x43 | the word at 0x750; bit 5 of 0x74b follows the clock |
+| calibration | 0x750 (16 bits): system timer ticks in 16 cycles of 32 k, 7812; a new result 16 cycles after the reset or a write to it, while bit 7 of 0x74c is set (0x74c resets to 0x90) | the word at 0x754 |
+| analog 0x44 | the wake status, cleared by writing ones; a wake source that is enabled and due shows there before the sleep too | the wake status, set by a wake only |
+| deep sleep keeps of the SRAM | `Config::retention`: analog 0x7e = 0x61 8 KB, 0x43 16 KB, 0x07 32 KB, 0x80 and any other value nothing | 32 KB for every value |
+| deep sleep wake | a reset; with retention (0x7e & 0x7f != 0) the image is not loaded from flash again | a reset, the image loaded again |
+| analog registers kept through a deep sleep | `Config::analog_kept`: 0x0e..0x15, 0x1f..0x20, 0x21..0x24, 0x26..0x2a, 0x35..0x39, and through retention also 0x0c, 0x33, 0x7e..0x7f, 0x87 | none |
+| suspend | with bit 0 of analog 0x34 set (the library writes 0x87) the registers of `Config::suspend_lost` read 0 after the wake: 0x400..0x4ff, 0xf00..0xfff, 0x1200..0x12ff | all registers kept |
+
+Analog 0x3a..0x3c outlive every reset on both. Settings that stand for what
+the sources only let one infer, or do not say: the SRAM the 8 KB and 16 KB
+modes keep (the lowest blocks), the rows 0x21..0x24, 0x26..0x2a, 0x7e..0x7f,
+0x0c, 0x33 and 0x87 of `analog_kept`, the extent of the register blocks in
+`suspend_lost`, and `Config::alarm_reads_back` (what a read of 0x754 gives:
+the word written, or 0).
+
+On both chips:
 
 - Suspend (0x81 written to 0x6f with analog 0x7e = 0) and deep sleep (analog
   0x7e != 0): the CPU, the system timer, the timers and the watchdog stand,
-  the 32 k counter goes on. Wake sources from analog 0x26: pins (0x08, masks
-  0x27..0x2a, polarity 0x21..0x24), core sources (0x10), the 32 k alarm
-  (0x20; the value written as a word to 0x74c, set by bit 3 of 0x74b) and the
-  comparator (0x80); the status is left in analog 0x44 and in `m.wakes`.
-- A deep sleep wake resets the chip and keeps the first part of the SRAM:
-  `Config::retention` (rows of analog 0x7e value and bytes kept) and
-  `retention_default`, 32 KB for every value until the real modes are known.
-  The reset starts the machine's clock at 0 again, as every reset does, so a
-  scenario world does not follow a node through a deep sleep yet; `sleepy_node`
-  suspends.
+  the 32 k counter goes on. The firmware sets the system timer again from the
+  32 k difference. Pins wake by the masks in analog 0x27..0x2a and the
+  polarity in 0x21..0x24; the status is left in analog 0x44 and in `m.wakes`.
+- The machine's clock (`m.ms()`) and the 32 k counter run through the reset
+  of a deep sleep wake, so a scenario world follows a node through a deep
+  sleep; any other reset starts both at 0. A run to a time ends there when
+  the machine wakes from a deep sleep on the way.
 - The 802.15.4 model: a frame that starts or ends while the node sleeps is
   lost (`rx_log` fate and `dropped` reason `node asleep`), so no
   acknowledgement can follow; a transmission from a sleeping node is an
@@ -468,12 +492,21 @@ is measured on a board.
 - `Node::press(pin, level, at_ms, for_ms)` / `World::press(id, …)` hold a pin
   at a level for a while; a sleeping node wakes on the first cycle of the
   press. `World::wakes(id)` lists the wakes in world time.
-- Not modelled, because not known: what the chip loses of its digital
-  registers (radio, DMA, PWM) in a suspend (they are kept), the time a wake
-  takes, the retention modes. On the 8258 register 0x74c is the system tick
-  mode (a byte; the Rust firmware writes it), on the 8278 the model came from
-  it holds the 32 k alarm (a word): a byte write is taken as the mode, the
-  alarm reads the word, and where the 8258 keeps its alarm is not established.
+
+`sleepy_node` runs the vendor library's suspend sequence for the 8258 in a
+hand-assembled program (calibration wait, counter read, the analog and timer
+writes in the library's order, the system timer set again after the wake, the
+radio set up again), and a node that wakes from a deep sleep with retention
+into its reset vector.
+
+Not modelled: the time a wake takes (the delays of analog 0x1f and 0x20, the
+crystal start), what a suspend does to the DFIFO and PWM registers, the flash
+in power-down, the reset values the radio registers return to (they read 0),
+the need for bit 2 of 0x6e beside the core wake enable, the pin filter, the
+8278's own comparator bit (0x40 in its header; the model keeps 0x80 for it).
+The system timer's start bit and interrupt mask keep their 8278 places (0x74a,
+0x748) inside the machine on both chips; `zbnode` maps the 8258's 0x74f and
+0x74c onto them.
 
 ### zbnode
 
