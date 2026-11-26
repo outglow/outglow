@@ -286,7 +286,7 @@ pub struct Machine {
     pub(crate) stall_since: i64,
     pub stall_cycles: i64,
     pub(crate) sleep_since: f64,
-    pub(crate) sleep_deep: bool,
+    pub(crate) sleep_mode: u8,
     pub lpc_fired: bool,
     pub(crate) k32_wake: Option<u32>,
 
@@ -441,7 +441,7 @@ impl Machine {
             stall_since: 0,
             stall_cycles: 0,
             sleep_since: 0.0,
-            sleep_deep: false,
+            sleep_mode: 0,
             lpc_fired: false,
             k32_wake: None,
             xtal_ready: true,
@@ -709,7 +709,7 @@ impl Machine {
         self.stall_since = 0;
         self.stall_cycles = 0;
         self.sleep_since = 0.0;
-        self.sleep_deep = false;
+        self.sleep_mode = 0;
         self.k32_wake = None;
         self.k32_count = 0;
         self.k32_next = crate::rbg::K32_PERIOD_MS;
@@ -1975,9 +1975,9 @@ impl Machine {
         let v = self.stimer_raw();
         self.asleep = Some(v);
         self.sleep_since = self.ms();
-        self.sleep_deep = self.analog[0x7E] != 0;
+        self.sleep_mode = self.analog[0x7E];
         if self.has_event() {
-            let kind = if self.sleep_deep {
+            let kind = if self.sleep_mode != 0 {
                 format!("deep sleep (0x7e=0x{:02x})", self.analog[0x7E])
             } else {
                 "suspend".to_string()
@@ -2214,11 +2214,9 @@ impl Machine {
             if let Some(h) = self.on_wake.clone() {
                 h(self, st);
             }
-            if self.sleep_deep {
-                for i in 0x8000..self.sram.len() {
-                    self.sram[i] = 0;
-                }
-                self.sleep_deep = false;
+            if self.sleep_mode != 0 {
+                let keep = self.cfg.retained(self.sleep_mode).min(self.sram.len());
+                self.sram[keep..].fill(0);
                 let _ = self.reset(-1, false);
                 self.analog[0x44] |= st;
             }

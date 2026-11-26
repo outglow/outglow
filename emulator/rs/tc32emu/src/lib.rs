@@ -21,7 +21,7 @@ mod uart;
 mod tests;
 
 pub use adc::{ADC_MODES, ADC_VBAT_CODE};
-pub use config::{parse_go_int, parse_go_uint, Config};
+pub use config::{parse_go_int, parse_go_uint, Config, Retention, RETENTION_32K};
 pub use cpu::Stepped;
 pub use error::{emu_err, other_err, stop_err, Error};
 pub use flash::{Flash, FlashOp, ProtectedAddrs, OnWriteFn};

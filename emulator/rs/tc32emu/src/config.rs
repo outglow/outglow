@@ -174,9 +174,23 @@ pub struct Config {
     pub flash_tbe32_us: i64,
     pub flash_tbe64_us: i64,
     pub tick_offset: u32,
+    pub retention_default: usize,
+    pub retention: Vec<Retention>,
+}
+
+pub const RETENTION_32K: usize = 0x8000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retention {
+    pub mode: u8,
+    pub keep: usize,
 }
 
 impl Config {
+    pub fn retained(&self, mode: u8) -> usize {
+        self.retention.iter().find(|r| r.mode == mode).map_or(self.retention_default, |r| r.keep)
+    }
+
     fn from_env() -> Config {
         let sram_size = {
             let s = env::var("TC32EMU_SRAM_SIZE").unwrap_or_default();
@@ -267,6 +281,8 @@ impl Config {
                     }
                 }
             },
+            retention_default: RETENTION_32K,
+            retention: Vec::new(),
         }
     }
 

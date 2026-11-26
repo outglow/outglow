@@ -1,5 +1,5 @@
 use super::thumb::*;
-use crate::Machine;
+use crate::{Machine, Retention, RETENTION_32K};
 
 fn gpio_wake_ready(m: &mut Machine, wake_on_low: bool) {
     m.analog[0x26] |= 0x08;
@@ -100,4 +100,50 @@ fn low_power_comparator_wakes_only_when_enabled_and_fired() {
         assert_eq!(m.asleep.is_none(), wakes, "enabled {} fired {}", enabled, fired);
         assert_eq!(m.analog[0x44] & 0x01 != 0, wakes, "status bit, enabled {} fired {}", enabled, fired);
     }
+}
+
+fn kept_after_deep_sleep(m: &mut Machine, mode: u8) -> usize {
+    m.flash.mem[0x0C..0x10].copy_from_slice(&[0x10, 0, 0, 0]);
+    m.sram.fill(0xA5);
+    set_mode(m, mode);
+    gpio_wake_ready(m, false);
+    sleep(m);
+    m.sleep_until(m.cycles + 100_000);
+    assert!(m.asleep.is_none(), "mode 0x{:02x}: no wake", mode);
+    m.sram.iter().rposition(|b| *b == 0xA5).map_or(0, |i| i + 1)
+}
+
+#[test]
+fn every_deep_sleep_mode_keeps_32k_until_the_real_modes_are_known() {
+    let mut m = machine();
+    assert_eq!((m.cfg.retention_default, m.cfg.retention.len()), (RETENTION_32K, 0));
+    for mode in [0x01u8, 0x02, 0x04, 0x0C, 0x80, 0xFF] {
+        assert_eq!(kept_after_deep_sleep(&mut m, mode), 0x8000, "mode 0x{:02x}", mode);
+    }
+}
+
+#[test]
+fn each_row_of_the_retention_table_decides_what_its_mode_keeps() {
+    let rows = [
+        Retention { mode: 0x01, keep: 0 },
+        Retention { mode: 0x02, keep: 0x4000 },
+        Retention { mode: 0x03, keep: 0x8000 },
+        Retention { mode: 0x04, keep: 0x20000 },
+    ];
+    let mut m = machine();
+    m.cfg.retention = rows.to_vec();
+    m.cfg.retention_default = 0x1000;
+    let size = m.sram.len();
+    for row in rows {
+        assert_eq!(kept_after_deep_sleep(&mut m, row.mode), row.keep.min(size), "mode 0x{:02x}", row.mode);
+    }
+    assert_eq!(kept_after_deep_sleep(&mut m, 0x05), 0x1000, "a mode without a row");
+}
+
+#[test]
+fn suspend_keeps_all_of_sram_whatever_the_table_says() {
+    let mut m = machine();
+    m.cfg.retention_default = 0;
+    let size = m.sram.len();
+    assert_eq!(kept_after_deep_sleep(&mut m, 0), size);
 }
