@@ -382,9 +382,10 @@ pub struct Session {
     _guard: MutexGuard<'static, ()>,
 }
 
-pub const SESSION_MAX: std::time::Duration = std::time::Duration::from_secs(10);
+pub const QUIET_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 
-static STARTED: Mutex<Option<(std::time::Instant, String)>> = Mutex::new(None);
+static RUNNING: Mutex<Option<String>> = Mutex::new(None);
+pub static ACCESSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static WATCHDOG: std::sync::Once = std::sync::Once::new();
 
 fn test_name() -> String {
@@ -401,12 +402,24 @@ fn stuck(test: &str, why: &str) -> ! {
     std::process::abort()
 }
 
+pub type Seen = (Option<String>, usize, std::time::Instant);
+
+pub fn quiet_too_long(seen: &mut Seen, test: Option<String>, accesses: usize, at: std::time::Instant) -> Option<String> {
+    if (&seen.0, seen.1) != (&test, accesses) {
+        *seen = (test, accesses, at);
+        return None;
+    }
+    test.filter(|_| at.duration_since(seen.2) > QUIET_MAX)
+}
+
 fn watch() {
+    let mut seen: Seen = (None, 0, std::time::Instant::now());
     loop {
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let started = STARTED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some((_, test)) = started.filter(|(t, _)| t.elapsed() > SESSION_MAX) {
-            stuck(&test, &format!("it ran {SESSION_MAX:?} on the simulated chip, a loop that never ends without touching a register"));
+        let test = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let accesses = ACCESSES.load(std::sync::atomic::Ordering::Relaxed);
+        if let Some(test) = quiet_too_long(&mut seen, test, accesses, std::time::Instant::now()) {
+            stuck(&test, &format!("it accessed no register of the simulated chip for {QUIET_MAX:?}, a loop that never ends without touching one"));
         }
     }
 }
@@ -416,7 +429,8 @@ pub fn session() -> Session {
     WATCHDOG.call_once(|| {
         std::thread::spawn(watch);
     });
-    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), test_name()));
+    ACCESSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = Some(test_name());
     CHIP.with(|c| *c.borrow_mut() = Some(Chip::new()));
     JOURNAL.with(|j| *j.borrow_mut() = Some(HashMap::new()));
     Session { _guard: guard }
@@ -424,7 +438,7 @@ pub fn session() -> Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = None;
         CHIP.with(|c| *c.borrow_mut() = None);
         let journal = JOURNAL.with(|j| j.borrow_mut().take());
         journal.into_iter().flatten().for_each(|(_, undo)| undo());
@@ -451,6 +465,7 @@ pub const LOG_MAX: usize = 1_000_000;
 const LOG_SHOWN: usize = 8;
 
 fn bounded() {
+    ACCESSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if let Some(last) = with(|c| c.log.len().checked_sub(LOG_MAX).map(|_| c.log[LOG_MAX - LOG_SHOWN..].to_vec())) {
         stuck(&test_name(), &format!("more than {LOG_MAX} register accesses in one test, a driver loop that never ends; the last of them were {last:x?}"));
     }

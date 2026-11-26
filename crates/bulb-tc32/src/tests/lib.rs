@@ -82,6 +82,37 @@ fn an_aborted_test_is_named_with_the_reason() {
     assert_eq!(sim::stuck_report("radio::tests::a_test", "a loop that never ends"), "\nthe test radio::tests::a_test is aborted: a loop that never ends\n");
 }
 
+#[test]
+fn a_test_is_stuck_after_10_s_in_which_it_accessed_no_register() {
+    let t0 = std::time::Instant::now();
+    let at = |ms: u64| t0 + std::time::Duration::from_millis(ms);
+    let test = || Some("a::test".to_string());
+    let mut seen: sim::Seen = (None, 0, t0);
+    assert_eq!(sim::quiet_too_long(&mut seen, None, 0, at(60_000)), None, "no test holds a session");
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 0, at(60_100)), None);
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 0, at(70_100)), None);
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 0, at(70_101)), test());
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 1, at(70_200)), None, "a register access is progress");
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 1, at(80_200)), None);
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 1, at(80_201)), test());
+    assert_eq!(sim::quiet_too_long(&mut seen, Some("b::test".to_string()), 1, at(80_300)), None, "another test starts anew");
+    assert_eq!(sim::quiet_too_long(&mut seen, Some("b::test".to_string()), 1, at(90_301)), Some("b::test".to_string()));
+    assert_eq!(sim::quiet_too_long(&mut seen, None, 1, at(90_400)), None);
+    assert_eq!(sim::quiet_too_long(&mut seen, None, 1, at(190_400)), None);
+}
+
+#[test]
+fn every_register_access_and_every_session_counts_as_progress() {
+    let count = || sim::ACCESSES.load(std::sync::atomic::Ordering::Relaxed);
+    let before = count();
+    let _s = sim::session();
+    let n = count();
+    assert!(n > before);
+    reg::read8(0x100);
+    reg::write8(0x100, 1);
+    assert_eq!(count(), n + 2);
+}
+
 const STOP: &str = "the test stops the main loop";
 
 fn run_main(loops: usize) -> Vec<sim::Op> {
