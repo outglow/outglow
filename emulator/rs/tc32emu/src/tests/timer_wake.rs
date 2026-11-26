@@ -29,3 +29,18 @@ fn timer_wake() {
         m.analog[0x44] = 0;
     }
 }
+
+#[test]
+fn a_byte_written_to_0x74c_is_the_8258_tick_mode_and_sets_no_alarm() {
+    let mut fl = Flash::new(FLASH_MEM);
+    fl.mem[8] = 0x4B;
+    let mut m = Machine::new(fl, -1, 1).unwrap();
+    m.reg_write(0x74C, 1, 0x02).unwrap();
+    assert_eq!(m.regs[0x748] & 0x04, 0x04, "the system timer interrupt of the 8258 tick mode");
+    m.reg_write(0x74C, 1, 0x00).unwrap();
+    assert_eq!(m.regs[0x748] & 0x04, 0);
+    m.analog[0x26] = 0x20;
+    m.reg_write(0x6F, 1, 0x81).unwrap();
+    m.run_ms(1000.0, &[]).unwrap();
+    assert!(m.asleep.is_some() && m.wakes.is_empty(), "no alarm without a write of bit 3 to 0x74b");
+}

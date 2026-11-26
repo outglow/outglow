@@ -157,7 +157,9 @@ diagnostics (`rust_diag`, `stress_diag`; the device page's BLE service,
 `ble_diag`, with `BLE_DIAG_DUMP=<file>` for the values it read), every board against its original
 firmware (`board_check`), frames read by Wireshark (`wireshark`,
 `ble_wireshark`, need `tshark`), address conflicts and sleepy end devices
-behind a wall switch (`addr_conflict*`, `enddev_wallswitch*`).
+behind a wall switch (`addr_conflict*`, `enddev_wallswitch*`), a node that
+sleeps (`sleepy_node`: a hand-assembled program, no image needed; see Sleep
+below).
 
 Scenarios defined outside this crate can run next to these:
 `scenarios::sims::runner::main_with_extra(argv, defs)`.
@@ -427,6 +429,51 @@ starts acting on another register must add it to the mask.**
   1 ms per jump).
 - Not modelled: analog front-end details beyond what the firmware reads,
   the USB block.
+
+### Sleep
+
+What a sleeping chip does comes from the analysis of the vendor's start-up
+code and of the original firmware; no Outglow image sleeps yet and none of it
+is measured on a board.
+
+- Suspend (0x81 written to 0x6f with analog 0x7e = 0) and deep sleep (analog
+  0x7e != 0): the CPU, the system timer, the timers and the watchdog stand,
+  the 32 k counter goes on. Wake sources from analog 0x26: pins (0x08, masks
+  0x27..0x2a, polarity 0x21..0x24), core sources (0x10), the 32 k alarm
+  (0x20; the value written as a word to 0x74c, set by bit 3 of 0x74b) and the
+  comparator (0x80); the status is left in analog 0x44 and in `m.wakes`.
+- A deep sleep wake resets the chip and keeps the first part of the SRAM:
+  `Config::retention` (rows of analog 0x7e value and bytes kept) and
+  `retention_default`, 32 KB for every value until the real modes are known.
+  The reset starts the machine's clock at 0 again, as every reset does, so a
+  scenario world does not follow a node through a deep sleep yet; `sleepy_node`
+  suspends.
+- The 802.15.4 model: a frame that starts or ends while the node sleeps is
+  lost (`rx_log` fate and `dropped` reason `node asleep`), so no
+  acknowledgement can follow; a transmission from a sleeping node is an
+  assertion failure. The BLE model does not know about sleep.
+- `m.sleep_hook` is called on every step of a sleep (at most 1 ms each) and
+  may shorten it; the radio and the pressed pins hang on it. A sleeping
+  machine run to a time stops at the first cycle at or after it, so a sleeping
+  node never holds a lockstep up and its state at a step does not depend on
+  how the steps were cut (`ZB_PARALLEL=1` gives the same totals and capture).
+- Totals since the start or the last `reset_activity`: `m.activity()` (awake
+  cycles and time, that is everything but sleep and stall, time in suspend,
+  deep sleep and stall, wakes per source, flash programs and erases with the
+  busy time of `TC32EMU_FLASH_T*_US`), `radio.activity(&m)` (`rx_on_ms`: the
+  receiver on and the node awake; `tx_ms`: air time of its own frames;
+  `tx_mode_ms`: time in TX mode by the registers), both in
+  `Node::activity()` and `World::activity(id)`. Times, not charge: the
+  currents of each state are not known here.
+- `Node::press(pin, level, at_ms, for_ms)` / `World::press(id, …)` hold a pin
+  at a level for a while; a sleeping node wakes on the first cycle of the
+  press. `World::wakes(id)` lists the wakes in world time.
+- Not modelled, because not known: what the chip loses of its digital
+  registers (radio, DMA, PWM) in a suspend (they are kept), the time a wake
+  takes, the retention modes. On the 8258 register 0x74c is the system tick
+  mode (a byte; the Rust firmware writes it), on the 8278 the model came from
+  it holds the 32 k alarm (a word): a byte write is taken as the mode, the
+  alarm reads the word, and where the 8258 keeps its alarm is not established.
 
 ### zbnode
 
