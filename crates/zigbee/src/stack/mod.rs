@@ -1316,3 +1316,5 @@ fn fade(from: u16, to: u16, since: u32, until: Option<u32>, now: u32) -> u16 {
         gone => (from as i64 + (to as i64 - from as i64) * gone as i64 / span as i64) as u16,
     }
 }
+
+pub mod memory;

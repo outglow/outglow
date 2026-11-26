@@ -18,6 +18,7 @@ mod keys;
 mod light_bursts;
 mod light_model;
 mod mac_rx;
+mod memory;
 mod neighbors;
 mod network;
 mod nv;
