@@ -1,72 +1,194 @@
-use zigbee::hal::{Hal, HalCounters, NvItem, ResetCause, RxMeta, TxStatus};
+use zigbee::hal::{
+    BlackBoxStore, Clock, Entropy, Hal, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SenseRadio, TimedRadio, Trace,
+    TxStatus, ZclObserver,
+};
+use zigbee::Stack;
 
 #[derive(Default)]
 struct Bare {
-    stored: Vec<(NvItem, Vec<u8>)>,
+    now: u32,
+    calls: Vec<&'static str>,
 }
 
-impl Hal for Bare {
+impl Clock for Bare {
     fn now_ms(&mut self) -> u32 {
-        0
+        self.now += 1;
+        self.now
     }
+}
+
+impl Entropy for Bare {
     fn random(&mut self) -> u32 {
         4
     }
+}
+
+impl Radio for Bare {
     fn ieee(&mut self) -> u64 {
         1
     }
-    fn set_channel(&mut self, _channel: u8) {}
-    fn set_filter(&mut self, _pan: u16, _short: u16) {}
+    fn set_channel(&mut self, _channel: u8) {
+        self.calls.push("set_channel");
+    }
+    fn set_filter(&mut self, _pan: u16, _short: u16) {
+        self.calls.push("set_filter");
+    }
     fn transmit(&mut self, _mpdu: &[u8]) -> TxStatus {
+        self.calls.push("transmit");
         TxStatus::Ok
     }
     fn receive(&mut self, _buf: &mut [u8; 127]) -> Option<RxMeta> {
         None
     }
+    fn tx_attempts(&mut self) -> u8 {
+        1
+    }
+    fn energy_detect(&mut self, _channel: u8) -> u8 {
+        0
+    }
+}
+
+impl ParentRadio for Bare {
+    fn indirect_pending(&mut self, _short: &[u16], _ext: &[u64]) {
+        self.calls.push("indirect_pending");
+    }
+    fn poll_children(&mut self, _short: &[u16]) {
+        self.calls.push("poll_children");
+    }
+}
+
+impl TimedRadio for Bare {
+    fn transmit_at(&mut self, _mpdu: &[u8], _at_us: u32) {
+        self.calls.push("transmit_at");
+    }
+}
+
+impl NoiseRadio for Bare {
+    fn noise_dbm(&mut self) -> Option<i8> {
+        None
+    }
+}
+
+impl SenseRadio for Bare {
+    fn sense_listen(&mut self, _pan: u16) {
+        self.calls.push("sense_listen");
+    }
+}
+
+impl Nv for Bare {
     fn nv_load(&mut self, _item: NvItem, _buf: &mut [u8]) -> Option<usize> {
         None
     }
-    fn nv_store(&mut self, item: NvItem, data: &[u8]) {
-        self.stored.push((item, data.to_vec()));
+    fn nv_store(&mut self, _item: NvItem, _data: &[u8]) {
+        self.calls.push("nv_store");
     }
-    fn nv_erase(&mut self) {}
+    fn nv_store_pair(&mut self, _a: NvItem, _a_data: &[u8], _b: NvItem, _b_data: &[u8]) {
+        self.calls.push("nv_store_pair");
+    }
+    fn nv_erase(&mut self) {
+        self.calls.push("nv_erase");
+    }
+}
+
+impl OtaStorage for Bare {
+    fn ota_begin(&mut self, _size: u32) -> bool {
+        false
+    }
+    fn ota_resume(&mut self, _image_len: u32) -> bool {
+        false
+    }
+    fn ota_write(&mut self, _offset: u32, _data: &[u8]) {
+        self.calls.push("ota_write");
+    }
+    fn ota_activate(&mut self) {
+        self.calls.push("ota_activate");
+    }
+}
+
+impl Platform for Bare {
+    fn reset_cause(&mut self) -> ResetCause {
+        ResetCause::PowerOn
+    }
+    fn counters(&mut self) -> HalCounters {
+        HalCounters::default()
+    }
+}
+
+impl Retain for Bare {
+    fn retain(&mut self, _data: &[u8]) {
+        self.calls.push("retain");
+    }
+    fn retained(&mut self, _buf: &mut [u8]) -> Option<usize> {
+        None
+    }
+}
+
+impl BlackBoxStore for Bare {
+    fn black_box(&mut self) -> Option<&mut zigbee::BlackBox> {
+        None
+    }
+}
+
+impl ZclObserver for Bare {
+    fn zcl_received(&mut self, _src: u16, _cluster: u16, _cmd: u8, _frame_control: u8, _lqi: u8, _rssi: i8) {
+        self.calls.push("zcl_received");
+    }
+}
+
+fn engine<H: Hal>(_hal: &H) -> Option<zigbee::aes::Engine> {
+    H::AES
 }
 
 #[test]
-fn a_hal_without_the_optional_parts_reports_that_it_has_none() {
+fn a_platform_that_names_no_aes_engine_gets_the_one_in_software() {
+    assert!(engine(&Bare::default()).is_none());
+}
+
+#[test]
+fn a_platform_without_a_trace_sink_drops_what_the_stack_traces() {
     let mut h = Bare::default();
-    assert_eq!(h.noise_dbm(), None, "no noise floor");
-    assert_eq!(h.energy_detect(15), 0, "no energy scan");
-    assert!(!h.ota_begin(1000), "nowhere to put an image");
+    h.trace(Trace::default());
+    assert!(h.calls.is_empty());
+    assert_eq!(h.now, 0);
+}
+
+#[test]
+fn a_hal_made_of_every_part_is_one_the_stack_runs_on() {
+    let mut stack = Stack::new(Bare::default(), crate::sim::IDENTITY);
+    for _ in 0..1000 {
+        stack.poll();
+    }
+    assert!(!stack.is_joined(), "nobody answered");
+    assert!(stack.hal.now >= 1000, "the stack read the clock on every turn");
+    assert!(stack.hal.calls.contains(&"set_channel"), "{:?}", stack.hal.calls);
+    assert!(stack.hal.calls.contains(&"transmit"), "it looked for a network: {:?}", stack.hal.calls);
+}
+
+#[test]
+fn the_parts_a_bare_hal_lacks_say_so() {
+    let mut h = Bare::default();
+    assert_eq!(h.noise_dbm(), None);
+    assert_eq!(h.energy_detect(15), 0);
+    assert!(!h.ota_begin(1000));
     assert!(!h.ota_resume(1000));
-    assert_eq!(h.tx_attempts(), 0);
-    assert_eq!(h.counters(), HalCounters::default());
     assert!(h.black_box().is_none());
-    assert_eq!(h.reset_cause(), ResetCause::PowerOn);
-    let mut buf = [0u8; 8];
-    assert_eq!(h.retained(&mut buf), None, "nothing kept over a restart");
-}
-
-#[test]
-fn two_items_stored_together_are_stored_one_after_the_other_by_default() {
-    let mut h = Bare::default();
-    h.nv_store_pair(NvItem::Network, &[1, 2], NvItem::Counters, &[3]);
-    assert_eq!(h.stored, vec![(NvItem::Network, vec![1, 2]), (NvItem::Counters, vec![3])]);
-}
-
-#[test]
-fn the_optional_outputs_of_a_bare_hal_do_nothing() {
-    let mut h = Bare::default();
+    assert_eq!(h.retained(&mut [0u8; 8]), None);
     h.indirect_pending(&[1], &[2]);
     h.poll_children(&[1]);
+    h.transmit_at(&[1], 10);
+    h.sense_listen(0x5E55);
+    h.nv_store(NvItem::Network, &[1]);
+    h.nv_store_pair(NvItem::Network, &[1, 2], NvItem::Counters, &[3]);
+    h.nv_erase();
     h.ota_write(0, &[1, 2]);
     h.ota_activate();
-    h.transmit_at(&[1], 10);
-    h.trace(zigbee::hal::Trace::default());
     h.retain(&[1]);
     h.zcl_received(1, 6, 0, 0x11, 255, -40);
-    h.sense_listen(0x5E55);
-    assert!(h.stored.is_empty());
-    let mut buf = [0u8; 4];
-    assert_eq!(h.retained(&mut buf), None, "what was kept is not given back");
+    assert_eq!(
+        h.calls,
+        ["indirect_pending", "poll_children", "transmit_at", "sense_listen", "nv_store", "nv_store_pair", "nv_erase", "ota_write", "ota_activate", "retain", "zcl_received"]
+    );
+    assert_eq!((h.ieee(), h.random(), h.tx_attempts(), h.reset_cause(), h.counters()), (1, 4, 1, ResetCause::PowerOn, HalCounters::default()));
+    h.set_filter(0xFFFF, 0xFFFE);
+    assert_eq!(h.calls.last(), Some(&"set_filter"));
 }

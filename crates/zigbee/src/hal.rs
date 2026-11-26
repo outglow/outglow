@@ -127,64 +127,85 @@ impl NvItem {
     }
 }
 
-pub trait Hal {
-    const AES: Option<crate::aes::Engine> = None;
-
+pub trait Clock {
     fn now_ms(&mut self) -> u32;
-    fn random(&mut self) -> u32;
-    fn ieee(&mut self) -> u64;
+}
 
+pub trait Entropy {
+    fn random(&mut self) -> u32;
+}
+
+pub trait Radio {
+    fn ieee(&mut self) -> u64;
     fn set_channel(&mut self, channel: u8);
     fn set_filter(&mut self, pan: u16, short: u16);
     fn transmit(&mut self, mpdu: &[u8]) -> TxStatus;
-    fn indirect_pending(&mut self, _short: &[u16], _ext: &[u64]) {}
-    fn poll_children(&mut self, _short: &[u16]) {}
-    fn noise_dbm(&mut self) -> Option<i8> {
-        None
-    }
-    fn energy_detect(&mut self, _channel: u8) -> u8 {
-        0
-    }
-    fn ota_begin(&mut self, _size: u32) -> bool {
-        false
-    }
-    fn ota_resume(&mut self, _image_len: u32) -> bool {
-        false
-    }
-    fn ota_write(&mut self, _offset: u32, _data: &[u8]) {}
-    fn ota_activate(&mut self) {}
-    fn transmit_at(&mut self, _mpdu: &[u8], _at_us: u32) {}
     fn receive(&mut self, buf: &mut [u8; 127]) -> Option<RxMeta>;
+    fn tx_attempts(&mut self) -> u8;
+    fn energy_detect(&mut self, channel: u8) -> u8;
+}
 
+pub trait ParentRadio: Radio {
+    fn indirect_pending(&mut self, short: &[u16], ext: &[u64]);
+    fn poll_children(&mut self, short: &[u16]);
+}
+
+pub trait TimedRadio: Radio {
+    fn transmit_at(&mut self, mpdu: &[u8], at_us: u32);
+}
+
+pub trait NoiseRadio: Radio {
+    fn noise_dbm(&mut self) -> Option<i8>;
+}
+
+#[cfg(feature = "sense")]
+pub trait SenseRadio: Radio {
+    fn sense_listen(&mut self, pan: u16);
+}
+
+pub trait Nv {
     fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize>;
     fn nv_store(&mut self, item: NvItem, data: &[u8]);
+    fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]);
     fn nv_erase(&mut self);
-
-    fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]) {
-        self.nv_store(a, a_data);
-        self.nv_store(b, b_data);
-    }
-
-    fn trace(&mut self, _ev: Trace) {}
-
-    fn tx_attempts(&mut self) -> u8 {
-        0
-    }
-    fn counters(&mut self) -> HalCounters {
-        HalCounters::default()
-    }
-    fn black_box(&mut self) -> Option<&mut crate::BlackBox> {
-        None
-    }
-    fn reset_cause(&mut self) -> ResetCause {
-        ResetCause::PowerOn
-    }
-    fn retain(&mut self, _data: &[u8]) {}
-    fn retained(&mut self, _buf: &mut [u8]) -> Option<usize> {
-        None
-    }
-    fn zcl_received(&mut self, _src: u16, _cluster: u16, _cmd: u8, _frame_control: u8, _lqi: u8, _rssi: i8) {}
-
-    #[cfg(feature = "sense")]
-    fn sense_listen(&mut self, _pan: u16) {}
 }
+
+pub trait OtaStorage {
+    fn ota_begin(&mut self, size: u32) -> bool;
+    fn ota_resume(&mut self, image_len: u32) -> bool;
+    fn ota_write(&mut self, offset: u32, data: &[u8]);
+    fn ota_activate(&mut self);
+}
+
+pub trait Platform {
+    const AES: Option<crate::aes::Engine> = None;
+
+    fn reset_cause(&mut self) -> ResetCause;
+    fn counters(&mut self) -> HalCounters;
+    fn trace(&mut self, _ev: Trace) {}
+}
+
+pub trait Retain {
+    fn retain(&mut self, data: &[u8]);
+    fn retained(&mut self, buf: &mut [u8]) -> Option<usize>;
+}
+
+pub trait BlackBoxStore {
+    fn black_box(&mut self) -> Option<&mut crate::BlackBox>;
+}
+
+pub trait ZclObserver {
+    fn zcl_received(&mut self, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8);
+}
+
+#[cfg(not(feature = "sense"))]
+pub trait Hal: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver {}
+
+#[cfg(not(feature = "sense"))]
+impl<T: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver> Hal for T {}
+
+#[cfg(feature = "sense")]
+pub trait Hal: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + SenseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver {}
+
+#[cfg(feature = "sense")]
+impl<T: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + SenseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver> Hal for T {}

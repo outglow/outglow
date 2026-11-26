@@ -1,5 +1,12 @@
 use super::*;
 use crate::sim::{self, Op};
+#[cfg(feature = "sense")]
+use zigbee::hal::SenseRadio as _;
+#[cfg(feature = "ble")]
+use zigbee::hal::ZclObserver as _;
+#[cfg(not(feature = "ble"))]
+use zigbee::hal::Clock as _;
+use zigbee::hal::{BlackBoxStore as _, NoiseRadio as _, Nv as _, OtaStorage as _, ParentRadio as _, Platform as _, Radio as _, Retain as _, TimedRadio as _};
 
 #[test]
 fn lqi_is_a_linear_map_of_rssi_from_minus_99_to_minus_15() {

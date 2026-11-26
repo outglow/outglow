@@ -7,7 +7,9 @@ use std::rc::Rc;
 use bulb_core::command::{Command, PowerOnBehavior, StateReport};
 use zigbee::aes::Aes128;
 use zigbee::crypto;
-use zigbee::hal::{Hal, HalCounters, NvItem, ResetCause, RxMeta, TxStatus};
+use zigbee::hal::{
+    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SenseRadio, TimedRadio, TxStatus, ZclObserver,
+};
 use zigbee::mac::{self, Addr};
 use zigbee::nwk;
 use zigbee::stack::{Identity, Stack, State};
@@ -330,24 +332,33 @@ pub struct SimHal {
     pub bx: std::boxed::Box<zigbee::BlackBox>,
 }
 
-impl Hal for SimHal {
+impl Clock for SimHal {
     fn now_ms(&mut self) -> u32 {
         self.air.borrow().now
     }
+}
+
+impl Entropy for SimHal {
     fn random(&mut self) -> u32 {
         self.air.borrow_mut().random()
     }
+}
+
+impl Radio for SimHal {
     fn ieee(&mut self) -> u64 {
         self.air.borrow().ports[self.id].ext
     }
+
     fn set_channel(&mut self, channel: u8) {
         self.air.borrow_mut().ports[self.id].channel = channel;
     }
+
     fn set_filter(&mut self, pan: u16, short: u16) {
         let mut air = self.air.borrow_mut();
         air.ports[self.id].pan = pan;
         air.ports[self.id].short = short;
     }
+
     fn transmit(&mut self, mpdu: &[u8]) -> TxStatus {
         let mut air = self.air.borrow_mut();
         if air.ports[self.id].busy > 0 {
@@ -357,53 +368,7 @@ impl Hal for SimHal {
         }
         air.transmit(self.id, mpdu)
     }
-    fn ota_begin(&mut self, size: u32) -> bool {
-        if size as usize > STAGING_MAX {
-            return false;
-        }
-        self.air.borrow_mut().ports[self.id].staging = vec![0xFF; STAGING_MAX];
-        true
-    }
-    fn ota_resume(&mut self, image_len: u32) -> bool {
-        let mut air = self.air.borrow_mut();
-        let staging = &mut air.ports[self.id].staging;
-        if staging.len() != STAGING_MAX {
-            return false;
-        }
-        let from = (image_len as usize + 0xFFF) & !0xFFF;
-        staging[from.min(STAGING_MAX)..].iter_mut().for_each(|b| *b = 0xFF);
-        true
-    }
-    fn ota_write(&mut self, offset: u32, data: &[u8]) {
-        let mut air = self.air.borrow_mut();
-        let staging = &mut air.ports[self.id].staging;
-        for (i, b) in data.iter().enumerate() {
-            staging[offset as usize + i] &= *b;
-        }
-    }
-    fn ota_activate(&mut self) {
-        let mut air = self.air.borrow_mut();
-        let p = &mut air.ports[self.id];
-        p.staging[8] &= 0x4B;
-        p.activated = true;
-    }
-    fn poll_children(&mut self, short: &[u16]) {
-        self.air.borrow_mut().ports[self.id].poll_children = Some(short.to_vec());
-    }
-    fn indirect_pending(&mut self, short: &[u16], ext: &[u64]) {
-        self.air.borrow_mut().ports[self.id].pending = (short.to_vec(), ext.to_vec());
-    }
-    fn energy_detect(&mut self, channel: u8) -> u8 {
-        let mut air = self.air.borrow_mut();
-        air.ports[self.id].channel = channel;
-        air.energy[channel as usize - 11]
-    }
-    fn transmit_at(&mut self, mpdu: &[u8], at_us: u32) {
-        let mut air = self.air.borrow_mut();
-        let channel = air.ports[self.id].channel;
-        air.timed.push((self.id, at_us, channel, mpdu.to_vec()));
-        air.transmit(self.id, mpdu);
-    }
+
     fn receive(&mut self, buf: &mut [u8; 127]) -> Option<RxMeta> {
         let mut air = self.air.borrow_mut();
         let now = air.now;
@@ -420,9 +385,50 @@ impl Hal for SimHal {
             return Some(RxMeta { len: frame.len(), lqi, rssi, end_us: now.wrapping_mul(1000) });
         }
     }
+
+    fn tx_attempts(&mut self) -> u8 {
+        self.air.borrow().ports[self.id].last_attempts
+    }
+
+    fn energy_detect(&mut self, channel: u8) -> u8 {
+        let mut air = self.air.borrow_mut();
+        air.ports[self.id].channel = channel;
+        air.energy[channel as usize - 11]
+    }
+}
+
+impl ParentRadio for SimHal {
+    fn indirect_pending(&mut self, short: &[u16], ext: &[u64]) {
+        self.air.borrow_mut().ports[self.id].pending = (short.to_vec(), ext.to_vec());
+    }
+
+    fn poll_children(&mut self, short: &[u16]) {
+        self.air.borrow_mut().ports[self.id].poll_children = Some(short.to_vec());
+    }
+}
+
+impl TimedRadio for SimHal {
+    fn transmit_at(&mut self, mpdu: &[u8], at_us: u32) {
+        let mut air = self.air.borrow_mut();
+        let channel = air.ports[self.id].channel;
+        air.timed.push((self.id, at_us, channel, mpdu.to_vec()));
+        air.transmit(self.id, mpdu);
+    }
+}
+
+impl NoiseRadio for SimHal {
+    fn noise_dbm(&mut self) -> Option<i8> {
+        self.air.borrow().ports[self.id].noise
+    }
+}
+
+impl SenseRadio for SimHal {
     fn sense_listen(&mut self, pan: u16) {
         self.air.borrow_mut().ports[self.id].probe_pan = pan;
     }
+}
+
+impl Nv for SimHal {
     fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize> {
         let air = self.air.borrow();
         let data = air.ports[self.id].nv.get(&(item as u8))?;
@@ -432,14 +438,13 @@ impl Hal for SimHal {
         buf[..data.len()].copy_from_slice(data);
         Some(data.len())
     }
+
     fn nv_store(&mut self, item: NvItem, data: &[u8]) {
         let mut air = self.air.borrow_mut();
         air.ports[self.id].nv.insert(item as u8, data.to_vec());
         air.ports[self.id].nv_writes += 1;
     }
-    fn nv_erase(&mut self) {
-        self.air.borrow_mut().ports[self.id].nv.clear();
-    }
+
     fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]) {
         let mut air = self.air.borrow_mut();
         let p = &mut air.ports[self.id];
@@ -447,38 +452,87 @@ impl Hal for SimHal {
         p.nv.insert(b as u8, b_data.to_vec());
         p.nv_writes += 1;
     }
-    fn tx_attempts(&mut self) -> u8 {
-        self.air.borrow().ports[self.id].last_attempts
+
+    fn nv_erase(&mut self) {
+        self.air.borrow_mut().ports[self.id].nv.clear();
     }
+}
+
+impl OtaStorage for SimHal {
+    fn ota_begin(&mut self, size: u32) -> bool {
+        if size as usize > STAGING_MAX {
+            return false;
+        }
+        self.air.borrow_mut().ports[self.id].staging = vec![0xFF; STAGING_MAX];
+        true
+    }
+
+    fn ota_resume(&mut self, image_len: u32) -> bool {
+        let mut air = self.air.borrow_mut();
+        let staging = &mut air.ports[self.id].staging;
+        if staging.len() != STAGING_MAX {
+            return false;
+        }
+        let from = (image_len as usize + 0xFFF) & !0xFFF;
+        staging[from.min(STAGING_MAX)..].iter_mut().for_each(|b| *b = 0xFF);
+        true
+    }
+
+    fn ota_write(&mut self, offset: u32, data: &[u8]) {
+        let mut air = self.air.borrow_mut();
+        let staging = &mut air.ports[self.id].staging;
+        for (i, b) in data.iter().enumerate() {
+            staging[offset as usize + i] &= *b;
+        }
+    }
+
+    fn ota_activate(&mut self) {
+        let mut air = self.air.borrow_mut();
+        let p = &mut air.ports[self.id];
+        p.staging[8] &= 0x4B;
+        p.activated = true;
+    }
+}
+
+impl Platform for SimHal {
+    fn reset_cause(&mut self) -> ResetCause {
+        self.air.borrow().ports[self.id].reset_cause
+    }
+
     fn counters(&mut self) -> HalCounters {
         self.air.borrow().ports[self.id].hal_counters
     }
+
+    fn trace(&mut self, ev: zigbee::hal::Trace) {
+        self.air.borrow_mut().ports[self.id].traces.push(ev);
+    }
+}
+
+impl Retain for SimHal {
+    fn retain(&mut self, data: &[u8]) {
+        self.air.borrow_mut().ports[self.id].retained = Some(data.to_vec());
+    }
+
+    fn retained(&mut self, buf: &mut [u8]) -> Option<usize> {
+        let air = self.air.borrow();
+        let r = air.ports[self.id].retained.as_ref()?;
+        buf.get_mut(..r.len())?.copy_from_slice(r);
+        Some(r.len())
+    }
+}
+
+impl BlackBoxStore for SimHal {
     fn black_box(&mut self) -> Option<&mut zigbee::BlackBox> {
         if self.air.borrow().ports[self.id].no_black_box {
             return None;
         }
         Some(&mut self.bx)
     }
-    fn noise_dbm(&mut self) -> Option<i8> {
-        self.air.borrow().ports[self.id].noise
-    }
-    fn reset_cause(&mut self) -> ResetCause {
-        self.air.borrow().ports[self.id].reset_cause
-    }
-    fn retain(&mut self, data: &[u8]) {
-        self.air.borrow_mut().ports[self.id].retained = Some(data.to_vec());
-    }
-    fn trace(&mut self, ev: zigbee::hal::Trace) {
-        self.air.borrow_mut().ports[self.id].traces.push(ev);
-    }
+}
+
+impl ZclObserver for SimHal {
     fn zcl_received(&mut self, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8) {
         self.air.borrow_mut().ports[self.id].zcl_received.push((src, cluster, cmd, frame_control, lqi, rssi));
-    }
-    fn retained(&mut self, buf: &mut [u8]) -> Option<usize> {
-        let air = self.air.borrow();
-        let r = air.ports[self.id].retained.as_ref()?;
-        buf.get_mut(..r.len())?.copy_from_slice(r);
-        Some(r.len())
     }
 }
 

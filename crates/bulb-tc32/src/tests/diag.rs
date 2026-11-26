@@ -67,7 +67,7 @@ fn a_factory_reset_from_the_page_forgets_the_network_and_the_retained_state() {
     assert!(sim::reboots(|| g.restart_due(stack)));
     assert_eq!(nv::open().load(NvItem::Network as u8, &mut buf), None);
     let mut hal = Tc32Hal::new();
-    assert_eq!(zigbee::Hal::retained(&mut hal, &mut buf), Some(0));
+    assert_eq!(zigbee::hal::Retain::retained(&mut hal, &mut buf), Some(0));
 }
 
 #[test]

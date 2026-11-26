@@ -2,7 +2,10 @@ extern crate std;
 use std::vec::Vec;
 
 use super::{Identity, Stack, ROUTE_ACTIVE};
-use crate::hal::{Hal, NvItem, RxMeta, TxStatus};
+use crate::hal::{
+    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SenseRadio, TimedRadio, TxStatus,
+    ZclObserver,
+};
 
 pub(crate) struct Scripted {
     pub random: Vec<u32>,
@@ -14,10 +17,13 @@ pub(crate) struct Scripted {
     pub bx: Option<std::boxed::Box<crate::BlackBox>>,
 }
 
-impl Hal for Scripted {
+impl Clock for Scripted {
     fn now_ms(&mut self) -> u32 {
         self.now
     }
+}
+
+impl Entropy for Scripted {
     fn random(&mut self) -> u32 {
         if self.random.is_empty() {
             7
@@ -25,6 +31,9 @@ impl Hal for Scripted {
             self.random.remove(0)
         }
     }
+}
+
+impl Radio for Scripted {
     fn ieee(&mut self) -> u64 {
         0x00124B0000000042
     }
@@ -44,14 +53,74 @@ impl Hal for Scripted {
     fn tx_attempts(&mut self) -> u8 {
         self.attempts
     }
-    fn black_box(&mut self) -> Option<&mut crate::BlackBox> {
-        self.bx.as_deref_mut()
+    fn energy_detect(&mut self, _channel: u8) -> u8 {
+        0
     }
+}
+
+impl ParentRadio for Scripted {
+    fn indirect_pending(&mut self, _short: &[u16], _ext: &[u64]) {}
+    fn poll_children(&mut self, _short: &[u16]) {}
+}
+
+impl TimedRadio for Scripted {
+    fn transmit_at(&mut self, _mpdu: &[u8], _at_us: u32) {}
+}
+
+impl NoiseRadio for Scripted {
+    fn noise_dbm(&mut self) -> Option<i8> {
+        None
+    }
+}
+
+impl SenseRadio for Scripted {
+    fn sense_listen(&mut self, _pan: u16) {}
+}
+
+impl Nv for Scripted {
     fn nv_load(&mut self, _item: NvItem, _buf: &mut [u8]) -> Option<usize> {
         None
     }
     fn nv_store(&mut self, _item: NvItem, _data: &[u8]) {}
+    fn nv_store_pair(&mut self, _a: NvItem, _a_data: &[u8], _b: NvItem, _b_data: &[u8]) {}
     fn nv_erase(&mut self) {}
+}
+
+impl OtaStorage for Scripted {
+    fn ota_begin(&mut self, _size: u32) -> bool {
+        false
+    }
+    fn ota_resume(&mut self, _image_len: u32) -> bool {
+        false
+    }
+    fn ota_write(&mut self, _offset: u32, _data: &[u8]) {}
+    fn ota_activate(&mut self) {}
+}
+
+impl Platform for Scripted {
+    fn reset_cause(&mut self) -> ResetCause {
+        ResetCause::PowerOn
+    }
+    fn counters(&mut self) -> HalCounters {
+        HalCounters::default()
+    }
+}
+
+impl Retain for Scripted {
+    fn retain(&mut self, _data: &[u8]) {}
+    fn retained(&mut self, _buf: &mut [u8]) -> Option<usize> {
+        None
+    }
+}
+
+impl BlackBoxStore for Scripted {
+    fn black_box(&mut self) -> Option<&mut crate::BlackBox> {
+        self.bx.as_deref_mut()
+    }
+}
+
+impl ZclObserver for Scripted {
+    fn zcl_received(&mut self, _src: u16, _cluster: u16, _cmd: u8, _frame_control: u8, _lqi: u8, _rssi: i8) {}
 }
 
 pub(crate) const IDENTITY: Identity = Identity {
@@ -72,6 +141,20 @@ pub(crate) const IDENTITY: Identity = Identity {
     ble: false,
     sense: false,
 };
+
+#[test]
+fn the_scripted_hal_has_no_energy_scan_no_timed_transmission_no_image_store_and_no_retained_memory() {
+    let mut h = Scripted { random: Vec::new(), now: 0, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None };
+    assert_eq!(h.energy_detect(11), 0);
+    h.transmit_at(&[1], 10);
+    assert!(!h.ota_begin(16));
+    assert!(!h.ota_resume(16));
+    h.ota_write(0, &[1]);
+    h.ota_activate();
+    h.retain(&[1]);
+    assert_eq!(h.retained(&mut [0; 4]), None);
+    assert!(h.sent.is_empty());
+}
 
 #[test]
 fn a_new_address_is_none_of_those_in_use_and_never_a_reserved_one() {
