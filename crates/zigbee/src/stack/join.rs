@@ -1,4 +1,4 @@
-use super::{Core, LightApp, Neighbor, Nib, State, DEFAULT_TCLK};
+use super::{Application, Core, Cx, Neighbor, Nib, State, DEFAULT_TCLK};
 use crate::aes::Aes128;
 use crate::hal::Hal;
 use crate::mac::{self, Addr, Role};
@@ -162,9 +162,11 @@ impl<H: Hal> Core<H> {
         self.timer = now.wrapping_add(RETRY_MS + self.hal.random() % 2000);
     }
 
-    pub(crate) fn timers(&mut self, app: &mut LightApp, now: u32) {
+    pub(crate) fn timers(&mut self, app: &mut impl Application, now: u32) {
         self.touchlink = self.touchlink.filter(|t| !due(now, t.until));
-        app.transition_timers(now);
+        if self.state != State::Up {
+            app.tick(&mut Cx::new(self), now);
+        }
         let touchlink = self.touchlink.filter(|_| self.searching.is_none());
         match self.state {
             State::Up => self.run_timers(app, now),
@@ -416,7 +418,7 @@ impl<H: Hal> Core<H> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn adopt_network(&mut self, app: &mut LightApp, now: u32, channel: u8, pan: u16, ext_pan: u64, update_id: u8, short: u16, key: [u8; 16]) {
+    pub(crate) fn adopt_network(&mut self, app: &mut impl Application, now: u32, channel: u8, pan: u16, ext_pan: u64, update_id: u8, short: u16, key: [u8; 16]) {
         if self.state == State::Up {
             self.send_leave();
         }
@@ -495,11 +497,11 @@ impl<H: Hal> Core<H> {
         };
     }
 
-    pub(crate) fn leave_network(&mut self, app: &mut LightApp, now: u32) {
+    pub(crate) fn leave_network(&mut self, app: &mut impl Application, now: u32) {
         self.frag.reset();
         self.log_event(super::diag::ev::LEFT, self.nib.short, 0);
         self.hal.nv_erase();
-        app.factory_reset();
+        app.factory_reset(&mut Cx::new(self));
         #[cfg(feature = "sense")]
         self.sense_forget();
         self.store_counters();

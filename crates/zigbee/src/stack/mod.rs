@@ -1,3 +1,4 @@
+mod app;
 mod aps;
 pub mod blackbox;
 mod diag;
@@ -24,6 +25,7 @@ mod zdo;
 use bulb_core::colour::ColorMode;
 use bulb_core::command::{Command, StateReport};
 
+pub use app::{Application, Attr, AttrInfo, Cx, Endpoint, Status, ZclCommand};
 pub use diag::{ev, LoggedEvent, MacCounters, NeighborCounts, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
 pub use zcl::LightSettings;
@@ -490,6 +492,7 @@ pub(crate) const DEFERRED_MAX: usize = 8;
 pub(crate) struct Deferred {
     pub dst: u16,
     pub dst_ep: u8,
+    pub ep: u8,
     pub cluster: u16,
     pub secured: bool,
     pub len: u8,
@@ -626,7 +629,20 @@ pub struct Core<H: Hal> {
     pub(crate) sense: sense::Sense,
 }
 
-pub(crate) struct LightApp {
+#[derive(Clone, Copy)]
+pub(crate) struct LightConfig {
+    pub color_temperature: bool,
+    pub ct_min: u16,
+    pub ct_max: u16,
+    pub color: bool,
+    pub ble: bool,
+    #[cfg(feature = "sense")]
+    pub sense: bool,
+    pub manufacturer_code: u16,
+}
+
+pub struct LightApp {
+    pub(crate) config: LightConfig,
     pub(crate) scenes: [Scene; SCENES],
     pub(crate) scene_current: (u16, u8),
     pub(crate) scene_valid: bool,
@@ -660,12 +676,14 @@ pub(crate) struct LightApp {
     pub(crate) light_known: bool,
 }
 
-pub struct Stack<H: Hal> {
+pub struct Stack<H: Hal, A: Application = LightApp> {
     pub(crate) core: Core<H>,
-    pub(crate) app: LightApp,
+    pub(crate) app: A,
 }
 
-impl<H: Hal> core::ops::Deref for Stack<H> {
+pub type LightStack<H> = Stack<H, LightApp>;
+
+impl<H: Hal, A: Application> core::ops::Deref for Stack<H, A> {
     type Target = Core<H>;
 
     fn deref(&self) -> &Core<H> {
@@ -673,30 +691,48 @@ impl<H: Hal> core::ops::Deref for Stack<H> {
     }
 }
 
-impl<H: Hal> core::ops::DerefMut for Stack<H> {
+impl<H: Hal, A: Application> core::ops::DerefMut for Stack<H, A> {
     fn deref_mut(&mut self) -> &mut Core<H> {
         &mut self.core
     }
 }
 
-impl<H: Hal> Stack<H> {
-    pub fn new(hal: H, identity: Identity) -> Self {
-        let mut s = Self::blank(hal, identity);
+impl<H: Hal, A: Application> Stack<H, A> {
+    pub fn with(hal: H, identity: Identity, app: impl FnOnce(u32) -> A) -> Self {
+        let mut s = Self::blank(hal, identity, app);
         let now = s.core.timer;
         s.core.restore(&mut s.app, now);
         s
     }
 
     #[inline(always)]
-    fn blank(mut hal: H, identity: Identity) -> Self {
+    fn blank(mut hal: H, identity: Identity, app: impl FnOnce(u32) -> A) -> Self {
         let ext = hal.ieee();
         let now = hal.now_ms();
         let seed = hal.random();
-        Stack { core: Core::blank(hal, identity, ext, now, seed), app: LightApp::new(now) }
+        Stack { core: Core::blank(hal, identity, ext, now, seed), app: app(now) }
+    }
+
+    pub fn app(&self) -> &A {
+        &self.app
+    }
+
+    pub fn app_mut(&mut self) -> &mut A {
+        &mut self.app
+    }
+
+    pub fn step(&mut self) {
+        self.core.step(&mut self.app);
+    }
+}
+
+impl<H: Hal> Stack<H, LightApp> {
+    pub fn new(hal: H, identity: Identity) -> Self {
+        Self::with(hal, identity, |now| LightApp::new(now, &identity))
     }
 
     pub fn new_in(slot: &mut Option<Self>, hal: H, identity: Identity) -> &mut Self {
-        let s = slot.get_or_insert_with(|| Self::blank(hal, identity));
+        let s = slot.get_or_insert_with(|| Self::blank(hal, identity, |now| LightApp::new(now, &identity)));
         let now = s.core.timer;
         s.core.restore(&mut s.app, now);
         s
@@ -715,23 +751,28 @@ impl<H: Hal> Stack<H> {
     }
 
     pub fn set_light(&mut self, s: &StateReport) {
-        self.app.set_light(&mut self.core, s);
+        if self.app.set_light(&mut Cx::new(&mut self.core), s) {
+            self.core.xreports_take_values(&mut self.app);
+        }
+        #[cfg(feature = "sense")]
+        self.core.sense_light(s.on, s.level, s.color_temp);
     }
 
     pub fn poll(&mut self) -> Option<Command> {
-        self.core.poll(&mut self.app)
+        self.core.step(&mut self.app);
+        self.app.take_command()
     }
 
     pub fn light_settings(&mut self) -> LightSettings {
-        self.app.light_settings(&mut self.core)
+        self.app.light_settings(&mut Cx::new(&mut self.core))
     }
 
     pub fn set_level_options(&mut self, options: u8) -> bool {
-        self.core.write_options(&mut self.app, zcl::LEVEL, options)
+        self.app.write_options(&mut Cx::new(&mut self.core), zcl::LEVEL, options)
     }
 
     pub fn set_color_options(&mut self, options: u8) -> bool {
-        self.core.write_options(&mut self.app, zcl::COLOR, options)
+        self.app.write_options(&mut Cx::new(&mut self.core), zcl::COLOR, options)
     }
 }
 
@@ -809,15 +850,17 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn restore(&mut self, app: &mut LightApp, now: u32) {
+    fn restore(&mut self, app: &mut impl Application, now: u32) {
         self.load_counters();
-        app.load_settings(self);
         #[cfg(feature = "sense")]
         self.sense_load(now);
-        if self.load_network() {
+        let joined = self.load_network();
+        if joined {
             self.load_tables(app);
             self.load_xreports(now);
-            app.load_scenes(self);
+        }
+        app.restore(&mut Cx::new(self), joined);
+        if joined {
             self.load_proxies();
             self.load_children(now);
             self.resume(now);
@@ -854,8 +897,8 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn poll(&mut self, app: &mut LightApp) -> Option<Command> {
-        if app.cmds[0].is_none() {
+    pub(crate) fn step(&mut self, app: &mut impl Application) {
+        if app.settled() {
             self.send_deferred();
         }
         #[cfg(feature = "sense")]
@@ -863,7 +906,7 @@ impl<H: Hal> Core<H> {
             self.sense.drained = false;
         }
         for _ in 0..4 {
-            if app.cmds[READ_ROOM_SLOT].is_some() {
+            if !app.ready() {
                 break;
             }
             let mut buf = [0u8; 127];
@@ -891,14 +934,24 @@ impl<H: Hal> Core<H> {
         }
         let now = self.hal.now_ms();
         self.timers(app, now);
-        app.take_command()
     }
 }
 
 impl LightApp {
     #[inline(always)]
-    fn new(now: u32) -> Self {
+    fn new(now: u32, identity: &Identity) -> Self {
+        let config = LightConfig {
+            color_temperature: identity.color_temperature,
+            ct_min: identity.ct_min,
+            ct_max: identity.ct_max,
+            color: identity.color,
+            ble: identity.ble,
+            #[cfg(feature = "sense")]
+            sense: identity.sense,
+            manufacturer_code: identity.manufacturer_code,
+        };
         LightApp {
+            config,
             scenes: [Scene::EMPTY; SCENES],
             scene_current: (0, 0),
             scene_valid: false,
@@ -944,7 +997,7 @@ impl LightApp {
             light_known: false,
         }
     }
-    pub(crate) fn set_light<H: Hal>(&mut self, core: &mut Core<H>, s: &StateReport) {
+    pub(crate) fn set_light<H: Hal>(&mut self, cx: &mut Cx<'_, H>, s: &StateReport) -> bool {
         let l = LightState {
             on: s.on,
             level: s.level,
@@ -960,7 +1013,7 @@ impl LightApp {
         };
         let was_on = self.light.on;
         let queued = |f: fn(&Command) -> bool| self.cmds.iter().flatten().any(f);
-        let now = core.hal.now_ms();
+        let now = cx.now();
         let level = s.level_fade.filter(|_| s.on);
         let settled = !queued(|c| matches!(c, Command::MoveToLevel { .. } | Command::On | Command::Off | Command::FadeOff { .. } | Command::Toggle | Command::StopTransition));
         if settled && level.map(|f| f.to) != self.level_until.map(|_| self.level_to) {
@@ -992,16 +1045,11 @@ impl LightApp {
         if !s.hue_moving && self.cmds.iter().flatten().all(|c| matches!(c, Command::Identify { .. })) {
             self.hue_move = None;
         }
-        if !self.light_known {
-            self.light_known = true;
-            core.xreports_take_values(self);
-        }
-        #[cfg(feature = "sense")]
-        core.sense_light(s.on, s.level, s.color_temp);
+        !core::mem::replace(&mut self.light_known, true)
     }
 
-    pub(crate) fn push_command<H: Hal>(&mut self, core: &mut Core<H>, c: Command) {
-        let now = core.hal.now_ms();
+    pub(crate) fn push_command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: Command) {
+        let now = cx.now();
         let (level, ct, hue, sat) = (self.level_now(now), self.ct_now(now), self.hue_now(now), self.sat_now(now));
         match c {
             Command::MoveToLevel { level: to, transition_ms } => {
@@ -1122,7 +1170,7 @@ impl LightApp {
         c
     }
 
-    pub(crate) fn factory_reset(&mut self) {
+    pub(crate) fn forget(&mut self) {
         self.ble_mode = BleMode::On;
         self.ble_window = BLE_WINDOW_DEFAULT_MIN;
         self.scenes = [Scene::EMPTY; SCENES];
@@ -1131,7 +1179,7 @@ impl LightApp {
 }
 
 impl<H: Hal> Core<H> {
-    fn run_timers(&mut self, app: &mut LightApp, now: u32) {
+    fn run_timers(&mut self, app: &mut impl Application, now: u32) {
         self.diag_timers(now);
         if self.state == State::Up {
             self.diag_noise(now);
@@ -1213,20 +1261,11 @@ impl<H: Hal> Core<H> {
         self.tclk_timers(now);
         self.report_timers(app, now);
         self.xreports_due(app, now);
-        app.on_off_timers(self, now);
-        if let Some(until) = app.identify_until {
-            if due(now, until) {
-                app.identify_until = None;
-            }
-        }
         if self.tables_dirty {
             self.tables_dirty = false;
             self.store_tables(app);
         }
-        if app.scenes_dirty {
-            app.scenes_dirty = false;
-            app.store_scenes(self);
-        }
+        app.tick(&mut Cx::new(self), now);
         #[cfg(feature = "sense")]
         self.sense_timers(now);
     }

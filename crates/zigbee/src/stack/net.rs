@@ -2,7 +2,7 @@ use super::diag::k;
 use super::join::RESUME_LINK_STATUS_MS;
 use super::parent::ChildKind;
 use super::{
-    Core, Discovery, Held, LightApp, Neighbor, Route, Seen, State, AGE_LIMIT, BCAST, DISCOVERIES, HELD, LINK_STATUS_MS,
+    Application, Core, Discovery, Held, Neighbor, Route, Seen, State, AGE_LIMIT, BCAST, DISCOVERIES, HELD, LINK_STATUS_MS,
     MAX_NWK_PAYLOAD, ROUTED, ROUTES, ROUTE_ACTIVE, ROUTE_DISCOVERY, ROUTE_FREE,
 };
 use crate::aes::Aes128;
@@ -88,7 +88,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn on_mpdu(&mut self, app: &mut LightApp, mpdu: &[u8], lqi: u8, end_us: u32) {
+    pub(crate) fn on_mpdu(&mut self, app: &mut impl Application, mpdu: &[u8], lqi: u8, end_us: u32) {
         let Some((h, off)) = mac::Header::parse(mpdu) else {
             self.diag.add(k::PACKET_VALIDATE_DROPS);
             return;
@@ -312,7 +312,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn on_nwk(&mut self, app: &mut LightApp, mac_src: u16, mac_unicast: bool, p: &[u8], lqi: u8) {
+    pub(crate) fn on_nwk(&mut self, app: &mut impl Application, mac_src: u16, mac_unicast: bool, p: &[u8], lqi: u8) {
         let Some((mut h, hl)) = Header::parse(p) else {
             self.diag.add(k::PACKET_VALIDATE_DROPS);
             return;
@@ -481,7 +481,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn deliver(&mut self, app: &mut LightApp, h: &Header, mac_src: u16, payload: &[u8]) {
+    fn deliver(&mut self, app: &mut impl Application, h: &Header, mac_src: u16, payload: &[u8]) {
         match h.frame_type {
             nwk::FRAME_DATA => self.on_aps(app, h, payload),
             nwk::FRAME_CMD => self.on_nwk_command(h, mac_src, payload),

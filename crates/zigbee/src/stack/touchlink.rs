@@ -1,4 +1,4 @@
-use super::{Core, LightApp, State};
+use super::{Application, Core, Cx, State};
 use crate::aes::Aes128;
 use crate::hal::Hal;
 use crate::mac::{self, Addr};
@@ -67,8 +67,12 @@ const DEFAULT_IDENTIFY_S: u16 = 3;
 const LINK_INITIATOR: u8 = 0x10;
 const PRIMARY_CHANNELS: [u8; 4] = [11, 15, 20, 25];
 
+fn device_id(app: &impl Application) -> u16 {
+    super::app::endpoints(app).find(|e| e.id == super::aps::ENDPOINT).map_or(0xFFFF, |e| e.device_id)
+}
+
 impl<H: Hal> Core<H> {
-    pub(crate) fn on_interpan(&mut self, app: &mut LightApp, h: &mac::Header, p: &[u8], lqi: u8) -> Option<()> {
+    pub(crate) fn on_interpan(&mut self, app: &mut impl Application, h: &mac::Header, p: &[u8], lqi: u8) -> Option<()> {
         let Addr::Ext(initiator) = h.src else {
             return None;
         };
@@ -126,7 +130,7 @@ impl<H: Hal> Core<H> {
             f.u8(0);
             f.u8(super::aps::ENDPOINT);
             f.u16(super::aps::PROFILE_HA);
-            f.u16(self.device_id());
+            f.u16(device_id(app));
             f.u8(1);
             f.u8(0);
             self.mac_transmit(f.as_slice());
@@ -148,7 +152,7 @@ impl<H: Hal> Core<H> {
                     f.u64(self.ext);
                     f.u8(super::aps::ENDPOINT);
                     f.u16(super::aps::PROFILE_HA);
-                    f.u16(self.device_id());
+                    f.u16(device_id(app));
                     f.u8(1);
                     f.u8(0);
                     f.u8(0);
@@ -160,7 +164,7 @@ impl<H: Hal> Core<H> {
                     0xFFFF => DEFAULT_IDENTIFY_S,
                     s => s,
                 };
-                app.push_command(self, bulb_core::Command::Identify { times: seconds.min(255) as u8 });
+                app.identify(&mut Cx::new(self), seconds);
             }
             RESET_TO_FACTORY_NEW_REQUEST => {
                 self.touchlink = None;

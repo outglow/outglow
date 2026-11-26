@@ -1,5 +1,6 @@
-use super::aps::{ENDPOINT, PROFILE_HA, PROFILE_WILDCARD, PROFILE_ZDO};
-use super::{Binding, Core, ROUTE_ACTIVE};
+use super::aps::{PROFILE_WILDCARD, PROFILE_ZDO};
+use super::app::endpoints;
+use super::{Application, Binding, Core, Endpoint, ROUTE_ACTIVE};
 use crate::hal::Hal;
 use crate::mac;
 use crate::nwk;
@@ -49,7 +50,7 @@ fn logical_type(role: mac::Role) -> u8 {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn on_zdo(&mut self, src: u16, cluster: u16, p: &[u8], unicast: bool) {
+    pub(crate) fn on_zdo(&mut self, app: &impl Application, src: u16, cluster: u16, p: &[u8], unicast: bool) {
         let mut r = Reader::new(p);
         let Some(seq) = r.u8() else {
             return;
@@ -73,12 +74,12 @@ impl<H: Hal> Core<H> {
         }
         let mut rsp = Buf::new();
         rsp.u8(seq);
-        if self.zdo_request(cluster, r, unicast, &mut rsp).is_some() {
+        if self.zdo_request(app, cluster, r, unicast, &mut rsp).is_some() {
             self.aps_data(src, 0, pack(&[(cluster, 0), (RESPONSE, 0)]), PROFILE_ZDO, 0, rsp.as_slice());
         }
     }
 
-    fn zdo_request(&mut self, cluster: u16, mut r: Reader, unicast: bool, rsp: &mut Buf) -> Option<()> {
+    fn zdo_request(&mut self, app: &impl Application, cluster: u16, mut r: Reader, unicast: bool, rsp: &mut Buf) -> Option<()> {
         let me = self.nib.short;
         match cluster {
             NWK_ADDR_REQ | IEEE_ADDR_REQ => {
@@ -154,10 +155,9 @@ impl<H: Hal> Core<H> {
                     ACTIVE_EP_REQ => {
                         rsp.u8(SUCCESS);
                         rsp.u16(me);
-                        rsp.u8(2 + super::objects::ENDPOINTS.len() as u8);
-                        rsp.u8(ENDPOINT);
-                        for ep in super::objects::ENDPOINTS {
-                            rsp.u8(ep);
+                        rsp.u8(1 + endpoints(app).count() as u8);
+                        for e in endpoints(app) {
+                            rsp.u8(e.id);
                         }
                         rsp.u8(super::gp::GP_ENDPOINT);
                     }
@@ -169,20 +169,7 @@ impl<H: Hal> Core<H> {
                             self.gp_simple_descriptor(rsp);
                             return Some(());
                         }
-                        if let Some(o) = super::objects::object(endpoint) {
-                            rsp.u8(SUCCESS);
-                            rsp.u16(me);
-                            rsp.u8(10);
-                            rsp.u8(endpoint);
-                            rsp.u16(PROFILE_HA);
-                            rsp.u16(super::objects::device_id(o));
-                            rsp.u8(1);
-                            rsp.u8(1);
-                            rsp.u16(o.cluster);
-                            rsp.u8(0);
-                            return Some(());
-                        }
-                        if endpoint != ENDPOINT {
+                        let Some(e) = endpoints(app).find(|e| e.id == endpoint) else {
                             if !unicast {
                                 return None;
                             }
@@ -190,55 +177,41 @@ impl<H: Hal> Core<H> {
                             rsp.u16(me);
                             rsp.u8(0);
                             return Some(());
-                        }
+                        };
                         rsp.u8(SUCCESS);
                         rsp.u16(me);
-                        let clusters = self.in_clusters();
-                        rsp.u8(10 + 2 * clusters.len() as u8);
-                        rsp.u8(ENDPOINT);
-                        rsp.u16(PROFILE_HA);
-                        rsp.u16(self.device_id());
-                        rsp.u8(1);
-                        rsp.u8(clusters.len() as u8);
-                        for c in clusters {
-                            rsp.u16(*c);
+                        rsp.u8(8 + 2 * (e.in_clusters.len() + e.out_clusters.len()) as u8);
+                        rsp.u8(e.id);
+                        rsp.u16(e.profile);
+                        rsp.u16(e.device_id);
+                        rsp.u8(e.device_version);
+                        for clusters in [e.in_clusters, e.out_clusters] {
+                            rsp.u8(clusters.len() as u8);
+                            for c in clusters {
+                                rsp.u16(*c);
+                            }
                         }
-                        rsp.u8(1);
-                        rsp.u16(super::ota::OTA);
                     }
                 }
             }
             MATCH_DESC_REQ => {
                 let about = r.u16()?;
                 let profile = r.u16()?;
-                let mut matched = 0u16;
-                for _ in 0..r.u8()? {
-                    let c = r.u16()?;
-                    if self.in_clusters().contains(&c) {
-                        matched |= 1;
-                    }
-                    for (i, o) in super::objects::OBJECTS.iter().enumerate() {
-                        if o.cluster == c {
-                            matched |= 2 << i;
-                        }
-                    }
-                }
-                if !((about == me || nwk::is_broadcast(about)) && (profile == PROFILE_HA || profile == PROFILE_WILDCARD)) {
-                    matched = 0;
-                }
+                let count = r.u8()?;
+                let asked = r.take(2 * count as usize)?;
+                let ours = about == me || nwk::is_broadcast(about);
+                let matches = |e: &Endpoint| {
+                    ours && (profile == e.profile || profile == PROFILE_WILDCARD) && asked.chunks_exact(2).any(|c| e.in_clusters.contains(&u16::from_le_bytes([c[0], c[1]])))
+                };
+                let matched = endpoints(app).filter(matches).count();
                 if matched == 0 && !unicast {
                     return None;
                 }
                 rsp.u8(SUCCESS);
                 rsp.u16(me);
-                rsp.u8(matched.count_ones() as u8);
-                if matched & 1 != 0 {
-                    rsp.u8(ENDPOINT);
-                }
-                for (i, o) in super::objects::OBJECTS.iter().enumerate() {
-                    if matched & 2 << i != 0 {
-                        rsp.u8(o.ep);
-                    }
+                rsp.u8(matched as u8);
+                for e in endpoints(app).filter(matches) {
+                    rsp.u8(e.id);
                 }
             }
             BIND_REQ | UNBIND_REQ => {
@@ -258,7 +231,7 @@ impl<H: Hal> Core<H> {
                 };
                 let status = if src_ext != self.ext {
                     NOT_SUPPORTED
-                } else if src_ep != ENDPOINT && super::objects::object(src_ep).is_none() {
+                } else if !endpoints(app).any(|e| e.id == src_ep) {
                     INVALID_EP
                 } else {
                     let found = self.bindings.iter().position(|b| *b == entry);

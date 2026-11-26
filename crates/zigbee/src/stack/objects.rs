@@ -1,7 +1,7 @@
 use super::diag;
-use super::{Core, LightApp};
+use super::{Application, Attr, Core, Cx, LightApp};
 use crate::hal::{Hal, NvItem};
-use crate::util::{due, Reader};
+use crate::util::{due, le, Long, Reader};
 
 pub(crate) const ANALOG_INPUT: u16 = 0x000C;
 pub(crate) const ANALOG_OUTPUT: u16 = 0x000D;
@@ -75,7 +75,6 @@ pub(crate) const OBJECTS: [Object; 7] = [
              app_type: Some(APP_OUTPUT_OTHER), min: 0.0, max: BLE_WINDOW_MAX as f32, resolution: 1.0 },
 ];
 
-pub(crate) const ENDPOINTS: [u8; 7] = [2, 3, 4, 5, 6, 7, 8];
 const DEVICE_SIMPLE_SENSOR: u16 = 0x000C;
 const DEVICE_CONFIGURATION_TOOL: u16 = 0x0005;
 
@@ -119,12 +118,6 @@ pub(crate) fn attributes(o: &Object, out: &mut [(u16, u8); 10]) -> usize {
     n
 }
 
-pub(crate) fn attribute_type(o: &Object, id: u16) -> Option<u8> {
-    let mut a = [(0u16, 0u8); 10];
-    let n = attributes(o, &mut a);
-    a[..n].iter().find(|x| x.0 == id).map(|x| x.1)
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct XReport {
     pub ep: u8,
@@ -148,49 +141,53 @@ const XREPORT_LEN: usize = 14;
 const REPORTS_LEN: usize = 155;
 const _: () = assert!(REPORTS_LEN == 1 + XREPORTS * XREPORT_LEN && REPORTS_LEN <= 160, "the reporting configurations fit one record");
 
-pub(crate) fn reportable(ep: u8, cluster: u16, attr: u16, mfr: bool) -> bool {
-    if cluster == super::zcl::DIAGNOSTICS && ep == super::aps::ENDPOINT {
-        return diag::attribute(mfr, attr).is_some_and(|a| a.number().is_some());
-    }
-    !mfr && object(ep).is_some_and(|o| o.cluster == cluster) && matches!(attr, A_PRESENT_VALUE | A_STATUS_FLAGS)
-}
-
-impl<H: Hal> Core<H> {
-    pub(crate) fn object_present(&mut self, app: &mut LightApp, o: &Object) -> u32 {
-        let now = self.hal.now_ms();
+impl LightApp {
+    pub(crate) fn object_present<H: Hal>(&mut self, cx: &mut Cx<'_, H>, o: &Object) -> u32 {
         let v: f32 = match o.value {
-            Value::RelaysLost => self.diag.relays_lost() as f32,
-            Value::MacRetries => self.diag.average_retries_x100() as f32 / 100.0,
-            Value::BleShare => {
-                self.diag_sync();
-                let up = self.diag.uptime_s(now).max(1);
-                let ms = self.diag.ble_ms_since_start();
-                (ms as u64 / up as u64).min(1000) as f32 / 10.0
-            }
-            Value::Neighbors => self.live_neighbors() as f32,
-            Value::Children => self.child_count() as f32,
-            Value::AllowChildren => return self.allows_children() as u32,
-            Value::BleWindow => match app.ble_mode {
-                super::BleMode::Window => app.ble_window as f32,
+            Value::RelaysLost => cx.relays_lost() as f32,
+            Value::MacRetries => cx.mac_retries_x100() as f32 / 100.0,
+            Value::BleShare => cx.ble_share_x10() as f32 / 10.0,
+            Value::Neighbors => cx.neighbors() as f32,
+            Value::Children => cx.children() as f32,
+            Value::AllowChildren => return cx.allows_children() as u32,
+            Value::BleWindow => match self.ble_mode {
+                super::BleMode::Window => self.ble_window as f32,
                 super::BleMode::On | super::BleMode::Off => 0.0,
             },
         };
         v.to_bits()
     }
 
-    pub(crate) fn xreport_value(&mut self, app: &mut LightApp, r: &XReport) -> Option<(u32, u8)> {
-        if r.ep == super::aps::ENDPOINT && !r.mfr && self.colour_reportable(r.cluster, r.attr) {
-            let now = self.hal.now_ms();
-            let hue = app.hue_now(now);
-            let l = &app.light;
-            return Some(match r.attr {
-                0x0000 => (hue as u32, diag::T_U8),
-                0x0001 => (super::zcl::shown_sat(l.sat) as u32, diag::T_U8),
-                0x0003 => (l.x as u32, diag::T_U16),
-                0x0004 => (l.y as u32, diag::T_U16),
-                _ => (l.color_mode as u32, diag::T_ENUM8),
-            });
+    pub(crate) fn object_write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, o: &Object, value: &[u8]) {
+        if o.value == Value::AllowChildren {
+            cx.allow_children(value.first().is_some_and(|b| *b != 0));
+            return;
         }
+        let mut v = [0u8; 4];
+        v.copy_from_slice(value.get(..4).unwrap_or(&[0; 4]));
+        let minutes = (f32::from_le_bytes(v) + 0.5) as u16;
+        if minutes == 0 {
+            self.ble_mode = super::BleMode::On;
+        } else {
+            self.ble_mode = super::BleMode::Window;
+            self.ble_window = minutes;
+        }
+        self.store_settings(cx);
+    }
+}
+
+pub(crate) fn value_ok(o: &Object, value: &[u8]) -> bool {
+    if o.value == Value::AllowChildren {
+        return value.first().is_some_and(|b| *b <= 1);
+    }
+    let mut v = [0u8; 4];
+    v.copy_from_slice(value.get(..4).unwrap_or(&[0; 4]));
+    let f = f32::from_le_bytes(v);
+    f >= o.min && f <= o.max && f == (f as u16) as f32
+}
+
+impl<H: Hal> Core<H> {
+    pub(crate) fn xreport_value(&mut self, app: &mut impl Application, r: &XReport) -> Option<(u32, u8)> {
         #[cfg(feature = "sense")]
         if r.ep == super::aps::ENDPOINT && !r.mfr && self.sense_reportable(r.cluster, r.attr) {
             return Some(((self.sense_lines_on() != 0) as u32, T_BITMAP8));
@@ -199,15 +196,14 @@ impl<H: Hal> Core<H> {
             let (ty, src) = diag::attribute(r.mfr, r.attr)?.number()?;
             return Some((self.diag_value(src), ty));
         }
-        let o = object(r.ep)?;
-        match r.attr {
-            A_PRESENT_VALUE => Some((self.object_present(app, o), if o.cluster == BINARY_OUTPUT { T_BOOL } else { T_SINGLE })),
-            A_STATUS_FLAGS => Some((0, T_BITMAP8)),
-            _ => None,
-        }
+        let at = Attr { ep: r.ep, cluster: r.cluster, id: r.attr, mfr: r.mfr.then_some(self.identity.manufacturer_code) };
+        let ty = super::zcl::attribute_of(app, at).filter(|a| a.reportable)?.ty;
+        let mut value = Long::new();
+        app.read(&mut Cx::new(self), at, &mut value);
+        Some((le(value.as_slice()), ty))
     }
 
-    pub(crate) fn xreport_configure(&mut self, app: &mut LightApp, ep: u8, cluster: u16, attr: u16, mfr: bool, min_s: u16, max_s: u16, change: u32) -> Option<()> {
+    pub(crate) fn xreport_configure(&mut self, app: &mut impl Application, ep: u8, cluster: u16, attr: u16, mfr: bool, min_s: u16, max_s: u16, change: u32) -> Option<()> {
         let at = self.xreports.iter().position(|r| r.ep == ep && r.cluster == cluster && r.attr == attr && r.mfr == mfr);
         let now = self.hal.now_ms();
         if max_s == 0xFFFF || (min_s, max_s) == (0xFFFF, 0) {
@@ -229,7 +225,7 @@ impl<H: Hal> Core<H> {
         self.xreports.iter().find(|r| r.ep == ep && r.cluster == cluster && r.attr == attr && r.mfr == mfr).copied()
     }
 
-    pub(crate) fn xreport_timers(&mut self, app: &mut LightApp, now: u32) {
+    pub(crate) fn xreport_timers(&mut self, app: &mut impl Application, now: u32) {
         for i in 0..XREPORTS {
             let r = self.xreports[i];
             if r.ep == 0 {
@@ -297,42 +293,14 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn xreports_take_values(&mut self, app: &mut LightApp) {
+    pub(crate) fn xreports_take_values(&mut self, app: &mut impl Application) {
         for i in 0..XREPORTS {
             let r = self.xreports[i];
             self.xreports[i].last = self.xreport_value(app, &r).map_or(0, |v| v.0);
         }
     }
 
-    pub(crate) fn object_write(&mut self, app: &mut LightApp, o: &Object, value: &[u8]) {
-        if o.value == Value::AllowChildren {
-            self.set_allow_children(value.first().is_some_and(|b| *b != 0));
-            self.tables_dirty = true;
-            return;
-        }
-        let mut v = [0u8; 4];
-        v.copy_from_slice(value.get(..4).unwrap_or(&[0; 4]));
-        let minutes = (f32::from_le_bytes(v) + 0.5) as u16;
-        if minutes == 0 {
-            app.ble_mode = super::BleMode::On;
-        } else {
-            app.ble_mode = super::BleMode::Window;
-            app.ble_window = minutes;
-        }
-        app.store_settings(self);
-    }
-
-    pub(crate) fn object_value_ok(o: &Object, value: &[u8]) -> bool {
-        if o.value == Value::AllowChildren {
-            return value.first().is_some_and(|b| *b <= 1);
-        }
-        let mut v = [0u8; 4];
-        v.copy_from_slice(value.get(..4).unwrap_or(&[0; 4]));
-        let f = f32::from_le_bytes(v);
-        f >= o.min && f <= o.max && f == (f as u16) as f32
-    }
-
-    pub(crate) fn xreports_due(&mut self, app: &mut LightApp, now: u32) {
+    pub(crate) fn xreports_due(&mut self, app: &mut impl Application, now: u32) {
         if self.xreports_dirty {
             self.xreports_dirty = false;
             self.store_xreports();

@@ -1,4 +1,4 @@
-use super::{Binding, BleMode, Core, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
+use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
 use crate::aes::Aes128;
 use crate::hal::{Hal, NvItem};
 use crate::util::{pack, Reader};
@@ -154,7 +154,7 @@ impl<H: Hal> Core<H> {
         self.nv_written();
     }
 
-    pub(crate) fn store_tables(&mut self, app: &mut LightApp) {
+    pub(crate) fn store_tables(&mut self, app: &impl Application) {
         let mut b = Blob::new();
         b.u8(TABLES_VERSION);
         for g in self.groups {
@@ -171,12 +171,12 @@ impl<H: Hal> Core<H> {
             b.u16(r.max_s);
             b.u16(r.change);
         }
-        app.tables_put(&mut b);
+        b.put(&app.tables_bytes());
         b.u8(self.allows_children() as u8);
         self.nv_put(NvItem::Tables, b.slice());
     }
 
-    pub(crate) fn load_tables(&mut self, app: &mut LightApp) {
+    pub(crate) fn load_tables(&mut self, app: &mut impl Application) {
         let mut raw = [0u8; ITEM_MAX];
         let Some(len) = self.hal.nv_load(NvItem::Tables, &mut raw) else {
             return;
@@ -208,7 +208,7 @@ impl<H: Hal> Core<H> {
                 rep.max_s = r.u16()?;
                 rep.change = r.u16()?;
             }
-            app.tables_take(&mut r);
+            app.tables_bytes_loaded([r.u8(), r.u8(), r.u8()]);
             self.set_allow_children(r.u8().is_none_or(|v| v != 0));
             Some(())
         })();
@@ -221,17 +221,17 @@ impl<H: Hal> Core<H> {
 }
 
 impl LightApp {
-    pub(crate) fn store_settings<H: Hal>(&mut self, core: &mut Core<H>) {
+    pub(crate) fn store_settings<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         let mut b = Blob::new();
         b.u8(SETTINGS_VERSION);
         b.u8(self.ble_mode.to_u8());
         b.u16(self.ble_window);
-        core.hal.nv_store(NvItem::Settings, b.slice());
+        cx.nv_store_uncounted(NvItem::Settings, b.slice());
     }
 
-    pub(crate) fn load_settings<H: Hal>(&mut self, core: &mut Core<H>) {
+    pub(crate) fn load_settings<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         let mut raw = [0u8; 4];
-        if let Some(4) = core.hal.nv_load(NvItem::Settings, &mut raw) {
+        if let Some(4) = cx.nv_load(NvItem::Settings, &mut raw) {
             let mut r = Reader::new(&raw);
             let (Some(SETTINGS_VERSION), Some(mode), Some(window)) = (r.u8(), r.u8(), r.u16()) else {
                 return;
@@ -243,7 +243,7 @@ impl LightApp {
         }
     }
 
-    pub(crate) fn store_scenes<H: Hal>(&mut self, core: &mut Core<H>) {
+    pub(crate) fn store_scenes<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         let mut b = Blob::new();
         b.u8(SCENES_VERSION);
         for s in self.scenes.iter().filter(|s| s.used) {
@@ -260,12 +260,12 @@ impl LightApp {
             b.u16(s.colour.x);
             b.u16(s.colour.y);
         }
-        core.nv_put(NvItem::Scenes, b.slice());
+        cx.nv_store(NvItem::Scenes, b.slice());
     }
 
-    pub(crate) fn load_scenes<H: Hal>(&mut self, core: &mut Core<H>) {
+    pub(crate) fn load_scenes<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         let mut raw = [0u8; ITEM_MAX];
-        let Some(len) = core.hal.nv_load(NvItem::Scenes, &mut raw) else {
+        let Some(len) = cx.nv_load(NvItem::Scenes, &mut raw) else {
             return;
         };
         let mut r = Reader::new(&raw[..len.min(ITEM_MAX)]);
@@ -289,18 +289,6 @@ impl LightApp {
             };
             *slot = super::Scene { used: true, group, id, on: on & 1 != 0, omitted: on >> 1, level, color_temp, colour, transition, tenths };
         }
-    }
-
-    fn tables_put(&self, b: &mut Blob) {
-        b.u8(self.level_options);
-        b.u8(self.color_options);
-        b.u8(self.on_level);
-    }
-
-    fn tables_take(&mut self, r: &mut Reader) {
-        self.level_options = r.u8().unwrap_or(0);
-        self.color_options = r.u8().unwrap_or(super::zcl::COLOR_OPTIONS_DEFAULT);
-        self.on_level = r.u8().unwrap_or(0xFF);
     }
 }
 

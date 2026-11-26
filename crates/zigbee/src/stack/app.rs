@@ -1,0 +1,232 @@
+use super::{zcl, Core, Identity, State, REPORT_DEFAULTS};
+use crate::hal::{Hal, NvItem};
+use crate::util::Long;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Status(pub u8);
+
+impl Status {
+    pub const SUCCESS: Status = Status(zcl::SUCCESS);
+    pub const MALFORMED_COMMAND: Status = Status(zcl::MALFORMED_COMMAND);
+    pub const UNSUP_COMMAND: Status = Status(zcl::UNSUP_COMMAND);
+    pub const INVALID_FIELD: Status = Status(zcl::INVALID_FIELD);
+    pub const UNSUPPORTED_ATTRIBUTE: Status = Status(zcl::UNSUPPORTED_ATTRIBUTE);
+    pub const INVALID_VALUE: Status = Status(zcl::INVALID_VALUE);
+    pub const READ_ONLY: Status = Status(zcl::READ_ONLY);
+    pub const INSUFFICIENT_SPACE: Status = Status(zcl::INSUFFICIENT_SPACE);
+    pub const NOT_FOUND: Status = Status(zcl::NOT_FOUND);
+    pub const UNREPORTABLE_ATTRIBUTE: Status = Status(zcl::UNREPORTABLE_ATTRIBUTE);
+    pub const INVALID_DATA_TYPE: Status = Status(zcl::INVALID_DATA_TYPE);
+    pub const UNSUPPORTED_CLUSTER: Status = Status(zcl::UNSUPPORTED_CLUSTER);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Endpoint {
+    pub id: u8,
+    pub profile: u16,
+    pub device_id: u16,
+    pub device_version: u8,
+    pub in_clusters: &'static [u16],
+    pub out_clusters: &'static [u16],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Attr {
+    pub ep: u8,
+    pub cluster: u16,
+    pub id: u16,
+    pub mfr: Option<u16>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttrInfo {
+    pub ty: u8,
+    pub writable: bool,
+    pub reportable: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub struct ZclCommand<'a> {
+    pub src: u16,
+    pub src_ep: u8,
+    pub ep: u8,
+    pub cluster: u16,
+    pub mfr: Option<u16>,
+    pub id: u8,
+    pub seq: u8,
+    pub unicast: bool,
+    pub payload: &'a [u8],
+}
+
+pub trait Application {
+    fn endpoint(&self, index: usize) -> Option<Endpoint>;
+
+    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo));
+
+    fn read<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, out: &mut Long);
+
+    fn check(&self, _at: Attr, _value: &[u8]) -> Status {
+        Status::SUCCESS
+    }
+
+    fn write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, value: &[u8]);
+
+    fn commands(&self, _ep: u8, _cluster: u16, _generated: bool) -> &[u8] {
+        &[]
+    }
+
+    fn command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, rsp: &mut Long) -> Option<Status>;
+
+    fn manufacturer(&self, _ep: u8, _cluster: u16, _code: u16) -> bool {
+        false
+    }
+
+    fn tick<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _now: u32) {}
+
+    fn restore<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _joined: bool) {}
+
+    fn factory_reset<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {}
+
+    fn identify<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _seconds: u16) {}
+
+    fn settled(&self) -> bool {
+        true
+    }
+
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn tables_bytes(&self) -> [u8; 3] {
+        [0; 3]
+    }
+
+    fn tables_bytes_loaded(&mut self, _bytes: [Option<u8>; 3]) {}
+}
+
+pub(crate) fn endpoints(app: &impl Application) -> impl Iterator<Item = Endpoint> + '_ {
+    (0..).map_while(|index| app.endpoint(index))
+}
+
+pub struct Cx<'a, H: Hal> {
+    core: &'a mut Core<H>,
+    held: bool,
+}
+
+impl<'a, H: Hal> Cx<'a, H> {
+    pub(crate) fn new(core: &'a mut Core<H>) -> Self {
+        Cx { core, held: false }
+    }
+
+    pub(crate) fn held(&self) -> bool {
+        self.held
+    }
+
+    pub fn now(&mut self) -> u32 {
+        self.core.hal.now_ms()
+    }
+
+    pub fn joined(&self) -> bool {
+        self.core.state == State::Up
+    }
+
+    pub fn identity(&self) -> &Identity {
+        &self.core.identity
+    }
+
+    pub fn hold_reply(&mut self) {
+        self.held = true;
+    }
+
+    pub fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize> {
+        self.core.hal.nv_load(item, buf)
+    }
+
+    pub fn nv_store(&mut self, item: NvItem, data: &[u8]) {
+        self.core.nv_put(item, data);
+    }
+
+    pub(crate) fn nv_store_uncounted(&mut self, item: NvItem, data: &[u8]) {
+        self.core.hal.nv_store(item, data);
+    }
+
+    pub fn tables_changed(&mut self) {
+        self.core.tables_dirty = true;
+    }
+
+    pub fn reset_reporting(&mut self) {
+        for (r, (min_s, max_s, change)) in self.core.reports.iter_mut().zip(REPORT_DEFAULTS) {
+            (r.min_s, r.max_s, r.change) = (min_s, max_s, change);
+        }
+        self.core.tables_dirty = true;
+    }
+
+    pub fn groups(&self) -> impl Iterator<Item = u16> + '_ {
+        self.core.groups.iter().copied().filter(|g| *g != 0)
+    }
+
+    pub fn groups_free(&self) -> usize {
+        self.core.groups.iter().filter(|g| **g == 0).count()
+    }
+
+    pub fn in_group(&self, group: u16) -> bool {
+        group != 0 && self.core.groups.contains(&group)
+    }
+
+    pub fn group_status(&self, group: u16) -> Status {
+        Status(self.core.group_status(group))
+    }
+
+    pub fn group_add(&mut self, group: u16) -> Status {
+        Status(self.core.group_add(group))
+    }
+
+    pub fn group_remove(&mut self, group: u16) {
+        self.core.groups.iter_mut().filter(|g| **g == group).for_each(|g| *g = 0);
+        self.core.tables_dirty = true;
+    }
+
+    pub fn groups_clear(&mut self) {
+        self.core.groups = [0; super::GROUPS];
+        self.core.tables_dirty = true;
+    }
+
+    pub fn relays_lost(&self) -> u32 {
+        self.core.diag.relays_lost()
+    }
+
+    pub fn mac_retries_x100(&self) -> u32 {
+        self.core.diag.average_retries_x100()
+    }
+
+    pub fn ble_share_x10(&mut self) -> u32 {
+        let now = self.core.hal.now_ms();
+        self.core.diag_sync();
+        let up = self.core.diag.uptime_s(now).max(1);
+        let ms = self.core.diag.ble_ms_since_start();
+        (ms as u64 / up as u64).min(1000) as u32
+    }
+
+    pub fn neighbors(&self) -> usize {
+        self.core.live_neighbors()
+    }
+
+    pub fn children(&self) -> usize {
+        self.core.child_count()
+    }
+
+    pub fn allows_children(&self) -> bool {
+        self.core.allows_children()
+    }
+
+    pub fn allow_children(&mut self, allow: bool) {
+        self.core.set_allow_children(allow);
+        self.core.tables_dirty = true;
+    }
+
+    #[cfg(feature = "sense")]
+    pub(crate) fn sense_reset(&mut self) {
+        self.core.sense_reset();
+    }
+}
