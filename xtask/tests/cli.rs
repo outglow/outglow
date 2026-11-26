@@ -65,6 +65,12 @@ fn tasks_that_only_read() {
     let o = xtask(&["toolchain", "--print-path"], &[("XDG_CACHE_HOME", t.0.to_str().unwrap())]);
     assert!(o.status.success());
     assert_eq!(text(&o.stdout), format!("{}\n", bin.display()));
+    let o = xtask(&["clippy"], &[("CARGO", "true")]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    let waiting: Vec<&str> = out.lines().filter_map(|l| l.split_once(" is not checked yet: ")).map(|(name, _)| name).collect();
+    assert_eq!(waiting, ["clippy: zigbee", "clippy: bulb-tc32"]);
+    assert_eq!(out.lines().last(), Some("clippy: 10 clean under -D warnings; not checked yet: zigbee, bulb-tc32"));
     let o = xtask(&["--help"], &[]);
     assert!(text(&o.stdout).contains("mutants-report"));
 }
@@ -85,6 +91,8 @@ fn tasks_that_stop_before_any_tool() {
     let target = t.path("target");
     let o = xtask(&["coverage", "--no-run"], &[("CARGO", "/nonexistent/cargo"), ("CARGO_TARGET_DIR", target.to_str().unwrap())]);
     assert!(text(&o.stderr).starts_with("Error: starting cargo llvm-cov"), "{}", text(&o.stderr));
+    let o = xtask(&["clippy"], &[("CARGO", "/nonexistent/cargo")]);
+    assert!(text(&o.stderr).starts_with("Error: starting cargo clippy for memcap"), "{}", text(&o.stderr));
 }
 
 #[test]

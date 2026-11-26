@@ -79,6 +79,14 @@ Other tasks: `cargo xtask boards` (the board table from the stock profiles),
 `cargo xtask index` (the Zigbee2MQTT OTA index), `cargo xtask coverage`
 and `cargo xtask mutants` (coverage and mutation tests, under Testing).
 
+`cargo xtask clippy` runs clippy with warnings as errors (`--all-targets
+--no-deps -- -D warnings`) over the workspace crate by crate and over the
+emulator's workspace, and CI runs it; the crates not held to it yet
+(`zigbee`, `bulb-tc32`) are named in its output and in the table of
+`xtask/src/clippy.rs`. A lint is switched off only in
+`[workspace.lints.clippy]` of `Cargo.toml` and `emulator/rs/Cargo.toml`,
+with its reason, never by an attribute in the code.
+
 `cargo xtask image-hash` prints the SHA-256 of an image built with a fixed
 file version and no touchlink key. `xtask/image.lock` holds it for the
 dimmable and the tunable white bulb and for the emulator's `--trace` image,

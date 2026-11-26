@@ -4,6 +4,7 @@ use clap::{Parser, Subcommand};
 
 mod boards;
 mod build;
+mod clippy;
 mod comments;
 mod compare;
 mod coverage;
@@ -47,6 +48,8 @@ enum Task {
     Toolchain(toolchain::Args),
     #[doc = " Rust sources carry no comments: list them, or remove them with --fix"]
     Comments(comments::Args),
+    #[doc = " Clippy with warnings as errors, crate by crate and for the emulator's workspace; the crates not checked yet are named"]
+    Clippy,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -66,6 +69,7 @@ fn main() -> anyhow::Result<()> {
         Task::Size(a) => size::run(a),
         Task::Toolchain(a) => toolchain::run(a),
         Task::Comments(a) => comments::run(&a),
+        Task::Clippy => clippy::run(),
     }
 }
 
