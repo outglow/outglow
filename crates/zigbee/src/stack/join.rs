@@ -473,8 +473,7 @@ impl<H: Hal> Core<H> {
         }
         self.store_network();
         self.announce_at = Some(now.wrapping_add(50));
-        self.link_status_at = now.wrapping_add(1000 + self.hal.random() % 1000);
-        self.age_at = now.wrapping_add(super::LINK_STATUS_MS);
+        self.routing_start(now, 1000);
         self.tclk_step = if self.nib.tclk_state == 0 { 1 } else { 0 };
         self.tclk_tries = 0;
         self.tclk_at = now.wrapping_add(500);
@@ -512,8 +511,7 @@ impl<H: Hal> Core<H> {
             self.parent_annce_from = 0;
             self.parent_annce_at = Some(now.wrapping_add(PARENT_ANNCE_BASE_MS + self.hal.random() % PARENT_ANNCE_JITTER_MS));
         }
-        self.link_status_at = now.wrapping_add(RESUME_LINK_STATUS_MS + self.hal.random() % 1000);
-        self.age_at = now.wrapping_add(super::LINK_STATUS_MS);
+        self.routing_start(now, RESUME_LINK_STATUS_MS);
         self.tclk_tries = 0;
         self.tclk_at = now.wrapping_add(1000);
         self.tclk_step = match self.nib.tclk_state {
@@ -565,13 +563,9 @@ impl<H: Hal> Core<H> {
 
     fn clear_tables(&mut self) {
         self.neighbors = [Neighbor::EMPTY; super::NEIGHBORS];
-        self.routes = [super::Route::EMPTY; super::ROUTES];
-        self.discoveries = [super::Discovery::EMPTY; super::DISCOVERIES];
+        self.routing.reset();
         self.seen = [super::Seen::EMPTY; super::BTT];
         self.aps_dups = [super::Seen::EMPTY; super::APS_DUPS];
-        for h in self.held.iter_mut().chain(self.bcast.iter_mut()) {
-            h.used = false;
-        }
     }
 
     pub(crate) fn tclk_timers(&mut self, now: u32) {

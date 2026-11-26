@@ -111,13 +111,13 @@ fn a_device_announce_straight_from_a_neighbour_brings_the_link_status_forward() 
     for (i, (frame_type, src, mac_src, len, announce_frame, soon)) in cases.into_iter().enumerate() {
         let mut s = stack();
         fill(&mut s);
-        s.link_status_at = 50_000;
+        s.routing.link_status_at = 50_000;
         let mut p = announce(src);
         if !announce_frame {
             p[2] = 0x14;
         }
         s.neighbor_announced(&nwk::Header::new(frame_type, 0xFFFD, src, 30, 1), mac_src, &p[..len]);
-        assert_eq!(s.link_status_at, if soon { 4_000 } else { 50_000 }, "case {i}");
+        assert_eq!(s.routing.link_status_at, if soon { 4_000 } else { 50_000 }, "case {i}");
     }
 }
 
@@ -192,13 +192,13 @@ fn a_conflicting_address_of_a_neighbour_is_forgotten_everywhere() {
     s.neighbors[3].used = true;
     s.neighbors[3].short = 0x1000;
     s.addr_map[1] = (0x77, 0x1000);
-    s.routes[0].status = super::ROUTE_ACTIVE;
-    s.routes[0].dst = 0x1000;
+    s.routing.routes[0].status = super::ROUTE_ACTIVE;
+    s.routing.routes[0].dst = 0x1000;
     s.address_conflict_resolve(0x1000);
     assert!(!s.neighbors[0].used && !s.neighbors[3].used && s.neighbors[1].used);
     assert_eq!(s.diag.n[k::NEIGHBOR_REMOVED], 2);
     assert_eq!((s.addr_map[1], s.addr_map[0]), ((0x77, 0xFFFF), (0xD, 0x3000)));
-    assert_eq!(s.routes[0].status, super::ROUTE_FREE);
+    assert_eq!(s.routing.routes[0].status, super::ROUTE_FREE);
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn an_unknown_nwk_command_is_answered_only_when_addressed_to_the_bulb() {
 }
 
 fn route(s: &mut Stack<Scripted>, i: usize, dst: u16, next: u16, many_to_one: bool, at: u32) {
-    s.routes[i] = super::Route { status: super::ROUTE_ACTIVE, dst, next, many_to_one, no_cache: false, record_due: false, at };
+    s.routing.routes[i] = super::Route { status: super::ROUTE_ACTIVE, dst, next, many_to_one, no_cache: false, record_due: false, at };
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn a_full_route_table_gives_up_the_last_of_the_oldest_routes_with_many_to_one_on
     route(&mut s, 5, 0x5005, 0x1000, true, 99_680);
     route(&mut s, 6, 0x5006, 0x1000, true, 99_000);
     assert_eq!(s.route_set(0x6000, 0x1001, super::ROUTE_ACTIVE, false, false, 100_000), 6);
-    assert_eq!((s.routes[6].dst, s.routes[6].next, s.routes[6].at, s.routes[6].many_to_one), (0x6000, 0x1001, 100_000, false));
+    assert_eq!((s.routing.routes[6].dst, s.routing.routes[6].next, s.routing.routes[6].at, s.routing.routes[6].many_to_one), (0x6000, 0x1001, 100_000, false));
     route(&mut s, 6, 0x5006, 0x1000, true, 99_000);
     route(&mut s, 7, 0x5007, 0x1000, false, 99_900);
     assert_eq!(s.route_set(0x6001, 0x1001, super::ROUTE_ACTIVE, false, false, 100_000), 7);
@@ -252,13 +252,13 @@ fn a_many_to_one_route_learned_through_another_hop_wants_a_route_record() {
         let mut s = stack();
         route(&mut s, 0, 0x0000, 0x1000, many_to_one, 0);
         s.route_learned(0x0000, next, 500);
-        assert_eq!((s.routes[0].record_due, s.routes[0].next, s.routes[0].at), (due, next, 500));
+        assert_eq!((s.routing.routes[0].record_due, s.routing.routes[0].next, s.routing.routes[0].at), (due, next, 500));
     }
     let mut s = stack();
     route(&mut s, 0, 0x0000, 0x1000, true, 0);
-    s.routes[0].status = super::ROUTE_DISCOVERY;
+    s.routing.routes[0].status = super::ROUTE_DISCOVERY;
     s.route_learned(0x0000, 0x1001, 500);
-    assert_eq!((s.routes[0].status, s.routes[0].many_to_one, s.routes[0].record_due), (super::ROUTE_ACTIVE, false, false));
+    assert_eq!((s.routing.routes[0].status, s.routing.routes[0].many_to_one, s.routing.routes[0].record_due), (super::ROUTE_ACTIVE, false, false));
 }
 
 #[test]
@@ -266,7 +266,7 @@ fn a_route_record_goes_before_every_frame_to_a_concentrator_further_away_and_onc
     for (next, sent) in [(0x1000, [2, 4, 6]), (0x0000, [2, 3, 4])] {
         let mut s = relaying();
         route(&mut s, 0, 0x0000, next, true, 0);
-        s.routes[0].record_due = true;
+        s.routing.routes[0].record_due = true;
         let counts = [0; 3].map(|_| {
             s.nwk_data(0x0000, &[1, 2, 3]);
             s.hal.sent.len()
@@ -280,11 +280,11 @@ fn via_table(s: &mut Stack<Scripted>) {
     route(s, 1, 0x5001, 0x1000, false, 0);
     route(s, 2, 0x5002, 0x1001, false, 0);
     route(s, 3, 0x5003, 0x1000, false, 0);
-    s.routes[3].status = super::ROUTE_DISCOVERY;
+    s.routing.routes[3].status = super::ROUTE_DISCOVERY;
 }
 
 fn statuses(s: &Stack<Scripted>) -> [u8; 4] {
-    [s.routes[0].status, s.routes[1].status, s.routes[2].status, s.routes[3].status]
+    [s.routing.routes[0].status, s.routing.routes[1].status, s.routing.routes[2].status, s.routing.routes[3].status]
 }
 
 #[test]
@@ -354,38 +354,38 @@ fn a_frame_for_a_retry_or_a_route_is_held_only_up_to_the_largest_nwk_payload() {
     let mut s = up();
     s.hal.random = [super::NWK_RETRY_SPREAD_MS].to_vec();
     assert!(s.hold_retry(&data_from(0x1000), &[0x55; MAX_NWK_PAYLOAD], 0x1000, 2));
-    let e = s.held[0];
+    let e = s.routing.held[0];
     assert_eq!((e.used, e.len, e.left, e.next, e.at), (true, MAX_NWK_PAYLOAD as u8, 2, 0x1000, 1_000 + super::NWK_RETRY_MIN_MS + super::NWK_RETRY_SPREAD_MS));
     assert!(!s.hold_retry(&data_from(0x1000), &[0x55; MAX_NWK_PAYLOAD + 1], 0x1000, 2));
-    assert!(!s.held[1].used);
+    assert!(!s.routing.held[1].used);
     s.hold(&data_from(0x0042), &[0x66; MAX_NWK_PAYLOAD]);
-    assert_eq!((s.held[1].used, s.held[1].len, s.held[1].at), (true, MAX_NWK_PAYLOAD as u8, 1_000 + super::HOLD_MS));
+    assert_eq!((s.routing.held[1].used, s.routing.held[1].len, s.routing.held[1].at), (true, MAX_NWK_PAYLOAD as u8, 1_000 + super::HOLD_MS));
     s.hold(&data_from(0x0042), &[0x66; MAX_NWK_PAYLOAD + 1]);
-    assert!(!s.held[2].used);
+    assert!(!s.routing.held[2].used);
 }
 
 #[test]
 fn a_full_hold_gives_up_the_frame_waiting_for_a_route_that_expires_first_never_one_waiting_for_a_retry() {
     let mut s = up();
-    for (i, e) in s.held.iter_mut().enumerate() {
+    for (i, e) in s.routing.held.iter_mut().enumerate() {
         e.used = true;
         e.header = data_from(0x0042);
         e.header.dst = 0x5000 + i as u16;
         e.at = 3_000 + i as u32;
         e.left = 0;
     }
-    s.held[0].left = 1;
-    s.held[0].at = 1_500;
+    s.routing.held[0].left = 1;
+    s.routing.held[0].at = 1_500;
     s.hold(&data_from(0x0042), &[1]);
-    assert_eq!(s.held[1].header.dst, 0x5000, "the second, the first waiting for a route");
-    assert_eq!(s.held[0].header.dst, 0x5000);
+    assert_eq!(s.routing.held[1].header.dst, 0x5000, "the second, the first waiting for a route");
+    assert_eq!(s.routing.held[0].header.dst, 0x5000);
     assert_eq!(s.diag.n[k::BUFFER_ALLOCATE_FAILURES], 1);
-    for e in s.held.iter_mut() {
+    for e in s.routing.held.iter_mut() {
         e.left = 1;
     }
     s.hold(&data_from(0x0042), &[2]);
     assert_eq!(s.diag.n[k::BUFFER_ALLOCATE_FAILURES], 2, "no room");
-    assert!(s.held.iter().all(|e| e.len != 1 || e.payload[0] != 2));
+    assert!(s.routing.held.iter().all(|e| e.len != 1 || e.payload[0] != 2));
 }
 
 #[test]
@@ -427,16 +427,16 @@ fn a_network_status_is_never_sent_to_the_bulb_itself_or_to_a_broadcast_address()
 #[test]
 fn a_discovery_takes_the_first_free_slot_and_when_forced_the_live_one_that_ends_soonest() {
     let mut s = stack();
-    for (i, d) in s.discoveries.iter_mut().enumerate() {
+    for (i, d) in s.routing.discoveries.iter_mut().enumerate() {
         d.used = true;
         d.expires = 5_000 + 100 * (i as u32 % 3);
     }
     assert_eq!(s.discovery_slot(1_000, false), None);
     assert_eq!(s.discovery_slot(1_000, true), Some(0));
-    s.discoveries[0].expires = 5_100;
+    s.routing.discoveries[0].expires = 5_100;
     assert_eq!(s.discovery_slot(1_000, true), Some(3));
-    s.discoveries[2].expires = 900;
-    s.discoveries[4].used = false;
+    s.routing.discoveries[2].expires = 900;
+    s.routing.discoveries[4].used = false;
     assert_eq!(s.discovery_slot(1_000, false), Some(2));
     assert_eq!(s.discovery_slot(1_000, true), Some(2));
 }
@@ -463,13 +463,13 @@ fn a_broadcast_heard_again_from_a_neighbour_marks_only_its_own_copies() {
     let mut s = up();
     fill(&mut s);
     for (i, (used, src, seq)) in [(true, 0x2000, 5), (true, 0x2000, 6), (true, 0x2001, 5), (false, 0x2000, 5)].into_iter().enumerate() {
-        s.bcast[i].used = used;
-        s.bcast[i].header = nwk::Header::new(nwk::FRAME_DATA, 0xFFFD, src, 30, seq);
+        s.routing.bcast[i].used = used;
+        s.routing.bcast[i].header = nwk::Header::new(nwk::FRAME_DATA, 0xFFFD, src, 30, seq);
     }
     s.broadcast_heard(0x2000, 5, 0x1003);
-    assert_eq!([s.bcast[0].heard, s.bcast[1].heard, s.bcast[2].heard, s.bcast[3].heard], [1 << 3, 0, 0, 0]);
+    assert_eq!([s.routing.bcast[0].heard, s.routing.bcast[1].heard, s.routing.bcast[2].heard, s.routing.bcast[3].heard], [1 << 3, 0, 0, 0]);
     s.broadcast_heard(0x2000, 5, 0x7777);
-    assert_eq!(s.bcast[0].heard, 1 << 3, "not from a neighbour");
+    assert_eq!(s.routing.bcast[0].heard, 1 << 3, "not from a neighbour");
 }
 
 #[test]
@@ -495,7 +495,7 @@ fn a_full_broadcast_table_takes_a_new_broadcast_only_in_place_of_one_kept_at_mos
 }
 
 fn rreq(s: &mut Stack<Scripted>, i: usize, src: u16, id: u8) {
-    let e = &mut s.bcast[i];
+    let e = &mut s.routing.bcast[i];
     e.used = true;
     e.header = nwk::Header::new(nwk::FRAME_CMD, 0xFFFC, src, 5, 1);
     e.payload[..6].copy_from_slice(&[nwk::CMD_ROUTE_REQUEST, 0, id, 0x55, 0x55, 0]);
@@ -514,8 +514,8 @@ fn a_route_request_passed_on_replaces_the_queued_copy_of_the_same_request_and_wa
     s.hal.random = [130].to_vec();
     let h = nwk::Header::new(nwk::FRAME_CMD, 0xFFFC, 0x2000, 5, 2);
     s.on_route_request(&h, 0x1000, 255, &[nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55, 3], 1_000);
-    let e = s.bcast[0];
-    assert!(e.used && s.bcast[1].used && s.bcast[2].used && !s.bcast[3].used);
+    let e = s.routing.bcast[0];
+    assert!(e.used && s.routing.bcast[1].used && s.routing.bcast[2].used && !s.routing.bcast[3].used);
     assert_eq!((e.header.seq, e.header.radius, e.at, e.left), (2, 4, 1_010, 1 + super::RREQ_RELAY_RETRIES));
     assert_eq!(e.payload[..6], [nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55, 3 + s.neighbors[0].link_cost()]);
     let mut s = up();
@@ -523,8 +523,8 @@ fn a_route_request_passed_on_replaces_the_queued_copy_of_the_same_request_and_wa
     s.neighbors[0].out_cost = 1;
     let h = nwk::Header::new(nwk::FRAME_CMD, 0xFFFC, 0x2000, 1, 2);
     s.on_route_request(&h, 0x1000, 255, &[nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55, 3], 1_000);
-    assert!(s.bcast.iter().all(|e| !e.used), "at the end of its radius");
-    assert!(s.discoveries[0].used);
+    assert!(s.routing.bcast.iter().all(|e| !e.used), "at the end of its radius");
+    assert!(s.routing.discoveries[0].used);
 }
 
 #[test]
@@ -532,9 +532,9 @@ fn a_broadcast_is_queued_only_up_to_the_largest_nwk_payload() {
     let mut s = up();
     let h = nwk::Header::new(nwk::FRAME_DATA, 0xFFFD, 0x2000, 5, 2);
     s.queue_broadcast(&h, &[1; MAX_NWK_PAYLOAD], 2_000, 3);
-    assert_eq!((s.bcast[0].used, s.bcast[0].len, s.bcast[0].at, s.bcast[0].left), (true, MAX_NWK_PAYLOAD as u8, 2_000, 3));
+    assert_eq!((s.routing.bcast[0].used, s.routing.bcast[0].len, s.routing.bcast[0].at, s.routing.bcast[0].left), (true, MAX_NWK_PAYLOAD as u8, 2_000, 3));
     s.queue_broadcast(&h, &[1; MAX_NWK_PAYLOAD + 1], 2_000, 3);
-    assert!(!s.bcast[1].used);
+    assert!(!s.routing.bcast[1].used);
 }
 
 #[test]
@@ -544,14 +544,14 @@ fn a_route_reply_to_the_bulbs_own_request_stops_its_rebroadcasts() {
     rreq(&mut s, 0, 0x0042, 7);
     rreq(&mut s, 1, 0x0042, 8);
     rreq(&mut s, 2, 0x2000, 7);
-    s.bcast[3] = s.bcast[0];
-    s.bcast[3].payload[0] = nwk::CMD_ROUTE_REPLY;
-    s.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x0042, sender: 0x0042, forward_cost: 0, residual_cost: 0xFF, expires: 9_000 };
-    s.routes[0] = super::Route { status: super::ROUTE_DISCOVERY, dst: 0x5555, next: 0xFFFF, many_to_one: false, no_cache: false, record_due: false, at: 0 };
+    s.routing.bcast[3] = s.routing.bcast[0];
+    s.routing.bcast[3].payload[0] = nwk::CMD_ROUTE_REPLY;
+    s.routing.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x0042, sender: 0x0042, forward_cost: 0, residual_cost: 0xFF, expires: 9_000 };
+    s.routing.routes[0] = super::Route { status: super::ROUTE_DISCOVERY, dst: 0x5555, next: 0xFFFF, many_to_one: false, no_cache: false, record_due: false, at: 0 };
     let h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, 0x1000, 5, 2);
     s.on_route_reply(&h, 0x1000, &[nwk::CMD_ROUTE_REPLY, 0, 7, 0x42, 0x00, 0x55, 0x55, 2]);
-    assert_eq!([s.bcast[0].used, s.bcast[1].used, s.bcast[2].used, s.bcast[3].used], [false, true, true, true]);
-    assert_eq!((s.routes[0].status, s.routes[0].next, s.discoveries[0].residual_cost), (super::ROUTE_ACTIVE, 0x1000, 2));
+    assert_eq!([s.routing.bcast[0].used, s.routing.bcast[1].used, s.routing.bcast[2].used, s.routing.bcast[3].used], [false, true, true, true]);
+    assert_eq!((s.routing.routes[0].status, s.routing.routes[0].next, s.routing.discoveries[0].residual_cost), (super::ROUTE_ACTIVE, 0x1000, 2));
 }
 
 fn relaying() -> Stack<Scripted> {
@@ -579,13 +579,13 @@ fn a_network_status_passed_on_takes_its_route_or_another_router_and_a_link_failu
     let mut s = relaying();
     route(&mut s, 0, 0x5000, 0x1001, false, 0);
     relay_status(&mut s, 0x2000, nwk::STATUS_LINK_FAILURE);
-    assert_eq!((relay_counts(&s), s.routes[0].status), ([1, 0, 0], super::ROUTE_FREE));
+    assert_eq!((relay_counts(&s), s.routing.routes[0].status), ([1, 0, 0], super::ROUTE_FREE));
     let mut s = relaying();
     route(&mut s, 0, 0x5000, 0x1001, false, 0);
     relay_status(&mut s, 0x2000, nwk::STATUS_NO_ROUTE);
-    assert_eq!(s.routes[0].status, super::ROUTE_ACTIVE, "not a link failure");
+    assert_eq!(s.routing.routes[0].status, super::ROUTE_ACTIVE, "not a link failure");
     relay_status(&mut s, 0x1002, nwk::STATUS_LINK_FAILURE);
-    assert_eq!(s.routes[0].status, super::ROUTE_ACTIVE, "not for a child");
+    assert_eq!(s.routing.routes[0].status, super::ROUTE_ACTIVE, "not for a child");
     let mut s = relaying();
     s.hal.deaf = [0x1002].to_vec();
     relay_status(&mut s, 0x1002, nwk::STATUS_NO_ROUTE);
@@ -714,7 +714,7 @@ fn a_broadcast_data_frame_from_an_address_in_conflict_is_not_passed_on_but_a_com
         let mut h = nwk::Header::new(frame_type, 0xFFFD, 0x1001, 5, 9);
         h.src_ext = src_ext;
         heard(&mut s, h, 1, &[0x7F]);
-        assert_eq!(s.bcast[0].used, passed_on, "{frame_type} {src_ext:?}");
+        assert_eq!(s.routing.bcast[0].used, passed_on, "{frame_type} {src_ext:?}");
     }
 }
 
@@ -762,7 +762,7 @@ fn a_source_routed_frame_that_fails_is_counted_by_why_and_reported_unless_it_is_
         s.hal.deaf = [0x1002].to_vec();
         route(&mut s, 0, 0x3000, 0x1001, false, 0);
         if held_full {
-            for e in s.held.iter_mut() {
+            for e in s.routing.held.iter_mut() {
                 e.used = true;
             }
         }
@@ -790,7 +790,7 @@ fn a_network_status_of_a_missing_route_or_a_failed_link_drops_the_route_it_tells
         route(&mut s, 0, 0x5000, 0x1001, false, 0);
         let h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, 0x1001, 5, 1);
         s.on_nwk_command(&h, 0x1001, &[nwk::CMD_NETWORK_STATUS, status, 0x00, 0x50]);
-        assert_eq!(s.routes[0].status == super::ROUTE_FREE, dropped, "{status:02X}");
+        assert_eq!(s.routing.routes[0].status == super::ROUTE_FREE, dropped, "{status:02X}");
         assert_eq!(s.diag.last_status_rx, status);
     }
 }
@@ -861,10 +861,10 @@ fn a_conflict_over_the_bulbs_own_address_or_an_end_device_childs_gives_a_new_one
 fn a_route_reply_is_taken_only_when_addressed_to_the_bulb_and_a_link_status_also_when_unicast() {
     for (dst, taken) in [(0x0042, true), (0x7777, false)] {
         let mut s = relaying();
-        s.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x3000, sender: 0x1002, forward_cost: 3, residual_cost: 0xFF, expires: 9_000 };
+        s.routing.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x3000, sender: 0x1002, forward_cost: 3, residual_cost: 0xFF, expires: 9_000 };
         let h = nwk::Header::new(nwk::FRAME_CMD, dst, 0x1001, 5, 2);
         s.on_nwk_command(&h, 0x1001, &[nwk::CMD_ROUTE_REPLY, 0, 7, 0x00, 0x30, 0x55, 0x55, 2]);
-        assert_eq!(s.discoveries[0].residual_cost == 2, taken, "{dst:04X}");
+        assert_eq!(s.routing.discoveries[0].residual_cost == 2, taken, "{dst:04X}");
     }
     let mut s = relaying();
     let h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, 0x1001, 1, 2);
@@ -885,7 +885,7 @@ fn try_route(s: &mut Stack<Scripted>, frame_type: u8, src: u16, discover: u8, pa
     Tried {
         counts: [s.diag.n[k::RELAYED_UCAST], s.diag.n[k::RELAY_DROP_MAC_FAIL], s.diag.n[k::RELAY_DROP_QUEUE_FULL], s.diag.n[k::RELAY_DROP_NO_ROUTE]],
         to: s.hal.sent.iter().map(|f| u16::from_le_bytes([f[5], f[6]])).collect(),
-        held: s.held.iter().any(|e| e.used),
+        held: s.routing.held.iter().any(|e| e.used),
     }
 }
 
@@ -956,7 +956,7 @@ fn relayed_data_that_fails_is_reported_to_its_source_and_counted_by_why() {
     let t = try_route(&mut s, nwk::FRAME_DATA, 0x3000, 0, &[0x00], 0);
     assert_eq!((t.to, t.counts), (std::vec![0x1002, 0x1001], [0, 1, 0, 0]));
     let mut s = routed(false, &[0x1002]);
-    for e in s.held.iter_mut() {
+    for e in s.routing.held.iter_mut() {
         e.used = true;
     }
     let t = try_route(&mut s, nwk::FRAME_DATA, 0x3000, 0, &[0x00], 2);
@@ -1033,30 +1033,30 @@ fn route_commands_cut_short_and_route_requests_no_better_than_one_heard_are_drop
     let mut s = relaying();
     let h = nwk::Header::new(nwk::FRAME_CMD, 0xFFFC, 0x2000, 5, 2);
     s.on_route_request(&h, 0x1000, 255, &[nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55], 1_000);
-    assert!(s.discoveries.iter().all(|d| !d.used));
+    assert!(s.routing.discoveries.iter().all(|d| !d.used));
     s.on_route_request(&h, 0x1000, 255, &[nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55, 3], 1_000);
-    assert_eq!(s.discoveries[0].forward_cost, 3 + s.neighbors[0].link_cost());
-    s.bcast[0].used = false;
+    assert_eq!(s.routing.discoveries[0].forward_cost, 3 + s.neighbors[0].link_cost());
+    s.routing.bcast[0].used = false;
     s.on_route_request(&h, 0x1001, 255, &[nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55, 3], 1_000);
-    assert!(s.bcast.iter().all(|e| !e.used), "the same cost again is not passed on");
-    assert!(!s.discoveries[1].used);
+    assert!(s.routing.bcast.iter().all(|e| !e.used), "the same cost again is not passed on");
+    assert!(!s.routing.discoveries[1].used);
     let h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, 0x1001, 5, 2);
-    s.discoveries[1] = super::Discovery { used: true, id: 7, src: 0x3000, sender: 0x1002, forward_cost: 3, residual_cost: 0xFF, expires: 9_000 };
+    s.routing.discoveries[1] = super::Discovery { used: true, id: 7, src: 0x3000, sender: 0x1002, forward_cost: 3, residual_cost: 0xFF, expires: 9_000 };
     s.on_route_reply(&h, 0x1001, &[nwk::CMD_ROUTE_REPLY, 0, 7, 0x00, 0x30, 0x55, 0x55]);
-    assert_eq!(s.discoveries[1].residual_cost, 0xFF, "no cost");
+    assert_eq!(s.routing.discoveries[1].residual_cost, 0xFF, "no cost");
 }
 
 #[test]
 fn a_reply_to_the_bulbs_own_request_no_cheaper_than_one_taken_is_dropped_and_one_passed_on_costs_the_way_back() {
     let mut s = relaying();
-    s.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x0042, sender: 0x0042, forward_cost: 0, residual_cost: 2, expires: 9_000 };
+    s.routing.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x0042, sender: 0x0042, forward_cost: 0, residual_cost: 2, expires: 9_000 };
     route(&mut s, 0, 0x5555, 0x1000, false, 0);
-    s.routes[0].status = super::ROUTE_DISCOVERY;
+    s.routing.routes[0].status = super::ROUTE_DISCOVERY;
     let h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, 0x1001, 5, 2);
     s.on_route_reply(&h, 0x1001, &[nwk::CMD_ROUTE_REPLY, 0, 7, 0x42, 0x00, 0x55, 0x55, 2]);
-    assert_eq!((s.routes[0].status, s.routes[0].next), (super::ROUTE_DISCOVERY, 0x1000));
+    assert_eq!((s.routing.routes[0].status, s.routing.routes[0].next), (super::ROUTE_DISCOVERY, 0x1000));
     let mut s = relaying();
-    s.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x3000, sender: 0x7001, forward_cost: 3, residual_cost: 0xFF, expires: 9_000 };
+    s.routing.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x3000, sender: 0x7001, forward_cost: 3, residual_cost: 0xFF, expires: 9_000 };
     s.on_route_reply(&h, 0x1001, &[nwk::CMD_ROUTE_REPLY, 0, 7, 0x00, 0x30, 0x55, 0x55, 2]);
     assert_eq!(s.hal.sent.len(), 1, "back to the sender, no longer a neighbour");
     assert_eq!(s.hal.sent[0][5..7], [0x01, 0x70]);
@@ -1113,9 +1113,9 @@ fn a_cheaper_copy_of_a_route_request_heard_is_passed_on() {
     let h = nwk::Header::new(nwk::FRAME_CMD, 0xFFFC, 0x2000, 5, 2);
     s.on_route_request(&h, 0x1000, 255, &[nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55, 9], 1_000);
     s.on_route_request(&h, 0x1001, 255, &[nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55, 1], 1_000);
-    assert_eq!((s.discoveries[0].sender, s.discoveries[0].forward_cost), (0x1001, 1 + s.neighbors[1].link_cost()));
-    assert!(!s.discoveries[1].used, "the same discovery");
-    assert_eq!(s.bcast.iter().filter(|e| e.used).count(), 1);
+    assert_eq!((s.routing.discoveries[0].sender, s.routing.discoveries[0].forward_cost), (0x1001, 1 + s.neighbors[1].link_cost()));
+    assert!(!s.routing.discoveries[1].used, "the same discovery");
+    assert_eq!(s.routing.bcast.iter().filter(|e| e.used).count(), 1);
 }
 
 #[test]
@@ -1134,7 +1134,7 @@ fn a_busy_channel_is_a_failed_transmission_but_not_a_failure_of_the_link() {
     }
     assert_eq!(s.neighbors[2].failures, 0);
     assert!(!s.link_failed(0x1002));
-    assert_eq!(s.routes[0].status, super::ROUTE_ACTIVE);
+    assert_eq!(s.routing.routes[0].status, super::ROUTE_ACTIVE);
     s.hal.busy = false;
     s.hal.deaf = [0x1001].to_vec();
     assert_eq!(s.transmit_nwk(0x1001, &h, &[0x00]), crate::hal::TxStatus::NoAck);
@@ -1153,7 +1153,7 @@ fn a_broadcast_lost_to_a_busy_channel_goes_out_again_with_its_retry() {
     s.originate_broadcast(&h, &[0x00]);
     assert_eq!(s.hal.sent.len(), 1);
     s.hal.busy = false;
-    let at = s.bcast.iter().find(|e| e.used).map(|e| e.at).expect("a queued retry");
+    let at = s.routing.bcast.iter().find(|e| e.used).map(|e| e.at).expect("a queued retry");
     s.net_timers(at);
     assert_eq!(s.hal.sent.len(), 2);
     assert_eq!(s.hal.sent[1][9..17], s.hal.sent[0][9..17], "the same NWK frame");
@@ -1194,7 +1194,7 @@ fn a_frame_that_fails_with_retries_left_is_held_for_a_retry() {
     let mut s = routed(false, &[0x1002]);
     let t = try_route(&mut s, nwk::FRAME_DATA, 0x3000, 0, &[0x00], 2);
     assert_eq!((t.to, t.counts, t.held), (std::vec![0x1002], [0, 0, 0, 0], true));
-    assert_eq!((s.held[0].left, s.held[0].next), (2, super::super::ROUTED));
+    assert_eq!((s.routing.held[0].left, s.routing.held[0].next), (2, super::super::ROUTED));
 }
 
 #[test]
@@ -1238,7 +1238,7 @@ fn a_network_status_passed_on_drops_its_route_only_when_the_hop_does_not_answer(
             s.hal.deaf = std::vec![0x1002];
         }
         relay_status(&mut s, 0x5000, nwk::STATUS_NO_ROUTE);
-        assert_eq!(s.routes[0].status == super::ROUTE_ACTIVE, kept, "deaf {deaf}");
+        assert_eq!(s.routing.routes[0].status == super::ROUTE_ACTIVE, kept, "deaf {deaf}");
     }
 }
 
@@ -1275,7 +1275,7 @@ fn the_coordinator_the_next_hop_of_a_route_and_a_link_acknowledged_lately_keep_t
     measured_neighbor(&mut s, 3, 0x1003);
     route(&mut s, 0, 0x0000, 0x1001, true, 0);
     route(&mut s, 1, 0x3000, 0x1003, false, 0);
-    s.routes[1].status = super::ROUTE_DISCOVERY;
+    s.routing.routes[1].status = super::ROUTE_DISCOVERY;
     for _ in 0..9 {
         s.neighbors[2].acked_at = s.hal.now;
         for short in [0x0000, 0x1001, 0x1002, 0x1003] {
@@ -1366,10 +1366,10 @@ fn an_early_link_status_still_comes_early_after_25_days_of_uptime() {
         s.booted = 1_000;
         let now = 1_000u32.wrapping_add(uptime);
         s.hal.now = now;
-        s.link_status_sent = now.wrapping_sub(10_000);
-        s.link_status_at = now.wrapping_add(5_000);
+        s.routing.link_status_sent = now.wrapping_sub(10_000);
+        s.routing.link_status_at = now.wrapping_add(5_000);
         s.link_status_soon();
-        assert_eq!(s.link_status_at, now.wrapping_add(107), "uptime {uptime:#X} ms");
+        assert_eq!(s.routing.link_status_at, now.wrapping_add(107), "uptime {uptime:#X} ms");
     }
 }
 
@@ -1398,7 +1398,7 @@ fn a_frame_relayed_on_a_busy_channel_keeps_the_route_and_reports_no_link_failure
         s.core.net_timers(s.core.hal.now);
     }
     let statuses = s.hal.sent.iter().filter(|f| f.len() > 9 && f[9] & 3 == nwk::FRAME_CMD).count();
-    assert_eq!((s.routes[0].status, s.neighbors[2].failures), (super::ROUTE_ACTIVE, 0));
+    assert_eq!((s.routing.routes[0].status, s.neighbors[2].failures), (super::ROUTE_ACTIVE, 0));
     assert_eq!(statuses, 0, "a network status (link failure) went back to the source");
 }
 
@@ -1416,7 +1416,7 @@ fn a_frame_lost_to_a_busy_channel_is_counted_by_whose_it_was_and_starts_no_route
         let t = try_route(&mut s, frame_type, src, discover, &[0x7F], 0);
         let at = (frame_type, src, discover);
         assert_eq!((t.to, t.counts, t.held), (std::vec![0x1002], counts, false), "{at:?}");
-        assert_eq!((s.diag.n[k::APS_TX_UCAST_FAIL], s.routes[0].status), (aps_failed, super::ROUTE_ACTIVE), "{at:?}");
+        assert_eq!((s.diag.n[k::APS_TX_UCAST_FAIL], s.routing.routes[0].status), (aps_failed, super::ROUTE_ACTIVE), "{at:?}");
     }
 }
 
@@ -1426,7 +1426,7 @@ fn a_source_routed_frame_lost_to_a_busy_channel_is_not_reported_as_a_failed_rout
     route(&mut s, 0, 0x5000, 0x1002, false, 0);
     s.hal.busy = true;
     s.send_to(0x1002, &nwk::Header::new(nwk::FRAME_DATA, 0x5000, 0x3000, 5, 1), &[0x00], 0);
-    assert_eq!((s.hal.sent.len(), s.diag.n[k::RELAY_DROP_MAC_FAIL], s.routes[0].status), (1, 1, super::ROUTE_ACTIVE));
+    assert_eq!((s.hal.sent.len(), s.diag.n[k::RELAY_DROP_MAC_FAIL], s.routing.routes[0].status), (1, 1, super::ROUTE_ACTIVE));
 }
 
 #[test]
@@ -1436,7 +1436,7 @@ fn a_network_status_lost_to_a_busy_channel_keeps_its_route_and_takes_no_other_ro
         route(&mut s, 0, 0x5000, 0x1002, false, 0);
         s.hal.busy = true;
         relay_status(&mut s, 0x5000, status);
-        let got = (relay_counts(&s), s.hal.sent.len(), s.routes[0].status);
+        let got = (relay_counts(&s), s.hal.sent.len(), s.routing.routes[0].status);
         assert_eq!(got, ([0, 1, 0], 1, super::ROUTE_ACTIVE), "status {status:02X}");
     }
 }
@@ -1453,7 +1453,7 @@ fn a_next_hop_that_never_acked_before_the_channel_went_busy_still_loses_its_rout
         s.hal.now += 100;
         s.core.net_timers(s.core.hal.now);
     }
-    assert_eq!(s.routes[0].status, super::ROUTE_FREE, "three unacked frames then one CCA failure: the route is kept");
+    assert_eq!(s.routing.routes[0].status, super::ROUTE_FREE, "three unacked frames then one CCA failure: the route is kept");
 }
 
 #[test]
@@ -1470,19 +1470,19 @@ fn a_frame_sent_unacknowledged_before_the_channel_went_busy_counts_against_its_l
 fn a_frame_lost_to_a_busy_channel_with_no_room_to_wait_for_a_retry_counts_as_a_full_queue() {
     let full = |s: &mut Stack<Scripted>| {
         s.hal.busy = true;
-        for e in s.held.iter_mut() {
+        for e in s.routing.held.iter_mut() {
             e.used = true;
         }
     };
     let mut s = routed(false, &[]);
     full(&mut s);
     let t = try_route(&mut s, nwk::FRAME_DATA, 0x3000, 0, &[0x00], 2);
-    assert_eq!((t.counts, s.routes[0].status), ([0, 0, 1, 0], super::ROUTE_ACTIVE));
+    assert_eq!((t.counts, s.routing.routes[0].status), ([0, 0, 1, 0], super::ROUTE_ACTIVE));
     let mut s = relaying();
     route(&mut s, 0, 0x5000, 0x1002, false, 0);
     full(&mut s);
     s.send_to(0x1002, &nwk::Header::new(nwk::FRAME_DATA, 0x5000, 0x3000, 5, 1), &[0x00], 2);
-    let got = (s.hal.sent.len(), s.diag.n[k::RELAY_DROP_MAC_FAIL], s.diag.n[k::RELAY_DROP_QUEUE_FULL], s.routes[0].status);
+    let got = (s.hal.sent.len(), s.diag.n[k::RELAY_DROP_MAC_FAIL], s.diag.n[k::RELAY_DROP_QUEUE_FULL], s.routing.routes[0].status);
     assert_eq!(got, (1, 0, 1, super::ROUTE_ACTIVE));
 }
 

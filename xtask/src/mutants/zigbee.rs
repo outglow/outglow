@@ -1936,8 +1936,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a frame waiting for a route is overwritten without a word",
         file: "stack/net.rs",
-        old: "            let old = self.held[i].header;\n            self.held_failed(&old, trace::FAIL_EVICTED);",
-        new: "            let _ = self.held[i].header;",
+        old: "            let old = self.routing.held[i].header;\n            self.held_failed(&old, trace::FAIL_EVICTED);",
+        new: "            let _ = self.routing.held[i].header;",
     },
     Mutation {
         name: "NWK: route reply of the destination starts with path cost 0",
@@ -1972,13 +1972,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a route reply to no known discovery is taken",
         file: "stack/net.rs",
-        old: "        let Some(i) = self.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)) else {\n            return;\n        };",
-        new: "        let i = self.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)).unwrap_or(0);",
+        old: "        let Some(i) = self.routing.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)) else {\n            return;\n        };",
+        new: "        let i = self.routing.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)).unwrap_or(0);",
     },
     Mutation {
         name: "NWK: a worse route reply is passed on",
         file: "stack/net.rs",
-        old: "        if self.discoveries[i].residual_cost < cost {\n            return;\n        }",
+        old: "        if self.routing.discoveries[i].residual_cost < cost {\n            return;\n        }",
         new: "",
     },
     Mutation {
@@ -1996,32 +1996,32 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: an ordinary route discovery wipes what a concentrator announced",
         file: "stack/net.rs",
-        old: "            Some(i) if self.routes[i].status == ROUTE_ACTIVE => {",
-        new: "            Some(i) if false && self.routes[i].status == ROUTE_ACTIVE => {",
+        old: "            Some(i) if self.routing.routes[i].status == ROUTE_ACTIVE => {",
+        new: "            Some(i) if false && self.routing.routes[i].status == ROUTE_ACTIVE => {",
     },
     Mutation {
         name: "NWK: route record sent once only",
         file: "stack/net.rs",
         old: "                if r.status == ROUTE_ACTIVE && r.many_to_one && (r.record_due || r.no_cache) {\n",
-        new: "                if r.status == ROUTE_ACTIVE && r.many_to_one && (r.record_due || r.no_cache) {\n                    self.routes[i].record_due = false;\n",
+        new: "                if r.status == ROUTE_ACTIVE && r.many_to_one && (r.record_due || r.no_cache) {\n                    self.routing.routes[i].record_due = false;\n",
     },
     Mutation {
         name: "NWK: route records go on after a source-routed frame of the concentrator",
         file: "stack/net.rs",
-        old: "            if !self.routes[i].no_cache {\n                self.routes[i].record_due = false;\n            }",
+        old: "            if !self.routing.routes[i].no_cache {\n                self.routing.routes[i].record_due = false;\n            }",
         new: "",
     },
     Mutation {
         name: "NWK: a concentrator without route cache stops getting route records",
         file: "stack/net.rs",
-        old: "            if !self.routes[i].no_cache {\n                self.routes[i].record_due = false;\n            }",
-        new: "            self.routes[i].record_due = false;\n            self.routes[i].no_cache = false;",
+        old: "            if !self.routing.routes[i].no_cache {\n                self.routing.routes[i].record_due = false;\n            }",
+        new: "            self.routing.routes[i].record_due = false;\n            self.routing.routes[i].no_cache = false;",
     },
     Mutation {
         name: "NWK: every many-to-one request makes a route record due again",
         file: "stack/net.rs",
-        old: "            self.routes[i].record_due = no_cache || !settled;",
-        new: "            self.routes[i].record_due = true;",
+        old: "            self.routing.routes[i].record_due = no_cache || !settled;",
+        new: "            self.routing.routes[i].record_due = true;",
     },
     Mutation {
         name: "NWK: own route request repeated twice only",
@@ -2644,13 +2644,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a route reply about another address than the one looked for is taken",
         file: "stack/net.rs",
-        old: "            if self.route_index(resp).is_none() {\n                self.discoveries[i].used = false;\n                return;\n            }\n",
+        old: "            if self.route_index(resp).is_none() {\n                self.routing.discoveries[i].used = false;\n                return;\n            }\n",
         new: "",
     },
     Mutation {
         name: "NWK: a discovery answered about the wrong address goes on",
         file: "stack/net.rs",
-        old: "            if self.route_index(resp).is_none() {\n                self.discoveries[i].used = false;\n                return;\n            }\n",
+        old: "            if self.route_index(resp).is_none() {\n                self.routing.discoveries[i].used = false;\n                return;\n            }\n",
         new: "            if self.route_index(resp).is_none() {\n                return;\n            }\n",
     },
     Mutation {

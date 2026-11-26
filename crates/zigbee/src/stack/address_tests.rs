@@ -168,8 +168,8 @@ fn a_new_address_is_none_of_those_in_use_and_never_a_reserved_one() {
     s.children[4].short = 0x0606;
     s.neighbors[2].used = true;
     s.neighbors[2].short = 0x0303;
-    s.routes[1].status = ROUTE_ACTIVE;
-    s.routes[1].dst = 0x0404;
+    s.routing.routes[1].status = ROUTE_ACTIVE;
+    s.routing.routes[1].dst = 0x0404;
     s.addr_map[0] = (0x00124B0000000099, 0x0505);
     s.addr_map[1] = (0, 0x0707);
     s.hal.random = [0xFFF7, 0x0101, 0x0202, 0x0303, 0x0404, 0x0505, 0xFFF7 + 0x0606].to_vec();

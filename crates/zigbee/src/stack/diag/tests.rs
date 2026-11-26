@@ -140,7 +140,7 @@ fn with_neighbors() -> Stack<Scripted> {
 }
 
 fn route(s: &mut Stack<Scripted>, i: usize, dst: u16, next: u16, status: u8, many_to_one: bool) {
-    s.routes[i] = crate::stack::Route { status, dst, next, many_to_one, no_cache: false, record_due: false, at: 0 };
+    s.routing.routes[i] = crate::stack::Route { status, dst, next, many_to_one, no_cache: false, record_due: false, at: 0 };
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn the_way_to_the_coordinator_is_the_active_route_the_frames_take_or_else_a_live
     assert_eq!(s.coordinator_route(), (0x1001, s.neighbors[2].link_cost(), true), "the many-to-one route wins over the coordinator heard directly");
     s.neighbors[2].used = false;
     assert_eq!(s.coordinator_route(), (0x1001, 0, true), "a next hop that is no neighbour has no cost");
-    s.routes[2].status = crate::stack::ROUTE_FREE;
+    s.routing.routes[2].status = crate::stack::ROUTE_FREE;
     assert_eq!(s.coordinator_route().0, 0x0000);
     s.neighbors[0].age = crate::stack::AGE_LIMIT;
     assert_eq!(s.coordinator_route().0, 0x0000);

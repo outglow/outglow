@@ -578,13 +578,9 @@ pub struct Core<H: Hal> {
     pub(crate) aps_counter: u8,
     pub(crate) zdo_seq: u8,
     pub(crate) zcl_seq: u8,
-    pub(crate) rreq_id: u8,
     pub(crate) neighbors: [Neighbor; NEIGHBORS],
-    pub(crate) routes: [Route; ROUTES],
-    pub(crate) discoveries: [Discovery; DISCOVERIES],
+    pub(crate) routing: net::Routing,
     pub(crate) seen: [Seen; BTT],
-    pub(crate) held: [Held; HELD],
-    pub(crate) bcast: [Held; BCAST],
     pub(crate) aps_dups: [Seen; APS_DUPS],
     pub(crate) groups: [u16; GROUPS],
     pub(crate) bindings: [Binding; BINDINGS],
@@ -615,9 +611,6 @@ pub struct Core<H: Hal> {
     pub(crate) tables_dirty: bool,
     pub(crate) reply_secured: bool,
     pub(crate) deferred: Option<Deferred>,
-    pub(crate) link_status_at: u32,
-    pub(crate) age_at: u32,
-    pub(crate) link_status_sent: u32,
     pub(crate) announce_at: Option<u32>,
     pub(crate) beacon_at: Option<u32>,
     pub(crate) heard_at: u32,
@@ -776,13 +769,9 @@ impl<H: Hal> Core<H> {
             aps_counter: (seed >> 16) as u8,
             zdo_seq: (seed >> 24) as u8,
             zcl_seq: 0,
-            rreq_id: 0,
             neighbors: [Neighbor::EMPTY; NEIGHBORS],
-            routes: [Route::EMPTY; ROUTES],
-            discoveries: [Discovery::EMPTY; DISCOVERIES],
+            routing: net::Routing::new(now),
             seen: [Seen::EMPTY; BTT],
-            held: [Held::EMPTY; HELD],
-            bcast: [Held::EMPTY; BCAST],
             aps_dups: [Seen::EMPTY; APS_DUPS],
             groups: [0; GROUPS],
             bindings: [Binding::EMPTY; BINDINGS],
@@ -813,9 +802,6 @@ impl<H: Hal> Core<H> {
             tables_dirty: false,
             reply_secured: false,
             deferred: None,
-            link_status_at: now,
-            age_at: now.wrapping_add(LINK_STATUS_MS),
-            link_status_sent: now,
             announce_at: None,
             beacon_at: None,
             heard_at: now,
@@ -1243,14 +1229,7 @@ impl<H: Hal> Core<H> {
             self.search_network(now);
             return;
         }
-        if due(now, self.link_status_at) {
-            self.link_status_at = now.wrapping_add(LINK_STATUS_MS - 1000 + self.hal.random() % 1000);
-            self.send_link_status();
-        }
-        if due(now, self.age_at) {
-            self.age_at = now.wrapping_add(LINK_STATUS_MS);
-            self.age_neighbors();
-        }
+        self.routing_timers(now);
         self.net_timers(now);
         self.key_timer(now);
         self.publish_children();

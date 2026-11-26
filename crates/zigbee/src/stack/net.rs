@@ -2,8 +2,8 @@ use super::diag::k;
 use super::join::RESUME_LINK_STATUS_MS;
 use crate::mac::CAP_FFD;
 use super::{
-    Core, Discovery, Held, LightApp, Neighbor, Route, Seen, State, AGE_LIMIT, MAX_NWK_PAYLOAD, ROUTED, ROUTE_ACTIVE,
-    ROUTE_DISCOVERY, ROUTE_FREE,
+    Core, Discovery, Held, LightApp, Neighbor, Route, Seen, State, AGE_LIMIT, BCAST, DISCOVERIES, HELD, LINK_STATUS_MS,
+    MAX_NWK_PAYLOAD, ROUTED, ROUTES, ROUTE_ACTIVE, ROUTE_DISCOVERY, ROUTE_FREE,
 };
 use crate::aes::Aes128;
 use crate::hal::{trace, Hal, Trace, TxStatus};
@@ -40,6 +40,41 @@ fn is_route_request(h: &Header, payload: &[u8]) -> bool {
 
 fn about_of(payload: &[u8]) -> Option<u16> {
     Some(u16::from_le_bytes([*payload.get(2)?, *payload.get(3)?]))
+}
+
+pub(crate) struct Routing {
+    pub(crate) routes: [Route; ROUTES],
+    pub(crate) discoveries: [Discovery; DISCOVERIES],
+    pub(crate) held: [Held; HELD],
+    pub(crate) bcast: [Held; BCAST],
+    pub(crate) rreq_id: u8,
+    pub(crate) link_status_at: u32,
+    pub(crate) age_at: u32,
+    pub(crate) link_status_sent: u32,
+}
+
+impl Routing {
+    #[inline(always)]
+    pub(crate) fn new(now: u32) -> Self {
+        Routing {
+            routes: [Route::EMPTY; ROUTES],
+            discoveries: [Discovery::EMPTY; DISCOVERIES],
+            held: [Held::EMPTY; HELD],
+            bcast: [Held::EMPTY; BCAST],
+            rreq_id: 0,
+            link_status_at: now,
+            age_at: now.wrapping_add(LINK_STATUS_MS),
+            link_status_sent: now,
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.routes = [Route::EMPTY; ROUTES];
+        self.discoveries = [Discovery::EMPTY; DISCOVERIES];
+        for h in self.held.iter_mut().chain(self.bcast.iter_mut()) {
+            h.used = false;
+        }
+    }
 }
 
 impl<H: Hal> Core<H> {
@@ -231,11 +266,11 @@ impl<H: Hal> Core<H> {
         if !nwk::is_broadcast(dst) {
             h.discover = 1;
             if let Some(i) = self.route_index(dst) {
-                let r = self.routes[i];
+                let r = self.routing.routes[i];
                 if r.status == ROUTE_ACTIVE && r.many_to_one && (r.record_due || r.no_cache) {
                     let rh = self.new_header(nwk::FRAME_CMD, dst, nwk::DEFAULT_RADIUS);
                     self.transmit_nwk(r.next, &rh, &[nwk::CMD_ROUTE_RECORD, 0]);
-                    self.routes[i].record_due &= r.next != dst;
+                    self.routing.routes[i].record_due &= r.next != dst;
                 }
             }
         }
@@ -259,9 +294,9 @@ impl<H: Hal> Core<H> {
         if payload.len() > MAX_NWK_PAYLOAD {
             return;
         }
-        match self.bcast.iter().position(|e| !e.used) {
+        match self.routing.bcast.iter().position(|e| !e.used) {
             Some(i) => {
-                let e = &mut self.bcast[i];
+                let e = &mut self.routing.bcast[i];
                 e.used = true;
                 e.header = *h;
                 e.len = payload.len() as u8;
@@ -471,7 +506,7 @@ impl<H: Hal> Core<H> {
         let Some(n) = self.neighbor_index(mac_src) else {
             return;
         };
-        for e in self.bcast.iter_mut().filter(|e| e.used && e.header.src == src && e.header.seq == seq) {
+        for e in self.routing.bcast.iter_mut().filter(|e| e.used && e.header.src == src && e.header.seq == seq) {
             e.heard |= 1 << n;
         }
     }
@@ -578,12 +613,12 @@ impl<H: Hal> Core<H> {
 
     fn not_back_to(&mut self, dst: u16, mac_src: u16) {
         let Some(i) = self.route_index(dst) else { return };
-        if self.routes[i].status != ROUTE_ACTIVE || self.routes[i].next != mac_src {
+        if self.routing.routes[i].status != ROUTE_ACTIVE || self.routing.routes[i].next != mac_src {
             return;
         }
         let direct = self.neighbor_index(dst).is_some_and(|n| self.neighbors[n].age <= AGE_LIMIT) && !self.link_failed(dst);
         if direct {
-            let r = &mut self.routes[i];
+            let r = &mut self.routing.routes[i];
             r.record_due |= r.many_to_one;
             r.next = dst;
         }
@@ -591,8 +626,8 @@ impl<H: Hal> Core<H> {
 
     fn source_routed_by(&mut self, src: u16) {
         if let Some(i) = self.route_index(src) {
-            if !self.routes[i].no_cache {
-                self.routes[i].record_due = false;
+            if !self.routing.routes[i].no_cache {
+                self.routing.routes[i].record_due = false;
             }
         }
     }
@@ -601,7 +636,7 @@ impl<H: Hal> Core<H> {
         let (Some(c), Some(r)) = (self.end_device_child(h.src), self.route_index(h.dst)) else {
             return;
         };
-        let (child, route) = (self.children[c], self.routes[r]);
+        let (child, route) = (self.children[c], self.routing.routes[r]);
         if route.status != ROUTE_ACTIVE || !route.many_to_one {
             return;
         }
@@ -613,13 +648,37 @@ impl<H: Hal> Core<H> {
         self.transmit_nwk(route.next, &rh, &[nwk::CMD_ROUTE_RECORD, 1, me[0], me[1]]);
     }
 
+    pub(crate) fn routing_start(&mut self, now: u32, first_link_status_ms: u32) {
+        self.routing.link_status_at = now.wrapping_add(first_link_status_ms + self.hal.random() % 1000);
+        self.routing.age_at = now.wrapping_add(LINK_STATUS_MS);
+    }
+
+    pub(crate) fn routing_timers(&mut self, now: u32) {
+        if due(now, self.routing.link_status_at) {
+            self.routing.link_status_at = now.wrapping_add(LINK_STATUS_MS - 1000 + self.hal.random() % 1000);
+            self.send_link_status();
+        }
+        if due(now, self.routing.age_at) {
+            self.routing.age_at = now.wrapping_add(LINK_STATUS_MS);
+            self.age_neighbors();
+        }
+    }
+
+    pub(crate) fn routes_used(&self) -> impl Iterator<Item = &Route> {
+        self.routing.routes.iter().filter(|r| r.status != ROUTE_FREE)
+    }
+
+    pub(crate) fn active_route(&self, dst: u16) -> Option<&Route> {
+        self.routing.routes.iter().find(|r| r.status == ROUTE_ACTIVE && r.dst == dst)
+    }
+
     pub(crate) fn route_index(&self, dst: u16) -> Option<usize> {
-        self.routes.iter().position(|r| r.status != ROUTE_FREE && r.dst == dst)
+        self.routing.routes.iter().position(|r| r.status != ROUTE_FREE && r.dst == dst)
     }
 
     fn route_drop(&mut self, dst: u16) {
         if let Some(i) = self.route_index(dst) {
-            self.routes[i].status = ROUTE_FREE;
+            self.routing.routes[i].status = ROUTE_FREE;
         }
     }
 
@@ -628,8 +687,8 @@ impl<H: Hal> Core<H> {
             return Some(dst);
         }
         if let Some(i) = self.route_index(dst) {
-            if self.routes[i].status == ROUTE_ACTIVE {
-                return Some(self.routes[i].next);
+            if self.routing.routes[i].status == ROUTE_ACTIVE {
+                return Some(self.routing.routes[i].next);
             }
         }
         let i = self.neighbor_index(dst)?;
@@ -641,10 +700,10 @@ impl<H: Hal> Core<H> {
     }
 
     fn route_set(&mut self, dst: u16, next: u16, status: u8, many_to_one: bool, no_cache: bool, now: u32) -> usize {
-        let i = self.route_index(dst).or_else(|| self.routes.iter().position(|r| r.status == ROUTE_FREE)).unwrap_or_else(|| {
+        let i = self.route_index(dst).or_else(|| self.routing.routes.iter().position(|r| r.status == ROUTE_FREE)).unwrap_or_else(|| {
             let mut best = 0;
             let mut best_age = 0;
-            for (i, r) in self.routes.iter().enumerate() {
+            for (i, r) in self.routing.routes.iter().enumerate() {
                 let age = now.wrapping_sub(r.at) / if r.many_to_one { 16 } else { 1 };
                 if age >= best_age {
                     best_age = age;
@@ -653,14 +712,14 @@ impl<H: Hal> Core<H> {
             }
             best
         });
-        self.routes[i] = Route { status, dst, next, many_to_one, no_cache, record_due: false, at: now };
+        self.routing.routes[i] = Route { status, dst, next, many_to_one, no_cache, record_due: false, at: now };
         i
     }
 
     fn route_learned(&mut self, dst: u16, next: u16, now: u32) {
         match self.route_index(dst) {
-            Some(i) if self.routes[i].status == ROUTE_ACTIVE => {
-                let r = &mut self.routes[i];
+            Some(i) if self.routing.routes[i].status == ROUTE_ACTIVE => {
+                let r = &mut self.routing.routes[i];
                 r.record_due |= r.many_to_one && r.next != next;
                 r.next = next;
                 r.at = now;
@@ -686,7 +745,7 @@ impl<H: Hal> Core<H> {
         let mut cause = k::RELAY_DROP_NO_ROUTE;
         if let Some(mut next) = self.next_hop(h.dst) {
             let many_to_one =
-                self.route_index(h.dst).is_some_and(|i| self.routes[i].status == ROUTE_ACTIVE && self.routes[i].many_to_one);
+                self.route_index(h.dst).is_some_and(|i| self.routing.routes[i].status == ROUTE_ACTIVE && self.routing.routes[i].many_to_one);
             if many_to_one && self.link_failed(next) {
                 if let Some(via) = self.random_router(next, h.src) {
                     next = via;
@@ -770,7 +829,7 @@ impl<H: Hal> Core<H> {
 
     fn drop_routes_via(&mut self, next: u16) {
         let gone = self.neighbor_index(next).is_none();
-        for r in self.routes.iter_mut() {
+        for r in self.routing.routes.iter_mut() {
             if r.status == ROUTE_ACTIVE && r.next == next && (gone || !r.many_to_one) {
                 r.status = ROUTE_FREE;
             }
@@ -784,7 +843,7 @@ impl<H: Hal> Core<H> {
         if self.neighbor_index(next).is_none() || self.link_failed(next) {
             self.drop_routes_via(next);
         } else if let Some(i) = self.route_index(dst) {
-            let r = &mut self.routes[i];
+            let r = &mut self.routing.routes[i];
             if r.status == ROUTE_ACTIVE && r.next == next && !r.many_to_one {
                 r.status = ROUTE_FREE;
             }
@@ -844,7 +903,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn hold_retry(&mut self, h: &Header, payload: &[u8], next: u16, retries: u8) -> bool {
-        let Some(i) = self.held.iter().position(|e| !e.used) else {
+        let Some(i) = self.routing.held.iter().position(|e| !e.used) else {
             self.diag.add(k::BUFFER_ALLOCATE_FAILURES);
             self.trace(trace::HELD_FAIL, trace::FAIL_NO_ROOM, h, next, 1);
             return false;
@@ -855,7 +914,7 @@ impl<H: Hal> Core<H> {
         self.trace(trace::HOLD, retries, h, next, 0);
         let now = self.hal.now_ms();
         let pause = NWK_RETRY_MIN_MS + self.hal.random() % (NWK_RETRY_SPREAD_MS + 1);
-        let e = &mut self.held[i];
+        let e = &mut self.routing.held[i];
         *e = Held::EMPTY;
         e.used = true;
         e.header = *h;
@@ -873,9 +932,9 @@ impl<H: Hal> Core<H> {
             return;
         }
         let now = self.hal.now_ms();
-        let free = self.held.iter().position(|e| !e.used);
+        let free = self.routing.held.iter().position(|e| !e.used);
         let oldest = || {
-            let waiting = self.held.iter().enumerate().filter(|(_, e)| e.used && e.left == 0);
+            let waiting = self.routing.held.iter().enumerate().filter(|(_, e)| e.used && e.left == 0);
             waiting.min_by_key(|(_, e)| e.at.wrapping_sub(now)).map(|(i, _)| i)
         };
         let i = match free.or_else(oldest) {
@@ -885,12 +944,12 @@ impl<H: Hal> Core<H> {
                 return;
             }
         };
-        if self.held[i].used {
-            let old = self.held[i].header;
+        if self.routing.held[i].used {
+            let old = self.routing.held[i].header;
             self.held_failed(&old, trace::FAIL_EVICTED);
         }
         self.trace(trace::HOLD, 0, h, h.dst, 0);
-        let e = &mut self.held[i];
+        let e = &mut self.routing.held[i];
         *e = Held::EMPTY;
         e.used = true;
         e.header = *h;
@@ -915,10 +974,10 @@ impl<H: Hal> Core<H> {
     }
 
     fn flush_held(&mut self, dst: u16) {
-        for i in 0..self.held.len() {
-            if self.held[i].used && self.held[i].left == 0 && self.held[i].header.dst == dst {
-                let e = self.held[i];
-                self.held[i].used = false;
+        for i in 0..self.routing.held.len() {
+            if self.routing.held[i].used && self.routing.held[i].left == 0 && self.routing.held[i].header.dst == dst {
+                let e = self.routing.held[i];
+                self.routing.held[i].used = false;
                 self.route_try(&e.header, &e.payload[..e.len as usize], NWK_RETRIES);
             }
         }
@@ -937,7 +996,7 @@ impl<H: Hal> Core<H> {
     fn discovery_slot(&mut self, now: u32, force: bool) -> Option<usize> {
         let mut best = None;
         let mut soonest = u32::MAX;
-        for (i, d) in self.discoveries.iter().enumerate() {
+        for (i, d) in self.routing.discoveries.iter().enumerate() {
             let live = d.used && !due(now, d.expires);
             let left = if live { d.expires.wrapping_sub(now) } else { 0 };
             if left < soonest && (force || !live) {
@@ -950,17 +1009,17 @@ impl<H: Hal> Core<H> {
 
     fn discover(&mut self, dst: u16) {
         if let Some(i) = self.route_index(dst) {
-            if self.routes[i].status == ROUTE_DISCOVERY {
+            if self.routing.routes[i].status == ROUTE_DISCOVERY {
                 return;
             }
         }
         let now = self.hal.now_ms();
         self.route_set(dst, 0xFFFF, ROUTE_DISCOVERY, false, false, now);
-        self.rreq_id = self.rreq_id.wrapping_add(1);
+        self.routing.rreq_id = self.routing.rreq_id.wrapping_add(1);
         let slot = self.discovery_slot(now, true).unwrap_or(0);
-        self.discoveries[slot] = Discovery {
+        self.routing.discoveries[slot] = Discovery {
             used: true,
-            id: self.rreq_id,
+            id: self.routing.rreq_id,
             src: self.nib.short,
             sender: self.nib.short,
             forward_cost: 0,
@@ -971,7 +1030,7 @@ impl<H: Hal> Core<H> {
         let d = dst.to_le_bytes();
         self.diag.add(k::ROUTE_DISC_INITIATED);
         self.log_event(super::diag::ev::ROUTE_DISCOVERY, dst, 0);
-        self.originate_broadcast(&h, &[nwk::CMD_ROUTE_REQUEST, 0, self.rreq_id, d[0], d[1], 0]);
+        self.originate_broadcast(&h, &[nwk::CMD_ROUTE_REQUEST, 0, self.routing.rreq_id, d[0], d[1], 0]);
     }
 
     fn on_route_request(&mut self, h: &Header, mac_src: u16, lqi: u8, payload: &[u8], now: u32) {
@@ -985,7 +1044,7 @@ impl<H: Hal> Core<H> {
         let cost_here = cost.saturating_add(self.link_cost(mac_src, lqi));
         let many_to_one = (options >> 3) & 3;
         let mut slot = None;
-        for (i, d) in self.discoveries.iter().enumerate() {
+        for (i, d) in self.routing.discoveries.iter().enumerate() {
             if d.used && d.src == h.src && d.id == id && !due(now, d.expires) {
                 if d.forward_cost <= cost_here {
                     return;
@@ -996,7 +1055,7 @@ impl<H: Hal> Core<H> {
         let Some(slot) = slot.or_else(|| self.discovery_slot(now, false)) else {
             return;
         };
-        self.discoveries[slot] = Discovery {
+        self.routing.discoveries[slot] = Discovery {
             used: true,
             id,
             src: h.src,
@@ -1008,11 +1067,11 @@ impl<H: Hal> Core<H> {
         if many_to_one != 0 {
             let no_cache = many_to_one == 2;
             let settled = self.route_index(h.src).is_some_and(|i| {
-                let r = &self.routes[i];
+                let r = &self.routing.routes[i];
                 r.status == ROUTE_ACTIVE && r.many_to_one && r.next == mac_src && !r.record_due
             });
             let i = self.route_set(h.src, mac_src, ROUTE_ACTIVE, true, no_cache, now);
-            self.routes[i].record_due = no_cache || !settled;
+            self.routing.routes[i].record_due = no_cache || !settled;
         } else {
             let child = self.end_device_child(dst).filter(|&i| self.children[i].joined);
             let responder = match child {
@@ -1045,7 +1104,7 @@ impl<H: Hal> Core<H> {
             let mut p = [0u8; MAX_NWK_PAYLOAD];
             p[..payload.len()].copy_from_slice(payload);
             p[5] = cost_here;
-            for e in self.bcast.iter_mut() {
+            for e in self.routing.bcast.iter_mut() {
                 if e.used && e.header.src == h.src && is_route_request(&e.header, &e.payload) && e.payload[2] == id {
                     e.used = false;
                 }
@@ -1064,20 +1123,20 @@ impl<H: Hal> Core<H> {
             return;
         };
         let now = self.hal.now_ms();
-        let Some(i) = self.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)) else {
+        let Some(i) = self.routing.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)) else {
             return;
         };
         if orig == self.nib.short {
             if self.route_index(resp).is_none() {
-                self.discoveries[i].used = false;
+                self.routing.discoveries[i].used = false;
                 return;
             }
-            if self.discoveries[i].residual_cost <= cost {
+            if self.routing.discoveries[i].residual_cost <= cost {
                 return;
             }
-            self.discoveries[i].residual_cost = cost;
+            self.routing.discoveries[i].residual_cost = cost;
             self.route_learned(resp, mac_src, now);
-            for e in self.bcast.iter_mut() {
+            for e in self.routing.bcast.iter_mut() {
                 if e.used && e.header.src == orig && is_route_request(&e.header, &e.payload) && e.payload[2] == id {
                     e.used = false;
                 }
@@ -1085,11 +1144,11 @@ impl<H: Hal> Core<H> {
             self.flush_held(resp);
             return;
         }
-        if self.discoveries[i].residual_cost < cost {
+        if self.routing.discoveries[i].residual_cost < cost {
             return;
         }
-        self.discoveries[i].residual_cost = cost;
-        let back = self.discoveries[i].sender;
+        self.routing.discoveries[i].residual_cost = cost;
+        let back = self.routing.discoveries[i].sender;
         self.route_learned(resp, mac_src, now);
         self.route_learned(orig, back, now);
         let mut p = [0u8; MAX_NWK_PAYLOAD];
@@ -1195,7 +1254,7 @@ impl<H: Hal> Core<H> {
             e.1 = 0xFFFF;
         }
         if let Some(i) = self.route_index(short) {
-            self.routes[i].status = ROUTE_FREE;
+            self.routing.routes[i].status = ROUTE_FREE;
         }
     }
 
@@ -1393,7 +1452,7 @@ impl<H: Hal> Core<H> {
         for n in self.neighbors.iter_mut() {
             n.listed = false;
         }
-        self.link_status_sent = self.hal.now_ms();
+        self.routing.link_status_sent = self.hal.now_ms();
         let mut p = Buf::new();
         p.u8(nwk::CMD_LINK_STATUS);
         p.u8(0);
@@ -1461,7 +1520,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn routes_through(&self, short: u16) -> bool {
-        self.routes.iter().any(|r| r.status == ROUTE_ACTIVE && r.next == short)
+        self.routing.routes.iter().any(|r| r.status == ROUTE_ACTIVE && r.next == short)
     }
 
     fn link_status_soon(&mut self) {
@@ -1469,10 +1528,10 @@ impl<H: Hal> Core<H> {
         let later = |a: u32, b: u32| if (a.wrapping_sub(b) as i32) > 0 { a } else { b };
         let soon = now.wrapping_add(EARLY_LS_MIN_MS + self.hal.random() % EARLY_LS_SPREAD_MS);
         let resumed = now.wrapping_add(RESUME_LINK_STATUS_MS.saturating_sub(now.wrapping_sub(self.booted)));
-        let allowed = later(self.link_status_sent.wrapping_add(EARLY_LS_GAP_MS), resumed);
+        let allowed = later(self.routing.link_status_sent.wrapping_add(EARLY_LS_GAP_MS), resumed);
         let at = later(allowed, soon);
-        if (self.link_status_at.wrapping_sub(at) as i32) > 0 {
-            self.link_status_at = at;
+        if (self.routing.link_status_at.wrapping_sub(at) as i32) > 0 {
+            self.routing.link_status_at = at;
         }
     }
 
@@ -1498,29 +1557,29 @@ impl<H: Hal> Core<H> {
         if self.pan_report_at.is_some_and(|at| due(now, at)) {
             self.pan_report_at = None;
         }
-        for i in 0..self.bcast.len() {
-            if self.bcast[i].used && due(now, self.bcast[i].at) {
-                let e = self.bcast[i];
+        for i in 0..self.routing.bcast.len() {
+            if self.routing.bcast[i].used && due(now, self.routing.bcast[i].at) {
+                let e = self.routing.bcast[i];
                 let payload = &e.payload[..e.len as usize];
                 let first = e.header.src != self.nib.short && e.left == 1 + BROADCAST_RETRIES;
                 if !first && !is_route_request(&e.header, payload) && self.passively_acknowledged(e.heard) {
-                    self.bcast[i].used = false;
+                    self.routing.bcast[i].used = false;
                     continue;
                 }
                 self.transmit_nwk(mac::BROADCAST, &e.header, payload);
                 if e.left <= 1 {
-                    self.bcast[i].used = false;
+                    self.routing.bcast[i].used = false;
                 } else {
-                    self.bcast[i].left -= 1;
+                    self.routing.bcast[i].left -= 1;
                     let gap = if is_route_request(&e.header, payload) { RREQ_RETRY_MS } else { BROADCAST_RETRY_MS };
-                    self.bcast[i].at = now.wrapping_add(gap);
+                    self.routing.bcast[i].at = now.wrapping_add(gap);
                 }
             }
         }
-        for i in 0..self.held.len() {
-            if self.held[i].used && due(now, self.held[i].at) {
-                self.held[i].used = false;
-                let e = self.held[i];
+        for i in 0..self.routing.held.len() {
+            if self.routing.held[i].used && due(now, self.routing.held[i].at) {
+                self.routing.held[i].used = false;
+                let e = self.routing.held[i];
                 if e.left > 0 {
                     self.retry_held(&e);
                 } else {
@@ -1528,12 +1587,12 @@ impl<H: Hal> Core<H> {
                 }
             }
         }
-        for r in self.routes.iter_mut() {
+        for r in self.routing.routes.iter_mut() {
             if r.status == ROUTE_DISCOVERY && due(now, r.at.wrapping_add(DISCOVERY_MS)) {
                 r.status = ROUTE_FREE;
             }
         }
-        for d in self.discoveries.iter_mut() {
+        for d in self.routing.discoveries.iter_mut() {
             if d.used && due(now, d.expires) {
                 d.used = false;
             }

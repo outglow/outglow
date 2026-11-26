@@ -1,5 +1,5 @@
 use super::aps::{ENDPOINT, PROFILE_HA, PROFILE_WILDCARD, PROFILE_ZDO};
-use super::{Binding, Core, ROUTE_ACTIVE, ROUTE_FREE};
+use super::{Binding, Core, ROUTE_ACTIVE};
 use crate::hal::Hal;
 use crate::mac::{self, CAP_FFD};
 use crate::nwk;
@@ -323,14 +323,14 @@ impl<H: Hal> Core<H> {
             }
             MGMT_RTG_REQ => {
                 let start = r.u8()? as usize;
-                let total = self.routes.iter().filter(|e| e.status != ROUTE_FREE).count();
+                let total = self.routes_used().count();
                 rsp.u8(SUCCESS);
                 rsp.u8(total as u8);
                 rsp.u8(start as u8);
                 let count_at = rsp.len();
                 rsp.u8(0);
                 let mut count = 0;
-                for e in self.routes.iter().filter(|e| e.status != ROUTE_FREE).skip(start).take(10) {
+                for e in self.routes_used().skip(start).take(10) {
                     rsp.u16(e.dst);
                     let status = if e.status == ROUTE_ACTIVE { 0 } else { 1 };
                     rsp.u8(pack(&[(status, 0), (e.many_to_one as u16, 4), (e.record_due as u16, 5)]) as u8);
