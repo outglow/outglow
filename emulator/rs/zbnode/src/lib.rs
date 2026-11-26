@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use ble::gofmt::{hex, unhex};
 use ble::{airtime_us, BrxRc, RadioRef};
-use tc32emu::{stop_err, Error, Flash, Machine};
+use tc32emu::{stop_err, Config, Error, Flash, Machine};
 
 use crate::gostr::{atoi, hex_i64, parse_uint_lossy};
 pub use crate::pins::{Pin, Port, Presses};
@@ -114,6 +114,10 @@ pub struct Node {
 
 impl Node {
     pub fn new(img: &[u8], cpi: i64, link_shift: i64) -> Result<Node, String> {
+        Node::with_config(img, cpi, link_shift, Config::env())
+    }
+
+    pub fn with_config(img: &[u8], cpi: i64, link_shift: i64, cfg: Config) -> Result<Node, String> {
         let mut fl = Flash::new(1 << 20);
         let n = img.len().min(fl.mem.len());
         fl.mem[..n].copy_from_slice(&img[..n]);
@@ -131,7 +135,7 @@ impl Node {
             let n = img.len().min(fl.mem.len().saturating_sub(sh));
             fl.mem[sh..sh + n].copy_from_slice(&img[..n]);
         }
-        let mut mm = Machine::new(fl, 0, cpi).map_err(|e| e.to_string())?;
+        let mut mm = Machine::with_config(fl, 0, cpi, cfg).map_err(|e| e.to_string())?;
         let m = &mut mm;
         m.event = Some(Rc::new(|_: &mut Machine, _: &str| {}));
         m.reg_write_hook = Some(install_8258(None));
@@ -607,7 +611,7 @@ mod tests {
         img[8] = 0x4B;
         let mut node = Node::new(&img, 1, 0).unwrap();
         let m = &mut node.m;
-        m.analog[0x26] = 0x08;
+        m.analog[0x26] = m.cfg.chip.wake_enable(tc32emu::WakeSource::Pin);
         m.analog[0x27] = PA3.mask();
         m.analog[0x0E] = 0x80;
         m.reg_write(0x6F, 1, 0x81).unwrap();

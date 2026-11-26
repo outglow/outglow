@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use tc32emu::{isa, WakeSource, REG_BASE, SRAM_BASE};
+use tc32emu::{isa, Chip, Config, WakeSource, REG_BASE, SRAM_BASE};
 use zbnode::radio154::{airtime_ms, ASLEEP};
 use zbnode::{Node, NodeActivity, Pin, Port};
 
@@ -193,7 +193,7 @@ fn put_words(sram: &mut [u8], at: usize, words: &[u32]) {
 pub fn sleeper(cpi: i64, period_32k: u32, wake_sources: u8) -> Result<Node, String> {
     let mut img = vec![0u8; 0x100];
     img[8] = 0x4B;
-    let mut node = Node::new(&img, cpi, 0)?;
+    let mut node = Node::with_config(&img, cpi, 0, Config::env().with_chip(Chip::Tlsr8278))?;
     let m = &mut node.m;
     for (dst, hw) in m.sram[CODE..].chunks_mut(2).zip(program()) {
         dst.copy_from_slice(&isa::to_tc32(hw).to_le_bytes());

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use crate::activity::{Rest, Tally};
+use crate::activity::{Rest, Tally, WakeSource};
 use crate::config::Config;
 use crate::error::{emu_err, Error};
 use crate::flash::Flash;
@@ -291,6 +291,8 @@ pub struct Machine {
     pub(crate) sleep_mode: u8,
     pub lpc_fired: bool,
     pub(crate) k32_wake: Option<u32>,
+    pub(crate) k32_cal_from: u32,
+    pub(crate) deep_wake: Option<u8>,
     pub(crate) tally: Tally,
     pub(crate) elapsed_base: f64,
 
@@ -449,6 +451,8 @@ impl Machine {
             sleep_mode: 0,
             lpc_fired: false,
             k32_wake: None,
+            k32_cal_from: 0,
+            deep_wake: None,
             tally: Tally::default(),
             elapsed_base: 0.0,
             xtal_ready: true,
@@ -604,6 +608,7 @@ impl Machine {
     }
 
     pub fn reset(&mut self, boot_slot: i64, cause_wd: bool) -> Result<(), Error> {
+        let woke = self.deep_wake.take();
         let mut boot_slot = boot_slot;
         if boot_slot < 0 {
             boot_slot = -1;
@@ -636,10 +641,14 @@ impl Machine {
         if copy_len > self.cfg.sram_size {
             copy_len = self.cfg.sram_size;
         }
-        self.sram[..copy_len].copy_from_slice(&self.flash.mem[boot_slot..boot_slot + copy_len]);
+        if !woke.is_some_and(|mode| self.cfg.chip.retention_wake(mode)) {
+            self.sram[..copy_len].copy_from_slice(&self.flash.mem[boot_slot..boot_slot + copy_len]);
+        }
         let mut keep = [0u8; 3];
         keep.copy_from_slice(&self.analog[0x3A..0x3D]);
+        let kept = self.analog_kept(woke);
         self.regs = vec![0u8; REG_SIZE];
+        self.regs[0x74C] = self.cfg.chip.tick_mode_reset();
         self.analog = [0; 256];
         self.adc_on = false;
         self.dfifo2_on = false;
@@ -661,6 +670,7 @@ impl Machine {
         self.analog[0x3A..0x3D].copy_from_slice(&keep);
         self.pad_hold = [0xFF; 4];
         self.analog[0x7F] = 0x01;
+        kept.iter().for_each(|(addr, val)| self.analog[*addr] = *val);
         if cause_wd {
             self.regs[0x72] = 1;
         }
@@ -723,6 +733,7 @@ impl Machine {
         self.k32_wake = None;
         self.k32_count = 0;
         self.k32_next = crate::rbg::K32_PERIOD_MS;
+        self.k32_cal_from = self.k32_now();
         self.aes_in = Vec::new();
         self.aes_out = Vec::new();
         self.aes_ccm = false;
@@ -830,7 +841,7 @@ impl Machine {
         self.stimer_on
     }
 
-    pub(crate) fn k32_now(&mut self) -> u32 {
+    pub fn k32_now(&mut self) -> u32 {
         if let Some(v) = self.k32_stopped {
             return v;
         }
@@ -1310,20 +1321,12 @@ impl Machine {
             return Ok(self.rbg_word());
         } else if o == 0x548 && size == 4 {
             return Ok(self.aes_read());
-        } else if o == 0x74B && size == 1 {
-            if self.cfg.k32_frozen {
-                return Ok(0);
-            }
-            return Ok((self.k32_now() & 1) << 5);
         } else if o == 0x74F && size == 1 {
             return Ok(if self.stimer_on { 0x02 } else { 0 });
-        } else if o == 0x750 && size == 4 {
-            if self.cfg.k32_frozen {
-                return Ok(0);
+        } else if (0x74B..0x758).contains(&o) {
+            if let Some(v) = self.k32_reg_read(o, size) {
+                return Ok(v);
             }
-            return Ok(self.k32_now());
-        } else if o == 0x754 && size == 4 {
-            return Ok((STIMER_HZ * 16 / 32768) as u32);
         } else if o == 0xD0 && size == 1 {
             let v = (self.qdec_count as u32) & 0xFF;
             self.qdec_count = 0;
@@ -1590,7 +1593,7 @@ impl Machine {
             } else if val & 0x02 != 0 {
                 self.stimer_start(false);
             }
-            self.regs[o] = val as u8;
+            self.regs[o] = self.tick_ctrl_written(val as u8);
             return Ok(());
         } else if o == 0x74C && size == 1 {
             self.regs[o] = val as u8;
@@ -1683,9 +1686,8 @@ impl Machine {
             }
             return self.enter_suspend(val);
         }
-        if o == 0x74B && size == 1 && val & 0x08 != 0 {
-            let w = le32(&self.regs, 0x74C);
-            self.k32_wake = Some(w);
+        if (0x74B..0x752).contains(&o) {
+            self.k32_reg_written(o, size, val);
         }
         if (o == 0x66 || o == 0x70) && size == 1 {
             self.regs[o] = val as u8;
@@ -1741,7 +1743,7 @@ impl Machine {
                         self.gpio_irq_update();
                     }
                 } else {
-                    self.regs[0xB9] = self.analog[addr];
+                    self.regs[0xB9] = self.analog_read(addr);
                     if addr == 0x88 {
                         if self.xtal_ready {
                             self.regs[0xB9] |= 0x80;
@@ -2168,10 +2170,11 @@ impl Machine {
         (self.cycles / div) / max
     }
 
-    fn wake_status(&mut self) -> u8 {
+    pub(crate) fn wake_status(&mut self, mode: u8) -> u8 {
         let src = self.analog[0x26];
+        let chip = self.cfg.chip;
         let mut st = 0u8;
-        if src & 0x08 != 0 {
+        if src & chip.wake_enable(WakeSource::Pin) != 0 {
             for port in 0..4 {
                 let en = self.analog[0x27 + port];
                 if en == 0 {
@@ -2187,7 +2190,7 @@ impl Machine {
                 }
             }
         }
-        if src & 0x10 != 0 {
+        if src & chip.wake_enable(WakeSource::Core) != 0 && chip.core_wakes_from(mode) {
             let n = self.core_wake_sources.len();
             for i in 0..n {
                 if i >= self.core_wake_sources.len() {
@@ -2200,14 +2203,14 @@ impl Machine {
                 }
             }
         }
-        if src & 0x20 != 0 {
+        if src & chip.wake_enable(WakeSource::Timer) != 0 {
             if let Some(w) = self.k32_wake {
                 if self.k32_now().wrapping_sub(w) < 0x80000000 {
                     st |= 0x02;
                 }
             }
         }
-        if src & 0x80 != 0 && self.lpc_fired {
+        if src & chip.wake_enable(WakeSource::Comparator) != 0 && self.lpc_fired {
             st |= 0x01;
         }
         st
@@ -2219,10 +2222,13 @@ impl Machine {
             Some(h) => h(self, left),
             None => left,
         };
-        let st = self.wake_status();
+        let st = self.wake_status(self.sleep_mode);
         if st != 0 {
             self.analog[0x44] |= st;
             self.asleep = None;
+            if self.sleep_mode == 0 {
+                self.suspend_loss();
+            }
             self.tally.woke(st);
             let ms = self.ms();
             self.wakes.push(Wake { ms, status: st });
@@ -2236,6 +2242,7 @@ impl Machine {
             if self.sleep_mode != 0 {
                 let keep = self.cfg.retained(self.sleep_mode).min(self.sram.len());
                 self.sram[keep..].fill(0);
+                self.deep_wake = Some(self.sleep_mode);
                 let _ = self.reset(-1, false);
                 self.analog[0x44] |= st;
             }
@@ -2249,7 +2256,7 @@ impl Machine {
         if chunk < 1 {
             chunk = 1;
         }
-        if self.analog[0x26] & 0x20 != 0 {
+        if self.analog[0x26] & self.cfg.chip.wake_enable(WakeSource::Timer) != 0 {
             if let Some(w) = self.k32_wake {
                 let d = w.wrapping_sub(self.k32_now());
                 if d < 0x80000000 {

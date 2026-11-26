@@ -2,6 +2,7 @@ use std::env;
 use std::sync::OnceLock;
 
 use crate::machine::FLASH_MEM;
+use crate::pm::{AnalogKept, Chip, RegBlock, Retention};
 
 fn lower(c: u8) -> u8 {
     c | (b'x' - b'X')
@@ -174,21 +175,41 @@ pub struct Config {
     pub flash_tbe32_us: i64,
     pub flash_tbe64_us: i64,
     pub tick_offset: u32,
+    pub chip: Chip,
     pub retention_default: usize,
     pub retention: Vec<Retention>,
+    pub analog_kept: Vec<AnalogKept>,
+    pub suspend_lost: Vec<RegBlock>,
+    pub alarm_reads_back: bool,
 }
 
-pub const RETENTION_32K: usize = 0x8000;
+pub const CHIPS: [(&str, Chip); 2] = [("8258", Chip::Tlsr8258), ("8278", Chip::Tlsr8278)];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Retention {
-    pub mode: u8,
-    pub keep: usize,
+fn chip_from_env() -> Chip {
+    let v = env::var("TC32EMU_CHIP").unwrap_or_default();
+    if v.is_empty() {
+        return Chip::Tlsr8258;
+    }
+    match CHIPS.iter().find(|(name, _)| *name == v) {
+        Some((_, chip)) => *chip,
+        None => panic!("TC32EMU_CHIP: {}", v),
+    }
 }
 
 impl Config {
     pub fn retained(&self, mode: u8) -> usize {
         self.retention.iter().find(|r| r.mode == mode).map_or(self.retention_default, |r| r.keep)
+    }
+
+    pub fn with_chip(self, chip: Chip) -> Config {
+        Config {
+            chip,
+            retention_default: chip.retention_default(),
+            retention: chip.retention(),
+            analog_kept: chip.analog_kept(),
+            suspend_lost: chip.suspend_lost(),
+            ..self
+        }
     }
 
     fn from_env() -> Config {
@@ -246,6 +267,7 @@ impl Config {
             }
             mode
         };
+        let chip = chip_from_env();
         Config {
             sram_size,
             flash_size: size_from_env("TC32EMU_FLASH_SIZE", FLASH_MEM as i64) as usize,
@@ -281,8 +303,12 @@ impl Config {
                     }
                 }
             },
-            retention_default: RETENTION_32K,
-            retention: Vec::new(),
+            chip,
+            retention_default: chip.retention_default(),
+            retention: chip.retention(),
+            analog_kept: chip.analog_kept(),
+            suspend_lost: chip.suspend_lost(),
+            alarm_reads_back: true,
         }
     }
 

@@ -47,10 +47,6 @@ pub fn install_8258(next: Option<RegWriteHook>) -> RegWriteHook {
                 cur &= !2;
             }
             m.reg_write(0x74A, 1, cur)?;
-            if size == 1 {
-                m.regs[0x74F] = b;
-                return Ok(true);
-            }
         }
         if o <= 0x74C && 0x74C < o + size {
             let b = (val >> (8 * (0x74C - o) as u32)) as u8;
@@ -756,7 +752,7 @@ impl Radio154 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tc32emu::{Config, Flash};
+    use tc32emu::{Chip, Config, Flash, WakeSource};
 
     const RX_BUF: usize = 0x2000;
     const TX_BUF: usize = 0x2100;
@@ -795,10 +791,12 @@ mod tests {
     }
 
     fn sleep_for(m: &mut Machine, ticks_32k: u32) {
-        let at = m.reg_read(0x750, 4).unwrap().wrapping_add(ticks_32k);
-        m.reg_write(0x74C, 4, at).unwrap();
-        m.reg_write(0x74B, 1, 0x08).unwrap();
-        m.analog[0x26] = 0x20;
+        assert_eq!(m.cfg.chip, Chip::Tlsr8258);
+        let at = m.k32_now().wrapping_add(ticks_32k);
+        for (o, size, val) in [(0x74C, 1, 0x2C), (0x754, 4, at), (0x74F, 1, 0x08), (0x74C, 1, 0x20)] {
+            m.reg_write(o, size, val).unwrap();
+        }
+        m.analog[0x26] = Chip::Tlsr8258.wake_enable(WakeSource::Timer);
         m.reg_write(0x6F, 1, 0x81).unwrap();
         assert!(m.asleep.is_some());
     }
@@ -859,7 +857,7 @@ mod tests {
     fn a_deep_sleep_loses_frames_like_a_suspend() {
         let (mut m, r) = radio_node();
         receiver(&mut m, true);
-        m.analog[0x7E] = 0x04;
+        m.analog[0x7E] = 0x80;
         sleep_for(&mut m, 655);
         r.inject(frame(5.0, &DATA), -40);
         advance(&mut m, 25.0);
@@ -894,6 +892,29 @@ mod tests {
         let a = r.activity(&m);
         assert!(close(a.rx_on_ms, 10.0 + 37.0 - woke, 1e-9), "{:?}", a);
         assert_eq!((a.tx_ms, a.tx_mode_ms), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_suspend_with_the_baseband_powered_down_leaves_the_receiver_off_until_it_is_set_up_again() {
+        let (mut m, r) = radio_node();
+        receiver(&mut m, true);
+        advance(&mut m, 10.0);
+        m.analog[0x34] = 0x87;
+        sleep_for(&mut m, 655);
+        r.inject(frame(40.0, &DATA), -40);
+        r.inject(frame(50.0, &DATA), -40);
+        advance(&mut m, 35.0);
+        let woke = m.wakes[0].ms;
+        assert!(m.asleep.is_none() && close(woke, 30.0, 0.05), "woke at {} ms", woke);
+        assert_eq!((m.regs[0xF02], m.regs[0x428], m.regs[0xC0A]), (0, 0, 16), "the radio registers are lost, the DMA ones kept");
+        assert!(close(r.activity(&m).rx_on_ms, 10.0, 1e-9), "{:?}", r.activity(&m));
+        m.regs[0x1245] = 37;
+        m.regs[0x1244] = 37 << 2;
+        receiver(&mut m, true);
+        advance(&mut m, 20.0);
+        assert_eq!(fates(&r).last(), Some(&(50.0, "received")));
+        assert_eq!(r.b().received, 1);
+        assert!(close(r.activity(&m).rx_on_ms, 30.0, 1e-9), "{:?}", r.activity(&m));
     }
 
     #[test]

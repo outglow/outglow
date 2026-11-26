@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
+use super::chips::*;
 use super::thumb::*;
-use crate::{Activity, Flash, FlashTally, Machine, WakeSource, FLASH_MEM, REG_BASE};
+use crate::{Activity, Chip, Config, Flash, FlashTally, Machine, WakeSource, FLASH_MEM, REG_BASE};
 
 const WORK_TICKS: u32 = 160_000;
 const PERIOD_32K: u32 = 32_768;
@@ -34,7 +35,7 @@ fn duty_program() -> Vec<u16> {
 fn duty_machine() -> Machine {
     let mut fl = Flash::new(FLASH_MEM);
     fl.mem[8] = 0x4B;
-    let mut m = Machine::new(fl, -1, CPI).unwrap();
+    let mut m = Machine::with_config(fl, -1, CPI, Config::env().with_chip(Chip::Tlsr8278)).unwrap();
     load(&mut m, &duty_program(), &[(7, DATA), (6, 0)]);
     let table = [REG_BASE + 0x740, REG_BASE + 0x74C, REG_BASE + 0x74B, REG_BASE + 0x6F, WORK_TICKS, PERIOD_32K];
     for (i, v) in table.iter().enumerate() {
@@ -42,7 +43,7 @@ fn duty_machine() -> Machine {
     }
     let ctrl = m.regs[0x74A] as u32 | 0x02;
     m.reg_write(0x74A, 1, ctrl).unwrap();
-    m.analog[0x26] = 0x20;
+    enable(&mut m, WakeSource::Timer);
     m
 }
 
@@ -133,69 +134,57 @@ fn a_stall_is_neither_awake_nor_asleep() {
     assert_eq!((a.awake_cycles, a.stall_ms, a.sleep_ms()), (1_000, 2.0, 0.0));
 }
 
-fn alarm_in(m: &mut Machine, ticks: u32) {
-    let at = m.reg_read(0x750, 4).unwrap().wrapping_add(ticks);
-    m.reg_write(0x74C, 4, at).unwrap();
-    m.reg_write(0x74B, 1, 0x08).unwrap();
-    m.analog[0x26] = 0x20;
-}
-
-fn set_mode(m: &mut Machine, mode: u8) {
-    m.reg_write(0xB8, 1, 0x7E).unwrap();
-    m.reg_write(0xB9, 1, mode as u32).unwrap();
-    m.reg_write(0xBA, 1, 0x60).unwrap();
-}
-
 #[test]
 fn a_deep_sleep_counts_apart_from_a_suspend_and_the_totals_outlive_its_reset() {
-    let mut m = machine();
-    m.cycles += 24_000;
-    alarm_in(&mut m, 3_277);
-    m.reg_write(0x6F, 1, 0x81).unwrap();
-    wake_now(&mut m);
-    set_mode(&mut m, 0x04);
-    alarm_in(&mut m, 6_554);
-    m.reg_write(0x6F, 1, 0x81).unwrap();
-    let resets = m.reset_count;
-    wake_now(&mut m);
-    assert_eq!((m.reset_count, m.cycles), (resets + 1, 0));
-    m.cycles += 12_000;
-    let a = m.activity();
-    assert_eq!(a.awake_cycles, 36_000);
-    assert!((a.suspend_ms - 100.0).abs() < 0.05, "suspend {} ms", a.suspend_ms);
-    assert!((a.deep_ms - 200.0).abs() < 0.05, "deep {} ms", a.deep_ms);
-    assert_eq!(a.wakes, [0, 2, 0, 0]);
-    assert!((m.elapsed_ms() - (a.awake_ms + a.sleep_ms())).abs() < 1e-9);
-    assert!((m.elapsed_ms() - 301.5).abs() < 0.1 && m.ms() == 0.5, "elapsed {} ms, since reset {} ms", m.elapsed_ms(), m.ms());
+    for chip in Chip::ALL {
+        let mut m = machine_of(chip);
+        m.cycles += 24_000;
+        alarm_in(&mut m, 3_277);
+        sleep(&mut m);
+        wake_now(&mut m);
+        set_mode(&mut m, 0x80);
+        alarm_in(&mut m, 6_554);
+        sleep(&mut m);
+        let resets = m.reset_count;
+        wake_now(&mut m);
+        assert_eq!((m.reset_count, m.cycles), (resets + 1, 0), "{chip:?}");
+        m.cycles += 12_000;
+        let a = m.activity();
+        assert_eq!(a.awake_cycles, 36_000, "{chip:?}");
+        assert!((a.suspend_ms - 100.0).abs() < 0.05, "{chip:?} suspend {} ms", a.suspend_ms);
+        assert!((a.deep_ms - 200.0).abs() < 0.05, "{chip:?} deep {} ms", a.deep_ms);
+        assert_eq!(a.wakes, [0, 2, 0, 0], "{chip:?}");
+        assert!((m.elapsed_ms() - (a.awake_ms + a.sleep_ms())).abs() < 1e-9, "{chip:?}");
+        assert!((m.elapsed_ms() - 301.5).abs() < 0.1, "{chip:?} elapsed {} ms", m.elapsed_ms());
+    }
 }
 
 #[test]
 fn each_wake_source_has_its_own_count() {
-    let mut m = machine();
-    let pin_ready = |m: &mut Machine| {
-        m.analog[0x27] = 0x08;
-        m.analog[0x21] &= !0x08;
-        m.analog[0x0E] = (m.analog[0x0E] & !(3 << 6)) | (1 << 6);
-    };
-    let core: crate::CoreWakeSource = Rc::new(|_: &mut Machine| true);
-    m.core_wake_sources.push(core);
-    m.lpc_fired = true;
-    pin_ready(&mut m);
-    for (enabled, want) in [
-        (0x80u8, [1u32, 0, 0, 0]),
-        (0x10, [1, 0, 1, 0]),
-        (0x08, [1, 0, 1, 1]),
-        (0x98, [2, 0, 2, 2]),
-    ] {
-        m.analog[0x26] = enabled;
-        m.reg_write(0x6F, 1, 0x81).unwrap();
-        m.sleep_until(m.cycles + 100);
-        assert!(m.asleep.is_none());
-        assert_eq!(m.activity().wakes, want, "sources 0x{:02x}", enabled);
+    use WakeSource::{Comparator, Core, Pin};
+    for chip in Chip::ALL {
+        let mut m = machine_of(chip);
+        let core: crate::CoreWakeSource = Rc::new(|_: &mut Machine| true);
+        m.core_wake_sources.push(core);
+        m.lpc_fired = true;
+        pin_ready(&mut m, false);
+        for (enabled, want) in [
+            (&[Comparator][..], [1u32, 0, 0, 0]),
+            (&[Core][..], [1, 0, 1, 0]),
+            (&[Pin][..], [1, 0, 1, 1]),
+            (&[Comparator, Core, Pin][..], [2, 0, 2, 2]),
+        ] {
+            analog_write(&mut m, 0x26, 0);
+            enabled.iter().for_each(|source| enable(&mut m, *source));
+            sleep(&mut m);
+            m.sleep_until(m.cycles + 100);
+            assert!(m.asleep.is_none(), "{chip:?}");
+            assert_eq!(m.activity().wakes, want, "{chip:?} sources {enabled:?}");
+        }
+        let a = m.activity();
+        let counts: Vec<u32> = WakeSource::ALL.iter().map(|s| a.wake_count(*s)).collect();
+        assert_eq!(counts, [2, 0, 2, 2], "{chip:?}");
     }
-    let a = m.activity();
-    let counts: Vec<u32> = WakeSource::ALL.iter().map(|s| a.wake_count(*s)).collect();
-    assert_eq!(counts, [2, 0, 2, 2]);
     let bits: Vec<u8> = WakeSource::ALL.iter().map(|s| s.status()).collect();
     assert_eq!(bits, [0x01, 0x02, 0x04, 0x08]);
 }

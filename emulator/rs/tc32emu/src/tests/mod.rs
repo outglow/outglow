@@ -5,6 +5,7 @@ mod aes_peripheral;
 mod alu;
 mod analog_log;
 mod bigint;
+mod chips;
 mod cpu_corner;
 mod cycles;
 mod flash_busy;
@@ -19,6 +20,7 @@ mod irq;
 mod memory;
 mod pad_rc;
 mod pke;
+mod pm;
 mod power_on;
 mod programs;
 mod pwm;
@@ -34,7 +36,7 @@ mod timer_wake;
 mod timers;
 mod xip_slot;
 
-use crate::{Flash, Machine, FLASH_MEM};
+use crate::Machine;
 
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
@@ -111,9 +113,7 @@ pub fn digest_u32(ws: &[u32]) -> String {
 }
 
 pub fn rbg_machine() -> Machine {
-    let mut fl = Flash::new(FLASH_MEM);
-    fl.mem[8] = 0x4B;
-    Machine::new(fl, -1, 1).unwrap()
+    chips::machine_of(crate::Chip::Tlsr8278)
 }
 
 pub fn rbg_read(m: &mut Machine, o: usize, size: usize) -> u32 {
