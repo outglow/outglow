@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use tc32emu::{isa, Chip, Config, WakeSource, REG_BASE, SRAM_BASE};
+use tc32emu::{isa, Chip, Config, WakeSource, REG_BASE, SRAM_BASE, STIMER_HZ};
 use zbnode::radio154::{airtime_ms, ASLEEP};
 use zbnode::{Node, NodeActivity, Pin, Port};
 
@@ -14,7 +14,7 @@ use crate::session::R;
 pub fn def() -> SimDef {
     SimDef {
         name: "sleepy_node",
-        doc: "a node that sleeps: no frame heard and none acknowledged asleep, woken by its 32 k timer and by a pressed pin",
+        doc: "nodes that sleep as the 8258 does: no frame heard and none acknowledged asleep, woken by the 32 k timer and by a pressed pin, the system timer set again after a suspend, a restart after a deep sleep",
         run,
     }
 }
@@ -24,37 +24,66 @@ const PAN: u16 = 0x1A62;
 const COORD: u16 = 0x0000;
 const SLEEPY: u16 = 0x5EE9;
 const BUTTON: Pin = Pin { port: Port::A, bit: 3 };
+const CHIP: Chip = Chip::Tlsr8258;
 
 const CODE: usize = 0x1000;
 const TABLE: usize = 0x1800;
+const STACK: usize = 0x1F00;
 const RX_BUF: usize = 0x2000;
 const TX_BUF: usize = 0x2100;
 
 const PERIOD_32K: u32 = 9_830;
-const WINDOW_32K: u32 = 3_277;
+const WINDOW_TICKS: u32 = 1_600_000;
 const NEVER_32K: u32 = 0x3FFF_FFFF;
+const ENTRY_ALLOWANCE: u32 = 560;
+const EXIT_ALLOWANCE: u32 = 320;
 
-const K32: u16 = 0;
-const ALARM: u16 = 1;
-const ALARM_SET: u16 = 2;
-const POWER: u16 = 3;
-const RF_STATUS: u16 = 4;
-const RF_MODE: u16 = 5;
-const RF_GO: u16 = 6;
-const RX_ADDR: u16 = 7;
-const TX_ADDR: u16 = 8;
-const PERIOD: u16 = 9;
-const WINDOW: u16 = 10;
+const ANA: u16 = 0;
+const TICK: u16 = 1;
+const POWER: u16 = 2;
+const CLOCK: u16 = 3;
+const R602: u16 = 4;
+const RF_STATUS: u16 = 5;
+const RF_MODE: u16 = 6;
+const RF_GO: u16 = 7;
+const RF_RX_EN: u16 = 8;
+const RF_CHANNEL: u16 = 9;
+const RX_ADDR: u16 = 10;
+const TX_ADDR: u16 = 11;
+const SOURCES: u16 = 12;
+const POWER_DOWN: u16 = 13;
+const PERIOD: u16 = 14;
+const WINDOW: u16 = 15;
+const ENTRY_TICKS: u16 = 16;
+const EXIT_TICKS: u16 = 17;
+const CHANNEL_LO: u16 = 18;
+const CHANNEL_HI: u16 = 19;
+const V_CAL: u16 = 20;
+const V_TICK: u16 = 21;
+const V_32K: u16 = 22;
+const V_CLOCK: u16 = 23;
+const TABLE_WORDS: usize = 24;
+
+const TICK_MODE: u16 = 0x0C;
+const TICK_CTRL: u16 = 0x0F;
+const TICK_CAL_HALVES: u16 = 0x10 / 2;
+const TICK_ALARM_WORDS: u16 = 0x14 / 4;
 
 const EQ: u16 = 0;
+const NE: u16 = 1;
 const MI: u16 = 4;
+const HI: u16 = 8;
 
 fn ldr(rd: u16, rb: u16, words: u16) -> u16 {
     0x6800 | words << 6 | rb << 3 | rd
 }
 
-fn str_word(rd: u16, rb: u16) -> u16 {
-    0x6000 | rb << 3 | rd
+fn str_word(rd: u16, rb: u16, words: u16) -> u16 {
+    0x6000 | words << 6 | rb << 3 | rd
+}
+
+fn ldrh(rd: u16, rb: u16, halves: u16) -> u16 {
+    0x8800 | halves << 6 | rb << 3 | rd
 }
 
 fn ldrb(rd: u16, rb: u16, at: u16) -> u16 {
@@ -69,6 +98,10 @@ fn mov(rd: u16, imm: u16) -> u16 {
     0x2000 | rd << 8 | imm
 }
 
+fn cmp(rd: u16, imm: u16) -> u16 {
+    0x2800 | rd << 8 | imm
+}
+
 fn add(rd: u16, rn: u16, rm: u16) -> u16 {
     0x1800 | rm << 6 | rn << 3 | rd
 }
@@ -77,8 +110,44 @@ fn sub(rd: u16, rn: u16, rm: u16) -> u16 {
     0x1A00 | rm << 6 | rn << 3 | rd
 }
 
+fn lsl(rd: u16, rm: u16, by: u16) -> u16 {
+    by << 6 | rm << 3 | rd
+}
+
+fn lsr(rd: u16, rm: u16, by: u16) -> u16 {
+    0x0800 | by << 6 | rm << 3 | rd
+}
+
+fn copy(rd: u16, rm: u16) -> u16 {
+    lsl(rd, rm, 0)
+}
+
 fn tst(rd: u16, rs: u16) -> u16 {
     0x4200 | rs << 3 | rd
+}
+
+fn orr(rd: u16, rs: u16) -> u16 {
+    0x4300 | rs << 3 | rd
+}
+
+fn mul(rd: u16, rs: u16) -> u16 {
+    0x4340 | rs << 3 | rd
+}
+
+fn bic(rd: u16, rs: u16) -> u16 {
+    0x4380 | rs << 3 | rd
+}
+
+fn ldr_literal(rd: u16, words: u16) -> u16 {
+    0x4800 | rd << 8 | words
+}
+
+fn push_lr(list: u16) -> u16 {
+    0xB500 | list
+}
+
+fn pop_pc(list: u16) -> u16 {
+    0xBD00 | list
 }
 
 #[derive(Clone, Copy)]
@@ -87,6 +156,7 @@ enum Op {
     Label(&'static str),
     BranchIf(u16, &'static str),
     Branch(&'static str),
+    Call(&'static str),
 }
 
 fn assemble(ops: &[Op]) -> Vec<u16> {
@@ -98,6 +168,7 @@ fn assemble(ops: &[Op]) -> Vec<u16> {
                 labels.insert(*l, at);
             }
             Op::Is(_) | Op::BranchIf(..) | Op::Branch(_) => at += 1,
+            Op::Call(_) => at += 2,
         }
     }
     let mut code = Vec::new();
@@ -107,30 +178,130 @@ fn assemble(ops: &[Op]) -> Vec<u16> {
         match op {
             Op::Label(_) => {}
             Op::Is(hw) => code.push(*hw),
-            Op::BranchIf(cond, l) => code.push(0xD000 | cond << 8 | (off(l) as u16 & 0xFF)),
+            Op::BranchIf(cond, l) => {
+                assert!((-128..128).contains(&off(l)), "branch to {l} out of range");
+                code.push(0xD000 | cond << 8 | (off(l) as u16 & 0xFF));
+            }
             Op::Branch(l) => code.push(0xE000 | (off(l) as u16 & 0x7FF)),
+            Op::Call(l) => code.extend([0xF000 | ((off(l) >> 11) as u16 & 0x7FF), 0xF800 | (off(l) as u16 & 0x7FF)]),
         }
     }
     code
 }
 
-fn program() -> Vec<u16> {
+fn analog_write(addr: u16, value: u16) -> [Op; 3] {
+    [Op::Is(mov(0, addr)), Op::Is(mov(1, value)), Op::Call("analog_write")]
+}
+
+fn analog_write_of(addr: u16, slot: u16) -> [Op; 3] {
+    [Op::Is(mov(0, addr)), Op::Is(ldr(1, 7, slot)), Op::Call("analog_write")]
+}
+
+fn analog_read(addr: u16) -> [Op; 2] {
+    [Op::Is(mov(0, addr)), Op::Call("analog_read")]
+}
+
+fn enter() -> Vec<Op> {
     use Op::*;
-    assemble(&[
+    let mut ops = vec![
         Label("sleep"),
-        Is(ldr(1, 7, K32)),
+        Is(ldr(1, 7, TICK)),
+        Label("calibrating"),
+        Is(ldrh(0, 1, TICK_CAL_HALVES)),
+        Is(cmp(0, 0)),
+        BranchIf(EQ, "calibrating"),
+        Is(str_word(0, 7, V_CAL)),
         Is(ldr(0, 1, 0)),
+        Is(ldr(2, 7, ENTRY_TICKS)),
+        Is(add(0, 0, 2)),
+        Is(str_word(0, 7, V_TICK)),
+        Call("k32"),
+        Is(str_word(0, 7, V_32K)),
+    ];
+    ops.extend(analog_write_of(0x26, SOURCES));
+    ops.extend(analog_write(0x44, 0x0F));
+    ops.extend([Is(ldr(1, 7, CLOCK)), Is(ldrb(0, 1, 0)), Is(str_word(0, 7, V_CLOCK)), Is(mov(0, 0x00)), Is(strb(0, 1, 0))]);
+    ops.extend(analog_write(0x04, 0x48));
+    ops.extend(analog_write(0x7E, 0x00));
+    ops.extend(analog_write(0x2B, 0x5E));
+    ops.extend(analog_write_of(0x2C, POWER_DOWN));
+    ops.extend(analog_read(0x07));
+    ops.extend([Is(mov(1, 0x07)), Is(bic(0, 1)), Is(mov(1, 0x04)), Is(orr(0, 1)), Is(copy(1, 0)), Is(mov(0, 0x07)), Call("analog_write")]);
+    ops.extend([Is(ldr(1, 7, R602)), Is(mov(0, 0x08)), Is(strb(0, 1, 0))]);
+    ops.extend(analog_write(0x7F, 0x01));
+    ops.extend(analog_write(0x20, 0x77));
+    ops.extend(analog_write(0x1F, 0xEF));
+    ops.extend([
+        Is(ldr(1, 7, TICK)),
+        Is(mov(0, 0x2C)),
+        Is(strb(0, 1, TICK_MODE)),
+        Is(ldr(0, 7, V_32K)),
         Is(ldr(2, 7, PERIOD)),
         Is(add(0, 0, 2)),
-        Is(ldr(1, 7, ALARM)),
-        Is(str_word(0, 1)),
-        Is(ldr(1, 7, ALARM_SET)),
+        Is(str_word(0, 1, TICK_ALARM_WORDS)),
         Is(mov(0, 0x08)),
+        Is(strb(0, 1, TICK_CTRL)),
+        Label("latching"),
+        Is(ldrb(0, 1, TICK_CTRL)),
+        Is(mov(2, 0x08)),
+        Is(tst(0, 2)),
+        BranchIf(NE, "latching"),
+        Is(mov(0, 0x20)),
+        Is(strb(0, 1, TICK_MODE)),
+    ]);
+    ops.extend(analog_read(0x44));
+    ops.extend([Is(mov(1, 0x0F)), Is(tst(0, 1)), BranchIf(NE, "awake")]);
+    ops.extend(analog_write(0x34, 0x87));
+    ops.extend(analog_write(0x82, 0x0C));
+    ops.extend([Is(ldr(1, 7, POWER)), Is(mov(0, 0x81)), Is(strb(0, 1, 0))]);
+    ops.extend(analog_write(0x82, 0x64));
+    ops.extend(analog_write(0x34, 0x80));
+    ops
+}
+
+fn leave() -> Vec<Op> {
+    use Op::*;
+    vec![
+        Label("awake"),
+        Call("k32"),
+        Is(ldr(1, 7, V_32K)),
+        Is(sub(0, 0, 1)),
+        Is(ldr(1, 7, V_CAL)),
+        Is(mul(0, 1)),
+        Is(lsr(0, 0, 4)),
+        Is(ldr(1, 7, V_TICK)),
+        Is(add(0, 0, 1)),
+        Is(ldr(1, 7, EXIT_TICKS)),
+        Is(add(0, 0, 1)),
+        Is(ldr(1, 7, TICK)),
+        Is(str_word(0, 1, 0)),
+        Is(mov(0, 0x00)),
+        Is(strb(0, 1, TICK_MODE)),
+        Is(mov(0, 0x92)),
+        Is(strb(0, 1, TICK_MODE)),
+        Is(mov(0, 0x01)),
+        Is(strb(0, 1, TICK_CTRL)),
+        Is(ldr(1, 7, CLOCK)),
+        Is(ldr(0, 7, V_CLOCK)),
         Is(strb(0, 1, 0)),
-        Is(ldr(1, 7, POWER)),
-        Is(mov(0, 0x81)),
+        Is(ldr(1, 7, RF_CHANNEL)),
+        Is(ldr(0, 7, CHANNEL_LO)),
         Is(strb(0, 1, 0)),
-        Is(ldr(1, 7, K32)),
+        Is(ldr(0, 7, CHANNEL_HI)),
+        Is(strb(0, 1, 1)),
+        Is(ldr(1, 7, RF_RX_EN)),
+        Is(mov(0, 0x01)),
+        Is(strb(0, 1, 0)),
+        Is(ldr(1, 7, RF_MODE)),
+        Is(mov(0, 0x20)),
+        Is(strb(0, 1, 0)),
+    ]
+}
+
+fn listen() -> Vec<Op> {
+    use Op::*;
+    vec![
+        Is(ldr(1, 7, TICK)),
         Is(ldr(6, 1, 0)),
         Is(ldr(0, 7, WINDOW)),
         Is(add(6, 6, 0)),
@@ -160,55 +331,137 @@ fn program() -> Vec<u16> {
         Is(mov(0, 0x20)),
         Is(strb(0, 4, 0)),
         Label("waited"),
-        Is(ldr(1, 7, K32)),
+        Is(ldr(1, 7, TICK)),
         Is(ldr(0, 1, 0)),
         Is(sub(0, 0, 6)),
         BranchIf(MI, "poll"),
         Branch("sleep"),
-    ])
-}
-
-fn table(period_32k: u32) -> [u32; 11] {
-    [
-        REG_BASE + 0x750,
-        REG_BASE + 0x74C,
-        REG_BASE + 0x74B,
-        REG_BASE + 0x6F,
-        REG_BASE + 0xF20,
-        REG_BASE + 0xF02,
-        REG_BASE + 0xC24,
-        SRAM_BASE + RX_BUF as u32,
-        SRAM_BASE + TX_BUF as u32,
-        period_32k,
-        WINDOW_32K,
     ]
 }
 
-fn put_words(sram: &mut [u8], at: usize, words: &[u32]) {
-    for (dst, w) in sram[at..].chunks_mut(4).zip(words) {
+fn routines() -> Vec<Op> {
+    use Op::*;
+    let mut ops = vec![
+        Label("analog_write"),
+        Is(push_lr(0)),
+        Is(ldr(3, 7, ANA)),
+        Is(strb(0, 3, 0)),
+        Is(strb(1, 3, 1)),
+        Is(mov(0, 0x60)),
+        Is(strb(0, 3, 2)),
+        Label("writing"),
+        Is(ldrb(0, 3, 2)),
+        Is(mov(2, 0x01)),
+        Is(tst(0, 2)),
+        BranchIf(NE, "writing"),
+        Is(mov(0, 0x00)),
+        Is(strb(0, 3, 2)),
+        Is(pop_pc(0)),
+        Label("analog_read"),
+        Is(push_lr(0)),
+        Is(ldr(3, 7, ANA)),
+        Is(strb(0, 3, 0)),
+        Is(mov(0, 0x40)),
+        Is(strb(0, 3, 2)),
+        Label("reading"),
+        Is(ldrb(0, 3, 2)),
+        Is(mov(2, 0x01)),
+        Is(tst(0, 2)),
+        BranchIf(NE, "reading"),
+        Is(ldrb(0, 3, 1)),
+        Is(mov(2, 0x00)),
+        Is(strb(2, 3, 2)),
+        Is(pop_pc(0)),
+        Label("k32_once"),
+        Is(push_lr(0)),
+        Is(mov(4, 0)),
+    ];
+    for addr in [0x43, 0x42, 0x41, 0x40] {
+        ops.extend(analog_read(addr));
+        ops.extend([Is(lsl(4, 4, 8)), Is(add(4, 4, 0))]);
+    }
+    ops.extend([
+        Is(pop_pc(0)),
+        Label("k32"),
+        Is(push_lr(0x30)),
+        Call("k32_once"),
+        Is(copy(5, 4)),
+        Label("k32_again"),
+        Call("k32_once"),
+        Is(sub(0, 4, 5)),
+        Is(copy(5, 4)),
+        Is(cmp(0, 1)),
+        BranchIf(HI, "k32_again"),
+        Is(copy(0, 4)),
+        Is(pop_pc(0x30)),
+    ]);
+    ops
+}
+
+fn program() -> Vec<u16> {
+    use Op::*;
+    let start = [Is(ldr(1, 7, TICK)), Is(mov(0, 0x01)), Is(strb(0, 1, TICK_CTRL))];
+    assemble(&[&start[..], &enter(), &leave(), &listen(), &routines()].concat())
+}
+
+fn power_down(sources: u8) -> u32 {
+    let comparator_off = if sources & 0x80 == 0 { 0x08 } else { 0 };
+    let rc_off = if sources & 0xC0 == 0 { 0x01 } else { 0 };
+    0x96 | comparator_off | rc_off
+}
+
+fn channel_registers() -> [u32; 2] {
+    let mhz = 2405 + 5 * (CHANNEL - 11);
+    [(mhz as u32 & 0x3F) << 2, mhz as u32 >> 6]
+}
+
+fn table(period_32k: u32, sources: u8) -> [u32; TABLE_WORDS] {
+    let [channel_lo, channel_hi] = channel_registers();
+    [
+        REG_BASE + 0xB8,
+        REG_BASE + 0x740,
+        REG_BASE + 0x6F,
+        REG_BASE + 0x66,
+        REG_BASE + 0x602,
+        REG_BASE + 0xF20,
+        REG_BASE + 0xF02,
+        REG_BASE + 0xC24,
+        REG_BASE + 0x428,
+        REG_BASE + 0x1244,
+        SRAM_BASE + RX_BUF as u32,
+        SRAM_BASE + TX_BUF as u32,
+        sources as u32,
+        power_down(sources),
+        period_32k,
+        WINDOW_TICKS,
+        ENTRY_ALLOWANCE,
+        EXIT_ALLOWANCE,
+        channel_lo,
+        channel_hi,
+        0,
+        0,
+        0,
+        0,
+    ]
+}
+
+fn put_words(mem: &mut [u8], at: usize, words: &[u32]) {
+    for (dst, w) in mem[at..].chunks_mut(4).zip(words) {
         dst.copy_from_slice(&w.to_le_bytes());
     }
 }
 
-pub fn sleeper(cpi: i64, period_32k: u32, wake_sources: u8) -> Result<Node, String> {
-    let mut img = vec![0u8; 0x100];
-    img[8] = 0x4B;
-    let mut node = Node::with_config(&img, cpi, 0, Config::env().with_chip(Chip::Tlsr8278))?;
-    let m = &mut node.m;
-    for (dst, hw) in m.sram[CODE..].chunks_mut(2).zip(program()) {
-        dst.copy_from_slice(&isa::to_tc32(hw).to_le_bytes());
+fn put_code(mem: &mut [u8], at: usize, code: &[u16]) {
+    for (dst, hw) in mem[at..].chunks_mut(2).zip(code) {
+        dst.copy_from_slice(&isa::to_tc32(*hw).to_le_bytes());
     }
-    put_words(&mut m.sram, TABLE, &table(period_32k));
-    m.sram[TX_BUF + 4..TX_BUF + 7].copy_from_slice(&[5, 0x02, 0x00]);
-    m.r[15] = SRAM_BASE + CODE as u32;
-    m.r[7] = SRAM_BASE + TABLE as u32;
-    m.analog[0x26] = wake_sources;
-    m.analog[0x27] = BUTTON.mask();
-    m.analog[0x0E] = 0x80;
-    let mhz = 2405 + 5 * (CHANNEL - 11);
-    let setup: [(usize, u32); 9] = [
-        (0x1244, (mhz as u32 & 0x3F) << 2),
-        (0x1245, mhz as u32 >> 6),
+}
+
+fn radio_setup() -> [(usize, u32); 10] {
+    let [channel_lo, channel_hi] = channel_registers();
+    [
+        (0x1244, channel_lo),
+        (0x1245, channel_hi),
         (0xC08, RX_BUF as u32 & 0xFF),
         (0xC09, RX_BUF as u32 >> 8),
         (0xC0A, 16),
@@ -216,12 +469,84 @@ pub fn sleeper(cpi: i64, period_32k: u32, wake_sources: u8) -> Result<Node, Stri
         (0xC0D, TX_BUF as u32 >> 8),
         (0xC20, 0x04),
         (0x428, 0x01),
-    ];
-    for (o, v) in setup {
-        m.regs[o] = v as u8;
-    }
-    m.reg_write(0xF02, 1, 0x20).map_err(|e| e.to_string())?;
+        (0xF02, 0x20),
+    ]
+}
+
+fn sources_of(wake: &[WakeSource]) -> u8 {
+    wake.iter().map(|source| CHIP.wake_enable(*source)).sum()
+}
+
+fn node_of(img: &[u8], cpi: i64) -> Result<Node, String> {
+    let node = Node::with_config(img, cpi, 0, Config::env().with_chip(CHIP))?;
     node.radio.b().rx_log = Some(Vec::new());
+    Ok(node)
+}
+
+pub fn sleeper(cpi: i64, period_32k: u32, wake: &[WakeSource]) -> Result<Node, String> {
+    let mut img = vec![0u8; 0x100];
+    img[8] = 0x4B;
+    let mut node = node_of(&img, cpi)?;
+    let m = &mut node.m;
+    put_code(&mut m.sram, CODE, &program());
+    put_words(&mut m.sram, TABLE, &table(period_32k, sources_of(wake)));
+    m.sram[TX_BUF + 4..TX_BUF + 7].copy_from_slice(&[5, 0x02, 0x00]);
+    m.r[15] = SRAM_BASE + CODE as u32;
+    m.r[13] = SRAM_BASE + STACK as u32;
+    m.r[7] = SRAM_BASE + TABLE as u32;
+    m.analog[0x27] = BUTTON.mask();
+    m.analog[0x0E] = 0x80;
+    for (o, v) in radio_setup() {
+        m.reg_write(o, 1, v).map_err(|e| e.to_string())?;
+    }
+    Ok(node)
+}
+
+const BOOT: usize = 0x20;
+const BOOT_TABLE: usize = 0x80;
+const DEEP_32K: u32 = 9_830;
+const DEEP_MODE: u8 = 0x07;
+
+fn boot_program() -> Vec<u16> {
+    use Op::*;
+    let mut ops = vec![Is(ldr_literal(7, 0)), Branch("set up"), Is(0), Is(0), Label("set up")];
+    for (slot, (_, value)) in radio_setup().iter().enumerate() {
+        ops.extend([Is(ldr(1, 7, slot as u16)), Is(mov(0, *value as u16)), Is(strb(0, 1, 0))]);
+    }
+    ops.extend([
+        Is(ldr(1, 7, radio_setup().len() as u16)),
+        Is(mov(2, 0x01)),
+        Label("idle"),
+        Is(ldrb(0, 1, 0)),
+        Is(tst(0, 2)),
+        BranchIf(EQ, "idle"),
+        Is(strb(2, 1, 0)),
+        Branch("idle"),
+    ]);
+    assemble(&ops)
+}
+
+fn boot_table() -> Vec<u32> {
+    radio_setup().iter().map(|(o, _)| *o).chain([0xF20]).map(|o| REG_BASE + o as u32).collect()
+}
+
+pub fn deep_sleeper(cpi: i64) -> Result<Node, String> {
+    let mut img = vec![0u8; 0x100];
+    put_code(&mut img, 0, &[0xE000 | (BOOT as u16 / 2 - 2)]);
+    img[8] = 0x4B;
+    put_code(&mut img, BOOT, &boot_program());
+    put_words(&mut img, BOOT + 4, &[BOOT_TABLE as u32]);
+    put_words(&mut img, BOOT_TABLE, &boot_table());
+    let mut node = node_of(&img, cpi)?;
+    let m = &mut node.m;
+    let at = m.k32_now().wrapping_add(DEEP_32K);
+    for (o, size, val) in [(0x74C, 1, 0x2C), (0x754, 4, at), (0x74F, 1, 0x08), (0x74C, 1, 0x20)] {
+        m.reg_write(o, size, val).map_err(|e| e.to_string())?;
+    }
+    m.analog[0x26] = sources_of(&[WakeSource::Timer]);
+    m.analog[0x7E] = DEEP_MODE;
+    m.analog[0x7F] = 0x00;
+    m.reg_write(0x6F, 1, 0x81).map_err(|e| e.to_string())?;
     Ok(node)
 }
 
@@ -246,16 +571,20 @@ pub struct Played {
 }
 
 const B: NodeId = NodeId::Bulb(0);
+const D: NodeId = NodeId::Bulb(1);
 const SENDS: [(f64, u8, bool); 4] = [(50.0, 0x11, false), (350.0, 0x22, true), (450.0, 0x33, false), (550.0, 0x44, true)];
 const PRESS_AT: f64 = 500.0;
+const LAST_WINDOW: f64 = 950.0;
 const END: f64 = 1050.0;
+const CAL_MS: f64 = 16.0 / 32.768;
+const DATA_LEN: usize = 18;
 
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
     (a - b).abs() <= tolerance
 }
 
 pub fn play(cpi: i64, parallel: Option<bool>, pcap: Option<&Path>) -> Result<Played, String> {
-    let dut = sleeper(cpi, NEVER_32K, 0x20)?;
+    let dut = sleeper(cpi, NEVER_32K, &[WakeSource::Timer])?;
     let mut s = Sim::new(dut, "sleeper", Coord::new_plain(CHANNEL, NWK_KEY), None, 1.0);
     if let Some(p) = parallel {
         s.w.par.parallel = p;
@@ -263,8 +592,10 @@ pub fn play(cpi: i64, parallel: Option<bool>, pcap: Option<&Path>) -> Result<Pla
     if let Some(path) = pcap {
         s.w.air.pcap = Some(crate::pcap::Pcap::create(path).map_err(|e| format!("{}: {e}", path.display()))?);
     }
-    let id = s.w.add_bulb(sleeper(cpi, PERIOD_32K, 0x28)?, "sleepy");
+    let id = s.w.add_bulb(sleeper(cpi, PERIOD_32K, &[WakeSource::Timer, WakeSource::Pin])?, "sleepy");
     assert_eq!(id, B);
+    let id = s.w.add_bulb(deep_sleeper(cpi)?, "deep");
+    assert_eq!(id, D);
     s.w.press(B, BUTTON, true, PRESS_AT, 20.0);
     let mut checks = Vec::new();
     let mut check = |name: &str, ok: bool, detail: String| checks.push((name.to_string(), ok, detail));
@@ -286,38 +617,60 @@ pub fn play(cpi: i64, parallel: Option<bool>, pcap: Option<&Path>) -> Result<Pla
             check(&format!("asleep at {at} ms: the frame is lost, no acknowledgement"), ok, format!("fate {fate}, acknowledgements {}", acks.len()));
         }
     }
+    s.w.lockstep(LAST_WINDOW, s.quantum)?;
+    let m = &s.w.node(B).m;
+    let behind = m.ms() - m.stimer_now() as f64 * 1000.0 / STIMER_HZ as f64;
+    let ok = !s.w.node(B).asleep() && behind.abs() < 0.5;
+    check("the system timer of the sleepy node, set from the 32 k difference after each wake, keeps the time", ok, format!("{behind:.4} ms behind"));
     s.w.lockstep(END, s.quantum)?;
     let wakes = s.w.wakes(B);
-    let tick = 1.0 / 32.768;
     let by_timer = WakeSource::Timer.status();
     let by_pin = WakeSource::Pin.status();
     let ok = wakes.len() == 3
         && wakes[0].1 == by_timer
-        && near(wakes[0].0, 300.0, 2.0 * tick)
+        && near(wakes[0].0, CAL_MS + 300.0, 0.3)
         && wakes[1].1 == by_pin
         && wakes[1].0 >= PRESS_AT
         && wakes[1].0 < PRESS_AT + 0.001
         && wakes[2].1 == by_timer
-        && near(wakes[2].0, 900.0, 6.0 * tick);
+        && near(wakes[2].0, PRESS_AT + 100.0 + 300.0, 0.5);
     check("the 32 k timer wakes with status 0x02, the pressed pin with 0x08", ok, format!("{wakes:?}"));
     let sleepy = s.w.activity(B);
     let c = sleepy.chip;
-    let ok = c.wakes == [0, 2, 0, 1] && near(c.suspend_ms, 750.0, 1.0) && near(c.awake_ms, 300.0, 1.0) && c.deep_ms == 0.0;
+    let ok = c.wakes == [0, 2, 0, 1] && near(c.suspend_ms, 750.0, 1.5) && near(c.awake_ms, 300.0, 1.5) && c.deep_ms == 0.0;
     check("the totals of the sleepy node: awake 0.3 s, asleep 0.75 s, two timer wakes and a pin wake", ok, format!("{c:?}"));
     let r = sleepy.radio;
-    let ok = r.tx_ms == 2.0 * airtime_ms(5) && r.tx_mode_ms >= r.tx_ms && near(r.rx_on_ms + r.tx_mode_ms, c.awake_ms, 0.01);
-    check("its receiver is on while it is awake, its transmitter for two acknowledgements", ok, format!("{r:?}"));
+    let radio_ms = r.rx_on_ms + r.tx_mode_ms;
+    let ok = r.tx_ms == 2.0 * airtime_ms(5) && r.tx_mode_ms >= r.tx_ms && radio_ms < c.awake_ms && near(radio_ms, c.awake_ms, 0.5);
+    check("its receiver is on while it is awake but for the set-up after each wake, its transmitter for two acknowledgements", ok, format!("{r:?}"));
     let sleeper = s.w.activity(NodeId::Dut);
     let c = sleeper.chip;
     let ok = s.w.node(NodeId::Dut).asleep()
         && s.w.node(B).asleep()
         && c.wakes == [0; 4]
-        && near(c.suspend_ms, END, 0.01)
-        && c.awake_ms < 0.01
+        && near(c.suspend_ms + c.awake_ms, END, 0.01)
+        && near(c.awake_ms, CAL_MS, 0.3)
         && sleeper.radio.tx_ms == 0.0
-        && sleeper.radio.rx_on_ms < 0.01
+        && sleeper.radio.rx_on_ms <= c.awake_ms
         && s.w.air.frames.iter().all(|f| f.who != NodeId::Dut);
     check("a node that never wakes does not hold the others up and sends nothing", ok, format!("{c:?} {:?}", sleeper.radio));
+    let woke = s.w.wakes(D);
+    let c = s.w.activity(D).chip;
+    let k32 = s.w.node_mut(D).m.k32_now();
+    let deep = s.w.node(D);
+    let heard: Vec<(f64, &str)> = deep.radio.b().rx_log.iter().flatten().filter(|e| e.len == DATA_LEN).map(|e| (e.t0, e.fate)).collect();
+    let marks = (deep.m.analog[0x7E], deep.m.analog[0x7F]);
+    let ok = woke.len() == 1
+        && woke[0].1 == by_timer
+        && near(woke[0].0, 300.0, 0.1)
+        && deep.m.reset_count == 2
+        && marks == (DEEP_MODE, 0x00)
+        && heard == [(50.0, ASLEEP), (350.0, "received"), (450.0, "received"), (550.0, "received")]
+        && near(c.deep_ms, 300.0, 0.1)
+        && c.suspend_ms == 0.0
+        && near(k32 as f64, END * 32.768, 2.0);
+    let detail = format!("woke {woke:?}, analog 0x7e and 0x7f {marks:02x?}, heard {heard:?}, 32 k count {k32}, {c:?}");
+    check("a node in deep sleep with retention wakes by its 32 k timer, starts at the reset vector and hears the world at the world's time", ok, detail);
     let frames = s.w.air.frames.iter().map(|f| (f.t0, f.t1, s.w.air.name_of(f.who), (*f.psdu).clone())).collect();
     Ok(Played { checks, frames, wakes, sleepy, sleeper })
 }
@@ -353,7 +706,7 @@ mod tests {
         let first = played("first", 8, false);
         let failed: Vec<_> = first.0.checks.iter().filter(|c| !c.1).collect();
         assert!(failed.is_empty(), "{failed:#?}");
-        assert_eq!(first.0.checks.len(), 8);
+        assert_eq!(first.0.checks.len(), 10);
         assert_eq!(first.0.frames.len(), 6);
         assert_eq!(first.1.len(), 24 + 4 * (16 + 18) + 2 * (16 + 5));
         assert_eq!(played("second", 8, false), first);
