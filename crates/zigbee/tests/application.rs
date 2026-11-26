@@ -516,3 +516,68 @@ fn an_application_without_the_optional_hooks_restarts_identifies_and_leaves_all_
     assert_ne!(rig.stack.state(), State::Up);
     assert_eq!(rig.stack.app().value, 5);
 }
+
+struct OnOff {
+    on: bool,
+    tells: bool,
+}
+
+impl Application for OnOff {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        (index == 0).then_some(Endpoint { id: 1, in_clusters: &[OTHER_CLUSTER], out_clusters: &[], ..ENDPOINTS[0] })
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        if (ep, cluster) == (1, OTHER_CLUSTER) {
+            each(0x0000, AttrInfo { ty: 0x10, writable: false, reportable: true });
+        }
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, out: &mut Long) {
+        out.u8(self.on as u8);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        None
+    }
+
+    fn reported(&self, at: Attr) -> Option<u16> {
+        (self.tells && (at.ep, at.cluster, at.id) == (1, OTHER_CLUSTER, 0x0000)).then_some(self.on as u16)
+    }
+}
+
+fn polls_asked_for<A: Application>(rig: &mut Rig<A>, ms: u32) -> u32 {
+    (0..ms)
+        .filter(|_| {
+            rig.net.run(1);
+            let now = rig.net.now();
+            let asked = rig.stack.wants_poll() || rig.stack.next_deadline(now) == Some(now);
+            rig.stack.step();
+            asked
+        })
+        .count() as u32
+}
+
+#[test]
+fn an_application_without_deadlines_of_its_own_is_polled_only_for_those_of_the_core() {
+    let mut rig = Rig::joined(Minimal { value: 1 });
+    rig.run(2_000);
+    let asked = polls_asked_for(&mut rig, 3_000);
+    assert!((1..30).contains(&asked), "{asked} polls in three seconds");
+    let mut state = String::new();
+    rig.stack.dump_state(&mut state).unwrap();
+    assert!(state.lines().any(|l| l.starts_with("xreport_at ")));
+    assert!(!state.lines().any(|l| l.starts_with("scenes ")), "the application adds nothing to the state printed");
+}
+
+#[test]
+fn a_reported_value_the_application_does_not_tell_may_have_changed_at_any_time() {
+    let mut told = Rig::joined(OnOff { on: true, tells: true });
+    told.run(2_000);
+    assert!(polls_asked_for(&mut told, 3_000) < 30);
+    let mut untold = Rig::joined(OnOff { on: true, tells: false });
+    untold.run(2_000);
+    assert_eq!(polls_asked_for(&mut untold, 3_000), 3_000);
+}

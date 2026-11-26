@@ -1512,3 +1512,32 @@ fn an_unsecured_rejoin_request_not_sent_straight_to_the_bulb_is_not_answered() {
         assert_eq!((!s.hal.sent.is_empty(), s.child_by_ext(0x00124B00_0000_7777).is_some()), (answered, answered), "{mac_src:04X} {unicast}");
     }
 }
+
+pub(crate) const TIMERS: [(&str, crate::stack::deadline::tests::Set); 6] = [
+    ("link status", |s, at| s.routing.link_status_at = at),
+    ("neighbour ageing", |s, at| s.routing.age_at = at),
+    ("broadcast retry", |s, at| (s.routing.bcast[7].used, s.routing.bcast[7].left, s.routing.bcast[7].at) = (true, 1, at)),
+    ("held frame", |s, at| (s.routing.held[9].used, s.routing.held[9].at) = (true, at)),
+    ("route discovery entry", |s, at| (s.routing.discoveries[5].used, s.routing.discoveries[5].expires) = (true, at)),
+    ("route discovery", |s, at| (s.routing.routes[15].status, s.routing.routes[15].at) = (super::ROUTE_DISCOVERY, at.wrapping_sub(super::DISCOVERY_MS))),
+];
+
+#[test]
+fn every_timer_of_the_routing_is_a_deadline_and_a_poll_before_it_changes_nothing() {
+    use super::super::deadline::tests::{announced, earlier_of_two, quiet};
+    for (name, set) in TIMERS {
+        announced(name, set);
+    }
+    earlier_of_two(quiet, &TIMERS);
+}
+
+#[test]
+fn a_routing_entry_not_in_use_has_no_deadline_and_neither_has_a_route_not_under_discovery() {
+    use super::super::deadline::tests::quiet;
+    let mut s = quiet(1_000);
+    let r = &mut s.routing;
+    (r.bcast[0].at, r.held[0].at, r.discoveries[0].expires, r.routes[0].at) = (1_100, 1_100, 1_100, 1_100);
+    (r.routes[15].status, r.routes[15].at) = (super::ROUTE_ACTIVE, 1_100u32.wrapping_sub(super::DISCOVERY_MS));
+    assert_eq!(s.routing_deadline(1_000), Some(101_000));
+    assert_eq!(s.next_deadline(1_000), Some(2_000));
+}

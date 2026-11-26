@@ -8,8 +8,9 @@ dereferences to [`Core`], so the network methods — [`Core::state`],
 HAL is reachable as `stack.hal`.
 
 The methods defined on every `Stack` are the constructor [`Stack::with`],
-the main loop [`Stack::step`], and [`Stack::app`] and [`Stack::app_mut`],
-which reach the application. `Stack<H, LightApp>` adds the lamp's:
+the main loop [`Stack::step`] with [`Stack::next_deadline`] and
+[`Stack::wants_poll`], which tell when it next needs a call, and
+[`Stack::app`] and [`Stack::app_mut`], which reach the application. `Stack<H, LightApp>` adds the lamp's:
 the constructors [`Stack::new`] and [`Stack::new_in`], [`Stack::poll`],
 [`Stack::set_light`] and the settings accessors. The documentation of the
 [`stack`](self) module describes how to construct and drive it and has a

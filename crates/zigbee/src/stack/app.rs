@@ -103,6 +103,23 @@ pub trait Application {
     }
 
     fn tables_bytes_loaded(&mut self, _bytes: [Option<u8>; 3]) {}
+    #[doc = include_str!("../../docs/app-next-deadline.md")]
+    fn next_deadline(&self, _now: u32, _joined: bool) -> Option<u32> {
+        None
+    }
+    #[doc = include_str!("../../docs/app-wants-poll.md")]
+    fn wants_poll(&self, _joined: bool) -> bool {
+        false
+    }
+    #[doc = include_str!("../../docs/app-reported.md")]
+    fn reported(&self, _at: Attr) -> Option<u16> {
+        None
+    }
+
+    #[doc(hidden)]
+    fn dump_state(&self, _w: &mut dyn core::fmt::Write) -> core::fmt::Result {
+        Ok(())
+    }
 }
 
 pub(crate) fn endpoints(app: &impl Application) -> impl Iterator<Item = Endpoint> + '_ {

@@ -485,6 +485,15 @@ All have defaults that do nothing.
   at construction when a network is stored; an octet that a shorter record
   of an older firmware lacks comes back as `None`. The lamp keeps two
   option attributes and its on level there.
+- **[`next_deadline(now, joined)`](Application::next_deadline)** (default
+  `None`), **[`wants_poll(joined)`](Application::wants_poll)** (default
+  `false`) and **[`reported(at)`](Application::reported)** (default
+  `None`): what the core needs to tell a device that sleeps between steps
+  when to call again ([`Stack::next_deadline`](crate::stack::Stack::next_deadline),
+  [`Stack::wants_poll`](crate::stack::Stack::wants_poll)): the time at which
+  `tick` next has work, whether there is work that does not wait for time,
+  and the value of an attribute of the three fixed report slots. With the
+  defaults, `tick` may be called only for the core's own timers.
 
 # What still assumes the lamp
 

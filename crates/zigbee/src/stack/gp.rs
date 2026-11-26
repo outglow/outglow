@@ -150,7 +150,7 @@ impl Gpd {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Queued {
     pub gpd: Gpd,
     pub endpoint: u8,
@@ -172,7 +172,7 @@ const MODE_FULL_UNICAST: u8 = 0;
 const MODE_COMMISSIONED_GROUP: u8 = 2;
 const MODE_LIGHTWEIGHT_UNICAST: u8 = 3;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct ProxyEntry {
     pub used: bool,
     pub gpd: Gpd,
@@ -265,7 +265,7 @@ impl ProxyEntry {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Keys {
     pub shared_type: u8,
     pub shared: [u8; 16],
@@ -276,7 +276,7 @@ impl Keys {
     pub(crate) const DEFAULT: Keys = Keys { shared_type: KEY_NONE, shared: [0; 16], link: super::DEFAULT_TCLK };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Commissioning {
     pub until: u32,
     pub sink: u16,
@@ -284,7 +284,7 @@ pub(crate) struct Commissioning {
     pub exit_on_pairing: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Forward {
     Sink(u16),
     Broadcast,
@@ -293,7 +293,7 @@ pub(crate) enum Forward {
     Announce,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Pending {
     pub at: u32,
     pub to: Forward,
@@ -307,6 +307,7 @@ pub(crate) struct Pending {
 const SEEN: usize = 4;
 const PENDING: usize = 2;
 
+#[derive(Debug)]
 pub(crate) struct Gp {
     proxies: [ProxyEntry; PROXIES],
     mode: Option<Commissioning>,
@@ -1308,5 +1309,15 @@ impl<H: Hal> Core<H> {
     }
 }
 
+impl<H: Hal> Core<H> {
+    pub(crate) fn gp_deadline(&self, now: u32) -> Option<u32> {
+        let gp = &self.gp;
+        let single = [gp.mode.map(|c| c.until), gp.tx.map(|q| q.expires)].into_iter().flatten();
+        let seen = gp.seen.iter().flatten().map(|s| s.2);
+        let pending = gp.pending.iter().flatten().map(|p| p.at);
+        super::deadline::soonest(now, single.chain(seen).chain(pending))
+    }
+}
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

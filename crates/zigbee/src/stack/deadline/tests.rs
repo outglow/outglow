@@ -1,0 +1,426 @@
+use super::super::address_tests::{Scripted, IDENTITY};
+use super::super::join::STEERING_OPEN_DUE;
+use super::super::touchlink::Transaction;
+use super::super::{Application, Attr, Deferred, Identity, Report, APS_DUPS, BTT, KEY_MISSED_MS, NO_TRUST_CENTER, REPORT_COLOR_TEMP, REPORT_LEVEL, REPORT_ON_OFF, SILENCE_MS};
+use super::soonest;
+use crate::stack::{Stack, State};
+use bulb_core::command::Command;
+extern crate std;
+use std::boxed::Box;
+use std::string::String;
+use std::vec::Vec;
+
+pub(crate) type Bulb = Stack<Scripted>;
+pub(crate) type Set = fn(&mut Bulb, u32);
+
+const FAR: u32 = 100_000;
+pub(crate) const STARTS: [u32; 2] = [1_000, u32::MAX - 100];
+
+pub(crate) fn dump(s: &Bulb) -> String {
+    let mut out = String::new();
+    s.dump_state(&mut out).unwrap();
+    out
+}
+
+pub(crate) fn quiet_as(now: u32, identity: Identity, black_box: bool) -> Bulb {
+    let bx = black_box.then(|| Box::new(crate::BlackBox::EMPTY));
+    let mut s = Stack::new(Scripted { random: Vec::new(), now, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx }, identity);
+    let far = now.wrapping_add(FAR);
+    s.state = State::Up;
+    s.timer = now;
+    (s.routing.link_status_at, s.routing.age_at, s.parent.children_checked_at, s.xreport_at, s.ota.at, s.app.on_tick_at) = (far, far, far, far, far, far);
+    s.reports[REPORT_LEVEL].last_value = s.app.light.level as u16;
+    s.reports[REPORT_COLOR_TEMP].last_value = s.app.light.color_temp;
+    if let Some(b) = s.hal.bx.as_mut() {
+        b.row_at = far;
+    }
+    assert_eq!(s.poll(), None);
+    assert!(!s.wants_poll());
+    s
+}
+
+pub(crate) fn quiet(now: u32) -> Bulb {
+    quiet_as(now, IDENTITY, false)
+}
+
+fn poll_at(s: &mut Bulb, at: u32) -> (Option<Command>, bool) {
+    s.hal.now = at;
+    let (before, sent) = (dump(s), s.hal.sent.len());
+    let command = s.poll();
+    (command, dump(s) != before || s.hal.sent.len() != sent)
+}
+
+pub(crate) fn announced_in(name: &str, start: fn(u32) -> Bulb, set: Set) {
+    for now in STARTS {
+        let at = now.wrapping_add(500);
+        let mut s = start(now);
+        set(&mut s, at);
+        assert!(!s.wants_poll(), "{name}: a deadline is not work without one");
+        for early in [now, at.wrapping_sub(1)] {
+            assert_eq!(s.next_deadline(early), Some(at), "{name} from {now}: the deadline seen at {early}");
+            assert_eq!(poll_at(&mut s, early), (None, false), "{name} from {now}: a poll at {early}, before the deadline");
+        }
+        assert_eq!(s.next_deadline(at), Some(at), "{name} from {now}: the deadline when it comes");
+        assert_eq!(s.next_deadline(at.wrapping_add(7)), Some(at.wrapping_add(7)), "{name} from {now}: a deadline gone by is now");
+        assert!(poll_at(&mut s, at).1, "{name} from {now}: the poll at the deadline does its work");
+    }
+}
+
+pub(crate) fn announced(name: &str, set: Set) {
+    announced_in(name, quiet, set);
+}
+
+pub(crate) fn earlier_of_two(start: fn(u32) -> Bulb, timers: &[(&str, Set)]) {
+    for now in STARTS {
+        for (i, (name, first)) in timers.iter().enumerate() {
+            let (other, second) = timers[(i + 1) % timers.len()];
+            let mut s = start(now);
+            first(&mut s, now.wrapping_add(300));
+            second(&mut s, now.wrapping_add(700));
+            assert_eq!(s.next_deadline(now), Some(now.wrapping_add(300)), "{name} before {other} from {now}");
+            let mut s = start(now);
+            second(&mut s, now.wrapping_add(300));
+            first(&mut s, now.wrapping_add(700));
+            assert_eq!(s.next_deadline(now), Some(now.wrapping_add(300)), "{other} before {name} from {now}");
+        }
+    }
+}
+
+const TIMERS: [(&str, Set); 20] = [
+    ("leave", |s, at| s.leave_at = Some(at)),
+    ("channel change", |s, at| s.channel_at = Some((at, 20))),
+    ("PAN change", |s, at| s.pan_at = Some((at, 0x2222))),
+    ("device announce", |s, at| s.announce_at = Some(at)),
+    ("beacon", |s, at| s.beacon_at = Some(at)),
+    ("rejoin response wait", |s, at| s.rejoin_wait = Some((true, at, 0x0000, 0))),
+    ("silence", |s, at| s.heard_at = at.wrapping_sub(SILENCE_MS + 1)),
+    ("address conflict report", |s, at| (s.conflict, s.conflict_due) = ((0x1234, at.wrapping_add(5_000)), Some(at))),
+    ("frames under an unknown key", |s, at| (s.unknown_key_frames, s.heard_at) = (5, at.wrapping_sub(KEY_MISSED_MS + 1))),
+    ("PAN conflict report quiet time", |s, at| s.pan_report_at = Some(at)),
+    ("address conflict memory", |s, at| s.conflict = (0x1234, at)),
+    ("broadcast transaction", |s, at| (s.seen[BTT - 1].used, s.seen[BTT - 1].expires) = (true, at)),
+    ("APS duplicate", |s, at| (s.aps_dups[APS_DUPS - 1].used, s.aps_dups[APS_DUPS - 1].expires) = (true, at)),
+    ("OTA", |s, at| s.ota.at = at),
+    ("link key exchange", |s, at| (s.tclk_step, s.tclk_at) = (1, at)),
+    ("periodic report", |s, at| s.reports[REPORT_LEVEL].last_sent = at.wrapping_sub(3_600_000)),
+    ("report of a change", |s, at| (s.reports[REPORT_ON_OFF].last_value, s.reports[REPORT_ON_OFF].min_s, s.reports[REPORT_ON_OFF].last_sent) = (1, 2, at.wrapping_sub(2_000))),
+    ("object report tick", |s, at| s.xreport_at = at),
+    ("on/off tick", |s, at| s.app.on_tick_at = at),
+    ("touchlink transaction", |s, at| s.touchlink = Some(Transaction { id: 1, initiator: 2, until: at, response: 3, pan: 4 })),
+];
+
+const APPLICATION: [(&str, Set); 1] = [("identify", |s, at| s.app.identify_until = Some(at))];
+
+const TRANSITIONS: [(&str, Set); 2] = [("level transition", |s, at| s.app.level_until = Some(at)), ("colour transition", |s, at| s.app.color_until = Some(at))];
+
+const WAITS: [(&str, Set); 5] = [
+    ("retry of a join", |s, at| (s.state, s.timer) = (State::Down, at)),
+    ("scan of a channel", |s, at| (s.state, s.timer) = (State::Scan, at)),
+    ("association poll", |s, at| (s.state, s.timer) = (State::AssocPoll, at)),
+    ("association response", |s, at| (s.state, s.timer) = (State::AssocWait, at)),
+    ("network key", |s, at| (s.state, s.timer) = (State::WaitKey, at)),
+];
+
+fn joined_timers() -> Vec<(&'static str, Set)> {
+    let modules = [&super::super::net::tests::TIMERS[..], &super::super::parent::tests::TIMERS[..], &super::super::gp::tests::TIMERS[..]];
+    TIMERS.iter().chain(APPLICATION.iter()).chain(TRANSITIONS.iter()).chain(modules.into_iter().flatten()).copied().collect()
+}
+
+#[test]
+fn the_soonest_of_no_time_is_none_and_of_a_time_gone_by_is_now() {
+    assert_eq!(soonest(1_000, []), None);
+    assert_eq!(soonest(1_000, [1_500]), Some(1_500));
+    assert_eq!(soonest(1_000, [1_000]), Some(1_000));
+    assert_eq!(soonest(1_000, [999]), Some(1_000));
+    assert_eq!(soonest(1_000, [0]), Some(1_000));
+    assert_eq!(soonest(1_000, [1_500, 1_200, 1_700]), Some(1_200));
+    assert_eq!(soonest(1_000, [1_500, 900]), Some(1_000));
+}
+
+#[test]
+fn the_soonest_time_is_counted_from_now_across_the_wrap_of_the_clock() {
+    assert_eq!(soonest(u32::MAX - 10, [5, u32::MAX - 2]), Some(u32::MAX - 2));
+    assert_eq!(soonest(u32::MAX - 10, [5, 90]), Some(5));
+    assert_eq!(soonest(u32::MAX - 10, [u32::MAX - 11, 90]), Some(u32::MAX - 10));
+    assert_eq!(soonest(3, [u32::MAX, 90]), Some(3));
+    assert_eq!(soonest(0, [0x7FFF_FFFF]), Some(0x7FFF_FFFF));
+    assert_eq!(soonest(0, [0x8000_0000]), Some(0));
+}
+
+#[test]
+fn a_quiet_joined_stack_waits_for_the_copy_of_its_diagnostics() {
+    for now in STARTS {
+        let s = quiet(now);
+        assert_eq!(s.next_deadline(now), Some(now.wrapping_add(1_000)));
+    }
+}
+
+#[test]
+fn every_timer_of_a_joined_stack_is_its_deadline_and_a_poll_before_it_changes_nothing() {
+    for (name, set) in TIMERS.iter().chain(APPLICATION.iter()).chain(TRANSITIONS.iter()) {
+        announced(name, *set);
+    }
+}
+
+#[test]
+fn the_earlier_of_two_timers_is_the_deadline() {
+    earlier_of_two(quiet, &joined_timers());
+}
+
+#[test]
+fn a_stack_not_joined_waits_for_its_one_timer_whatever_the_timers_of_a_joined_one() {
+    for (name, set) in WAITS.iter().chain(TRANSITIONS.iter()) {
+        announced_in(
+            name,
+            |now| {
+                let mut s = quiet(now);
+                s.state = State::Down;
+                s.timer = now.wrapping_add(900);
+                (s.routing.link_status_at, s.leave_at, s.app.on_tick_at, s.app.identify_until) = (now, Some(now), now, Some(now));
+                s
+            },
+            *set,
+        );
+    }
+}
+
+#[test]
+fn a_touchlink_transaction_ends_at_its_time_in_a_stack_not_joined_too() {
+    announced_in(
+        "touchlink transaction",
+        |now| {
+            let mut s = quiet(now);
+            (s.state, s.timer) = (State::Down, now.wrapping_add(900));
+            s
+        },
+        |s, at| s.touchlink = Some(Transaction { id: 1, initiator: 2, until: at, response: 3, pan: 4 }),
+    );
+}
+
+#[test]
+fn the_timer_of_joining_means_nothing_to_a_joined_stack() {
+    let mut s = quiet(1_000);
+    s.timer = 1_200;
+    assert_eq!(s.next_deadline(1_000), Some(2_000));
+    assert_eq!(s.join_deadline(1_000), Some(1_200));
+}
+
+#[test]
+fn the_deadlines_of_a_module_with_nothing_waiting_are_none() {
+    let s = quiet(1_000);
+    assert_eq!(s.key_missed_deadline(1_000), None);
+    assert_eq!(s.net_deadline(1_000), None);
+    assert_eq!(s.gp_deadline(1_000), None);
+    assert_eq!(s.tclk_deadline(1_000), None);
+    assert_eq!(s.touchlink_deadline(1_000), None);
+    assert_eq!(s.frag_deadline(1_000), None);
+    assert_eq!(s.box_deadline(1_000), None);
+    assert_eq!(s.app.transition_deadline(1_000), None);
+    assert_eq!(s.link_deadline(1_000), Some(181_001));
+    assert_eq!(s.routing_deadline(1_000), Some(101_000));
+    assert_eq!(s.parent_deadline(1_000), Some(101_000));
+    assert_eq!(s.ota_deadline(1_000), Some(101_000));
+    assert_eq!(s.xreport_deadline(1_000), Some(101_000));
+    assert_eq!(s.app.light_deadline(1_000), Some(101_000));
+    assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000));
+}
+
+#[test]
+fn the_application_tells_its_transitions_always_and_its_ticks_only_while_joined() {
+    let mut s = quiet(1_000);
+    (s.app.on_tick_at, s.app.identify_until, s.app.level_until) = (1_300, Some(1_200), Some(1_700));
+    assert_eq!(s.app.next_deadline(1_000, true), Some(1_200));
+    assert_eq!(s.app.next_deadline(1_000, false), Some(1_700));
+    s.app.level_until = None;
+    assert_eq!(s.app.next_deadline(1_000, false), None);
+    s.app.identify_until = None;
+    assert_eq!(s.app.next_deadline(1_000, true), Some(1_300));
+}
+
+#[test]
+fn frames_under_an_unknown_key_wait_for_five_of_them_no_rejoin_under_way_and_a_trust_center() {
+    let waiting = |change: fn(&mut Bulb)| {
+        let mut s = quiet(1_000);
+        (s.unknown_key_frames, s.heard_at) = (5, 1_000);
+        change(&mut s);
+        s.key_missed_deadline(1_000)
+    };
+    assert_eq!(waiting(|_| {}), Some(31_001));
+    assert_eq!(waiting(|s| s.unknown_key_frames = 4), None);
+    assert_eq!(waiting(|s| s.unknown_key_frames = 6), Some(31_001));
+    assert_eq!(waiting(|s| s.rejoin_wait = Some((false, 9_000, 0, 0))), None);
+    assert_eq!(waiting(|s| s.nib.tc_ext = NO_TRUST_CENTER), None);
+}
+
+#[test]
+fn a_settled_address_conflict_has_no_deadline() {
+    let mut s = quiet(1_000);
+    s.conflict = (crate::nwk::BROADCAST_ALL, 1_200);
+    assert_eq!(s.net_deadline(1_000), None);
+    s.conflict.0 = 0x1234;
+    assert_eq!(s.net_deadline(1_000), Some(1_200));
+}
+
+#[test]
+fn a_table_entry_not_in_use_has_no_deadline() {
+    let mut s = quiet(1_000);
+    (s.seen[0].expires, s.aps_dups[0].expires) = (1_100, 1_100);
+    (s.tclk_step, s.tclk_at) = (0, 1_100);
+    assert_eq!(s.net_deadline(1_000), None);
+    assert_eq!(s.tclk_deadline(1_000), None);
+    assert_eq!(s.next_deadline(1_000), Some(2_000));
+}
+
+fn report(min_s: u16, max_s: u16, change: u16, last_value: u16) -> Report {
+    Report { min_s, max_s, change, last_value, last_sent: 10_000 }
+}
+
+#[test]
+fn a_report_is_due_at_its_longest_interval_or_after_a_change_at_its_shortest() {
+    assert_eq!(report(5, 60, 1, 100).deadline(10_000, false, Some(100)), Some(70_000));
+    assert_eq!(report(5, 60, 1, 100).deadline(10_000, false, Some(101)), Some(15_000));
+    assert_eq!(report(5, 60, 1, 100).deadline(10_000, false, Some(99)), Some(15_000));
+    assert_eq!(report(5, 60, 1, 100).deadline(16_000, false, Some(99)), Some(16_000));
+    assert_eq!(report(5, 0, 1, 100).deadline(10_000, false, Some(100)), None);
+    assert_eq!(report(5, 0, 1, 100).deadline(10_000, false, Some(101)), Some(15_000));
+    assert_eq!(report(0, 60, 1, 100).deadline(10_000, false, Some(101)), Some(10_000));
+    assert_eq!(report(90, 60, 1, 100).deadline(10_000, false, Some(101)), Some(70_000));
+}
+
+#[test]
+fn a_change_smaller_than_the_reportable_one_is_not_a_change() {
+    assert_eq!(report(5, 60, 3, 100).deadline(10_000, false, Some(102)), Some(70_000));
+    assert_eq!(report(5, 60, 3, 100).deadline(10_000, false, Some(103)), Some(15_000));
+    assert_eq!(report(5, 60, 3, 100).deadline(10_000, false, Some(97)), Some(15_000));
+    assert_eq!(report(5, 60, 0, 100).deadline(10_000, false, Some(100)), Some(70_000));
+    assert_eq!(report(5, 60, 0, 100).deadline(10_000, false, Some(101)), Some(15_000));
+    assert_eq!(report(5, 60, 3, 0).deadline(10_000, true, Some(1)), Some(15_000));
+    assert_eq!(report(5, 60, 3, 1).deadline(10_000, true, Some(1)), Some(70_000));
+}
+
+#[test]
+fn a_value_the_application_cannot_tell_may_have_changed() {
+    assert_eq!(report(5, 60, 1, 100).deadline(10_000, false, None), Some(15_000));
+    assert_eq!(report(5, 60, 1, 1).deadline(10_000, true, None), Some(15_000));
+    assert_eq!(report(5, 0, 1, 100).deadline(10_000, false, None), Some(15_000));
+    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, false, None), None);
+}
+
+#[test]
+fn a_report_that_is_switched_off_has_no_deadline() {
+    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, false, Some(100)), None);
+    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, false, Some(200)), None);
+    assert_eq!(report(5, 0xFFFE, 1, 100).deadline(10_000, false, Some(200)), Some(15_000));
+}
+
+#[test]
+fn the_reports_follow_on_off_level_and_colour_temperature_of_a_lamp_that_has_one() {
+    const TUNABLE: Identity = Identity { color_temperature: true, ..IDENTITY };
+    for (identity, colour) in [(IDENTITY, None), (TUNABLE, Some(3_000))] {
+        let mut s = quiet_as(1_000, identity, false);
+        s.reports.iter_mut().for_each(|r| (r.min_s, r.last_sent) = (0, 1_000));
+        assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000));
+        s.app.light.color_temp += 1;
+        s.reports[REPORT_COLOR_TEMP].min_s = 2;
+        assert_eq!(s.report_deadline(&s.app, 1_000), colour.or(Some(3_601_000)));
+        s.app.light.color_temp -= 1;
+        s.app.light.level -= 1;
+        s.reports[REPORT_LEVEL].min_s = 4;
+        assert_eq!(s.report_deadline(&s.app, 1_000), Some(5_000));
+        s.app.light.level += 1;
+        s.app.light.on = !s.app.light.on;
+        s.reports[REPORT_ON_OFF].min_s = 6;
+        assert_eq!(s.report_deadline(&s.app, 1_000), Some(7_000));
+        s.reports[REPORT_ON_OFF].change = 9;
+        assert_eq!(s.report_deadline(&s.app, 1_000), Some(7_000), "on/off is a boolean: any change is one");
+    }
+}
+
+#[test]
+fn the_light_tells_the_values_it_reports_and_no_other() {
+    let mut s = quiet(1_000);
+    (s.app.light.on, s.app.light.level, s.app.light.color_temp) = (true, 77, 321);
+    let at = |ep: u8, cluster: u16, id: u16| s.app.reported(Attr { ep, cluster, id, mfr: None });
+    assert_eq!(at(1, 0x0006, 0x0000), Some(1));
+    assert_eq!(at(1, 0x0008, 0x0000), Some(77));
+    assert_eq!(at(1, 0x0300, 0x0007), Some(321));
+    assert_eq!(at(2, 0x0006, 0x0000), None);
+    assert_eq!(at(1, 0x0008, 0x0011), None);
+    assert_eq!(at(1, 0x0300, 0x0008), None);
+    s.app.light.on = false;
+    assert_eq!(s.app.reported(Attr { ep: 1, cluster: 0x0006, id: 0x0000, mfr: None }), Some(0));
+}
+
+const WORK: [(&str, fn(&mut Bulb)); 7] = [
+    ("deferred reply", |s| s.deferred = Some(Deferred { dst: 0, dst_ep: 1, ep: 1, cluster: 6, secured: false, len: 3, data: [0; 8] })),
+    ("queued command", |s| s.app.cmds[0] = Some(Command::On)),
+    ("unsaved tables", |s| s.tables_dirty = true),
+    ("unsaved scenes", |s| s.app.scenes_dirty = true),
+    ("unsaved reporting", |s| s.xreports_dirty = true),
+    ("network to open after joining", |s| s.steering = STEERING_OPEN_DUE),
+    ("child list not yet given to the radio", |s| (s.parent.children[0].used, s.parent.children[0].short) = (true, 0x4321)),
+];
+
+#[test]
+fn a_poll_is_wanted_exactly_when_one_without_time_passing_does_something() {
+    let mut s = quiet(1_000);
+    assert_eq!(poll_at(&mut s, 1_000), (None, false));
+    for (name, set) in WORK {
+        let mut s = quiet(1_000);
+        set(&mut s);
+        assert!(s.wants_poll(), "{name}");
+        let (command, changed) = poll_at(&mut s, 1_000);
+        assert!(changed, "{name}: the poll does it");
+        assert_eq!(command.is_some(), name == "queued command", "{name}");
+        assert!(!s.wants_poll(), "{name}: done by one poll");
+        assert_eq!(poll_at(&mut s, 1_000), (None, false), "{name}: and nothing is left for another");
+    }
+}
+
+#[test]
+fn what_only_a_joined_stack_does_is_no_work_for_one_that_is_not() {
+    for (name, set) in WORK {
+        let mut s = quiet(1_000);
+        (s.state, s.timer) = (State::Down, 9_000);
+        set(&mut s);
+        let always = matches!(name, "deferred reply" | "queued command");
+        assert_eq!(s.wants_poll(), always, "{name}");
+        assert_eq!(poll_at(&mut s, 1_000).1, always, "{name}");
+    }
+}
+
+#[test]
+fn a_network_is_opened_after_joining_only_once_the_device_was_announced() {
+    let mut s = quiet(1_000);
+    (s.steering, s.announce_at) = (STEERING_OPEN_DUE, Some(1_400));
+    assert!(!s.wants_poll());
+    assert_eq!(poll_at(&mut s, 1_399), (None, false));
+    s.steering = STEERING_OPEN_DUE - 1;
+    s.announce_at = None;
+    assert!(!s.wants_poll());
+}
+
+#[test]
+fn a_queued_command_is_work_while_a_reply_waits_behind_it() {
+    let mut s = quiet(1_000);
+    s.app.cmds[0] = Some(Command::Off);
+    s.deferred = Some(Deferred { dst: 0, dst_ep: 1, ep: 1, cluster: 6, secured: false, len: 3, data: [0; 8] });
+    assert_eq!(poll_at(&mut s, 1_000).0, Some(Command::Off));
+    assert!(s.wants_poll());
+    assert!(s.deferred.is_some());
+    assert_eq!(poll_at(&mut s, 1_000), (None, true));
+    assert!(!s.wants_poll());
+}
+
+#[test]
+fn the_dump_of_the_state_names_every_field_and_shows_the_black_box() {
+    let s = quiet_as(1_000, IDENTITY, true);
+    let text = dump(&s);
+    let fields = ["black_box Some(BlackBox", "state Up", "timer 1000", "routing Routing", "seen [", "parent Parent", "gp Gp", "frag Frag", "diag Diag", "xreport_at 101000", "scenes [", "light_known false"];
+    #[cfg(feature = "sense")]
+    assert!(text.lines().any(|l| l.starts_with("sense Sense")));
+    for field in fields {
+        assert!(text.lines().any(|l| l.starts_with(field)), "{field}");
+    }
+    assert!(dump(&quiet(1_000)).starts_with("black_box None\n"));
+}

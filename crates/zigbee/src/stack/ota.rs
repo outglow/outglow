@@ -45,6 +45,7 @@ pub enum OtaState {
     Held,
 }
 
+#[derive(Debug)]
 pub(crate) struct Ota {
     pub state: OtaState,
     pub at: u32,
@@ -498,5 +499,11 @@ impl<H: Hal> Core<H> {
             && o.declared == o.image_len
             && o.tail_len == 4
             && u32::from_le_bytes(o.tail) == o.crc
+    }
+}
+
+impl<H: Hal> Core<H> {
+    pub(crate) fn ota_deadline(&self, now: u32) -> Option<u32> {
+        super::deadline::soonest(now, [self.ota.at])
     }
 }

@@ -12,7 +12,7 @@ const REASSEMBLY_MS: u32 = ACK_WAIT_MS * (1 + RETRIES as u32);
 const FIRST: u8 = 1;
 const SUBSEQUENT: u8 = 2;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Addressing {
     pub peer: u16,
     pub dst_ep: u8,
@@ -26,6 +26,7 @@ impl Addressing {
     const NONE: Addressing = Addressing { peer: 0xFFFF, dst_ep: 0, src_ep: 0, cluster: 0, profile: 0, counter: 0 };
 }
 
+#[derive(Debug)]
 struct Incoming {
     active: bool,
     done: bool,
@@ -38,6 +39,7 @@ struct Incoming {
     buf: [u8; MAX_TRANSFER],
 }
 
+#[derive(Debug)]
 struct Outgoing {
     active: bool,
     secure: bool,
@@ -49,6 +51,7 @@ struct Outgoing {
     buf: [u8; MAX_TRANSFER],
 }
 
+#[derive(Debug)]
 pub(crate) struct Frag {
     rx: Incoming,
     tx: Outgoing,
@@ -266,6 +269,13 @@ impl<H: Hal> Core<H> {
                 self.send_block();
             }
         }
+    }
+}
+
+impl<H: Hal> Core<H> {
+    pub(crate) fn frag_deadline(&self, now: u32) -> Option<u32> {
+        let (rx, tx) = (&self.frag.rx, &self.frag.tx);
+        super::deadline::soonest(now, [(rx.active || rx.done).then_some(rx.expires), tx.active.then_some(tx.at)].into_iter().flatten())
     }
 }
 

@@ -1045,6 +1045,23 @@ impl Application for LightApp {
         self.color_options = bytes[1].unwrap_or(COLOR_OPTIONS_DEFAULT);
         self.on_level = bytes[2].unwrap_or(0xFF);
     }
+
+    fn next_deadline(&self, now: u32, joined: bool) -> Option<u32> {
+        let light = joined.then(|| self.light_deadline(now)).flatten();
+        super::deadline::soonest(now, [self.transition_deadline(now), light].into_iter().flatten())
+    }
+
+    fn wants_poll(&self, joined: bool) -> bool {
+        self.cmds[0].is_some() || (joined && self.scenes_dirty)
+    }
+
+    fn reported(&self, at: Attr) -> Option<u16> {
+        self.reported_value(at)
+    }
+
+    fn dump_state(&self, w: &mut dyn core::fmt::Write) -> core::fmt::Result {
+        self.dump(w)
+    }
 }
 
 impl LightApp {
@@ -2005,5 +2022,74 @@ impl LightApp {
             }
         }
         Some(Some(SUCCESS))
+    }
+}
+
+impl<H: Hal> Core<H> {
+    pub(crate) fn report_deadline(&self, app: &impl Application, now: u32) -> Option<u32> {
+        let clusters = clusters_of(app, ENDPOINT);
+        let served = self.reports.iter().zip(REPORTED).filter(|(_, (cluster, ..))| clusters.contains(cluster));
+        let due = served.filter_map(|(r, (cluster, id, ty))| r.deadline(now, ty == T_BOOL, app.reported(Attr { ep: ENDPOINT, cluster, id, mfr: None })));
+        super::deadline::soonest(now, due)
+    }
+}
+
+impl LightApp {
+    pub(crate) fn transition_deadline(&self, now: u32) -> Option<u32> {
+        super::deadline::soonest(now, [self.level_until, self.color_until].into_iter().flatten())
+    }
+
+    pub(crate) fn light_deadline(&self, now: u32) -> Option<u32> {
+        super::deadline::soonest(now, [Some(self.on_tick_at), self.identify_until].into_iter().flatten())
+    }
+
+    fn reported_value(&self, at: Attr) -> Option<u16> {
+        match (at.ep, at.cluster, at.id) {
+            (ENDPOINT, ON_OFF, 0x0000) => Some(self.light.on as u16),
+            (ENDPOINT, LEVEL, 0x0000) => Some(self.light.level as u16),
+            (ENDPOINT, COLOR, 0x0007) => Some(self.light.color_temp),
+            _ => None,
+        }
+    }
+
+    fn dump(&self, w: &mut dyn core::fmt::Write) -> core::fmt::Result {
+        let LightApp {
+            config: _,
+            scenes,
+            scene_current,
+            scene_valid,
+            level_options,
+            color_options,
+            on_level,
+            global_scene_control,
+            on_time,
+            off_wait,
+            on_tick_at,
+            level_until,
+            level_off_until,
+            color_until,
+            level_from,
+            level_to,
+            stopped_level,
+            colour_target,
+            stopped_colour,
+            level_since,
+            ct_from,
+            sat_from,
+            color_since,
+            hue_move,
+            scenes_dirty,
+            light,
+            cmds,
+            identify_until,
+            ble_mode,
+            ble_window,
+            ble_active,
+            light_known,
+        } = self;
+        super::deadline::dump!(w: scenes scene_current scene_valid level_options color_options on_level global_scene_control on_time off_wait on_tick_at level_until);
+        super::deadline::dump!(w: level_off_until color_until level_from level_to stopped_level colour_target stopped_colour level_since ct_from sat_from color_since);
+        super::deadline::dump!(w: hue_move scenes_dirty light cmds identify_until ble_mode ble_window ble_active light_known);
+        Ok(())
     }
 }

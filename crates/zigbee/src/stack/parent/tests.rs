@@ -583,3 +583,33 @@ fn leaving_the_network_forgets_the_children_their_frames_and_the_open_window_and
     assert_eq!((s.parent.permit_until, s.parent.allow_children), (None, true));
     assert_eq!(s.parent.children_stored, [crate::stack::nv::NO_CHILDREN; crate::stack::nv::CHILDREN_PARTS], "the erased store holds no child");
 }
+
+pub(crate) const TIMERS: [(&str, crate::stack::deadline::tests::Set); 3] = [
+    ("key for a child", |s, at| s.parent.key_due = Some((at, 0x00124B00_0000_9999))),
+    ("child ageing tick", |s, at| s.parent.children_checked_at = at),
+    ("parent announce", |s, at| s.parent.annce_at = Some(at)),
+];
+
+#[test]
+fn every_timer_of_the_parent_is_a_deadline_and_a_poll_before_it_changes_nothing() {
+    use super::super::deadline::tests::{announced, earlier_of_two, quiet};
+    for (name, set) in TIMERS {
+        announced(name, set);
+    }
+    earlier_of_two(quiet, &TIMERS);
+}
+
+#[test]
+fn the_children_to_poll_are_the_end_devices_in_table_order() {
+    let mut s = stack();
+    for (i, (short, capability, used)) in [(0x1111, 0x80, true), (0x2222, crate::mac::CAP_FFD, true), (0x3333, 0x00, false), (0x4444, 0x00, true)].into_iter().enumerate() {
+        let c = &mut s.parent.children[i * 3];
+        (c.used, c.short, c.capability) = (used, short, capability);
+    }
+    let list = s.parent.children_to_poll();
+    assert_eq!(list[..3], [0x1111, 0x4444, 0xFFFF]);
+    assert!(list[3..].iter().all(|a| *a == 0xFFFF));
+    assert!(s.children_unpublished());
+    s.parent.polled = list;
+    assert!(!s.children_unpublished());
+}

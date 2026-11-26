@@ -71,3 +71,24 @@ fn answers_queued_for_a_network_that_was_left_are_not_sent_in_the_next_one() {
     }
     assert_eq!(s.hal.sent.len(), sent, "an answer for the old network goes out to address 0x0000 of the new one");
 }
+
+#[test]
+fn a_transfer_coming_in_or_going_out_has_a_deadline_and_none_has_none() {
+    use super::super::deadline::tests::{announced, earlier_of_two, quiet, Set};
+    const TIMERS: [(&str, Set); 3] = [
+        ("fragments still to come", |s, at| (s.frag.rx.active, s.frag.rx.expires) = (true, at)),
+        ("fragments all received", |s, at| (s.frag.rx.done, s.frag.rx.expires) = (true, at)),
+        ("fragment to send again", |s, at| (s.frag.tx.active, s.frag.tx.len, s.frag.tx.at) = (true, 100, at)),
+    ];
+    for (name, set) in TIMERS {
+        announced(name, set);
+    }
+    earlier_of_two(quiet, &TIMERS[1..]);
+    let mut s = quiet(1_000);
+    (s.frag.rx.expires, s.frag.tx.at) = (1_100, 1_200);
+    assert_eq!(s.frag_deadline(1_000), None);
+    s.frag.tx.active = true;
+    assert_eq!(s.frag_deadline(1_000), Some(1_200));
+    s.frag.rx.active = true;
+    assert_eq!(s.frag_deadline(1_000), Some(1_100));
+}

@@ -106,6 +106,10 @@ What follows from that:
   own fields, which the device changes through [`Stack::app_mut`].
 - **Nothing happens between calls.** No timer fires, no frame is answered.
   The HAL acknowledges frames on its own; that is all.
+- **Or call it only when it is needed.** A call before
+  [`Stack::next_deadline`], with no frame waiting in the HAL and
+  [`Stack::wants_poll`] false, changes nothing, so a device may sleep until
+  the first of those three.
 
 ## The application
 

@@ -112,3 +112,20 @@ fn leaving_the_network_forgets_the_pairings_the_shared_key_and_what_waited_to_be
     assert!(s.gp.tx.is_none() && s.gp.pending.iter().all(|p| p.is_none()), "nothing waits to be sent");
     assert_eq!((s.gp.keys.shared_type, s.gp.keys.shared), (super::KEY_NONE, [0; 16]));
 }
+
+pub(crate) const TIMERS: [(&str, crate::stack::deadline::tests::Set); 4] = [
+    ("GP commissioning window", |s, at| s.gp.mode = Some(Commissioning { until: at, sink: 0, unicast: false, exit_on_pairing: false })),
+    ("GP frame for a device", |s, at| s.gp.tx = Some(super::Queued { gpd: Gpd::Src(1), endpoint: 0, channel: 11, cmd: 0, len: 0, payload: [0; 48], expires: at })),
+    ("GP duplicate", |s, at| s.gp.seen[3] = Some((Gpd::Src(1), 7, at))),
+    ("GP notification", |s, at| s.gp.pending[1] = Some(Pending { at, to: Forward::Announce, alias: 0x1234, seq: 0, then: 0, len: 0, zcl: [0; 96] })),
+];
+
+#[test]
+fn every_timer_of_the_green_power_proxy_is_a_deadline_and_a_poll_before_it_changes_nothing() {
+    use super::super::deadline::tests::{announced, earlier_of_two, quiet};
+    for (name, set) in TIMERS {
+        announced(name, set);
+    }
+    earlier_of_two(quiet, &TIMERS);
+    assert_eq!(quiet(1_000).gp_deadline(1_000), None);
+}

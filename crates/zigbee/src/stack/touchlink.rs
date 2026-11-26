@@ -27,7 +27,7 @@ const KEY_CERTIFICATION: u8 = 15;
 const CERTIFICATION_KEY: [u8; 16] =
     [0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF];
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Transaction {
     pub id: u32,
     pub initiator: u64,

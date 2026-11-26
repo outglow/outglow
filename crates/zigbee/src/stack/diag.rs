@@ -212,7 +212,7 @@ pub struct NeighborCounts {
     pub end_devices: u8,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Event {
     pub seq: u16,
     pub epoch: u8,
@@ -383,6 +383,7 @@ pub(crate) fn attributes(manufacturer: bool) -> &'static [(u16, Attr)] {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct Diag {
     pub n: [u32; k::COUNT],
     pub resets: u16,
@@ -992,6 +993,16 @@ impl<H: Hal> Core<H> {
                 [c.ble_connections, c.ble_disconnects, c.ble_links_lost, c.ble_events, c.ble_events_skipped][i as usize]
             }
         }
+    }
+}
+
+impl<H: Hal> Core<H> {
+    pub(crate) fn diag_deadline(&self, now: u32) -> Option<u32> {
+        super::deadline::soonest(now, [self.diag.retain_at, self.diag.snapshot_at, self.diag.noise_at])
+    }
+
+    pub(crate) fn box_deadline(&self, now: u32) -> Option<u32> {
+        super::deadline::soonest(now, self.hal.black_box_ref().map(|b| b.row_due_at()))
     }
 }
 

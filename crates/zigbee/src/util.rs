@@ -57,7 +57,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct Buffer<const N: usize> {
     d: [u8; N],
     n: u16,

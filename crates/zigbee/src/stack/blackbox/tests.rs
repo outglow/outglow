@@ -112,3 +112,38 @@ fn frames_are_read_back_oldest_first() {
     assert_eq!(seqs, [0, 1, 2]);
     assert_eq!(all[4], 3, "three in the ring");
 }
+
+#[test]
+fn a_row_is_due_at_its_time_or_when_a_hold_that_lasts_longer_ends() {
+    let mut b = BlackBox::EMPTY;
+    b.row_at = 5_000;
+    assert_eq!(b.row_due_at(), 5_000);
+    for (hold, due) in [(4_999, 5_000), (5_000, 5_000), (5_001, 5_001), (65_000, 65_000)] {
+        b.hold_until = Some(hold);
+        assert_eq!(b.row_due_at(), due, "held until {hold}");
+    }
+    b.row_at = u32::MAX - 5;
+    for (hold, due) in [(10, 10), (u32::MAX - 6, u32::MAX - 5)] {
+        b.hold_until = Some(hold);
+        assert_eq!(b.row_due_at(), due, "held until {hold}");
+    }
+}
+
+#[test]
+fn the_row_of_a_black_box_is_a_deadline_of_the_stack_that_has_one() {
+    use crate::stack::address_tests::IDENTITY;
+    use crate::stack::deadline::tests::{announced_in, quiet_as, Bulb, Set};
+    const TIMERS: [(&str, Set); 2] = [
+        ("row of the black box", |s, at| s.hal.bx.as_mut().unwrap().row_at = at),
+        ("row after a hold", |s, at| {
+            let b = s.hal.bx.as_mut().unwrap();
+            (b.row_at, b.hold_until) = (at.wrapping_sub(200), Some(at));
+        }),
+    ];
+    let boxed: fn(u32) -> Bulb = |now| quiet_as(now, IDENTITY, true);
+    for (name, set) in TIMERS {
+        announced_in(name, boxed, set);
+    }
+    let s = boxed(1_000);
+    assert_eq!(s.box_deadline(1_000), Some(101_000));
+}

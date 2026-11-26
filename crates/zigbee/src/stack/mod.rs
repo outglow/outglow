@@ -128,7 +128,7 @@ pub enum State {
     Up,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Nib {
     pub channel: u8,
     pub pan: u16,
@@ -178,7 +178,7 @@ impl Nib {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Neighbor {
     pub used: bool,
     pub short: u16,
@@ -371,7 +371,7 @@ pub(crate) const ROUTE_FREE: u8 = 0;
 pub(crate) const ROUTE_ACTIVE: u8 = 1;
 pub(crate) const ROUTE_DISCOVERY: u8 = 2;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Route {
     pub status: u8,
     pub dst: u16,
@@ -387,7 +387,7 @@ impl Route {
         Route { status: ROUTE_FREE, dst: 0, next: 0, many_to_one: false, no_cache: false, record_due: false, at: 0 };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Discovery {
     pub used: bool,
     pub id: u8,
@@ -403,7 +403,7 @@ impl Discovery {
         Discovery { used: false, id: 0, src: 0, sender: 0, forward_cost: 0, residual_cost: 0xFF, expires: 0 };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Seen {
     pub used: bool,
     pub src: u16,
@@ -415,7 +415,7 @@ impl Seen {
     const EMPTY: Seen = Seen { used: false, src: 0, seq: 0, expires: 0 };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Held {
     pub used: bool,
     pub header: nwk::Header,
@@ -455,7 +455,7 @@ impl Held {
     };
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Binding {
     pub used: bool,
     pub src_ep: u8,
@@ -469,7 +469,7 @@ impl Binding {
     const EMPTY: Binding = Binding { used: false, src_ep: aps::ENDPOINT, cluster: 0, group: false, dst: 0, dst_ep: 0 };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Report {
     pub min_s: u16,
     pub max_s: u16,
@@ -488,7 +488,7 @@ pub(crate) const APS_BROADCAST_RX_ON: u16 = nwk::BROADCAST_RX_ON;
 
 pub(crate) const DEFERRED_MAX: usize = 8;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Deferred {
     pub dst: u16,
     pub dst_ep: u8,
@@ -499,7 +499,7 @@ pub(crate) struct Deferred {
     pub data: [u8; DEFERRED_MAX],
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct LightState {
     pub on: bool,
     pub level: u8,
@@ -514,7 +514,7 @@ pub(crate) struct LightState {
     pub y: u16,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SceneColour {
     pub mode: u8,
     pub hue: u8,
@@ -527,7 +527,7 @@ impl SceneColour {
     pub(crate) const TEMPERATURE: SceneColour = SceneColour { mode: 2, hue: 0, sat: 0, x: 0, y: 0 };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Scene {
     pub used: bool,
     pub group: u16,
@@ -1318,3 +1318,4 @@ fn fade(from: u16, to: u16, since: u32, until: Option<u32>, now: u32) -> u16 {
 }
 
 pub mod memory;
+mod deadline;

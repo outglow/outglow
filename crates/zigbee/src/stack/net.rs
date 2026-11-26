@@ -42,6 +42,7 @@ fn about_of(payload: &[u8]) -> Option<u16> {
     Some(u16::from_le_bytes([*payload.get(2)?, *payload.get(3)?]))
 }
 
+#[derive(Debug)]
 pub(crate) struct Routing {
     pub(crate) routes: [Route; ROUTES],
     pub(crate) discoveries: [Discovery; DISCOVERIES],
@@ -1583,5 +1584,22 @@ impl<H: Hal> Core<H> {
     }
 }
 
+impl<H: Hal> Core<H> {
+    pub(crate) fn routing_deadline(&self, now: u32) -> Option<u32> {
+        let r = &self.routing;
+        let queued = r.bcast.iter().chain(r.held.iter()).filter(|e| e.used).map(|e| e.at);
+        let routes = r.routes.iter().filter(|r| r.status == ROUTE_DISCOVERY).map(|r| r.at.wrapping_add(DISCOVERY_MS));
+        let discoveries = r.discoveries.iter().filter(|d| d.used).map(|d| d.expires);
+        super::deadline::soonest(now, [r.link_status_at, r.age_at].into_iter().chain(queued).chain(routes).chain(discoveries))
+    }
+
+    pub(crate) fn net_deadline(&self, now: u32) -> Option<u32> {
+        let conflict = (self.conflict.0 != nwk::BROADCAST_ALL).then_some(self.conflict.1);
+        let single = [self.conflict_due, conflict, self.pan_report_at].into_iter().flatten();
+        let seen = self.seen.iter().chain(self.aps_dups.iter()).filter(|e| e.used).map(|e| e.expires);
+        super::deadline::soonest(now, single.chain(seen))
+    }
+}
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

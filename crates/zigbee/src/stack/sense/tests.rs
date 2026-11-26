@@ -70,3 +70,48 @@ fn activity_is_reported_again_as_soon_as_probes_are_switched_back_on_however_lon
     s.sense_write(SENSE, super::A_RATE, &[5]);
     assert_eq!(s.sense.next_activity, later);
 }
+
+#[test]
+fn a_sensing_stack_wants_every_poll_and_one_that_does_not_sense_has_no_deadline_from_it() {
+    use super::super::deadline::tests::{quiet, quiet_as};
+    let mut s = quiet_as(1_000, SENSING, false);
+    assert_eq!(s.sense_deadline(1_000), None);
+    assert_eq!(s.next_deadline(1_000), Some(2_000));
+    s.sense.rate = 5;
+    assert_eq!(s.sense_deadline(1_000), Some(1_000));
+    assert_eq!(s.sense_deadline(1_234), Some(1_234));
+    assert_eq!(s.next_deadline(1_234), Some(1_234));
+    let mut plain = quiet(1_000);
+    plain.sense.rate = 5;
+    assert_eq!(plain.sense_deadline(1_000), None);
+}
+
+#[test]
+fn what_the_last_poll_saw_of_the_radio_queue_is_no_state_of_the_sensing() {
+    use super::super::deadline::tests::{dump, quiet};
+    let mut s = quiet(1_000);
+    let before = dump(&s);
+    s.sense.drained = !s.sense.drained;
+    assert_eq!(dump(&s), before);
+    s.sense.paused = !s.sense.paused;
+    assert_ne!(dump(&s), before);
+    let changes: [fn(&mut Stack<Scripted>); 12] = [
+        |s| s.sense.rate += 1,
+        |s| s.sense.started += 1,
+        |s| s.sense.next_probe += 1,
+        |s| s.sense.seq += 1,
+        |s| s.sense.light = Some((true, 1, 2)),
+        |s| s.sense.light_changes += 1,
+        |s| s.sense.reported += 1,
+        |s| s.sense.last_report += 1,
+        |s| s.sense.activity_rate += 1,
+        |s| s.sense.next_activity += 1,
+        |s| s.sense.moving = true,
+        |s| s.sense.core.hour += 1,
+    ];
+    for change in changes {
+        let mut s = quiet(1_000);
+        change(&mut s);
+        assert_ne!(dump(&s), before);
+    }
+}

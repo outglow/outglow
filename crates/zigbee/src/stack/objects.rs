@@ -118,7 +118,7 @@ pub(crate) fn attributes(o: &Object, out: &mut [(u16, u8); 10]) -> usize {
     n
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct XReport {
     pub ep: u8,
     pub cluster: u16,

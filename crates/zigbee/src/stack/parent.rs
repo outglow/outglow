@@ -27,7 +27,7 @@ const UPDATE_DEVICE_JOINED: u8 = 0x01;
 const UPDATE_DEVICE_TC_REJOIN: u8 = 0x03;
 const UPDATE_DEVICE_LEFT: u8 = 0x02;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Child {
     pub used: bool,
     pub ext: u64,
@@ -79,7 +79,7 @@ impl Child {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Indirect {
     pub used: bool,
     pub ext: bool,
@@ -96,6 +96,7 @@ impl Indirect {
         Indirect { used: false, ext: false, addr: 0, frame: Buf::new(), expires: 0, association: false, broadcast: false, due: 0 };
 }
 
+#[derive(Debug)]
 pub(crate) struct Parent {
     pub(crate) children: [Child; CHILDREN],
     pub(crate) children_stored: [u32; CHILDREN_PARTS],
@@ -1009,5 +1010,25 @@ impl<H: Hal> Core<H> {
     }
 }
 
+impl Parent {
+    pub(crate) fn children_to_poll(&self) -> [u16; CHILDREN] {
+        let mut list = [0xFFFF; CHILDREN];
+        let sleepy = self.children.iter().filter(|c| c.used && c.capability & CAP_FFD == 0);
+        list.iter_mut().zip(sleepy).for_each(|(slot, c)| *slot = c.short);
+        list
+    }
+}
+
+impl<H: Hal> Core<H> {
+    pub(crate) fn parent_deadline(&self, now: u32) -> Option<u32> {
+        let p = &self.parent;
+        super::deadline::soonest(now, [p.key_due.map(|k| k.0), p.annce_at].into_iter().flatten().chain([p.children_checked_at]))
+    }
+
+    pub(crate) fn children_unpublished(&self) -> bool {
+        self.parent.children_to_poll() != self.parent.polled
+    }
+}
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

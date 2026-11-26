@@ -485,5 +485,19 @@ impl<H: Hal> super::Core<H> {
     }
 }
 
+impl<H: Hal> super::Core<H> {
+    pub(crate) fn sense_deadline(&self, now: u32) -> Option<u32> {
+        self.sense_on().then_some(now)
+    }
+}
+
+impl core::fmt::Debug for Sense {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let Sense { core, rate, started, next_probe, seq, light, light_changes, reported, last_report, drained: _, paused, activity_rate, next_activity, moving } = self;
+        let timing = (started, next_probe, last_report, next_activity);
+        f.debug_tuple("Sense").field(core).field(rate).field(&timing).field(seq).field(light).field(light_changes).field(reported).field(paused).field(activity_rate).field(moving).finish()
+    }
+}
+
 #[cfg(test)]
 mod tests;

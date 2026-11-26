@@ -18,7 +18,7 @@ const COMMISSIONING_S: u8 = 180;
 
 pub(crate) const CANDIDATES: usize = 4;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Candidate {
     pub channel: u8,
     pub lqi: u8,

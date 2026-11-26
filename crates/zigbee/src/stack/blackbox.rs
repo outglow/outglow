@@ -30,7 +30,7 @@ pub mod kind {
     pub const ID_APS_ACK: u8 = 3 << 5;
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Totals {
     pub tx: u32,
     pub rx: u32,
@@ -50,6 +50,7 @@ pub(crate) struct RowNow {
     pub noise: i8,
 }
 #[doc = include_str!("../../docs/blackbox.md")]
+#[derive(Debug)]
 pub struct BlackBox {
     links: [[u8; LINK_FRAMES / 2]; NEIGHBORS],
     link_head: [u8; NEIGHBORS],
@@ -238,6 +239,13 @@ impl BlackBox {
             *o = self.byte_at(from + i, links);
         }
         n
+    }
+}
+
+impl BlackBox {
+    pub(crate) fn row_due_at(&self) -> u32 {
+        let held = self.hold_until.map_or(0, |until| (until.wrapping_sub(self.row_at) as i32).max(0));
+        self.row_at.wrapping_add(held as u32)
     }
 }
 
