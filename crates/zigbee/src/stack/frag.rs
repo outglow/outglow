@@ -26,7 +26,7 @@ impl Addressing {
     const NONE: Addressing = Addressing { peer: 0xFFFF, dst_ep: 0, src_ep: 0, cluster: 0, profile: 0, counter: 0 };
 }
 
-pub(crate) struct Incoming {
+struct Incoming {
     active: bool,
     done: bool,
     a: Addressing,
@@ -38,7 +38,7 @@ pub(crate) struct Incoming {
     buf: [u8; MAX_TRANSFER],
 }
 
-pub(crate) struct Outgoing {
+struct Outgoing {
     active: bool,
     secure: bool,
     a: Addressing,
@@ -49,8 +49,24 @@ pub(crate) struct Outgoing {
     buf: [u8; MAX_TRANSFER],
 }
 
+pub(crate) struct Frag {
+    rx: Incoming,
+    tx: Outgoing,
+    next: Outgoing,
+}
+
+impl Frag {
+    pub(crate) const EMPTY: Frag = Frag { rx: Incoming::EMPTY, tx: Outgoing::EMPTY, next: Outgoing::EMPTY };
+
+    pub(crate) fn reset(&mut self) {
+        self.rx = Incoming::EMPTY;
+        self.tx = Outgoing::EMPTY;
+        self.next = Outgoing::EMPTY;
+    }
+}
+
 impl Incoming {
-    pub(crate) const EMPTY: Incoming = Incoming {
+    const EMPTY: Incoming = Incoming {
         active: false,
         done: false,
         a: Addressing::NONE,
@@ -64,7 +80,7 @@ impl Incoming {
 }
 
 impl Outgoing {
-    pub(crate) const EMPTY: Outgoing =
+    const EMPTY: Outgoing =
         Outgoing { active: false, secure: false, a: Addressing::NONE, len: 0, block: 0, tries: 0, at: 0, buf: [0; MAX_TRANSFER] };
 
     fn block_len(&self) -> usize {
@@ -94,7 +110,7 @@ impl<H: Hal> Core<H> {
     pub(crate) fn on_fragment(&mut self, app: &mut LightApp, a: Addressing, kind: u8, block: u8, data: &[u8]) -> Option<()> {
         let now = self.hal.now_ms();
         self.frag_in_expire(now);
-        let rx = &mut self.frag_in;
+        let rx = &mut self.frag.rx;
         let index = match kind {
             FIRST => {
                 if !((rx.active || rx.done) && rx.a == a) {
@@ -149,7 +165,7 @@ impl<H: Hal> Core<H> {
         ack.u8(0xFF);
         self.nwk_data(a.peer, ack.as_slice());
 
-        let rx = &mut self.frag_in;
+        let rx = &mut self.frag.rx;
         if rx.active && rx.got == u32::MAX >> (32 - rx.total as u32) {
             rx.active = false;
             rx.done = true;
@@ -162,7 +178,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn frag_in_expire(&mut self, now: u32) {
-        let rx = &mut self.frag_in;
+        let rx = &mut self.frag.rx;
         if (rx.active || rx.done) && due(now, rx.expires) {
             rx.active = false;
             rx.done = false;
@@ -170,27 +186,27 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn send_fragmented(&mut self, a: Addressing, payload: &[u8], secure: bool) {
-        if !self.frag_out.active {
-            self.frag_out.load(a, payload, secure);
+        if !self.frag.tx.active {
+            self.frag.tx.load(a, payload, secure);
             self.send_block();
-        } else if !self.frag_next.active {
-            self.frag_next.load(a, payload, secure);
+        } else if !self.frag.next.active {
+            self.frag.next.load(a, payload, secure);
         } else {
             self.diag.add(super::diag::k::APS_TX_UCAST_FAIL);
         }
     }
 
     fn frag_finished(&mut self) {
-        self.frag_out.active = false;
-        core::mem::swap(&mut self.frag_out, &mut self.frag_next);
-        if self.frag_out.active {
+        self.frag.tx.active = false;
+        core::mem::swap(&mut self.frag.tx, &mut self.frag.next);
+        if self.frag.tx.active {
             self.send_block();
         }
     }
 
     fn send_block(&mut self) {
         let now = self.hal.now_ms();
-        let tx = &mut self.frag_out;
+        let tx = &mut self.frag.tx;
         tx.at = now.wrapping_add(ACK_WAIT_MS);
         let from = tx.block as usize * tx.block_len();
         let to = (from + tx.block_len()).min(tx.len);
@@ -222,7 +238,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn on_fragment_ack(&mut self, src: u16, counter: u8, block: u8, bits: u8) {
-        let tx = &mut self.frag_out;
+        let tx = &mut self.frag.tx;
         if !tx.active || tx.a.peer != src || tx.a.counter != counter || block != tx.block || bits & 1 == 0 {
             return;
         }
@@ -237,9 +253,9 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn frag_timers(&mut self, now: u32) {
         self.frag_in_expire(now);
-        if self.frag_out.active && due(now, self.frag_out.at) {
-            self.frag_out.tries += 1;
-            if self.frag_out.tries > RETRIES {
+        if self.frag.tx.active && due(now, self.frag.tx.at) {
+            self.frag.tx.tries += 1;
+            if self.frag.tx.tries > RETRIES {
                 self.frag_finished();
                 self.diag.add(super::diag::k::APS_TX_UCAST_FAIL);
             } else {

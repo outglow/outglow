@@ -524,9 +524,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn leave_network(&mut self, app: &mut LightApp, now: u32) {
-        self.frag_in = super::frag::Incoming::EMPTY;
-        self.frag_out = super::frag::Outgoing::EMPTY;
-        self.frag_next = super::frag::Outgoing::EMPTY;
+        self.frag.reset();
         self.log_event(super::diag::ev::LEFT, self.nib.short, 0);
         self.hal.nv_erase();
         app.factory_reset();
