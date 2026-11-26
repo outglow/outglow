@@ -1,5 +1,6 @@
 use crate::sim::*;
-use zigbee::hal::{trace, TxStatus};
+use zigbee::hal::{trace, Radio, SleepyRadio, TxStatus};
+use zigbee::stack::State;
 use zigbee::mac::{self, Addr};
 use zigbee::util::Buf;
 
@@ -108,6 +109,119 @@ fn the_pending_bit_comes_with_the_acknowledgement_that_got_through_a_lossy_link(
     assert_eq!(seen, ["Acked { frame_pending: true }", "NoAck"]);
 }
 
+fn hal(air: &Shared, id: usize) -> SimHal {
+    SimHal { air: air.clone(), id, bx: Box::new(zigbee::BlackBox::EMPTY) }
+}
+
+fn heard(h: &mut SimHal) -> usize {
+    let mut buf = [0u8; 127];
+    let mut n = 0;
+    while h.receive(&mut buf).is_some() {
+        n += 1;
+    }
+    n
+}
+
+fn to_child(dst: Addr) -> Vec<u8> {
+    let mut f = Buf::new();
+    let ack_request = dst != Addr::Short(0xFFFF);
+    mac::Header { frame_type: mac::FRAME_DATA, security: false, pending: false, ack_request, seq: 7, dst_pan: PAN, dst, src_pan: PAN, src: Addr::Short(PARENT) }.write(&mut f);
+    f.u8(0x00);
+    f.as_slice().to_vec()
+}
+
+#[test]
+fn a_receiver_that_is_off_hears_and_acknowledges_nothing() {
+    let (air, parent, child) = parent_and_child();
+    let mut h = hal(&air, child);
+    assert!(air.borrow().ports[child].rx_on, "a radio listens until it is told not to");
+    h.receiver(false);
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Short(CHILD))), TxStatus::NoAck);
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Ext(CHILD_EXT))), TxStatus::NoAck);
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Short(0xFFFF))), TxStatus::Sent);
+    assert_eq!(heard(&mut h), 0);
+    h.receiver(true);
+    assert_eq!(heard(&mut h), 0, "what was sent meanwhile is gone");
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Short(CHILD))), TxStatus::Acked { frame_pending: false });
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Short(0xFFFF))), TxStatus::Sent);
+    assert_eq!(heard(&mut h), 2);
+}
+
+#[test]
+fn frames_heard_before_the_receiver_went_off_are_still_handed_over() {
+    let (air, parent, child) = parent_and_child();
+    let mut h = hal(&air, child);
+    air.borrow_mut().transmit(parent, &to_child(Addr::Short(CHILD)));
+    h.receiver(false);
+    air.borrow_mut().transmit(parent, &to_child(Addr::Short(CHILD)));
+    assert_eq!(heard(&mut h), 1);
+}
+
+#[test]
+fn a_frame_is_sent_and_its_ack_heard_with_the_receiver_off_and_the_receiver_stays_off() {
+    let (air, parent, child) = parent_and_child();
+    air.borrow_mut().ports[parent].poll_children = Some(vec![CHILD]);
+    let mut h = hal(&air, child);
+    h.receiver(false);
+    let poll = data_request(Addr::Short(CHILD));
+    assert_eq!(h.transmit(&poll), TxStatus::Acked { frame_pending: false });
+    assert!(!air.borrow().ports[child].rx_on);
+    assert_eq!(air.borrow().log.len(), 1);
+    air.borrow_mut().ports[parent].pending = (vec![CHILD], vec![]);
+    assert_eq!(h.transmit(&poll), TxStatus::Acked { frame_pending: true });
+    assert!(!air.borrow().ports[child].rx_on, "the stack opens the window, not the radio");
+    h.receiver(true);
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Short(CHILD))), TxStatus::Acked { frame_pending: false });
+    h.receiver(false);
+    assert_eq!(heard(&mut h), 1, "the frame the parent held, heard in the window");
+    air.borrow_mut().link(parent, child, 0);
+    assert_eq!(h.transmit(&poll), TxStatus::NoAck);
+    assert!(!air.borrow().ports[child].rx_on);
+}
+
+#[test]
+fn a_change_of_channel_leaves_the_receiver_as_it_was() {
+    let (air, parent, child) = parent_and_child();
+    let mut h = hal(&air, child);
+    h.receiver(false);
+    h.set_channel(15);
+    assert_eq!((air.borrow().ports[child].channel, air.borrow().ports[child].rx_on), (15, false));
+    air.borrow_mut().ports[parent].channel = 15;
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Short(CHILD))), TxStatus::NoAck);
+    assert_eq!(h.transmit(&data_request(Addr::Short(CHILD))), TxStatus::Acked { frame_pending: true }, "sent on the new channel");
+    h.receiver(true);
+    h.set_channel(11);
+    assert_eq!((air.borrow().ports[child].channel, air.borrow().ports[child].rx_on), (11, true));
+}
+
+#[test]
+fn a_receiver_that_is_off_is_not_a_node_without_power() {
+    let (air, parent, child) = parent_and_child();
+    air.borrow_mut().ports[child].powered = false;
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Short(CHILD))), TxStatus::NoAck);
+    let mut h = hal(&air, child);
+    h.receiver(true);
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Short(CHILD))), TxStatus::NoAck, "the receiver of a dead node hears nothing");
+    air.borrow_mut().ports[child].powered = true;
+    assert_eq!(air.borrow_mut().transmit(parent, &to_child(Addr::Short(CHILD))), TxStatus::Acked { frame_pending: false });
+}
+
+#[test]
+fn a_node_with_its_receiver_off_still_runs() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let port = net.nodes[n].id;
+    net.nodes[n].stack.hal.receiver(false);
+    let t = net.now();
+    let seq = net.coord.zcl(net.nodes[n].short(), ON_OFF, 0x01, 0x00, &[]);
+    net.run(20_000);
+    assert!(net.nodes[n].on, "the command did not reach it");
+    assert!(net.coord.last_zcl(net.nodes[n].short(), ON_OFF, 0x0B).is_none_or(|z| z[1] != seq));
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+    assert!(!net.sent_by(port, t).is_empty(), "its timers ran and it sent its link status");
+    assert!(net.air.borrow().ports[port].queue.is_empty());
+}
+
 fn with_sleepy_child() -> (Net, Zed) {
     let mut net = Net::new();
     let a = net.join_node();
@@ -120,6 +234,16 @@ fn with_sleepy_child() -> (Net, Zed) {
     net.run(200);
     zed.poll(&mut net, 20);
     (net, zed)
+}
+
+#[test]
+fn the_simulated_end_device_listens_with_its_receiver_and_keeps_its_power() {
+    let (mut net, mut zed) = with_sleepy_child();
+    assert_eq!((net.air.borrow().ports[zed.id].powered, net.air.borrow().ports[zed.id].rx_on), (true, false));
+    zed.poll(&mut net, 20);
+    assert!(!net.air.borrow().ports[zed.id].rx_on, "asleep again after the poll");
+    let awake = Zed::new(&net.air, false);
+    assert!(net.air.borrow().ports[awake.id].rx_on);
 }
 
 #[test]

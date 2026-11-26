@@ -8,7 +8,7 @@ use bulb_core::command::{Command, PowerOnBehavior, StateReport};
 use zigbee::aes::Aes128;
 use zigbee::crypto;
 use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SenseRadio, TimedRadio, TxStatus, ZclObserver,
+    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SenseRadio, SleepyRadio, TimedRadio, TxStatus, ZclObserver,
 };
 use zigbee::mac::{self, Addr};
 use zigbee::nwk;
@@ -114,6 +114,7 @@ pub struct Port {
     pub short: u16,
     pub ext: u64,
     pub powered: bool,
+    pub rx_on: bool,
     pub queue: VecDeque<(Vec<u8>, u8)>,
     pub nv: HashMap<u8, Vec<u8>>,
     pub nv_writes: u32,
@@ -207,6 +208,7 @@ impl Air {
             short: 0xFFFF,
             ext,
             powered: true,
+            rx_on: true,
             queue: VecDeque::new(),
             nv: HashMap::new(),
             nv_writes: 0,
@@ -271,11 +273,11 @@ impl Air {
         let mut lossy_attempts = 0u8;
         for j in 0..self.ports.len() {
             let lqi = self.lqi[from][j];
-            let (powered, port_channel, pan, short, ext, probe_pan) = {
+            let (hears, port_channel, pan, short, ext, probe_pan) = {
                 let p = &self.ports[j];
-                (p.powered, p.channel, p.pan, p.short, p.ext, p.probe_pan)
+                (p.powered && p.rx_on, p.channel, p.pan, p.short, p.ext, p.probe_pan)
             };
-            if j == from || lqi == 0 || !powered || port_channel != channel {
+            if j == from || lqi == 0 || !hears || port_channel != channel {
                 continue;
             }
             let pan_ok = h.dst_pan == 0xFFFF || h.dst_pan == pan;
@@ -428,6 +430,12 @@ impl ParentRadio for SimHal {
 
     fn poll_children(&mut self, short: &[u16]) {
         self.air.borrow_mut().ports[self.id].poll_children = Some(short.to_vec());
+    }
+}
+
+impl SleepyRadio for SimHal {
+    fn receiver(&mut self, on: bool) {
+        self.air.borrow_mut().ports[self.id].rx_on = on;
     }
 }
 
@@ -1777,7 +1785,7 @@ impl Zed {
     pub fn new(air: &Shared, sleepy: bool) -> Zed {
         let ext = 0x0015_8D00_0000_0000 + air.borrow().ports.len() as u64;
         let id = air.borrow_mut().add_port(ext);
-        air.borrow_mut().ports[id].powered = !sleepy;
+        air.borrow_mut().ports[id].rx_on = !sleepy;
         Zed {
             air: air.clone(),
             id,
@@ -1811,7 +1819,7 @@ impl Zed {
 
     fn listen(&self, on: bool) {
         if self.sleepy {
-            self.air.borrow_mut().ports[self.id].powered = on;
+            self.air.borrow_mut().ports[self.id].rx_on = on;
         }
     }
 

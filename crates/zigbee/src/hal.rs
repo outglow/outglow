@@ -173,6 +173,10 @@ pub trait NoiseRadio: Radio {
     fn noise_dbm(&mut self) -> Option<i8>;
 }
 
+pub trait SleepyRadio: Radio {
+    fn receiver(&mut self, on: bool);
+}
+
 #[cfg(feature = "sense")]
 pub trait SenseRadio: Radio {
     fn sense_listen(&mut self, pan: u16);
