@@ -509,6 +509,7 @@ fn an_application_without_the_optional_hooks_restarts_identifies_and_leaves_all_
     assert_eq!(rig.zcl(0x00, 0x00, &[0x10, 0x00]), [[EP, 0x18, 0x01, 0x10, 0x00, 0x00, T_U16, 4, 0]]);
     assert_eq!(rig.zcl(0x00, 0x08, &[0x00, 0x10, 0x00]), [[EP, 0x18, 0x09, 0x00, 0x00, 0x10, 0x00, T_U16, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0]], "reportable, not configured");
     rig.touchlink_identify(4);
+    assert_eq!(rig.zcl(0x01, SET_LATER, &[6, 0]), [[EP, 0x18, 0x0B, SET_LATER, 0x00]], "a default response it held is sent once the step is over");
     assert_eq!(rig.zcl(0x01, SET, &[5, 0]), [[EP, 0x18, 0x0B, SET, 0x00]]);
     rig.stack.leave();
     rig.run(100);

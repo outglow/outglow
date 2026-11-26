@@ -34,6 +34,22 @@ fn a_configuration_kept_for_an_attribute_that_is_not_reportable_sends_nothing() 
 }
 
 #[test]
+fn the_objects_show_the_frames_lost_the_retries_and_whether_end_devices_may_join() {
+    use crate::stack::diag::k;
+    let mut s = stack();
+    let present = |s: &mut Stack<Scripted>, ep: u8| {
+        let o = super::object(ep).unwrap();
+        s.app.object_present(&mut crate::stack::Cx::new(&mut s.core), o)
+    };
+    assert_eq!([2, 3].map(|ep| f32::from_bits(present(&mut s, ep))), [0.0, 0.0]);
+    (s.diag.n[k::RELAY_DROP_NO_ROUTE], s.diag.n[k::APS_SENT], s.diag.n[k::APS_MAC_RETRIES]) = (3, 4, 9);
+    assert_eq!([2, 3].map(|ep| f32::from_bits(present(&mut s, ep))), [3.0, 2.25]);
+    assert_eq!(present(&mut s, 7), 1, "end devices may join");
+    s.allow_children = false;
+    assert_eq!(present(&mut s, 7), 0);
+}
+
+#[test]
 fn a_single_value_is_reported_for_a_change_either_way_of_at_least_the_reportable_change() {
     let r = XReport { ep: 6, cluster: ANALOG_INPUT, attr: 0x0055, mfr: false, min_s: 0, max_s: 0, change: 0, last: 0, last_sent: 0 };
     for (children, last, step, want) in [(4usize, 5.0f32, 1.2f32, false), (4, 5.0, 1.0, true), (6, 5.0, 1.0, true), (4, 5.0, 3.0, false)] {

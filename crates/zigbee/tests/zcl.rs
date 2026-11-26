@@ -377,6 +377,56 @@ fn read_reporting_configuration_of_what_is_not_reported() {
     );
 }
 
+#[test]
+fn reset_to_factory_defaults_brings_back_the_reporting_configuration_of_the_light() {
+    let (mut net, _, short) = bulb_with(IDENTITY);
+    let level = |net: &mut Net| global(net, short, LEVEL, 0x08, &[0x00, 0x00, 0x00]);
+    let default = Some(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x20, 1, 0, 0x10, 0x0E, 1]);
+    assert_eq!(level(&mut net), default);
+    assert_eq!(global(&mut net, short, LEVEL, 0x06, &[0x00, 0x00, 0x00, 0x20, 5, 0, 60, 0, 9]), Some(vec![0x07, 0x00]));
+    assert_eq!(level(&mut net), Some(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x20, 5, 0, 60, 0, 9]));
+    net.coord.zcl(short, BASIC, 0x11, 0x00, &[]);
+    net.run(100);
+    assert_eq!(level(&mut net), default);
+}
+
+#[test]
+fn a_command_that_leaves_the_light_alone_is_answered_in_the_poll_that_took_it() {
+    let (mut net, n, short) = bulb_with(IDENTITY);
+    let seq = net.coord.zcl(short, ON_OFF, 0x01, 0x41, &[]);
+    assert_eq!(net.nodes[n].stack.poll(), None);
+    net.coord.poll();
+    assert_eq!(net.coord.last_zcl(short, ON_OFF, 0x0B), Some(vec![0x18, seq, 0x0B, 0x41, 0x00]));
+}
+
+#[test]
+fn the_answer_to_a_command_waits_until_every_command_it_queued_for_the_light_is_taken() {
+    let (mut net, n, short) = bulb_with(IDENTITY);
+    let seq = net.coord.zcl(short, BASIC, 0x01, 0x00, &[]);
+    let answer = |net: &mut Net| {
+        net.coord.poll();
+        net.coord.last_zcl(short, BASIC, 0x0B)
+    };
+    for taken in 1..=3 {
+        assert!(net.nodes[n].stack.poll().is_some(), "command {taken} of the reset");
+        assert_eq!(answer(&mut net), None, "after {taken}");
+    }
+    assert_eq!(net.nodes[n].stack.poll(), None);
+    assert_eq!(answer(&mut net), Some(vec![0x18, seq, 0x0B, 0x00, 0x00]));
+}
+
+#[test]
+fn twelve_commands_heard_together_all_reach_the_light_in_order() {
+    let (mut net, n, short) = bulb_with(IDENTITY);
+    let before = net.nodes[n].commands.len();
+    for i in 0..12 {
+        net.coord.zcl(short, ON_OFF, 0x11, i % 2, &[]);
+    }
+    net.run(50);
+    let wanted: Vec<Command> = (0..12).map(|i| if i % 2 == 0 { Command::Off } else { Command::On }).collect();
+    assert_eq!(net.nodes[n].commands[before..], wanted, "a frame is read only while there is room for what it may queue");
+}
+
 fn level_to(net: &mut Net, short: u16, level: u8) {
     net.coord.zcl(short, LEVEL, 0x11, 0x04, &[level, 0, 0, 0, 0]);
     net.run(50);
