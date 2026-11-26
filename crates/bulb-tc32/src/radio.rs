@@ -106,6 +106,7 @@ static ACK_WANTED: Shared<u8> = Shared::new(0);
 static ACK_SEQ: Shared<u8> = Shared::new(0);
 static ACK_SEEN: Shared<u8> = Shared::new(0);
 static ACK_PENDING: Shared<u8> = Shared::new(0);
+static IDLE: Shared<u8> = Shared::new(STATE_RX);
 
 const PENDING_SHORT_SLOTS: usize = zigbee::stack::PENDING_SHORTS;
 const PENDING_EXT_SLOTS: usize = zigbee::stack::INDIRECT;
@@ -206,8 +207,7 @@ static SAVED8: Shared<[u8; 9]> = Shared::new([0; 9]);
 static SAVED16: Shared<[u16; 2]> = Shared::new([0; 2]);
 static SAVED32: Shared<[u32; 2]> = Shared::new([0; 2]);
 
-pub fn suspend() -> u8 {
-    let s = reg::irq_disable();
+fn halt() {
     loop {
         set_state(STATE_OFF);
         if !rx_pending() {
@@ -215,6 +215,34 @@ pub fn suspend() -> u8 {
         }
         irq_handler();
     }
+}
+
+#[inline(always)]
+fn listening() -> bool {
+    IDLE.get() == STATE_RX
+}
+
+fn rest() {
+    if !listening() {
+        set_state(STATE_OFF);
+    }
+}
+
+pub fn receiver(on: bool) {
+    let s = reg::irq_disable();
+    if on {
+        IDLE.set(STATE_RX);
+        set_state(STATE_RX);
+    } else {
+        IDLE.set(STATE_OFF);
+        halt();
+    }
+    reg::irq_restore(s);
+}
+
+pub fn suspend() -> u8 {
+    let s = reg::irq_disable();
+    halt();
     let mut saved8 = [0u8; 9];
     for (v, addr) in saved8.iter_mut().zip(LENT8) {
         *v = read8(addr as usize);
@@ -256,7 +284,7 @@ pub fn resume(s: u8) {
     modify16(RF_IRQ_MASK, !0x1fff, RF_IRQ_RX as u16);
     reg::modify32(reg::IRQ_MASK, !0, reg::IRQ_MASK_RF);
     set8(DMA_CHANNEL_ENABLE, DMA_CHANNEL_RF);
-    set_state(STATE_RX);
+    set_state(IDLE.get());
     reg::irq_restore(s);
 }
 
@@ -287,6 +315,7 @@ pub fn noise_dbm() -> Option<i32> {
         sum += rssi_dbm();
         count += 1;
     }
+    rest();
     reg::irq_restore(s);
     Some(sum / count)
 }
@@ -301,18 +330,22 @@ pub fn set_channel(channel: u8) {
     }
     let s = reg::irq_disable();
     FREQ_OFFSET.set((channel - 10) * 5);
-    set_state(STATE_RX);
+    set_state(IDLE.get());
     reg::irq_restore(s);
 }
 
 pub fn energy_detect(channel: u8, ms: u32) -> i32 {
     set_channel(channel);
+    if !listening() {
+        set_state(STATE_RX);
+    }
     reg::delay_us(RX_SETTLE_US);
     let mut peak = -110;
     let t = tick();
     while tick().wrapping_sub(t) <= ms * 1000 * reg::TICKS_PER_US {
         peak = peak.max(rssi_dbm());
     }
+    rest();
     peak
 }
 
@@ -523,7 +556,7 @@ fn on_frame() {
         let t = tick();
         while read8(RF_IRQ_STATUS) & RF_IRQ_TX == 0 && tick().wrapping_sub(t) <= 1000 * reg::TICKS_PER_US {}
         write8(RF_IRQ_STATUS, RF_IRQ_TX);
-        set_state(STATE_RX);
+        set_state(IDLE.get());
     }
 }
 
@@ -563,7 +596,7 @@ fn rx_pending() -> bool {
 }
 
 fn channel_clear() -> bool {
-    if receiving() {
+    if listening() && receiving() {
         return false;
     }
     let t = tick();
@@ -598,7 +631,7 @@ fn csma_transmit(random: &mut dyn FnMut() -> u32) -> bool {
         }
         reg::delay_us((random() % (1 << be)) * BACKOFF_US);
         be = (be + 1).min(MAX_BE);
-        let quiet = rx_gap_heard();
+        let quiet = !listening() || rx_gap_heard();
         let s = reg::irq_disable();
         if quiet && channel_clear() && !rx_pending() {
             ACK_SEEN.set(0);
@@ -617,6 +650,7 @@ fn csma_transmit(random: &mut dyn FnMut() -> u32) -> bool {
             return true;
         }
         reg::irq_restore(s);
+        rest();
         let busy = CCA_BUSY.get();
         CCA_BUSY.set(busy.wrapping_add(1));
     }
@@ -641,7 +675,7 @@ pub fn transmit_at(mpdu: &[u8], at: u32) {
     let t = tick();
     while read8(RF_IRQ_STATUS) & RF_IRQ_TX == 0 && tick().wrapping_sub(t) <= 10_000 * reg::TICKS_PER_US {}
     write8(RF_IRQ_STATUS, RF_IRQ_TX);
-    set_state(STATE_RX);
+    set_state(IDLE.get());
     reg::irq_restore(s);
 }
 
@@ -686,15 +720,18 @@ fn transmit_frame(mpdu: &[u8], random: &mut dyn FnMut() -> u32) -> TxStatus {
             break;
         }
         if !wants_ack {
+            rest();
             return TxStatus::Sent;
         }
         let t = tick();
         while tick().wrapping_sub(t) <= ACK_WAIT_US * reg::TICKS_PER_US {
             if ACK_SEEN.get() != 0 {
                 ACK_WANTED.set(0);
+                rest();
                 return TxStatus::Acked { frame_pending: ACK_PENDING.get() != 0 };
             }
         }
+        rest();
     }
     ACK_WANTED.set(0);
     if busy {

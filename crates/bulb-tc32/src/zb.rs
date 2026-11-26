@@ -236,6 +236,12 @@ impl zigbee::hal::ParentRadio for Tc32Hal {
     }
 }
 
+impl zigbee::hal::SleepyRadio for Tc32Hal {
+    fn receiver(&mut self, on: bool) {
+        radio::receiver(on);
+    }
+}
+
 impl zigbee::hal::TimedRadio for Tc32Hal {
     fn transmit_at(&mut self, mpdu: &[u8], at_us: u32) {
         radio::transmit_at(mpdu, at_us.wrapping_mul(reg::TICKS_PER_US));

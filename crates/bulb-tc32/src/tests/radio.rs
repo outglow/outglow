@@ -79,6 +79,7 @@ pub(crate) fn reset_radio_state() {
     ACK_WANTED.set(0);
     ACK_SEEN.set(0);
     ACK_PENDING.set(0);
+    IDLE.set(STATE_RX);
     PAN.set(0xffff);
     PROBE_PAN.set(0xffff);
     SHORT.set(0xffff);
@@ -467,6 +468,305 @@ fn an_ack_with_another_sequence_number_leaves_the_frame_unacknowledged_after_fou
     let answers = (0..4).map(|_| ack_frame(0x12, 0x34)).collect();
     assert_eq!(transmit_heard(&POLL, answers), TxStatus::NoAck);
     assert_eq!(sim::with(|c| c.tx_kicks), 4);
+}
+
+fn modes(log: &[Op]) -> String {
+    log.iter()
+        .filter_map(|o| match *o {
+            Op::W8(0xf02, 0x55) => Some('T'),
+            Op::W8(0xf02, 0x65) => Some('R'),
+            Op::W8(0xf16, 0x29) => Some('O'),
+            _ => None,
+        })
+        .collect()
+}
+
+fn mode_of(f02: u8, rx: u8) -> char {
+    match (f02, rx & 0x01) {
+        (0x45, 0) => 'O',
+        (0x55, 0) => 'T',
+        (0x65, 1) => 'R',
+        other => panic!("the radio is in no mode the driver sets: {other:x?}"),
+    }
+}
+
+fn mode_now() -> char {
+    let (f02, rx) = sim::with(|c| (c.peek8(0xf02), c.peek8(0x428)));
+    mode_of(f02, rx)
+}
+
+fn asleep() {
+    reset_radio_state();
+    sim::with(|c| c.poke8(reg::IRQ_ENABLE, 1));
+    receiver(false);
+    sim::with(|c| c.log.clear());
+}
+
+const OFF_WRITES: [(usize, u8); 3] = [(0xf16, 0x29), (0x428, 0xe0), (0xf02, 0x45)];
+const BROADCAST: [u8; 9] = [0x41, 0x88, 0x01, 0x62, 0x1a, 0xff, 0xff, 0x00, 0x00];
+
+#[test]
+fn the_receiver_is_switched_off_and_on_with_interrupts_held() {
+    let _s = sim::session();
+    reset_radio_state();
+    sim::with(|c| c.poke8(reg::IRQ_ENABLE, 1));
+    assert!(listening());
+    receiver(false);
+    assert_eq!(mode_now(), 'O');
+    let off = w8(&sim::with(|c| c.writes()));
+    assert_eq!(off, [vec![(0x643, 0)], channel_writes(0x95, 0x25, 0x14), OFF_WRITES.to_vec(), vec![(0x643, 1)]].concat());
+    assert!(!listening());
+    sim::with(|c| c.log.clear());
+    receiver(true);
+    assert_eq!(mode_now(), 'R');
+    let on = w8(&sim::with(|c| c.writes()));
+    assert_eq!(on, [vec![(0x643, 0)], channel_writes(0x95, 0x25, 0x14), vec![(0xf02, 0x65), (0x428, 0xe1), (0x643, 1)]].concat());
+    assert!(listening());
+}
+
+#[test]
+fn a_frame_that_arrived_as_the_receiver_goes_off_is_taken_and_acknowledged_and_the_radio_stays_off() {
+    let _s = sim::session();
+    reset_radio_state();
+    ours();
+    let mpdu = data_to_short(0x61, OUR_PAN, OUR_SHORT);
+    let end = sim::with(|c| c.tick).wrapping_add(1_000 * 16);
+    let stamp = end.wrapping_sub((mpdu.len() as u32 + 3) * 32 * 16);
+    RX_BUF.copy_from(0, &frame(&mpdu, stamp, 60, 0x10));
+    sim::with(|c| {
+        c.poke8(RF_IRQ_STATUS, RF_IRQ_RX);
+        c.poke8(DMA_CHANNEL_ENABLE, 0x0c);
+        c.poke8(reg::IRQ_ENABLE, 1);
+    });
+    receiver(false);
+    assert_eq!(sim::with(|c| c.tx_kicks), 1, "its ACK");
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "OTOO");
+    assert_eq!(mode_now(), 'O');
+    let w = sim::with(|c| c.writes());
+    assert_eq!((w.first(), w.last()), (Some(&Op::W8(0x643, 0)), Some(&Op::W8(0x643, 1))));
+    let mut buf = [0u8; 127];
+    assert!(receive(&mut buf).is_some());
+    assert!(receive(&mut buf).is_none());
+    sim::with(|c| c.log.clear());
+    receiver(false);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "O");
+    assert!(!has_frame());
+}
+
+#[test]
+fn a_frame_goes_out_with_the_receiver_off_and_leaves_it_off() {
+    let _s = sim::session();
+    asleep();
+    sim::with(|c| c.poke8(RF_RX_STATUS, 0x20));
+    let start = sim::with(|c| c.tick);
+    LAST_RX.set(start);
+    assert_eq!(transmit(&BROADCAST, &mut || 0), TxStatus::Sent);
+    let log = sim::with(|c| c.log.clone());
+    assert_eq!(modes(&log), "ORTRO");
+    assert_eq!(mode_now(), 'O');
+    assert_eq!(sim::with(|c| c.tx_kicks), 1);
+    let rx = log.iter().position(|o| *o == Op::W8(0xf02, 0x65)).unwrap_or(0);
+    assert!(last_tick(&log[..rx]).unwrap_or(start).wrapping_sub(start) < RX_GAP_US * 16, "no wait for a gap the radio could not have heard");
+    assert!(!log[..rx].iter().any(|o| matches!(o, Op::R8(RF_RX_STATUS, _) | Op::R8(RF_RSSI, _))), "nothing is read from a receiver that is off");
+}
+
+fn transmit_heard_in(mpdu: &[u8], answers: Vec<Vec<u8>>) -> (TxStatus, Vec<char>) {
+    static HEARD_IN: std::sync::Mutex<Vec<char>> = std::sync::Mutex::new(Vec::new());
+    HEARD_IN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    let mut answers = answers.into_iter();
+    let mut kicked = false;
+    let mut armed = false;
+    sim::with(|c| {
+        c.poke8(reg::IRQ_ENABLE, 1);
+        c.poke8(DMA_CHANNEL_ENABLE, 0x0c);
+        c.interrupts = true;
+        c.on(move |c, op| match op {
+            Op::W8(0xc24, _) => kicked = true,
+            Op::W8(0x643, 1) if kicked => armed = true,
+            Op::R32(0x740, _) if armed => {
+                kicked = false;
+                armed = false;
+                HEARD_IN.lock().unwrap_or_else(|e| e.into_inner()).push(mode_of(c.peek8(0xf02), c.peek8(0x428)));
+                if let Some(bytes) = answers.next() {
+                    RX_BUF.copy_from(0, &bytes);
+                    c.poke8(RF_IRQ_STATUS, RF_IRQ_RX);
+                }
+            }
+            _ => {}
+        })
+    });
+    let r = transmit(mpdu, &mut || 0);
+    sim::with(|c| {
+        c.hook = None;
+        c.interrupts = false;
+    });
+    let heard_in = HEARD_IN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    (r, heard_in)
+}
+
+#[test]
+fn a_frame_sent_with_the_receiver_off_listens_only_for_its_ack() {
+    for (fcf0, frame_pending) in [(0x02u8, false), (0x12, true)] {
+        let _s = sim::session();
+        asleep();
+        let (status, heard_in) = transmit_heard_in(&POLL, vec![ack_frame(fcf0, 0x34), ack_frame(fcf0, 0x33)]);
+        assert_eq!(status, TxStatus::Acked { frame_pending });
+        assert_eq!(heard_in, ['R', 'R']);
+        assert_eq!(modes(&sim::with(|c| c.log.clone())), "ORTROORTRO");
+        assert_eq!(mode_now(), 'O');
+    }
+}
+
+#[test]
+fn an_unacknowledged_frame_sent_with_the_receiver_off_waits_2_ms_listening_after_each_attempt() {
+    let _s = sim::session();
+    asleep();
+    assert_eq!(transmit(&POLL, &mut || 0), TxStatus::NoAck);
+    let log = sim::with(|c| c.log.clone());
+    assert_eq!(modes(&log), "ORTRO".repeat(4));
+    assert_eq!(mode_now(), 'O');
+    let mut waits = vec![];
+    let mut restored = None;
+    let mut kicked = false;
+    for (i, o) in log.iter().enumerate() {
+        match *o {
+            Op::W8(0xc24, _) => kicked = true,
+            Op::W8(0x643, 1) if kicked => {
+                kicked = false;
+                restored = Some(i);
+            }
+            Op::W8(0xf16, 0x29) => {
+                if let Some(r) = restored.take() {
+                    let ticks: Vec<u32> = log[r..i].iter().filter_map(|x| match *x {
+                        Op::R32(0x740, t) => Some(t),
+                        _ => None,
+                    }).collect();
+                    waits.push(ticks.last().copied().unwrap_or(0).wrapping_sub(ticks[0]));
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(waits, [ACK_WAIT_US * 16 + 16; 4]);
+}
+
+#[test]
+fn a_busy_channel_found_with_the_receiver_off_leaves_it_off_between_the_checks() {
+    let _s = sim::session();
+    asleep();
+    sim::with(|c| c.poke8(RF_RSSI, 0x40));
+    assert_eq!(transmit(&POLL, &mut || 0), TxStatus::ChannelBusy);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "ORO".repeat(MAX_CCA_ATTEMPTS as usize));
+    assert_eq!(mode_now(), 'O');
+    assert_eq!((sim::with(|c| c.tx_kicks), CCA_BUSY.get()), (0, MAX_CCA_ATTEMPTS));
+}
+
+#[test]
+fn a_listening_radio_goes_through_the_same_modes_as_before_and_ends_in_receive() {
+    let _s = sim::session();
+    reset_radio_state();
+    sim::with(|c| c.poke8(reg::IRQ_ENABLE, 1));
+    assert_eq!(transmit(&BROADCAST, &mut || 0), TxStatus::Sent);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "ORTR");
+    sim::with(|c| c.log.clear());
+    assert_eq!(transmit(&POLL, &mut || 0), TxStatus::NoAck);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "ORTR".repeat(4));
+    assert_eq!(mode_now(), 'R');
+    sim::with(|c| c.log.clear());
+    let (status, heard_in) = transmit_heard_in(&POLL, vec![ack_frame(0x12, 0x33)]);
+    assert_eq!((status, heard_in), (TxStatus::Acked { frame_pending: true }, vec!['R']));
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "ORTR");
+    sim::with(|c| {
+        c.log.clear();
+        c.poke8(RF_RSSI, 0x40);
+    });
+    assert_eq!(transmit(&POLL, &mut || 0), TxStatus::ChannelBusy);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "");
+    sim::with(|c| {
+        c.log.clear();
+        c.poke8(RF_RSSI, 0);
+    });
+    let at = sim::with(|c| c.tick).wrapping_add(500 * 16);
+    transmit_at(&[0x01, 0x08, 0x01], at);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "TR");
+}
+
+#[test]
+fn a_change_of_channel_with_the_receiver_off_tunes_the_radio_and_leaves_it_off() {
+    let _s = sim::session();
+    asleep();
+    set_channel(15);
+    let w = w8(&sim::with(|c| c.writes()));
+    assert_eq!(w, [vec![(0x643, 0)], channel_writes(0xe5, 0x25, 0x14), OFF_WRITES.to_vec(), vec![(0x643, 1)]].concat());
+    assert_eq!(mode_now(), 'O');
+    sim::with(|c| c.log.clear());
+    assert_eq!(transmit(&BROADCAST, &mut || 0), TxStatus::Sent);
+    let w = w8(&sim::with(|c| c.writes()));
+    let tuned: Vec<(usize, u8)> = w.iter().copied().filter(|(a, _)| matches!(a, 0x1244 | 0x1245)).collect();
+    assert_eq!(tuned, [(0x1244, 0xe5), (0x1245, 0x25)].repeat(5));
+    assert_eq!(sim::with(|c| c.tx_kicks), 1);
+    assert_eq!(mode_now(), 'O');
+}
+
+#[test]
+fn energy_and_noise_are_measured_with_the_receiver_on_and_leave_it_as_it_was() {
+    let _s = sim::session();
+    asleep();
+    sim::with(|c| c.poke8(RF_RSSI, 30));
+    assert_eq!(energy_detect(15, 1), -80);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "ORO");
+    LAST_AIR.set(0);
+    sim::with(|c| {
+        c.tick = 10_000 * 16;
+        c.log.clear();
+    });
+    assert_eq!(noise_dbm(), Some(-80));
+    let log = sim::with(|c| c.log.clone());
+    assert_eq!(modes(&log), "ORO");
+    assert_eq!(log.iter().copied().filter(Op::is_write).last(), Some(Op::W8(0x643, 1)));
+    assert_eq!(mode_now(), 'O');
+    receiver(true);
+    sim::with(|c| c.log.clear());
+    assert_eq!(energy_detect(15, 1), -80);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "R");
+    LAST_AIR.set(0);
+    sim::with(|c| c.log.clear());
+    assert_eq!(noise_dbm(), Some(-80));
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "OR");
+    assert_eq!(mode_now(), 'R');
+}
+
+#[test]
+fn a_timed_frame_and_the_return_from_ble_leave_a_receiver_that_was_off_off() {
+    let _s = sim::session();
+    asleep();
+    let at = sim::with(|c| c.tick).wrapping_add(500 * 16);
+    transmit_at(&[0x01, 0x08, 0x01], at);
+    assert_eq!(sim::with(|c| c.tx_kicks), 1);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "TO");
+    let s = suspend();
+    sim::with(|c| c.log.clear());
+    resume(s);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "OO");
+    assert_eq!(mode_now(), 'O');
+    receiver(true);
+    let s = suspend();
+    sim::with(|c| c.log.clear());
+    resume(s);
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "OR");
+}
+
+#[test]
+fn a_frame_heard_while_a_radio_that_is_off_listens_for_its_ack_is_acknowledged_and_the_radio_goes_off() {
+    let _s = sim::session();
+    reset_radio_state();
+    ours();
+    IDLE.set(STATE_OFF);
+    assert_eq!(heard(&data_to_short(0x61, OUR_PAN, OUR_SHORT)), (true, 1));
+    let log = sim::with(|c| c.log.clone());
+    assert_eq!(modes(&log), "TO");
+    let w = w8(&log.iter().copied().filter(Op::is_write).collect::<Vec<_>>());
+    assert!(w.ends_with(&[OFF_WRITES.to_vec(), vec![(0xc20, 0x0c), (0xc26, 0xfc)]].concat()), "{w:x?}");
 }
 
 #[test]

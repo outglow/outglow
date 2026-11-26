@@ -206,6 +206,17 @@ fn a_new_address_is_stored_in_ble_order_and_read_back_in_zigbee_order() {
 }
 
 #[test]
+fn the_hal_switches_the_receiver_of_the_radio_driver() {
+    use zigbee::hal::SleepyRadio as _;
+    let _s = sim::session();
+    let mut hal = Tc32Hal::new();
+    hal.receiver(false);
+    assert_eq!(sim::with(|c| (c.peek8(0xf02), c.peek8(0x428) & 0x01)), (0x45, 0));
+    hal.receiver(true);
+    assert_eq!(sim::with(|c| (c.peek8(0xf02), c.peek8(0x428) & 0x01)), (0x65, 1));
+}
+
+#[test]
 fn the_hal_hands_frames_and_tables_to_the_radio_driver() {
     let _s = sim::session();
     let mut hal = Tc32Hal::new();
