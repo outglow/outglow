@@ -342,7 +342,7 @@ fn char_definition(s: &mut BleSession) -> R<String> {
                 hx(&rev(&g.attrs[&c.value]))
             ));
         }
-        if sv.map_or(true, |sv| c.value > sv.end) {
+        if sv.is_none_or(|sv| c.value > sv.end) {
             bad.push(format!("characteristic {:#06x}-{:#06x} is not inside one service definition", c.decl, c.value));
         }
     }

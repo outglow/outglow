@@ -265,7 +265,7 @@ fn cccd_bits_follow_properties(s: &mut BleSession) -> R<String> {
             let w = write(s, h, &[bit, 0])?;
             let got = read_value(s, h)?;
             match &got {
-                Some(g) if g.first().map_or(true, |b| b & bit == 0) && !g.is_empty() => {
+                Some(g) if g.first().is_none_or(|b| b & bit == 0) && !g.is_empty() => {
                     let how = if att_error(w.as_deref()).is_some() { "refused" } else { "accepted, not set" };
                     notes.push(format!("{name} bit on {h:#06x}: {how}"));
                 }

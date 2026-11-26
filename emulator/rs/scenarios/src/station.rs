@@ -241,7 +241,7 @@ impl Station {
         let e = &self.txq[0];
         let t = e.t.max(self.busy_until + 0.2).max(air.air_free_at() + 0.3);
         if t > now + 1e-9 {
-            if self.pump_at.map_or(true, |p| p > t || p <= now) {
+            if self.pump_at.is_none_or(|p| p > t || p <= now) {
                 self.pump_at = Some(t);
                 air.at(t, Ev::Node(self.id, StationEv::PumpFire));
             }

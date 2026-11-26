@@ -801,8 +801,7 @@ impl Coord {
             return;
         }
         let dev = self.dev_by_short(src).cloned();
-        if cmd == 0x08 && b.get(1) == Some(&0x04) && dev.is_some() && self.tclk_key_load {
-            let dev = dev.unwrap();
+        if let (0x08, Some(&0x04), Some(dev), true) = (cmd, b.get(1), dev.as_ref(), self.tclk_key_load) {
             self.ev(air, "request-key", format!("src={src:#06x}, key_type=4"));
             self.tclk_gen = self.tclk_gen.wrapping_add(1);
             let mut m = ext_bytes(dev.ext).to_vec();
@@ -1009,8 +1008,8 @@ impl Coord {
         self.ev(air, "zcl", format!("src={src:#06x}, ep={ep}, cluster={cluster:#06x}, kind={kind}, data={}", hex(&body)));
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn zcl_send_with(&mut self, air: &mut Air, dst: u16, ep: u8, cluster: u16, cmd: u8, payload: &[u8], profile: u16,
+    #[allow(clippy::too_many_arguments)]
                          specific: bool, ddr: bool, seq: Option<u8>, server_to_client: bool) -> u8 {
         let seq = seq.unwrap_or_else(|| nx(&mut self.st.zcl_seq));
         let fc = if specific { 0x01 } else { 0 } | if ddr { 0x10 } else { 0 } | if server_to_client { 0x08 } else { 0 };

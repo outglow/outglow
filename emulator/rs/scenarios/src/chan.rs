@@ -105,7 +105,7 @@ impl ChanModel {
         let mut corrupt = false;
         for i in 0..self.bursts.len() {
             let b = &self.bursts[i];
-            if b.t0 < t1 && t0 < b.t1 && b.rx.as_ref().map_or(true, |v| v.contains(&rx)) {
+            if b.t0 < t1 && t0 < b.t1 && b.rx.as_ref().is_none_or(|v| v.contains(&rx)) {
                 let p = b.p;
                 if self.rng.random() < p {
                     corrupt = true;

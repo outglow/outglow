@@ -153,7 +153,7 @@ fn conn_update(s: &mut BleSession) -> R<String> {
             py::float(pos)
         );
         let want = old as f64 * 1.25 + off as f64 * 1.25 + pos;
-        if gap.map_or(true, |g| (g - want).abs() > 0.01) {
+        if gap.is_none_or(|g| (g - want).abs() > 0.01) {
             return Err(Stop::Inconclusive(format!(
                 "{name}: the central's packets around the instant are {} ms apart, the clause gives {}",
                 gap.map(py::float).unwrap_or_else(|| "None".into()),

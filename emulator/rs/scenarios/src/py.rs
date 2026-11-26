@@ -56,22 +56,6 @@ pub fn hex_sep(b: &[u8], sep: &str) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(sep)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn like_python() {
-        assert_eq!(float(3.0), "3.0");
-        assert_eq!(float(0.1 + 0.2), "0.30000000000000004");
-        assert_eq!(float(1e16), "1e+16");
-        assert_eq!(float(1.5e-5), "1.5e-05");
-        assert_eq!(float(-0.0), "-0.0");
-        assert_eq!(round(2.675, 2), 2.67);
-        assert_eq!(tuple(["37".to_string()]), "(37,)");
-        assert_eq!(floats([1.25, 2.0]), "[1.25, 2.0]");
-    }
-}
-
 pub fn str_repr(s: &str) -> String {
     let q = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
     let mut o = String::new();
@@ -117,4 +101,20 @@ pub fn utf8(b: &[u8]) -> Result<String, String> {
 
 pub fn hexq(x: u64) -> String {
     format!("'{x:#x}'")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn like_python() {
+        assert_eq!(float(3.0), "3.0");
+        assert_eq!(float(0.1 + 0.2), "0.30000000000000004");
+        assert_eq!(float(1e16), "1e+16");
+        assert_eq!(float(1.5e-5), "1.5e-05");
+        assert_eq!(float(-0.0), "-0.0");
+        assert_eq!(round(2.675, 2), 2.67);
+        assert_eq!(tuple(["37".to_string()]), "(37,)");
+        assert_eq!(floats([1.25, 2.0]), "[1.25, 2.0]");
+    }
 }

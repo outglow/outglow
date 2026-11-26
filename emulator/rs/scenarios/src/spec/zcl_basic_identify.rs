@@ -254,7 +254,7 @@ fn basic_zlo(s: &mut Session) -> R<String> {
         }
         let bytes = v.as_ref().and_then(|x| x.bytes());
         if let Some(m) = maxlen {
-            if bytes.map_or(true, |b| b.len() > m) {
+            if bytes.is_none_or(|b| b.len() > m) {
                 let n = bytes.map(|b| b.len().to_string()).unwrap_or_else(|| "invalid".into());
                 bad.push(format!("{name}: {n} octets, at most {m}"));
                 continue;

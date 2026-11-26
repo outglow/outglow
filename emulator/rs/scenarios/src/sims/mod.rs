@@ -239,7 +239,7 @@ impl SimCtx {
             let rel = self.firmware.instead_of_stock(default);
             let path = image_path(&rel);
             let mut missing = self.missing.borrow_mut();
-            if !path.exists() && !missing.iter().any(|m| *m == rel) {
+            if !path.exists() && !missing.contains(&rel) {
                 missing.push(rel);
             }
             Image { label: label.into(), path, link_shift: None }

@@ -86,7 +86,7 @@ pub fn describe(rsp: Option<&[u8]>) -> String {
 
 pub fn error_problem(rsp: Option<&[u8]>, req: u8, codes: &[u8], handle: Option<u16>) -> Option<String> {
     if let Some(e) = att_error(rsp) {
-        if e.0 == req && codes.contains(&e.2) && handle.map_or(true, |h| e.1 == h) {
+        if e.0 == req && codes.contains(&e.2) && handle.is_none_or(|h| e.1 == h) {
             return None;
         }
     }

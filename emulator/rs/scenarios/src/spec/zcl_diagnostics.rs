@@ -224,7 +224,7 @@ fn rx_counters(s: &mut Session) -> R<String> {
             (Some(b), Some(c)) => c - b,
             _ => return Err(Stop::Inconclusive(format!("{a:#06x} did not read"))),
         };
-        ok &= d >= N + 1;
+        ok &= d > N;
         parts.push(format!("{a:#06x}: +{d}"));
     }
     let obs = format!("{} after {N} unicast reads", parts.join(", "));

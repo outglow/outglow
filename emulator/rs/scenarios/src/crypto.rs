@@ -36,7 +36,7 @@ fn ctr_block(nonce: &[u8; 13], i: usize) -> [u8; 16] {
 pub fn mmo_hash(data: &[u8]) -> [u8; 16] {
     let mut m = data.to_vec();
     m.push(0x80);
-    while (m.len() + 2) % 16 != 0 {
+    while !(m.len() + 2).is_multiple_of(16) {
         m.push(0);
     }
     let bits = (data.len() * 8) as u16;

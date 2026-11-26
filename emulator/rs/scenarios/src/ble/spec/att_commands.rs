@@ -170,7 +170,7 @@ fn unknown_command_ignored(s: &mut BleSession) -> R<String> {
         q.extend_from_slice(&p[1..]);
         ctl.push(s.att(&q)?);
     }
-    if ctl.iter().any(|c| c.as_ref().map_or(true, |c| c[0] == 0x01)) {
+    if ctl.iter().any(|c| c.as_ref().is_none_or(|c| c[0] == 0x01)) {
         return Err(Stop::Inconclusive(format!(
             "control: the requests without the Command Flag are not answered with responses: {}",
             ctl.iter().map(|c| describe(c.as_deref())).collect::<Vec<_>>().join(", ")

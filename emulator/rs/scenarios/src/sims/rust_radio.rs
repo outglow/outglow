@@ -239,7 +239,7 @@ fn complaints(w: &World) -> (String, bool) {
     } else {
         format!("{{{}}}", r.dropped.iter().map(|(k, v)| format!("'{k}': {v}")).collect::<Vec<_>>().join(", "))
     };
-    let dropped: i64 = r.dropped.values().map(|v| *v as i64).sum();
+    let dropped: i64 = r.dropped.values().copied().sum();
     let count = |fate: &str| r.rx_log.as_ref().map_or(0, |l| l.iter().filter(|e| e.fate == fate).count()) as i64;
     let (in_ble, switching) = (count("off at start: BLE mode"), count("off at start: switching to or from BLE"));
     let ble = in_ble + switching;

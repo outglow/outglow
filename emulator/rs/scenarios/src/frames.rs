@@ -119,7 +119,7 @@ pub fn mac_parse(psdu: &[u8]) -> Option<Mac> {
 #[allow(clippy::too_many_arguments)]
 pub fn mac_build(ftype: u8, seq: u8, payload: &[u8], dpan: u16, dst: u64, dmode: u8, src: u64, smode: u8,
                  span: Option<u16>, ar: bool, pending: bool) -> Vec<u8> {
-    let panc = dmode != 0 && smode != 0 && span.map_or(true, |s| s == dpan);
+    let panc = dmode != 0 && smode != 0 && span.is_none_or(|s| s == dpan);
     let mut fcf: u16 = ftype as u16 | if pending { 0x10 } else { 0 } | if ar { 0x20 } else { 0 } | if panc { 0x40 } else { 0 };
     fcf |= (dmode as u16) << 10 | (smode as u16) << 14;
     let mut b = fcf.to_le_bytes().to_vec();

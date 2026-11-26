@@ -745,7 +745,7 @@ pub fn build_board(name: &str) -> Result<(), String> {
 
 pub fn board_check(only: Option<&str>, a: &Opts, jobs: usize, out: Option<&Path>, mut say: impl FnMut(&str))
                    -> Result<Vec<(String, Vec<Row>)>, String> {
-    let (todo, skipped): (Vec<_>, Vec<_>) = boards()?.into_iter().filter(|b| only.map_or(true, |o| b.0.contains(o))).partition(|b| b.3);
+    let (todo, skipped): (Vec<_>, Vec<_>) = boards()?.into_iter().filter(|b| only.is_none_or(|o| b.0.contains(o))).partition(|b| b.3);
     for b in &skipped {
         say(&format!("== {}\n  SKIP  no stock firmware to compare with", b.0));
     }

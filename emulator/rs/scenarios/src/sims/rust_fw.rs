@@ -409,7 +409,7 @@ fn nv_items(flash: &[u8]) -> BTreeMap<u8, Vec<u8>> {
     let mut best: Option<(usize, u8)> = None;
     for base in NV_SECTORS {
         let h = &flash[base..base + 4];
-        if h[0] == 0xA5 && h[3] == 0x5A && h[1] == h[2] ^ 0xFF && best.map_or(true, |b| h[1].wrapping_sub(b.1) < 0x80) {
+        if h[0] == 0xA5 && h[3] == 0x5A && h[1] == h[2] ^ 0xFF && best.is_none_or(|b| h[1].wrapping_sub(b.1) < 0x80) {
             best = Some((base, h[1]));
         }
     }
@@ -553,7 +553,7 @@ fn run(cx: &mut SimCtx) -> R<()> {
         !log.is_empty() && outside.is_empty(),
         &format!("{} operations ({} configuration), outside: {oshow}", log.len(), config.len()),
     );
-    let headers = config.iter().filter(|e| e.op == "program" && e.addr as usize % SECTOR_SIZE == 0).count();
+    let headers = config.iter().filter(|e| e.op == "program" && (e.addr as usize).is_multiple_of(SECTOR_SIZE)).count();
     let written = config.len() - erases - headers;
     o.check(
         "the configuration log moved to the other sector when one filled and erased the older one at the next move",

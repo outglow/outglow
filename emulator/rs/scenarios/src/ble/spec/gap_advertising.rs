@@ -156,7 +156,7 @@ fn limited_timeout(s: &mut BleSession) -> R<String> {
     let first = s.wait_adv(1, 5000.0, Some(0.0), 0)?;
     let Some(f) = first.first() else { return Err(Stop::Inconclusive("no ADV_IND seen".into())) };
     let f0 = flags_of(f.data());
-    if f0.map_or(true, |x| x & 1 == 0) {
+    if f0.is_none_or(|x| x & 1 == 0) {
         return Ok(format!("not in the limited discoverable mode (Flags {})", f0.map(|x| x.to_string()).unwrap_or("None".into())));
     }
     let t0 = f.ms;

@@ -176,7 +176,7 @@ fn applied(s: &mut BleSession) -> R<String> {
             continue;
         }
         let Some(w) = whole(s, h, &v)? else { continue };
-        if w.len() <= MTU - 1 {
+        if w.len() < MTU {
             continue;
         }
         seen.push(format!("handle {h:#06x} ({} octets) read as {}", w.len(), v.len()));
@@ -270,7 +270,7 @@ fn below_default(s: &mut BleSession) -> R<String> {
     for h in g.attrs.keys().copied() {
         let r = read(s, h)?;
         if let Some(v) = value(r.as_deref()).filter(|v| !v.is_empty()) {
-            if longest.map_or(true, |l| (v.len(), h) > l) {
+            if longest.is_none_or(|l| (v.len(), h) > l) {
                 longest = Some((v.len(), h));
             }
         }

@@ -518,7 +518,7 @@ fn write_out_of_range(s: &mut Session) -> R<String> {
         }
         let Some(b) = int(&before) else { return Err(type_error("bytes([before])")) };
         let f = s.write(cluster, &[(attr, typ, vec![b as u8])])?;
-        if f.as_ref().map_or(true, |f| f.zcl().unwrap().payload != [0x00]) {
+        if f.as_ref().is_none_or(|f| f.zcl().unwrap().payload != [0x00]) {
             tried.push(format!("{name}: not writable"));
             continue;
         }
@@ -692,7 +692,7 @@ fn discover_complete(s: &mut Session) -> R<String> {
     let r = s.read(BASIC, &first6, 1500.0)?.map(records);
     let bad: Vec<String> = first6
         .iter()
-        .filter(|a| r.as_ref().map_or(true, |r| r.is_empty() || r.get(a).map(|x| x.0) != Some(SUCCESS)))
+        .filter(|a| r.as_ref().is_none_or(|r| r.is_empty() || r.get(a).map(|x| x.0) != Some(SUCCESS)))
         .map(|a| py_hex(*a as u64))
         .collect();
     expect(bad.is_empty(), format!("discovered attributes {} cannot be read", py_strs(&bad)))?;
@@ -915,7 +915,7 @@ fn bind_onoff(s: &mut Session, unbind: bool) -> R<()> {
     pl.push(1);
     let f = s.zdo(if unbind { 0x0022 } else { 0x0021 }, &pl, 2000.0)?;
     let st0 = f.as_ref().map(|f| f.zdo().unwrap().payload[0]);
-    if st0.map_or(true, |x| x != 0x00 && x != 0x88) {
+    if st0.is_none_or(|x| x != 0x00 && x != 0x88) {
         return Err(Stop::Inconclusive(format!(
             "{}_req for On/Off failed: {}",
             if unbind { "Unbind" } else { "Bind" },

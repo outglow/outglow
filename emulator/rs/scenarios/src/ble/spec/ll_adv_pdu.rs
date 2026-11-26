@@ -216,7 +216,7 @@ fn adv_interval(s: &mut BleSession) -> R<String> {
     let n = 160;
     s.until(200000.0, 500.0, |s| {
         let a = s.adv(0.0, false);
-        Ok(if BleSession::events(&a, 0).len() >= n + 1 { Some(()) } else { None })
+        Ok(if BleSession::events(&a, 0).len() > n { Some(()) } else { None })
     })?;
     let a = s.adv(0.0, false);
     let ev = BleSession::events(&a, 0);

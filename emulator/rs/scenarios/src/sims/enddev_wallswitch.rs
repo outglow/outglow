@@ -243,7 +243,7 @@ impl Button {
         };
         let mark = net.cap.len();
         let me = self.short(net);
-        let secure = attempt % 2 == 0;
+        let secure = attempt.is_multiple_of(2);
         let pext = net.bulbs.iter().find(|x| x.id == pid).and_then(|x| x.ext);
         {
             let (st, air) = self.st(net);

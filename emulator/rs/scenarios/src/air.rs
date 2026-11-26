@@ -132,7 +132,7 @@ impl AttTap {
         let c = self.c.borrow();
         while self.ntf_sent < c.ntf.len() {
             let n = &c.ntf[self.ntf_sent];
-            self.ntfs.push((r6(n.ms), n.handle as i64, n.value.replace(' ', "_")));
+            self.ntfs.push((r6(n.ms), n.handle, n.value.replace(' ', "_")));
             self.ntf_sent += 1;
         }
     }
@@ -437,7 +437,7 @@ impl ParOptions {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         ParOptions {
             parallel: var("ZB_PARALLEL").is_some_and(|v| v != "0"),
-            lookahead: var("ZB_PARALLEL_LOOKAHEAD").map_or(true, |v| v != "0"),
+            lookahead: var("ZB_PARALLEL_LOOKAHEAD").is_none_or(|v| v != "0"),
             max_quantum: var("ZB_PARALLEL_QUANTUM").and_then(|v| v.parse().ok()).unwrap_or(0.1),
         }
     }

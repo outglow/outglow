@@ -79,7 +79,7 @@ fn any_command(s: &mut BleSession) -> R<String> {
     }
     let with = |c: u8, n: usize| -> Vec<u8> {
         let mut v = vec![c];
-        v.extend(std::iter::repeat(0).take(n));
+        v.extend(std::iter::repeat_n(0, n));
         v
     };
     let cmds: Vec<(&str, Vec<u8>)> = vec![
