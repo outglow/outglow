@@ -610,7 +610,7 @@ impl<H: Hal> Core<H> {
                 self.diag.add(k::MAC_TX_UCAST);
             }
             self.diag.add_n(k::MAC_TX_UCAST_RETRY, attempts.saturating_sub(1) as u32);
-            if status != TxStatus::Ok {
+            if !status.delivered() {
                 self.diag.add(k::MAC_TX_UCAST_FAIL);
             }
             if mpdu.len() >= 7 && (mpdu[1] >> 2) & 0x03 == 2 {
@@ -619,16 +619,16 @@ impl<H: Hal> Core<H> {
                     let n = &mut self.neighbors[i];
                     n.tx = n.tx.saturating_add(sent as u16);
                     n.retries = n.retries.saturating_add(attempts.saturating_sub(1) as u16);
-                    n.delivery_sample(attempts, status == TxStatus::Ok);
+                    n.delivery_sample(attempts, status.delivered());
                     let now = self.hal.now_ms();
                     n.acked_at = now;
                     if let Some(b) = self.hal.black_box() {
-                        b.link_frame(now, i, attempts, status == TxStatus::Ok);
+                        b.link_frame(now, i, attempts, status.delivered());
                     }
-                    if status != TxStatus::Ok {
+                    if !status.delivered() {
                         n.fails = n.fails.saturating_add(1);
                         let now = self.hal.now_ms();
-                        self.diag.event(now, ev::TX_FAIL, dst, status as u16);
+                        self.diag.event(now, ev::TX_FAIL, dst, status.code() as u16);
                     }
                 }
             }

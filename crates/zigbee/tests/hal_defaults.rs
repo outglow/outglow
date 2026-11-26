@@ -35,7 +35,7 @@ impl Radio for Bare {
     }
     fn transmit(&mut self, _mpdu: &[u8]) -> TxStatus {
         self.calls.push("transmit");
-        TxStatus::Ok
+        TxStatus::Sent
     }
     fn receive(&mut self, _buf: &mut [u8; 127]) -> Option<RxMeta> {
         None

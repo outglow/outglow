@@ -117,7 +117,7 @@ impl<H: Hal> Core<H> {
         let f = self.nwk_frame(mac_dst, h, payload);
         if !f.ok() {
             self.trace(trace::TX, trace::TX_TOO_LONG, h, mac_dst, 0);
-            return TxStatus::Ok;
+            return TxStatus::Sent;
         }
         if let Some(i) = self.child_index(mac_dst) {
             if self.children[i].sleepy() {
@@ -127,7 +127,7 @@ impl<H: Hal> Core<H> {
                 if h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {
                     self.diag.add(k::APS_TX_UCAST_SUCCESS);
                 }
-                return TxStatus::Ok;
+                return TxStatus::Sent;
             }
         }
         self.stats.tx = self.stats.tx.wrapping_add(1);
@@ -135,20 +135,16 @@ impl<H: Hal> Core<H> {
         if mac_dst != mac::BROADCAST && h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {
             let retries = self.diag.last_attempts.saturating_sub(1) as u32;
             self.diag.add_n(k::APS_MAC_RETRIES, retries);
-            if status == TxStatus::Ok {
+            if status.delivered() {
                 self.diag.add(k::APS_TX_UCAST_SUCCESS);
             }
         }
-        if status != TxStatus::Ok {
+        if !status.delivered() {
             self.stats.tx_failed = self.stats.tx_failed.wrapping_add(1);
         }
-        let detail = match status {
-            TxStatus::Ok => trace::TX_OK,
-            TxStatus::NoAck => trace::TX_NO_ACK,
-            TxStatus::ChannelBusy => trace::TX_BUSY,
-        };
+        let detail = status.code();
         self.trace(trace::TX, detail, h, mac_dst, 0);
-        self.box_frame(mac_dst, h, payload, self.diag.last_attempts, status as u8);
+        self.box_frame(mac_dst, h, payload, self.diag.last_attempts, status.code());
         let status = match status {
             TxStatus::ChannelBusy if self.diag.last_attempts > 0 => TxStatus::NoAck,
             other => other,
@@ -157,7 +153,7 @@ impl<H: Hal> Core<H> {
             if let Some(i) = self.neighbor_index(mac_dst) {
                 let n = &mut self.neighbors[i];
                 n.failures = match status {
-                    TxStatus::Ok => 0,
+                    TxStatus::Sent | TxStatus::Acked { .. } => 0,
                     TxStatus::NoAck => n.failures.saturating_add(1),
                     TxStatus::ChannelBusy => n.failures,
                 };
@@ -562,7 +558,7 @@ impl<H: Hal> Core<H> {
                 }
                 let next = self.next_hop(h.dst).filter(|&n| !self.link_failed(n));
                 match next.map(|next| (next, self.transmit_nwk(next, &h, payload))) {
-                    Some((_, TxStatus::Ok)) => self.diag.add(k::RELAYED_UCAST),
+                    Some((_, TxStatus::Sent | TxStatus::Acked { .. })) => self.diag.add(k::RELAYED_UCAST),
                     Some((next, TxStatus::ChannelBusy)) => self.busy_drop(&h, next, k::RELAY_DROP_MAC_FAIL),
                     Some((next, TxStatus::NoAck)) => {
                         self.link_lost(next, h.dst);
@@ -698,7 +694,7 @@ impl<H: Hal> Core<H> {
             }
             let retries = if self.link_failed(next) { 0 } else { retries };
             let status = self.transmit_nwk(next, h, payload);
-            if status == TxStatus::Ok {
+            if status.delivered() {
                 if !originated {
                     self.diag.add(k::RELAYED_UCAST);
                 }
@@ -725,7 +721,7 @@ impl<H: Hal> Core<H> {
                     let sh = self.new_header(nwk::FRAME_CMD, h.dst, nwk::DEFAULT_RADIUS);
                     let about = h.src.to_le_bytes();
                     self.transmit_nwk(via, &sh, &[nwk::CMD_NETWORK_STATUS, nwk::STATUS_MANY_TO_ONE_FAILURE, about[0], about[1]]);
-                    if self.transmit_nwk(via, h, payload) == TxStatus::Ok {
+                    if self.transmit_nwk(via, h, payload).delivered() {
                         if !originated {
                             self.diag.add(k::RELAYED_UCAST);
                         }
@@ -799,7 +795,7 @@ impl<H: Hal> Core<H> {
         let retries = if self.link_failed(next) { 0 } else { retries };
         let relayed = h.src != self.nib.short;
         let status = self.transmit_nwk(next, h, payload);
-        if status == TxStatus::Ok {
+        if status.delivered() {
             if relayed {
                 self.diag.add(k::RELAYED_UCAST);
             }
@@ -829,7 +825,7 @@ impl<H: Hal> Core<H> {
             false => None,
         };
         match detour.map(|via| self.transmit_nwk(via, h, payload)) {
-            Some(TxStatus::Ok) => self.diag.add(k::RELAYED_UCAST),
+            Some(TxStatus::Sent | TxStatus::Acked { .. }) => self.diag.add(k::RELAYED_UCAST),
             Some(TxStatus::NoAck | TxStatus::ChannelBusy) => self.diag.add(k::RELAY_DROP_MAC_FAIL),
             None => {
                 self.diag.add(drop);

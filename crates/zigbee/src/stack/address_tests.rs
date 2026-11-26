@@ -44,7 +44,8 @@ impl Radio for Scripted {
         match mpdu.get(5..7) {
             _ if self.busy => TxStatus::ChannelBusy,
             Some(&[lo, hi]) if self.deaf.contains(&u16::from_le_bytes([lo, hi])) => TxStatus::NoAck,
-            _ => TxStatus::Ok,
+            _ if mpdu.first().is_some_and(|fc| fc & 0x20 != 0) => TxStatus::Acked { frame_pending: true },
+            _ => TxStatus::Sent,
         }
     }
     fn receive(&mut self, _buf: &mut [u8; 127]) -> Option<RxMeta> {

@@ -740,7 +740,7 @@ fn a_frame_kept_for_a_sleepy_child_counts_as_sent_only_when_it_is_the_bulbs_own_
         s.children[0].joined = true;
         s.children[0].capability = 0;
         let status = s.transmit_nwk(0x2000, &nwk::Header::new(frame_type, 0x2000, src, 5, 1), &[0x40]);
-        assert_eq!(status, crate::hal::TxStatus::Ok);
+        assert_eq!(status, crate::hal::TxStatus::Sent);
         assert!(s.hal.sent.is_empty(), "kept for the child's poll");
         assert_eq!(s.diag.n[k::APS_TX_UCAST_SUCCESS] == 1, counted, "{frame_type} {src:04X}");
     }
@@ -1015,9 +1015,9 @@ fn frames_that_cannot_be_read_are_dropped() {
 fn a_frame_too_long_to_send_is_left_unsent() {
     let mut s = relaying();
     let h = nwk::Header::new(nwk::FRAME_DATA, 0x1001, 0x0042, 5, 1);
-    assert_eq!(s.transmit_nwk(0x1001, &h, &[0; 120]), crate::hal::TxStatus::Ok);
+    assert_eq!(s.transmit_nwk(0x1001, &h, &[0; 120]), crate::hal::TxStatus::Sent);
     assert!(s.hal.sent.is_empty());
-    assert_eq!(s.transmit_nwk(0x1001, &h, &[0x01]), crate::hal::TxStatus::Ok, "an APS command");
+    assert_eq!(s.transmit_nwk(0x1001, &h, &[0x01]), crate::hal::TxStatus::Acked { frame_pending: true }, "an APS command");
     assert_eq!(s.hal.sent.len(), 1);
 }
 
@@ -1102,7 +1102,7 @@ fn frames_of_other_types_or_without_a_payload_are_sent_as_they_are() {
     let mut s = relaying();
     for (frame_type, payload) in [(nwk::FRAME_DATA, &[][..]), (nwk::FRAME_CMD, &[][..]), (2, &[0x01][..]), (nwk::FRAME_DATA, &[0x00, 0x01][..])] {
         let h = nwk::Header::new(frame_type, 0x1001, 0x0042, 5, 1);
-        assert_eq!(s.transmit_nwk(0x1001, &h, payload), crate::hal::TxStatus::Ok);
+        assert_eq!(s.transmit_nwk(0x1001, &h, payload), crate::hal::TxStatus::Acked { frame_pending: true });
     }
     assert_eq!(s.hal.sent.len(), 4);
 }
@@ -1141,7 +1141,7 @@ fn a_busy_channel_is_a_failed_transmission_but_not_a_failure_of_the_link() {
     assert_eq!(s.neighbors[1].failures, 3);
     assert!(s.link_failed(0x1001));
     s.hal.deaf.clear();
-    assert_eq!(s.transmit_nwk(0x1001, &h, &[0x00]), crate::hal::TxStatus::Ok);
+    assert_eq!(s.transmit_nwk(0x1001, &h, &[0x00]), crate::hal::TxStatus::Acked { frame_pending: true });
     assert_eq!(s.neighbors[1].failures, 0);
 }
 

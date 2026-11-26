@@ -29,6 +29,7 @@ mod receive;
 mod relay;
 mod sense;
 mod settings;
+mod sleepy_radio;
 mod touchlink;
 mod traces;
 mod util;

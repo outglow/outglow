@@ -1,8 +1,23 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TxStatus {
-    Ok,
+    Sent,
+    Acked { frame_pending: bool },
     NoAck,
     ChannelBusy,
+}
+
+impl TxStatus {
+    pub fn delivered(self) -> bool {
+        self.code() == trace::TX_OK
+    }
+
+    pub fn code(self) -> u8 {
+        match self {
+            TxStatus::Sent | TxStatus::Acked { .. } => trace::TX_OK,
+            TxStatus::NoAck => trace::TX_NO_ACK,
+            TxStatus::ChannelBusy => trace::TX_BUSY,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

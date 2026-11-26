@@ -223,7 +223,7 @@ fn the_hal_hands_frames_and_tables_to_the_radio_driver() {
     hal.indirect_pending(&[0x1234], &[0x99]);
     hal.poll_children(&[0x4321]);
     assert_eq!(crate::radio::tests::tables(), (vec![0x1234], vec![0x99], vec![0x4321]));
-    assert_eq!(hal.transmit(&[0x41, 0x88, 0x01, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00]), TxStatus::Ok);
+    assert_eq!(hal.transmit(&[0x41, 0x88, 0x01, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00]), TxStatus::Sent);
     assert_eq!(hal.tx_attempts(), 1);
     hal.set_channel(20);
     assert!(sim::with(|c| c.writes()).contains(&Op::W8(0x1244, 0x49)));

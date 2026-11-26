@@ -105,6 +105,7 @@ static EXT: Shared<[u8; 8]> = Shared::new([0; 8]);
 static ACK_WANTED: Shared<u8> = Shared::new(0);
 static ACK_SEQ: Shared<u8> = Shared::new(0);
 static ACK_SEEN: Shared<u8> = Shared::new(0);
+static ACK_PENDING: Shared<u8> = Shared::new(0);
 
 const PENDING_SHORT_SLOTS: usize = zigbee::stack::PENDING_SHORTS;
 const PENDING_EXT_SLOTS: usize = zigbee::stack::INDIRECT;
@@ -391,6 +392,7 @@ fn on_frame() {
     let frame_type = fcf0 & 7;
     if frame_type == 2 {
         if phr == 5 && ACK_WANTED.get() != 0 && seq == ACK_SEQ.get() {
+            ACK_PENDING.set(fcf0 & 0x10);
             ACK_SEEN.set(1);
         }
         return;
@@ -650,7 +652,7 @@ pub fn transmit(mpdu: &[u8], random: &mut dyn FnMut() -> u32) -> TxStatus {
         let dst = if mpdu.len() >= 7 { u16::from_le_bytes([mpdu[5], mpdu[6]]) } else { 0xffff };
         crate::trace::record(zigbee::hal::Trace {
             kind: crate::trace::MAC,
-            detail: status as u8,
+            detail: status.code(),
             seq: mpdu.get(2).copied().unwrap_or(0),
             src: mpdu.len() as u16,
             peer: dst,
@@ -664,7 +666,7 @@ pub fn transmit(mpdu: &[u8], random: &mut dyn FnMut() -> u32) -> TxStatus {
 fn transmit_frame(mpdu: &[u8], random: &mut dyn FnMut() -> u32) -> TxStatus {
     let len = mpdu.len();
     if !(3..=125).contains(&len) {
-        return TxStatus::Ok;
+        return TxStatus::Sent;
     }
     TX_BUF.write32(0, len as u32 + 1);
     TX_BUF.write(4, len as u8 + 2);
@@ -684,13 +686,13 @@ fn transmit_frame(mpdu: &[u8], random: &mut dyn FnMut() -> u32) -> TxStatus {
             break;
         }
         if !wants_ack {
-            return TxStatus::Ok;
+            return TxStatus::Sent;
         }
         let t = tick();
         while tick().wrapping_sub(t) <= ACK_WAIT_US * reg::TICKS_PER_US {
             if ACK_SEEN.get() != 0 {
                 ACK_WANTED.set(0);
-                return TxStatus::Ok;
+                return TxStatus::Acked { frame_pending: ACK_PENDING.get() != 0 };
             }
         }
     }

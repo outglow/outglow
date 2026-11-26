@@ -10,14 +10,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "DIAG: MAC failures not counted",
         file: "stack/diag.rs",
-        old: "            if status != TxStatus::Ok {\n                self.diag.add(k::MAC_TX_UCAST_FAIL);\n            }",
+        old: "            if !status.delivered() {\n                self.diag.add(k::MAC_TX_UCAST_FAIL);\n            }",
         new: "",
     },
     Mutation {
         name: "DIAG: relayed frames not counted",
         file: "stack/net.rs",
-        old: "            if status == TxStatus::Ok {\n                if !originated {\n                    self.diag.add(k::RELAYED_UCAST);\n                }\n                return;\n            }\n            if retries > 0 && self.hold_retry(h, payload, ROUTED, retries) {",
-        new: "            if status == TxStatus::Ok {\n                return;\n            }\n            if retries > 0 && self.hold_retry(h, payload, ROUTED, retries) {",
+        old: "            if status.delivered() {\n                if !originated {\n                    self.diag.add(k::RELAYED_UCAST);\n                }\n                return;\n            }\n            if retries > 0 && self.hold_retry(h, payload, ROUTED, retries) {",
+        new: "            if status.delivered() {\n                return;\n            }\n            if retries > 0 && self.hold_retry(h, payload, ROUTED, retries) {",
     },
     Mutation {
         name: "DIAG: a relayed frame without a route not counted as lost",
@@ -1822,8 +1822,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a delivered frame does not reset the failure counter",
         file: "stack/net.rs",
-        old: "                    TxStatus::Ok => 0,\n                    TxStatus::NoAck => n.failures.saturating_add(1),",
-        new: "                    TxStatus::Ok => n.failures,\n                    TxStatus::NoAck => n.failures.saturating_add(1),",
+        old: "                    TxStatus::Sent | TxStatus::Acked { .. } => 0,\n                    TxStatus::NoAck => n.failures.saturating_add(1),",
+        new: "                    TxStatus::Sent | TxStatus::Acked { .. } => n.failures,\n                    TxStatus::NoAck => n.failures.saturating_add(1),",
     },
     Mutation {
         name: "NWK: a neighbor heard again stays a failed link",
@@ -1912,7 +1912,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a frame for a concentrator whose route failed does not go by another router",
         file: "stack/net.rs",
-        old: "                    if self.transmit_nwk(via, h, payload) == TxStatus::Ok {\n                        if !originated {\n                            self.diag.add(k::RELAYED_UCAST);\n                        }\n                        return;\n                    }\n",
+        old: "                    if self.transmit_nwk(via, h, payload).delivered() {\n                        if !originated {\n                            self.diag.add(k::RELAYED_UCAST);\n                        }\n                        return;\n                    }\n",
         new: "",
     },
     Mutation {

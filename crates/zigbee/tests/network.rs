@@ -1564,7 +1564,7 @@ fn a_frame_that_cannot_be_passed_on_is_reported_to_its_source() {
     let mut x = neighbor(&mut net, n, 0x2B02);
     let mut y = neighbor(&mut net, n, 0x3C03);
     net.link(x.id, y.id, 0);
-    assert_eq!(data_through(&mut x, y.short, 0), TxStatus::Ok);
+    assert_eq!(data_through(&mut x, y.short, 0), TxStatus::Acked { frame_pending: false });
     net.run(50);
     y.drain();
     assert_eq!(y.rx.iter().filter(|(h, _)| h.src == x.short && h.frame_type == nwk::FRAME_DATA).count(), 1);

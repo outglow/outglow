@@ -1,5 +1,5 @@
 use super::{Core, CHILDREN, INDIRECT, INDIRECT_PER_CHILD, PENDING_SHORTS};
-use crate::hal::{Hal, TxStatus};
+use crate::hal::Hal;
 use crate::mac::{self, Addr, CAP_FFD, CAP_RX_ON};
 use crate::nwk::{self, Header};
 use crate::util::{due, pack, Buf};
@@ -429,7 +429,7 @@ impl<H: Hal> Core<H> {
                 frame.set(MAC_DST, lo);
                 frame.set(MAC_DST + 1, hi);
             }
-            if self.mac_transmit(frame.as_slice()) == TxStatus::Ok {
+            if self.mac_transmit(frame.as_slice()).delivered() {
                 let e = &mut self.indirect[i];
                 match to {
                     Some(c) => {

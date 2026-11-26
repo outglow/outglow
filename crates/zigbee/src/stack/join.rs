@@ -1,6 +1,6 @@
 use super::{Core, LightApp, Neighbor, Nib, State, DEFAULT_TCLK};
 use crate::aes::Aes128;
-use crate::hal::{Hal, TxStatus};
+use crate::hal::Hal;
 use crate::mac::{self, Addr, Role};
 use crate::nwk;
 use crate::util::{due, Buf};
@@ -217,7 +217,7 @@ impl<H: Hal> Core<H> {
                 }
                 .write(&mut f);
                 f.u8(mac::CMD_DATA_REQ);
-                if self.mac_transmit(f.as_slice()) == TxStatus::Ok {
+                if self.mac_transmit(f.as_slice()).delivered() {
                     self.state = State::AssocWait;
                     self.timer = now.wrapping_add(RESPONSE_WAIT_MS);
                 } else {
@@ -322,7 +322,7 @@ impl<H: Hal> Core<H> {
         .write(&mut f);
         f.u8(mac::CMD_ASSOC_REQ);
         f.u8(self.capability());
-        if self.mac_transmit(f.as_slice()) == TxStatus::Ok {
+        if self.mac_transmit(f.as_slice()) .delivered() {
             self.state = State::AssocPoll;
             self.timer = self.hal.now_ms().wrapping_add(RESPONSE_WAIT_MS);
         } else {

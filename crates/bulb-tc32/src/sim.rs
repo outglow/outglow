@@ -61,6 +61,8 @@ pub struct Chip {
     aes_words: usize,
     busy_left: u8,
     mspi_busy: u8,
+    pub interrupts: bool,
+    in_interrupt: bool,
 }
 
 pub type Hook = Box<dyn FnMut(&mut Chip, Op)>;
@@ -94,6 +96,8 @@ impl Chip {
             aes_words: 0,
             busy_left: 0,
             mspi_busy: 0,
+            interrupts: false,
+            in_interrupt: false,
         }
     }
 
@@ -423,9 +427,21 @@ fn bounded() {
     }
 }
 
+fn interrupt() {
+    let due = with(|c| {
+        let due = c.interrupts && !c.in_interrupt && c.peek8(reg::IRQ_ENABLE) != 0 && c.peek8(RF_IRQ_STATUS) & 0x01 != 0;
+        c.in_interrupt |= due;
+        due
+    });
+    if due {
+        crate::radio::irq_handler();
+        with(|c| c.in_interrupt = false);
+    }
+}
+
 pub fn read(off: usize, width: usize) -> u32 {
     bounded();
-    with(|c| {
+    let v = with(|c| {
         let v = c.read(off, width);
         let op = match width {
             1 => Op::R8(off, v as u8),
@@ -435,7 +451,9 @@ pub fn read(off: usize, width: usize) -> u32 {
         c.log.push(op);
         c.run_hook(op);
         v
-    })
+    });
+    interrupt();
+    v
 }
 
 pub fn write(off: usize, width: usize, v: u32) {
@@ -449,7 +467,8 @@ pub fn write(off: usize, width: usize, v: u32) {
         c.log.push(op);
         c.write(off, width, v);
         c.run_hook(op);
-    })
+    });
+    interrupt();
 }
 
 pub fn flash8(addr: usize) -> u8 {

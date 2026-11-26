@@ -340,7 +340,7 @@ impl<H: Hal> super::Core<H> {
         let info = probe::Info { light_on: on, level, light_changes: self.sense.light_changes, rate: self.sense.rate };
         let p = probe::build(self.sense.seq, self.nib.short, self.nib.pan, &info);
         match self.hal.transmit(&p) {
-            TxStatus::Ok => {
+            TxStatus::Sent | TxStatus::Acked { .. } => {
                 self.sense.seq = self.sense.seq.wrapping_add(1);
                 let period = 1000 / self.sense.rate as u32;
                 let jitter = self.hal.random() % ((period >> 2) + 1);

@@ -165,7 +165,7 @@ fn frames_for_a_sleeping_child_wait_for_its_poll() {
 fn a_childs_frames_are_routed_and_route_requests_for_it_are_answered() {
     let (mut net, a, mut zed) = with_sleepy_child();
     let sa = net.nodes[a].short();
-    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &[0x18, 7, 0x0A, 0x00, 0x00, 0x10, 0x01]), TxStatus::Ok);
+    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &[0x18, 7, 0x0A, 0x00, 0x00, 0x10, 0x01]), TxStatus::Acked { frame_pending: false });
     net.run(100);
     assert_eq!(net.coord.last_zcl(zed.short, ON_OFF, 0x0A).unwrap(), vec![0x18, 7, 0x0A, 0x00, 0x00, 0x10, 0x01]);
     let z = zed.short.to_le_bytes();
@@ -368,7 +368,7 @@ fn the_child_table_shows_in_the_neighbor_list_and_survives_a_power_cycle() {
     net.power_cycle(a);
     assert_eq!(net.nodes[a].stack.child_count(), 1);
     net.run(2_000);
-    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &[0x18, 9, 0x0A, 0x00, 0x00, 0x10, 0x00]), TxStatus::Ok);
+    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &[0x18, 9, 0x0A, 0x00, 0x00, 0x10, 0x00]), TxStatus::Acked { frame_pending: false });
     net.run(3_000);
     assert!(net.coord.last_zcl(zed.short, ON_OFF, 0x0A).is_some());
     let seq = net.coord.zdo(sa, 0x0031, &[0]);
@@ -507,7 +507,7 @@ fn a_device_that_rejoins_is_not_handed_the_leave_that_waited_for_it() {
     let mut h = zed.header(nwk::FRAME_CMD, sa);
     h.radius = 1;
     let cap = zed.capability();
-    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Ok);
+    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Acked { frame_pending: false });
     net.run(100);
     zed.rx.clear();
     zed.poll(&mut net, 20);
@@ -523,7 +523,7 @@ fn an_end_device_the_bulb_does_not_know_is_not_served_and_told_to_rejoin() {
     let sa = net.nodes[a].short();
     zed.end_device_initiator = true;
     let report = [0x18, 7, 0x0A, 0x00, 0x00, 0x10, 0x01];
-    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &report), TxStatus::Ok);
+    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &report), TxStatus::Acked { frame_pending: false });
     net.run(100);
     assert!(net.coord.last_zcl(zed.short, ON_OFF, 0x0A).is_some(), "the frames of a child are passed on");
     let relayed = sent_to(&net, a, 0x0000, 0).pop().unwrap();
@@ -531,7 +531,7 @@ fn an_end_device_the_bulb_does_not_know_is_not_served_and_told_to_rejoin() {
     forget_child(&mut net, a, &mut zed);
     net.coord.zcl_rx.clear();
     let t = net.now();
-    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &report), TxStatus::Ok);
+    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &report), TxStatus::Acked { frame_pending: false });
     net.run(100);
     assert!(net.coord.zcl_rx.is_empty());
     assert_eq!(sent_to(&net, a, zed.short, t).len(), 1);
@@ -539,14 +539,14 @@ fn an_end_device_the_bulb_does_not_know_is_not_served_and_told_to_rejoin() {
     zed.poll(&mut net, 20);
     assert_eq!(zed.rx.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>(), vec![vec![nwk::CMD_LEAVE, 0x60]]);
     zed.end_device_initiator = false;
-    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &report), TxStatus::Ok);
+    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &report), TxStatus::Acked { frame_pending: false });
     net.run(100);
     assert_eq!(net.coord.zcl_rx.len(), 1);
     zed.end_device_initiator = true;
     let mut h = zed.header(nwk::FRAME_CMD, sa);
     h.radius = 1;
     let cap = zed.capability();
-    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Ok);
+    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Acked { frame_pending: false });
     net.run(100);
     zed.rx.clear();
     zed.poll(&mut net, 20);
@@ -559,7 +559,7 @@ fn an_end_device_the_bulb_does_not_know_is_not_served_and_told_to_rejoin() {
     other.end_device_initiator = true;
     other.rx.clear();
     net.coord.zcl_rx.clear();
-    assert_eq!(other.zcl_to_coordinator(ON_OFF, &report), TxStatus::Ok);
+    assert_eq!(other.zcl_to_coordinator(ON_OFF, &report), TxStatus::Acked { frame_pending: false });
     net.run(100);
     other.drain();
     assert!(net.coord.zcl_rx.is_empty());
@@ -605,7 +605,7 @@ fn a_device_with_the_key_rejoins_without_permit_joining() {
     let mut h = zed.header(nwk::FRAME_CMD, sa);
     h.radius = 1;
     let cap = zed.capability();
-    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Ok);
+    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Acked { frame_pending: false });
     net.run(100);
     zed.rx.clear();
     zed.poll(&mut net, 20);
@@ -683,7 +683,7 @@ fn a_child_whose_address_another_device_claims_is_given_a_new_one() {
     assert!(new != 0 && new < 0xFFF8 && new != net.nodes[a].short());
     zed.short = new;
     net.air.borrow_mut().ports[zed.id].short = new;
-    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &[0x18, 9, 0x0A, 0x00, 0x00, 0x10, 0x01]), TxStatus::Ok);
+    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &[0x18, 9, 0x0A, 0x00, 0x00, 0x10, 0x01]), TxStatus::Acked { frame_pending: false });
     net.run(3_000);
     assert!(net.coord.last_zcl(new, ON_OFF, 0x0A).is_some());
     assert_eq!(net.nodes[a].stack.child_count(), 1);
@@ -717,7 +717,7 @@ fn after_a_restart_children_that_moved_are_given_up() {
     let mut h = zed.header(nwk::FRAME_CMD, sb);
     h.radius = 1;
     let cap = zed.capability();
-    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Ok);
+    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Acked { frame_pending: false });
     net.run(100);
     zed.poll(&mut net, 20);
     net.run(1_000);
@@ -806,7 +806,7 @@ fn move_to(net: &mut Net, zed: &mut Zed, parent: u16) {
     let mut h = zed.header(nwk::FRAME_CMD, parent);
     h.radius = 1;
     let cap = zed.capability();
-    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Ok);
+    assert_eq!(zed.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]), TxStatus::Acked { frame_pending: false });
     net.run(100);
     zed.rx.clear();
     zed.poll(net, 20);
@@ -844,7 +844,7 @@ fn a_child_whose_frames_come_through_another_router_is_given_up() {
     move_to(&mut net, &mut zed, sb);
     net.run(3_000);
     assert_eq!(net.nodes[a].stack.child_count(), 1);
-    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &[0x18, 7, 0x0A, 0x00, 0x00, 0x10, 0x01]), TxStatus::Ok);
+    assert_eq!(zed.zcl_to_coordinator(ON_OFF, &[0x18, 7, 0x0A, 0x00, 0x00, 0x10, 0x01]), TxStatus::Acked { frame_pending: false });
     net.run(3_000);
     assert!(net.coord.last_zcl(zed.short, ON_OFF, 0x0A).is_some(), "passed on");
     assert_eq!((net.nodes[a].stack.child_count(), net.nodes[b].stack.child_count()), (0, 1));

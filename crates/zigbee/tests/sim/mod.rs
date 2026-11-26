@@ -263,10 +263,11 @@ impl Air {
     pub fn transmit(&mut self, from: usize, mpdu: &[u8]) -> TxStatus {
         self.log.push((self.now, from, mpdu.to_vec()));
         let Some((h, _)) = mac::Header::parse(mpdu) else {
-            return TxStatus::Ok;
+            return TxStatus::Sent;
         };
         let channel = self.ports[from].channel;
         let mut acked = false;
+        let mut frame_pending = false;
         let mut lossy_attempts = 0u8;
         for j in 0..self.ports.len() {
             let lqi = self.lqi[from][j];
@@ -287,9 +288,11 @@ impl Air {
             if !accept {
                 continue;
             }
+            let pending = ack && ack_frame_pending(&self.ports[j], mpdu);
             if self.loss[from][j] == 0 {
                 self.ports[j].queue.push_back((mpdu.to_vec(), lqi));
                 acked |= ack;
+                frame_pending |= pending;
                 continue;
             }
             if !(ack && h.ack_request) {
@@ -307,6 +310,7 @@ impl Air {
                 received = true;
                 if !self.lost(j, from) {
                     acked = true;
+                    frame_pending |= pending;
                     break;
                 }
             }
@@ -317,14 +321,32 @@ impl Air {
         let p = &mut self.ports[from];
         if h.ack_request && !acked {
             p.last_attempts = 4;
-            TxStatus::NoAck
-        } else if lossy_attempts > 0 {
+            return TxStatus::NoAck;
+        }
+        if lossy_attempts > 0 {
             p.last_attempts = lossy_attempts;
-            TxStatus::Ok
         } else {
             p.last_attempts = if h.ack_request { core::mem::take(&mut p.next_attempts).max(1) } else { 1 };
-            TxStatus::Ok
         }
+        if h.ack_request {
+            TxStatus::Acked { frame_pending }
+        } else {
+            TxStatus::Sent
+        }
+    }
+}
+
+pub fn ack_frame_pending(port: &Port, mpdu: &[u8]) -> bool {
+    let Some((h, off)) = mac::Header::parse(mpdu) else {
+        return false;
+    };
+    if h.frame_type != mac::FRAME_CMD || mpdu.get(off) != Some(&mac::CMD_DATA_REQ) {
+        return false;
+    }
+    match h.src {
+        Addr::None => false,
+        Addr::Short(s) => port.pending.0.contains(&s) || !port.poll_children.as_deref().unwrap_or(&[]).contains(&s),
+        Addr::Ext(e) => port.pending.1.contains(&e),
     }
 }
 
@@ -1891,7 +1913,7 @@ impl Zed {
         let cap = self.capability();
         let status = self.mac_command(Addr::Ext(self.ext), 0xFFFF, &[mac::CMD_ASSOC_REQ, cap]);
         self.listen(false);
-        if status != TxStatus::Ok {
+        if !status.delivered() {
             return false;
         }
         net.run(500);
@@ -1985,7 +2007,7 @@ impl Zed {
         self.listen(true);
         let status = self.tx(f.as_slice());
         self.listen(false);
-        if status != TxStatus::Ok {
+        if !status.delivered() {
             return false;
         }
         let mut readmitted = false;
