@@ -94,3 +94,21 @@ fn a_device_frame_remembered_long_ago_is_taken_again_when_the_clock_wraps() {
     let _ = s.on_gpdf(0x31, Addr::None, &[0x0C, 0x45, 0x23, 0x71, 0x01, 0xE0, 0x02, 0x00, 0x00], 200, 0);
     assert!(s.gp.pending.iter().any(|p| p.is_some()), "24.9 days later the same counter is a new frame");
 }
+
+#[test]
+fn leaving_the_network_forgets_the_pairings_the_shared_key_and_what_waited_to_be_sent() {
+    let mut s = Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
+    s.state = State::Up;
+    let gpd = Gpd::Src(0x0171_2345);
+    s.gp.proxies[0] = ProxyEntry { used: true, gpd, ..ProxyEntry::EMPTY };
+    s.gp.mode = Some(Commissioning { until: 60_000, sink: 0x0000, unicast: true, exit_on_pairing: false });
+    s.gp.tx = Some(super::Queued { gpd, endpoint: 0, channel: 11, cmd: 0xF0, len: 0, payload: [0; super::MAX_TX_PAYLOAD], expires: 60_000 });
+    s.gp.pending[0] = Some(Pending { at: 50_000, to: Forward::Sink(0x0000), alias: 0, seq: 0, then: 0, len: 3, zcl: [0; 96] });
+    s.gp.keys.shared_type = KEY_NWK;
+    s.gp.keys.shared = [0x17; 16];
+    s.core.leave_network(&mut s.app, 1_100);
+    assert!(s.gp.proxies.iter().all(|e| !e.used), "no pairing of the old network");
+    assert!(s.gp.mode.is_none(), "no commissioning window");
+    assert!(s.gp.tx.is_none() && s.gp.pending.iter().all(|p| p.is_none()), "nothing waits to be sent");
+    assert_eq!((s.gp.keys.shared_type, s.gp.keys.shared), (super::KEY_NONE, [0; 16]));
+}

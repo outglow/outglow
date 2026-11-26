@@ -568,3 +568,18 @@ fn neither_the_trust_center_nor_a_device_with_the_bulbs_own_address_is_taken_as_
     s.on_association_request(EXT, 0x8E);
     assert_eq!(s.parent.children.iter().filter(|c| c.used).count(), 1);
 }
+
+#[test]
+fn leaving_the_network_forgets_the_children_their_frames_and_the_open_window_and_takes_end_devices_again() {
+    let mut s = stack();
+    child(&mut s, 0, 0x0A00, 0, 0);
+    put(&mut s, 3, 0x0A00, 5_000);
+    s.parent.permit_until = Some(60_000);
+    s.parent.allow_children = false;
+    s.parent.children_stored[0] = 0;
+    s.core.leave_network(&mut s.app, 1_100);
+    assert!(s.parent.children.iter().all(|c| !c.used), "no child of the old network");
+    assert!(s.parent.indirect.iter().all(|e| !e.used), "no frame kept for one");
+    assert_eq!((s.parent.permit_until, s.parent.allow_children), (None, true));
+    assert_eq!(s.parent.children_stored, [crate::stack::nv::NO_CHILDREN; crate::stack::nv::CHILDREN_PARTS], "the erased store holds no child");
+}
