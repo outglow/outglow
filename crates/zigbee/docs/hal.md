@@ -1,0 +1,540 @@
+The hardware abstraction: what a device must provide for the stack to run.
+
+This is the porting guide. The stack owns no hardware. Everything it needs
+from the chip — a clock, a radio, non-volatile storage — it asks of one value
+that implements the traits of this module. The stack calls the HAL; the HAL
+never calls the stack.
+
+The contracts below are what the stack code relies on. Where the one real
+implementation in the repository (the TLSR8258 driver in `crates/bulb-tc32`)
+is quoted, it is quoted as an example of numbers that are known to work, not
+as a requirement.
+
+# The parts
+
+| Trait | What it is | Needed by |
+|---|---|---|
+| [`Clock`](hal::Clock) | milliseconds since some start | every device |
+| [`Entropy`](hal::Entropy) | random numbers | every device |
+| [`Radio`](hal::Radio) | the 802.15.4 transceiver with its lower MAC | every device |
+| [`ParentRadio`](hal::ParentRadio) | the frame-pending bit of the ACKs sent to children | a router that accepts end-device children |
+| [`TimedRadio`](hal::TimedRadio) | a transmission at a given microsecond | a Green Power proxy |
+| [`NoiseRadio`](hal::NoiseRadio) | the noise floor | diagnostics |
+| [`SleepyRadio`](hal::SleepyRadio) | the receiver switched on and off | a sleepy end device (not used by the stack yet) |
+| `SenseRadio` | probes of the `sense` feature | only with the `sense` feature |
+| [`Nv`](hal::Nv) | non-volatile records | every device |
+| [`OtaStorage`](hal::OtaStorage) | where a downloaded image goes | the OTA client |
+| [`Platform`](hal::Platform) | reset cause, counters, an optional AES engine, tracing | every device |
+| [`Retain`](hal::Retain) | memory that survives a warm reset | diagnostics |
+| [`BlackBoxStore`](hal::BlackBoxStore) | the memory of the frame recorder | the black box |
+| [`ZclObserver`](hal::ZclObserver) | a tap on received ZCL frames | optional observer |
+
+[`Hal`](hal::Hal) is the sum of the parts and is implemented automatically for any type
+that implements all of them. **Today [`Stack`](crate::Stack) is bound by the
+whole of `Hal`**, whatever the device's role: every part has to be implemented,
+even where the implementation is "nothing" (see the minimal example at the
+end). Narrower bounds per role are in progress. `SleepyRadio` is the one part
+outside the sum: the stack does not call it on this branch.
+
+All methods take `&mut self` and are called from the context that calls
+[`Stack::poll`](crate::Stack::poll) (or the constructor). The stack is not
+re-entrant and has no interrupt entry points: whatever the radio does in an
+interrupt handler (receiving, acknowledging) is the HAL's own business, and
+the HAL hands the results over when the stack asks.
+
+# Clock
+
+[`Clock::now_ms`](hal::Clock::now_ms) returns a millisecond count.
+
+- **Monotonic, free-running, wrapping.** The count must advance at the real
+  rate, never jump backwards and wrap from `u32::MAX` to 0 naturally (after
+  49.7 days). It must not saturate and must not be reset while the stack
+  lives.
+- **How the stack compares times.** Every deadline is a `u32` and "is it due"
+  is `now.wrapping_sub(at) as i32 >= 0`. This is correct across the wrap as
+  long as no deadline is set 2³¹ ms (24.8 days) or more ahead; the longest
+  interval the stack itself sets is 20 days (an OTA server asking the client
+  to wait).
+- **The starting value is free.** The stack only uses differences. The value
+  at construction is remembered as the start of the up-time.
+- **Cheap.** `now_ms` is called many times per `poll`.
+- **Sleep.** A clock that stops while the chip sleeps makes every timer late
+  by the time slept. How time is kept across sleep is not specified yet (the
+  end-device role is in progress).
+
+# Entropy
+
+[`Entropy::random`](hal::Entropy::random) returns 32 random bits. The stack uses them for the
+initial sequence numbers, for jitter (retries, Link Status, beacons, route
+requests), for the short addresses it hands to joining children, and for the
+PAN identifiers of a touchlink-started network. On this branch no key
+material is drawn from it. Two devices that start with the same sequence of
+values will collide on the air more often than chance, so seed it from
+something that differs per device and per start.
+
+# Radio
+
+The stack builds and parses whole MAC frames; the HAL moves them. "MPDU"
+below is the MAC frame **without the two FCS octets**: the HAL (or the
+transceiver) appends the FCS on transmission, checks it on reception and
+drops frames that fail.
+
+## Addresses and filter
+
+- [`Radio::ieee`](hal::Radio::ieee) returns the device's EUI-64 as a number; the stack writes
+  it to frames least significant octet first. It is read once, when the stack
+  is constructed.
+- [`Radio::set_channel`](hal::Radio::set_channel) tunes to an 802.15.4 channel of the 2.4 GHz band,
+  11 to 26. It is called while scanning (every 140 ms), on joining and on a
+  channel change, and it must leave the receiver listening on the new channel.
+- [`Radio::set_filter`](hal::Radio::set_filter) gives the PAN identifier and the short address the
+  receiver answers to. Both are `0xFFFF` while the device is on no network.
+  Together with the EUI-64 they decide which frames the HAL acknowledges.
+
+## Receiving
+
+[`Radio::receive`](hal::Radio::receive) takes the next received frame out of the HAL's queue, or
+returns `None` when there is none. The stack calls it up to four times per
+`poll` and stops at the first `None`.
+
+The HAL is expected to have done, before the frame is handed over:
+
+1. **Reception without the stack.** Frames arrive at any time, also while the
+   stack is busy; the HAL queues them (the TLSR8258 driver keeps 16 slots,
+   filled from the radio interrupt). A frame that does not fit the queue is
+   dropped and not acknowledged; count it in
+   [`HalCounters::rx_queue_full`](hal::HalCounters::rx_queue_full).
+2. **FCS check**, and the FCS removed.
+3. **Address filtering.** Pass beacons, and data and command frames whose
+   destination PAN is the filter's or `0xFFFF` and whose destination is the
+   short address of the filter, the broadcast address `0xFFFF`, or the
+   device's EUI-64. The stack checks the destination of network frames again,
+   so a filter that passes too much costs time, not correctness; a filter
+   that passes too little loses beacons (needed to join), broadcast
+   inter-PAN frames (touchlink) and Green Power frames.
+4. **The acknowledgement.** A unicast frame addressed to this device with the
+   acknowledge-request bit set must be acknowledged by the HAL within the
+   turnaround time of IEEE 802.15.4 (the driver starts the ACK 160 µs after
+   the end of the frame and gives up if it is more than 600 µs late). The
+   stack never builds or sees ACK frames.
+
+[`RxMeta`](hal::RxMeta) describes the frame:
+
+- `len`: the length of the MPDU in `buf` (an MPDU without FCS is at most 125
+  octets). A length beyond the buffer makes the stack drop the frame.
+- `lqi`: link quality 0 to 255, higher is better. The stack turns it into a
+  link cost with fixed thresholds (119 and above is the best cost, below 46
+  the worst) and uses it to choose a parent; touchlink requires 164. A radio
+  that only measures signal strength must map it onto this scale; the driver
+  maps −99 dBm … −15 dBm linearly onto 0 … 255.
+- `rssi`: the signal strength in dBm, for diagnostics.
+- `end_us`: the time the last octet of the frame left the air, in
+  microseconds of a free-running, wrapping 32-bit counter. Its only use is
+  [`TimedRadio::transmit_at`](hal::TimedRadio::transmit_at), which takes a time on the same counter. A HAL
+  without a Green Power proxy can return any value.
+
+## Transmitting
+
+[`Radio::transmit`](hal::Radio::transmit) sends one MPDU (3 to 125 octets) and **returns when the
+outcome is known**. Before it returns the HAL must have:
+
+1. run unslotted CSMA-CA (random backoff, clear channel assessment) and
+   given up after its limit of busy assessments;
+2. sent the frame with the FCS appended;
+3. if the frame asks for an acknowledgement (bit 5 of the first octet), waited
+   for an ACK frame carrying the frame's sequence number (the third octet),
+   and retransmitted with a new CSMA-CA round when none came, up to its limit
+   of retries;
+4. returned the receiver to listening.
+
+The result is a [`TxStatus`](hal::TxStatus):
+
+| Value | Meaning |
+|---|---|
+| `Sent` | the frame went out and asked for no acknowledgement |
+| `Acked { frame_pending }` | the acknowledgement came; `frame_pending` is the pending bit of that ACK |
+| `NoAck` | every attempt went out and none was acknowledged |
+| `ChannelBusy` | the channel was never clear for the last attempt |
+
+Right after `transmit` the stack calls [`Radio::tx_attempts`](hal::Radio::tx_attempts): the number of
+times that frame was put on the air (0 when the channel was busy from the
+start, 1 for a frame acknowledged at once). The stack feeds its link-quality
+estimate and its counters from it, and treats `ChannelBusy` with a non-zero
+count as "not acknowledged".
+
+`transmit` blocks. The driver's numbers, for scale: backoff exponent 3 to 5
+with a 320 µs unit, 5 clear-channel assessments per attempt at a −85 dBm
+threshold, 3 retransmissions, 2 ms of waiting for each ACK; a frame nobody
+acknowledges holds the caller for tens of milliseconds. Frames that arrive
+meanwhile must still be received, acknowledged and queued. On top of the
+HAL's retries the stack makes its own (a unicast frame that was not
+acknowledged is sent again after 8 to 48 ms, up to twice), so the HAL should
+not retry more than the MAC does.
+
+[`Radio::energy_detect`](hal::Radio::energy_detect) measures the energy on a channel and returns it on
+the LQI scale (0 quiet, 255 strongest). It may leave the radio on that
+channel: the stack sets its own channel again afterwards. It is used for the
+ZDO energy scan (`Mgmt_NWK_Update_req`) and when a touchlink initiator asks
+this device to start a network; the driver listens for 8 ms per call.
+
+## ParentRadio: the pending bit
+
+A sleepy child asks its parent for held frames with a MAC Data Request and
+stays awake only if the ACK has the frame-pending bit set. The ACK is sent by
+the HAL, long before the stack sees the request, so the stack tells the HAL
+in advance whom to say "pending" to:
+
+- [`ParentRadio::indirect_pending`](hal::ParentRadio::indirect_pending) replaces the two lists of addresses a
+  frame is held for: short addresses (at most
+  [`PENDING_SHORTS`](crate::stack::PENDING_SHORTS)) and EUI-64s (at most
+  [`INDIRECT`](crate::stack::INDIRECT)). Empty slices clear them.
+- [`ParentRadio::poll_children`](hal::ParentRadio::poll_children) replaces the list of short addresses of the
+  children that poll (at most [`CHILDREN`](crate::stack::CHILDREN)). It is
+  called when the list changes.
+
+The rule for the ACK of a Data Request, as the driver and the test simulator
+implement it and the stack expects:
+
+- source is a short address: pending if it is in the pending list, **or if it
+  is not in the list of children**. An unknown poller is kept awake on
+  purpose: the stack answers it with an order to rejoin.
+- source is an EUI-64: pending if it is in the EUI-64 list.
+- every other acknowledged frame: not pending.
+
+A device that never accepts children can implement both methods as empty and
+always acknowledge without the pending bit.
+
+## TimedRadio: Green Power
+
+A Green Power device listens for a reply for a short window that opens a
+fixed time after its own frame. [`TimedRadio::transmit_at`](hal::TimedRadio::transmit_at) sends the MPDU so
+that it starts at `at_us`, a time on the counter of [`RxMeta::end_us`](hal::RxMeta::end_us), with
+no CSMA-CA, no acknowledgement and no retry; the stack asks for 20 ms after
+the end of the frame it answers. If the time has already passed the frame is
+dropped silently (the method returns nothing). The stack may have tuned to
+another channel first and sets its own again after the call. A device that is
+not a Green Power proxy can leave the body empty.
+
+## NoiseRadio
+
+[`NoiseRadio::noise_dbm`](hal::NoiseRadio::noise_dbm) returns the noise floor in dBm, measured now with
+no frame on the air, or `None` when it cannot be measured at this moment (a
+frame is being received, the radio was busy a moment ago). While joined the
+stack asks once a minute and, after a `None`, again a second later. Returning
+`None` always is valid.
+
+## SleepyRadio
+
+[`SleepyRadio::receiver`](hal::SleepyRadio::receiver) switches the receiver on and off. It exists for the
+end-device role and is **not called by the stack on this branch**; it is not
+part of [`Hal`](hal::Hal).
+
+# Nv: non-volatile records
+
+The stack keeps its persistent state in numbered records, [`NvItem`](hal::NvItem). The
+identifiers and formats are described under [`NvItem`](hal::NvItem); here is what the
+storage must do.
+
+- [`Nv::nv_load`](hal::Nv::nv_load) copies the record into `buf` and returns its length, or
+  `None` when the record does not exist or does not fit `buf`.
+- [`Nv::nv_store`](hal::Nv::nv_store) replaces the whole record. Records are at most 160 octets.
+- [`Nv::nv_store_pair`](hal::Nv::nv_store_pair) stores two records in one operation. The stack uses
+  it once per start, for the frame counters and the start counter, so that a
+  start costs one write and not two. Storing them one after the other is a
+  valid implementation.
+- [`Nv::nv_erase`](hal::Nv::nv_erase) forgets every record. It is called when the device leaves
+  its network. An implementation may keep [`NvItem::Counters`](hal::NvItem::Counters): the stack
+  writes that record again at once, and keeping it closes the window in
+  which a power cut would lose the outgoing frame counters (the firmware does
+  so).
+
+What the stack assumes:
+
+- **A record is either the old one or the new one.** After a power cut
+  during `nv_store`, `nv_load` must return the previous contents or the new
+  ones, never a mixture and never a truncated record. The stack checks a
+  version octet and the length of what it reads, but carries no checksum of
+  its own.
+- **Stores are synchronous.** When `nv_store` returns, a reset must not lose
+  the record. The stack sends frames numbered up to a stored bound right
+  after storing it.
+- **Stores are rare but not negligible.** One at every start; one per 1024
+  secured frames sent; one when a table changes (binding, group, child,
+  Green Power pairing, reporting configuration, scene); one per hour for the
+  diagnostics snapshot; one per 4 KiB of a downloading image. Flash storage
+  needs wear levelling sized for this.
+- **Time.** `nv_store` runs inside `poll`. A store that erases a flash sector
+  stops the stack for the duration; the firmware erases its spare sector
+  ahead of time, in idle moments, for this reason.
+
+# OtaStorage
+
+The OTA client writes a downloaded image through these four methods.
+
+- [`OtaStorage::ota_begin`](hal::OtaStorage::ota_begin): a new download of an OTA file of `size` octets
+  is about to start. Return `false` to refuse (no room, the storage is in
+  use); the client then gives up until its next query.
+- [`OtaStorage::ota_write`](hal::OtaStorage::ota_write): `data` (at most 64 octets) belongs at `offset`
+  of the image. Offsets are those of the image carried inside the OTA file,
+  not of the file, and arrive in increasing order without gaps.
+- [`OtaStorage::ota_resume`](hal::OtaStorage::ota_resume): after a reset the client found a checkpoint
+  saying that `image_len` octets were already written (it checkpoints every
+  4096 octets). Return `true` if the storage still holds them and can take
+  the rest; writing continues at `image_len`, so everything from there on
+  must be writable (the firmware treats the area from `image_len` rounded up
+  to 4 KiB as not yet erased). Octets written after the checkpoint and
+  before the reset are written a second time with the same values. Return
+  `false` to start over with `ota_begin`.
+- [`OtaStorage::ota_activate`](hal::OtaStorage::ota_activate): the image is complete and verified, and the
+  server's activation time has come. Make it the image that boots and reset
+  the device. The stack does not reset the device itself; it hands its
+  diagnostics to [`Retain::retain`](hal::Retain::retain) just before this call.
+
+The verification the client does before `ota_activate` is that of a Telink
+image: the marker `KNLT` at offset 8, the length at offset 0x18 and the
+CRC-32 in the last four octets. The first octet of the marker is withheld —
+`ota_write` receives `0xFF` in its place — so that an interrupted download
+is never bootable, and `ota_activate` is expected to write it. This check is
+not configurable on this branch; see the OTA section of
+[`stack`](crate::stack).
+
+# Platform
+
+- [`Platform::AES`](hal::Platform::AES): an optional hardware AES-128 block encryption,
+  `fn(&key, &mut block) -> bool`. Returning `false` makes the stack compute
+  that block in software. The default is `None`.
+- [`Platform::reset_cause`](hal::Platform::reset_cause): why the device started ([`ResetCause`](hal::ResetCause)). Read
+  once per construction. After `PowerOn` the retained memory is not read.
+- [`Platform::counters`](hal::Platform::counters): the HAL's own counters, [`HalCounters`](hal::HalCounters), as
+  **running totals since start** (the stack takes differences). It is called
+  about once a second while joined, so it must be cheap. Fields a HAL does
+  not have stay 0. The fields named after BLE and flash exist because the
+  light bulb reports them; they are due to move out of the stack.
+- [`Platform::trace`](hal::Platform::trace): an optional tap that receives a [`Trace`](hal::Trace) for every
+  network frame sent, relayed, held or dropped (kinds in [`trace`](hal::trace)). The
+  default does nothing.
+
+# Retain
+
+Memory that keeps its contents over a reset that is not a power cut (a
+`.noinit` section, a retention register bank).
+
+- [`Retain::retain`](hal::Retain::retain) stores `data`, at most
+  [`RETAIN_MAX`](crate::stack::RETAIN_MAX) octets. The stack calls it **every
+  second** while joined, so it must be a plain memory copy, not a flash
+  write.
+- [`Retain::retained`](hal::Retain::retained) returns what was stored before the reset, or `None`
+  when nothing valid is there. It is the HAL's job to tell valid contents
+  from the garbage of a cold start (the firmware keeps a magic word, the
+  length and a checksum next to the data).
+
+A HAL without such memory implements `retain` as empty and `retained` as
+`None`; the diagnostics counters then restart from the hourly snapshot in NV.
+
+# BlackBoxStore and ZclObserver
+
+[`BlackBoxStore::black_box`](hal::BlackBoxStore::black_box) lends the stack a
+[`BlackBox`](crate::BlackBox): about 6 kB in which the stack records recent
+frames and link statistics. The HAL owns it so that it can be placed where
+the device has room. Returning `None` switches the recorder off.
+
+[`ZclObserver::zcl_received`](hal::ZclObserver::zcl_received) is called for every ZCL frame received on the
+application endpoint, before the stack handles it. The firmware feeds its BLE
+diagnostics from it. An empty body is valid.
+
+# A minimal HAL
+
+A complete HAL for a host: the radio drops what is sent and receives nothing,
+the records live in a map. It is enough to construct the stack and watch it
+look for a network, and it is compiled and run by `cargo test --doc`.
+
+```
+use std::collections::HashMap;
+use zigbee::hal::{
+    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio,
+    Platform, Radio, ResetCause, Retain, TimedRadio, ZclObserver,
+};
+use zigbee::mac::{self, Role};
+use zigbee::stack::{Identity, State};
+use zigbee::{BlackBox, RxMeta, Stack, TxStatus};
+
+#[derive(Default)]
+struct Host {
+    now: u32,
+    seed: u32,
+    channel: u8,
+    filter: (u16, u16),
+    sent: Vec<Vec<u8>>,
+    records: HashMap<u8, Vec<u8>>,
+    stores: u32,
+}
+
+impl Clock for Host {
+    fn now_ms(&mut self) -> u32 {
+        self.now
+    }
+}
+
+impl Entropy for Host {
+    fn random(&mut self) -> u32 {
+        self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.seed
+    }
+}
+
+impl Radio for Host {
+    fn ieee(&mut self) -> u64 {
+        0x0011_2233_4455_6677
+    }
+    fn set_channel(&mut self, channel: u8) {
+        self.channel = channel;
+    }
+    fn set_filter(&mut self, pan: u16, short: u16) {
+        self.filter = (pan, short);
+    }
+    fn transmit(&mut self, mpdu: &[u8]) -> TxStatus {
+        self.sent.push(mpdu.to_vec());
+        let wants_ack = mpdu[0] & 0x20 != 0;
+        if wants_ack { TxStatus::NoAck } else { TxStatus::Sent }
+    }
+    fn receive(&mut self, _buf: &mut [u8; 127]) -> Option<RxMeta> {
+        None
+    }
+    fn tx_attempts(&mut self) -> u8 {
+        1
+    }
+    fn energy_detect(&mut self, _channel: u8) -> u8 {
+        0
+    }
+}
+
+impl ParentRadio for Host {
+    fn indirect_pending(&mut self, _short: &[u16], _ext: &[u64]) {}
+    fn poll_children(&mut self, _short: &[u16]) {}
+}
+
+impl TimedRadio for Host {
+    fn transmit_at(&mut self, _mpdu: &[u8], _at_us: u32) {}
+}
+
+impl NoiseRadio for Host {
+    fn noise_dbm(&mut self) -> Option<i8> {
+        None
+    }
+}
+# #[cfg(feature = "sense")]
+# impl zigbee::hal::SenseRadio for Host {
+#     fn sense_listen(&mut self, _pan: u16) {}
+# }
+
+impl Nv for Host {
+    fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize> {
+        let data = self.records.get(&(item as u8))?;
+        buf.get_mut(..data.len())?.copy_from_slice(data);
+        Some(data.len())
+    }
+    fn nv_store(&mut self, item: NvItem, data: &[u8]) {
+        self.records.insert(item as u8, data.to_vec());
+        self.stores += 1;
+    }
+    fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]) {
+        self.records.insert(a as u8, a_data.to_vec());
+        self.records.insert(b as u8, b_data.to_vec());
+        self.stores += 1;
+    }
+    fn nv_erase(&mut self) {
+        self.records.clear();
+    }
+}
+
+impl OtaStorage for Host {
+    fn ota_begin(&mut self, _size: u32) -> bool {
+        false
+    }
+    fn ota_resume(&mut self, _image_len: u32) -> bool {
+        false
+    }
+    fn ota_write(&mut self, _offset: u32, _data: &[u8]) {}
+    fn ota_activate(&mut self) {}
+}
+
+impl Platform for Host {
+    fn reset_cause(&mut self) -> ResetCause {
+        ResetCause::PowerOn
+    }
+    fn counters(&mut self) -> HalCounters {
+        HalCounters::default()
+    }
+}
+
+impl Retain for Host {
+    fn retain(&mut self, _data: &[u8]) {}
+    fn retained(&mut self, _buf: &mut [u8]) -> Option<usize> {
+        None
+    }
+}
+
+impl BlackBoxStore for Host {
+    fn black_box(&mut self) -> Option<&mut BlackBox> {
+        None
+    }
+}
+
+impl ZclObserver for Host {
+    fn zcl_received(&mut self, _src: u16, _cluster: u16, _cmd: u8, _frame_control: u8, _lqi: u8, _rssi: i8) {}
+}
+
+const IDENTITY: Identity = Identity {
+    manufacturer: "Example",
+    model: "host-node",
+    sw_build: "0.1.0",
+    manufacturer_code: 0xFFFF,
+    app_version: 1,
+    hw_version: 1,
+    color_temperature: false,
+    ct_min: 153,
+    ct_max: 370,
+    color: false,
+    image_type: 0x0001,
+    file_version: 0x0000_0001,
+    touchlink_master_key: None,
+    install_code: None,
+    role: Role::Router,
+    mains_powered: true,
+    ble: false,
+#     #[cfg(feature = "sense")]
+#     sense: false,
+};
+
+let mut stack = Stack::new(Host::default(), IDENTITY);
+
+assert_eq!(stack.state(), State::Down);
+assert_eq!(stack.hal.filter, (0xFFFF, 0xFFFF));
+assert_eq!(stack.hal.stores, 1);
+let counters = &stack.hal.records[&(NvItem::Counters as u8)];
+assert_eq!(counters[..4], 1024u32.to_le_bytes());
+
+assert!(stack.poll().is_none());
+assert_eq!(stack.state(), State::Scan);
+assert_eq!(stack.hal.channel, 11);
+let beacon_request = stack.hal.sent.last().unwrap();
+assert_eq!(beacon_request.last(), Some(&mac::CMD_BEACON_REQ));
+
+for _ in 0..3 {
+    stack.hal.now += 140;
+    stack.poll();
+}
+assert_eq!(stack.hal.channel, 25);
+assert_eq!(stack.hal.sent.len(), 4);
+
+let hal = core::mem::take(&mut stack.hal);
+let stack = Stack::new(hal, IDENTITY);
+let counters = &stack.hal.records[&(NvItem::Counters as u8)];
+assert_eq!(counters[..4], 2048u32.to_le_bytes());
+```
+
+The last lines are a power cycle: the same records under a new stack. No
+frame was secured in between, and still the stored outgoing frame counter
+moved from 1024 to 2048: every start reserves a block of 1024 counter values
+and writes NV once, which is why a battery device will not be able to go
+through the constructor at every wake-up.

@@ -1,3 +1,4 @@
+#[doc = include_str!("../docs/tx-status.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TxStatus {
     Sent,
@@ -20,6 +21,7 @@ impl TxStatus {
     }
 }
 
+#[doc = include_str!("../docs/rx-meta.md")]
 #[derive(Debug, Clone, Copy)]
 pub struct RxMeta {
     pub len: usize,
@@ -28,6 +30,7 @@ pub struct RxMeta {
     pub end_us: u32,
 }
 
+#[doc = include_str!("../docs/trace.md")]
 pub mod trace {
     pub const RELAY: u8 = 1;
     pub const TX: u8 = 2;
@@ -75,6 +78,7 @@ pub struct Trace {
     pub aux: u32,
 }
 
+#[doc = include_str!("../docs/hal-counters.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HalCounters {
     pub cca_busy: u32,
@@ -218,12 +222,14 @@ pub trait ZclObserver {
 }
 
 #[cfg(not(feature = "sense"))]
+#[doc = include_str!("../docs/hal-sum.md")]
 pub trait Hal: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver {}
 
 #[cfg(not(feature = "sense"))]
 impl<T: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver> Hal for T {}
 
 #[cfg(feature = "sense")]
+#[doc = include_str!("../docs/hal-sum.md")]
 pub trait Hal: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + SenseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver {}
 
 #[cfg(feature = "sense")]

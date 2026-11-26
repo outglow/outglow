@@ -7,6 +7,7 @@ use memcap as _;
 #[cfg(test)]
 extern crate std;
 
+#[doc = include_str!("../docs/hal.md")]
 pub mod hal;
 pub mod mac;
 pub mod nwk;
