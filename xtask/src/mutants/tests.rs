@@ -53,7 +53,7 @@ fn metadata(t: &Tmp, extra: &[String]) {
         package(t, "crates/unused", &[]),
     ];
     ps.extend_from_slice(extra);
-    t.put("metadata.json", &format!("{{\"packages\":[{}]}}", ps.join(",")));
+    t.put("metadata.json", format!("{{\"packages\":[{}]}}", ps.join(",")));
 }
 
 struct Rig {

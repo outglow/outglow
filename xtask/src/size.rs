@@ -413,7 +413,10 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
             held.iter().for_each(|h| println!("{h}"));
             let more = [over(&r.buckets, allowed), over_limit].concat();
             match more.is_empty() {
-                true => Ok(println!("{} {}: within the budget of {BUDGET}", key.0, key.1)),
+                true => {
+                    println!("{} {}: within the budget of {BUDGET}", key.0, key.1);
+                    Ok(())
+                }
                 false => verdict(&more, &build::other_rustc(c)?),
             }
         }
@@ -423,7 +426,10 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
 pub fn verdict(more: &[String], other_rustc: &[String]) -> Result<()> {
     more.iter().for_each(|m| eprintln!("{m}"));
     match other_rustc.is_empty() {
-        false => Ok(eprintln!("WARNING: not the pinned rustc ({}), so the image is not held to {BUDGET}", other_rustc.join(", "))),
+        false => {
+            eprintln!("WARNING: not the pinned rustc ({}), so the image is not held to {BUDGET}", other_rustc.join(", "));
+            Ok(())
+        }
         true => bail!("the image is over its budget. Make it smaller, or declare the growth with `cargo xtask size --update` and say why in the commit"),
     }
 }
