@@ -369,16 +369,29 @@ pub struct Session {
 
 pub const SESSION_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 
-static STARTED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static STARTED: Mutex<Option<(std::time::Instant, String)>> = Mutex::new(None);
 static WATCHDOG: std::sync::Once = std::sync::Once::new();
+
+fn test_name() -> String {
+    std::thread::current().name().unwrap_or("a thread with no name").to_string()
+}
+
+pub fn stuck_report(test: &str, why: &str) -> String {
+    format!("\nthe test {test} is aborted: {why}\n")
+}
+
+fn stuck(test: &str, why: &str) -> ! {
+    use std::io::Write;
+    let _ = std::io::stderr().write_all(stuck_report(test, why).as_bytes());
+    std::process::abort()
+}
 
 fn watch() {
     loop {
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let started = *STARTED.lock().unwrap_or_else(|e| e.into_inner());
-        if started.is_some_and(|t| t.elapsed() > SESSION_MAX) {
-            eprintln!("a test ran {SESSION_MAX:?} on the simulated chip: a loop that never ends without touching a register");
-            std::process::abort();
+        let started = STARTED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some((_, test)) = started.filter(|(t, _)| t.elapsed() > SESSION_MAX) {
+            stuck(&test, &format!("it ran {SESSION_MAX:?} on the simulated chip, a loop that never ends without touching a register"));
         }
     }
 }
@@ -388,7 +401,7 @@ pub fn session() -> Session {
     WATCHDOG.call_once(|| {
         std::thread::spawn(watch);
     });
-    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), test_name()));
     CHIP.with(|c| *c.borrow_mut() = Some(Chip::new()));
     #[cfg(test)]
     crate::tests::reset_statics();
@@ -419,11 +432,11 @@ pub fn with<R>(f: impl FnOnce(&mut Chip) -> R) -> R {
 pub const REBOOT: &str = "the chip was reset (0x6f = 0x20)";
 
 pub const LOG_MAX: usize = 1_000_000;
+const LOG_SHOWN: usize = 8;
 
 fn bounded() {
-    if with(|c| c.log.len() >= LOG_MAX) {
-        eprintln!("more than {LOG_MAX} register accesses in one test: a driver loop that never ends");
-        std::process::abort();
+    if let Some(last) = with(|c| c.log.len().checked_sub(LOG_MAX).map(|_| c.log[LOG_MAX - LOG_SHOWN..].to_vec())) {
+        stuck(&test_name(), &format!("more than {LOG_MAX} register accesses in one test, a driver loop that never ends; the last of them were {last:x?}"));
     }
 }
 

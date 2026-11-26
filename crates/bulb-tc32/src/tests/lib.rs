@@ -77,6 +77,11 @@ fn a_factory_reset_keeps_only_the_frame_counters() {
     assert_eq!(::ble::hal::Hal::nv_load(&mut crate::ble::BleHal::new(), &mut buf), None);
 }
 
+#[test]
+fn an_aborted_test_is_named_with_the_reason() {
+    assert_eq!(sim::stuck_report("radio::tests::a_test", "a loop that never ends"), "\nthe test radio::tests::a_test is aborted: a loop that never ends\n");
+}
+
 const STOP: &str = "the test stops the main loop";
 
 fn run_main(loops: usize) -> Vec<sim::Op> {
