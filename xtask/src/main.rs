@@ -13,6 +13,7 @@ mod mutants;
 mod mutants_report;
 mod notes;
 mod sh;
+mod size;
 mod toolchain;
 
 #[derive(Parser)]
@@ -40,6 +41,8 @@ enum Task {
     MutantsReport(mutants_report::Args),
     #[doc = " The top of a release's notes: how to install, the files of every board"]
     ReleaseNotes(notes::Args),
+    #[doc = " Flash and RAM of a built image by crate and by module of the Zigbee stack (size.json of its build); --budget holds it to xtask/size.tsv"]
+    Size(size::Args),
     #[doc = " Download the prebuilt llvm-tc32 compiler (or say how to build it)"]
     Toolchain(toolchain::Args),
     #[doc = " Rust sources carry no comments: list them, or remove them with --fix"]
@@ -60,6 +63,7 @@ fn main() -> anyhow::Result<()> {
         Task::Mutants(a) => mutants::run(a),
         Task::MutantsReport(a) => mutants_report::run(a),
         Task::ReleaseNotes(a) => notes::run(a),
+        Task::Size(a) => size::run(a),
         Task::Toolchain(a) => toolchain::run(a),
         Task::Comments(a) => comments::run(&a),
     }

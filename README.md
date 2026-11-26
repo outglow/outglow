@@ -88,6 +88,16 @@ change meant to alter them commits the new lines of
 `cargo xtask image-hash --update` and says why (`Image: changed (R), <reason>`
 in the commit message, `Image: unchanged` otherwise).
 
+Every build leaves `size.json` and `size.tsv` beside the image: its flash,
+the code it copies to RAM and its static RAM, by crate and by module of the
+Zigbee stack, read from the linker map. `cargo xtask size` prints the table,
+`--against <another size.json>` what differs between two builds, and
+`--budget` (in CI) fails when the image needs more than its lines of
+`xtask/size.tsv` allow (64 octets of flash, 16 of RAM to spare);
+`cargo xtask size --update` rewrites them, with the reason in the commit.
+A function inlined into another counts for its caller, so a bucket is exact
+only as the difference between two images.
+
 Output in `target/tc32*/`: `bulb-tc32-ota.bin` (BLE update image) and
 `bulb-tc32.ota` (Zigbee OTA file). Only `bulb-tc32` reads the board, so the
 crates under it (`core`, `zigbee`, `ble`, ...) compile once per set of

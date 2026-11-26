@@ -104,6 +104,10 @@ jobs:
     name: Firmware build
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    # (actions: read for the size report of the last image built on main)
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/tc32-toolchain
@@ -116,6 +120,26 @@ jobs:
       # images are built with file version 01000000 and no touchlink key
       - name: The images are those of xtask/image.lock
         run: cargo xtask image-hash --check
+      # flash and RAM by crate and by module of the Zigbee stack, from the
+      # linker map (target/tc32/size.json, written by the build): the table
+      # goes to the job summary, and an image larger than its lines of
+      # xtask/size.tsv allow fails the job (`cargo xtask size --update`
+      # declares the growth)
+      - name: Size within the budget of xtask/size.tsv
+        run: cargo xtask size --budget
+      # against the last image built on main, when its artifact is still there
+      - name: Size against main
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ -n "$run" ] && gh run download "$run" -R "$GITHUB_REPOSITORY" -n firmware-dimm -D "$RUNNER_TEMP/main" && [ -f "$RUNNER_TEMP/main/size.json" ]; then
+            cargo xtask size --against "$RUNNER_TEMP/main/size.json" > /dev/null
+          else
+            echo "no size.json of an image built on main: the budget only"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-dimm
@@ -125,6 +149,8 @@ jobs:
             target/tc32/bulb-tc32.ota
             target/tc32/bulb-tc32.elf
             target/tc32/bulb-tc32.map
+            target/tc32/size.json
+            target/tc32/size.tsv
 
   # the image built once, the emulator runs in parallel jobs; every bulb on
   # the Rust firmware (the original firmware: firmware-nightly-stock)

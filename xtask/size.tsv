@@ -1,0 +1,29 @@
+# cargo xtask size --budget: the flash, the code copied to RAM and the static RAM of an image (octets) may not
+# exceed the sum of its lines by more than 64, 16 and 16. A commit that needs more rewrites them with
+# `cargo xtask size --update` and says why.
+board	profile	bucket	flash	ram_code	ram
+ESMLFzm_w6_Dimm-4.63	bulb	bulb_tc32	28543	1836	27395
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::net	26612	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zcl	22860	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	ble	20062	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	other	17621	1292	73
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::aps	12148	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack	10098	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	bulb_core	7342	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	compiler_builtins	7024	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::parent	4670	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee	4026	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	core	3826	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	sense	3426	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::join	3354	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::diag	3172	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zb_crypto	2746	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::gp	2476	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::blackbox	1962	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::nv	1644	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::objects	1056	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::ota	806	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::sense	768	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::frag	662	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::touchlink	640	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zdo	84	0	0

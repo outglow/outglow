@@ -11,6 +11,21 @@ const ATTRIBUTES: &[u8] = &[
     0x32, 0x00, 0x06, 0x02, 0x08, 0x00, 0x09, 0x01, 0x22, 0x00,
 ];
 
+pub const MAP: &str = "     VMA      LMA     Size Align Out     In      Symbol
+       0        0       40     4 .text
+       0        0       40     4         /x/rust.o:(.text._RNvCs4BCmEso0s9G_9bulb_tc323run)
+  840900       40        0     4 .data
+  840900       40        8     4 .bss
+  840900       40        8     4         /x/rust.o:(.bss._RNvNtCs4BCmEso0s9G_9bulb_tc322zb4LINK)
+";
+
+pub const SYMBOLS: &str = "SYMBOL TABLE:
+00000040 g       .rodata\t00000000 _bin_size_
+0084fc00 g       *ABS*\t00000000 _stack_end_
+00840900 g       .data\t00000000 _start_data_
+00840908 g       .bss\t00000000 _end_bss_
+";
+
 pub fn tc32_elf(code: &[u8]) -> Vec<u8> {
     let mut out = vec![0u8; 0x34 + 32];
     out[..6].copy_from_slice(b"\x7fELF\x01\x01");
@@ -67,6 +82,8 @@ pub struct Toolchain {
     machine_code: bool,
     deps_bc: bool,
     pub elf: Vec<u8>,
+    pub map: String,
+    pub symbols: String,
     ll: &'static str,
     pub fail: &'static str,
     fail_ending: Option<&'static str>,
@@ -79,6 +96,8 @@ impl Toolchain {
             machine_code: true,
             deps_bc: true,
             elf: tc32_elf(&code()),
+            map: MAP.into(),
+            symbols: SYMBOLS.into(),
             ll: "attributes #0 = { \"target-cpu\"=\"generic\" }\n",
             fail: "",
             fail_ending: None,
@@ -130,9 +149,12 @@ impl Toolchain {
             }
             ("ld.lld", _) => {
                 std::fs::write(arg_after(c, "-o"), &self.elf).unwrap();
+                let map = c.get_args().find_map(|a| a.to_string_lossy().strip_prefix("-Map=").map(PathBuf::from)).unwrap();
+                std::fs::write(map, &self.map).unwrap();
                 (0, String::new())
             }
             ("llvm-size", _) => (0, String::new()),
+            ("llvm-objdump", "-t") => (0, self.symbols.clone()),
             ("cp", "-Rp") => {
                 let a: Vec<_> = c.get_args().collect();
                 assert!(Path::new(a[1]).join("outglow.lock").exists());
@@ -165,7 +187,7 @@ impl Rig {
         self.vars.push((k.into(), v.into()));
     }
 
-    fn unset(&mut self, k: &str) {
+    pub fn unset(&mut self, k: &str) {
         self.vars.retain(|(n, _)| n != k);
     }
 
@@ -251,6 +273,7 @@ fn a_build_runs_the_toolchain_in_order() {
                  {out}/start.o {out}/rust.o -o {out}/bulb-tc32.elf"
             ),
             format!("ROOT/llvm/llvm-size {out}/bulb-tc32.elf"),
+            format!("ROOT/llvm/llvm-objdump -t {out}/bulb-tc32.elf"),
         ]
     );
     let mut shared: Vec<String> =
@@ -267,6 +290,10 @@ fn a_build_runs_the_toolchain_in_order() {
     assert_eq!((f.header.manufacturer_code, f.header.image_type, f.header.file_version), (0x1141, 0x0390, 0x0100_0000));
     assert_eq!(f.header.header_string, "outglow ESMLFzm_w6_Dimm-4.63");
     assert_eq!(f.image(), Some(&staged[..]));
+    assert_eq!(std::fs::read_to_string(dir.join("size.tsv")).unwrap(), "bucket\tflash\tram_code\tram\nbulb_tc32\t64\t0\t8\nother\t0\t0\t0\n");
+    let report: crate::size::Report = serde_json::from_str(&std::fs::read_to_string(dir.join("size.json")).unwrap()).unwrap();
+    assert_eq!((report.board.as_str(), report.profile.as_str()), ("ESMLFzm_w6_Dimm-4.63", "bulb"));
+    assert_eq!(report.totals, crate::size::Sizes { flash: 64, ram_code: 0, ram: 8 });
     assert_eq!(
         std::fs::read_to_string(dir.join("rust.ll")).unwrap(),
         "attributes #0 = { \"no-jump-tables\"=\"true\" \"target-cpu\"=\"tc32\" }\n"
@@ -338,10 +365,13 @@ fn every_board_of_the_table() {
         tools,
         [
             "cargo", "llvm-ar", "cp", "cargo", "llvm-ar", "llvm-link", "llvm-link", "llvm-dis", "llvm-dis", "clang", "clang", "clang", "clang",
-            "ld.lld", "ld.lld", "llvm-size"
+            "ld.lld", "ld.lld", "llvm-size", "llvm-objdump", "llvm-objdump"
         ]
     );
-    assert!(log.last().unwrap().ends_with("/target/tc32/bulb-tc32.elf ROOT/target/tc32-eglo_zm_tw-4.62/bulb-tc32.elf"));
+    assert!(log.iter().any(|l| l.ends_with("/llvm-size ROOT/target/tc32/bulb-tc32.elf ROOT/target/tc32-eglo_zm_tw-4.62/bulb-tc32.elf")));
+    assert_eq!(log.last().unwrap(), "ROOT/llvm/llvm-objdump -t ROOT/target/tc32-eglo_zm_tw-4.62/bulb-tc32.elf");
+    let report = std::fs::read_to_string(r.t.path("target/tc32-eglo_zm_tw-4.62/size.json")).unwrap();
+    assert!(report.contains("\"board\": \"EGLO_ZM_TW-4.62\"") && report.contains("\"profile\": \"bulb\""), "{report}");
     assert!(r.t.path("target/tc32/bulb-tc32.ota").exists());
     assert!(r.t.path("target/tc32-eglo_zm_tw-4.62/bulb-tc32.ota").exists());
     assert!(r.t.path("target/tc32-eglo_zm_tw-4.62/bc/compiler_builtins-9.bc").exists());
@@ -456,7 +486,7 @@ fn machine_code_without_its_bitcode() {
 fn a_broken_tool_or_image_stops_the_build() {
     let board = "board ESMLFzm_w6_Dimm-4.63 [ble,sense]: ";
     for (tool, of_board) in
-        [("cargo", true), ("llvm-ar", true), ("llvm-link", true), ("llvm-dis", true), ("clang", false), ("ld.lld", true), ("llvm-size", false), ("rustc", false)]
+        [("cargo", true), ("llvm-ar", true), ("llvm-link", true), ("llvm-dis", true), ("clang", false), ("ld.lld", true), ("llvm-size", false), ("llvm-objdump", true), ("rustc", false)]
     {
         let mut r = Rig::new("broken");
         r.tools.fail = tool;
@@ -488,6 +518,11 @@ fn a_broken_tool_or_image_stops_the_build() {
     r.tools.elf = b"not an elf".to_vec();
     let e = format!("{:#}", r.build(&[]).0.unwrap_err());
     assert!(e.starts_with(board) && e.ends_with("/target/tc32/bulb-tc32.elf: not a 32-bit little-endian ELF"), "{e}");
+    let mut r = Rig::new("map");
+    r.tools.map = String::new();
+    let e = format!("{:#}", r.build(&["--trace"]).0.unwrap_err());
+    assert!(e.starts_with("board ESMLFzm_w6_Dimm-4.63 [ble,sense,trace]: the sections of the linker map add up to 0 B of flash and 0 B of RAM, the image has 64 B and 8 B"), "{e}");
+    assert!(r.t.path("target/tc32-trace/bulb-tc32.ota").exists() && !r.t.path("target/tc32-trace/size.json").exists());
     let mut r = Rig::new("short");
     r.tools.elf = tc32_elf(&[0; 32]);
     let e = format!("{:#}", r.build(&[]).0.unwrap_err());

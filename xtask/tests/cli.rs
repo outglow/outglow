@@ -77,6 +77,8 @@ fn tasks_that_stop_before_any_tool() {
     let o = xtask(&["image-hash", "--board", "Nope-4.60"], &[]);
     assert!(!o.status.success());
     assert!(text(&o.stderr).starts_with("Error: unknown board Nope-4.60;"), "{}", text(&o.stderr));
+    let o = xtask(&["size", "--dir", "/nonexistent"], &[]);
+    assert_eq!(text(&o.stderr).lines().next(), Some("Error: /nonexistent/size.json: no size report (`cargo xtask build` writes it)"));
     let o = xtask(&["compare", "--no-build"], &[]);
     assert!(text(&o.stderr).starts_with("Error: OUTGLOW_STOCK_DIR: "), "{}", text(&o.stderr));
     let t = Tmp::new("coverage");

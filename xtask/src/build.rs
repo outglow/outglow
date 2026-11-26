@@ -299,6 +299,7 @@ struct Plan {
     release: String,
     features: Vec<&'static str>,
     suffix: String,
+    profile: String,
     rust_src: PathBuf,
     key: Option<String>,
     cargo_dir: PathBuf,
@@ -343,6 +344,7 @@ fn plan(c: &mut Ctx, a: &Args) -> Result<Plan> {
         release: format!("{}.{}.{}", file_version >> 24, (file_version >> 16) & 0xff, file_version & 0xffff),
         features,
         suffix,
+        profile: a.variant.profile(),
         rust_src,
         key,
         cargo_dir,
@@ -506,7 +508,10 @@ fn link(c: &mut Ctx, p: &Plan, units: &[Unit]) -> Result<()> {
     c.run(Command::new(llvm.join("llvm-size")).args(units.iter().map(|u| u.out.join("bulb-tc32.elf"))))?;
 
     println!("== OTA image");
-    units.iter().zip(images).try_for_each(|(u, image)| ota_file(p, u, &image).context(u.tag.clone()))
+    units.iter().zip(images).try_for_each(|(u, image)| ota_file(p, u, &image).context(u.tag.clone()))?;
+
+    println!("== size");
+    units.iter().try_for_each(|u| crate::size::write(c, llvm, u.known.name, &p.profile, &u.out).context(u.tag.clone()))
 }
 
 fn ll_file(u: &Unit) -> Result<()> {

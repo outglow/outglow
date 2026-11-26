@@ -133,7 +133,8 @@ pub fn verdict(diffs: &[String], other_rustc: &[String]) -> Result<()> {
         (false, false) => eprintln!("WARNING: not the pinned rustc ({}), so the images are not compared with {LOCK}", other_rustc.join(", ")),
         (false, true) => bail!(
             "the image changed. A change that only adds a feature or a #[cfg] must leave it byte for byte the same; \
-             a change meant to alter it declares that with `cargo xtask image-hash --update` (commit message: `Image: changed (R), <reason>`)"
+             a change meant to alter it declares that with `cargo xtask image-hash --update` (commit message: `Image: changed (R), <reason>`). \
+             What changed, by crate and module: `cargo xtask size --dir target/image-hash/<image> --against <size.json of the image before>`"
         ),
     }
     Ok(())
