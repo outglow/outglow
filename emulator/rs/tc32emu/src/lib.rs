@@ -1,3 +1,4 @@
+mod activity;
 mod adc;
 mod aes;
 pub mod aes128;
@@ -20,11 +21,12 @@ mod uart;
 #[cfg(test)]
 mod tests;
 
+pub use activity::{Activity, WakeSource};
 pub use adc::{ADC_MODES, ADC_VBAT_CODE};
 pub use config::{parse_go_int, parse_go_uint, Config, Retention, RETENTION_32K};
 pub use cpu::Stepped;
 pub use error::{emu_err, other_err, stop_err, Error};
-pub use flash::{Flash, FlashOp, ProtectedAddrs, OnWriteFn};
+pub use flash::{Flash, FlashOp, FlashTally, OnWriteFn, ProtectedAddrs};
 pub use i2c::I2cDevice;
 pub use machine::*;
 pub use rbg::RBG_MODES;

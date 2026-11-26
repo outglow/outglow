@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
+use crate::activity::{Rest, Tally};
 use crate::config::Config;
 use crate::error::{emu_err, Error};
 use crate::flash::Flash;
@@ -114,6 +115,7 @@ pub type SysclkHook = Rc<dyn Fn(&mut Machine) -> i64>;
 pub type SramCodeEndHook = Rc<dyn Fn(&mut Machine) -> usize>;
 pub type LevelSource = Rc<dyn Fn(&mut Machine) -> u32>;
 pub type CoreWakeSource = Rc<dyn Fn(&mut Machine) -> bool>;
+pub type SleepHook = Rc<dyn Fn(&mut Machine, i64) -> i64>;
 pub type FlashWriteHook = Rc<dyn Fn(&mut Machine, &str, usize, usize)>;
 
 pub(crate) fn le32(b: &[u8], o: usize) -> u32 {
@@ -289,6 +291,8 @@ pub struct Machine {
     pub(crate) sleep_mode: u8,
     pub lpc_fired: bool,
     pub(crate) k32_wake: Option<u32>,
+    pub(crate) tally: Tally,
+    pub(crate) elapsed_base: f64,
 
     pub xtal_ready: bool,
     pub stimer_stuck: bool,
@@ -308,6 +312,7 @@ pub struct Machine {
     pub trace_step: Option<TraceStepHook>,
     pub on_irq: Option<MachineHook>,
     pub on_wake: Option<OnWakeHook>,
+    pub sleep_hook: Option<SleepHook>,
     pub hooks: HashMap<u32, PcHook>,
     pub event: Option<EventHook>,
     pub mem_read_hook: Option<MemReadHook>,
@@ -360,7 +365,7 @@ impl Machine {
             boot_slot: 0,
             boot_copy: 0,
             cycles: 0,
-            cpu_hz: 0,
+            cpu_hz: CPU_HZ,
             ms_base: 0.0,
             ms_base_cyc: 0,
             tick_base: 0,
@@ -444,6 +449,8 @@ impl Machine {
             sleep_mode: 0,
             lpc_fired: false,
             k32_wake: None,
+            tally: Tally::default(),
+            elapsed_base: 0.0,
             xtal_ready: true,
             stimer_stuck: false,
             adc_code: 0x0D47,
@@ -461,6 +468,7 @@ impl Machine {
             trace_step: None,
             on_irq: None,
             on_wake: None,
+            sleep_hook: None,
             hooks: HashMap::new(),
             event: None,
             mem_read_hook: None,
@@ -676,6 +684,8 @@ impl Machine {
         self.z = 0;
         self.c = 0;
         self.v = 0;
+        self.elapsed_base += self.ms();
+        self.tally.restart(self.cycles, self.cpu_hz);
         self.cycles = 0;
         self.idle_skipped = 0;
         self.idle_parked = false;
@@ -762,6 +772,7 @@ impl Machine {
             return;
         }
         let now_tick = self.stimer_raw();
+        self.tally.fold(self.cycles, self.cpu_hz);
         self.ms_base = self.ms();
         self.ms_base_cyc = self.cycles;
         self.tick_base = now_tick;
@@ -2069,6 +2080,7 @@ impl Machine {
             let skip = self.stall_skip(max_cycles - self.cycles);
             self.cycles += skip;
             self.stall_cycles += skip;
+            self.tally.rest(Rest::Stall, skip);
         }
     }
 
@@ -2201,10 +2213,16 @@ impl Machine {
     }
 
     pub fn sleep_until(&mut self, max_cycles: i64) {
+        let left = max_cycles - self.cycles;
+        let bound = match self.sleep_hook.clone() {
+            Some(h) => h(self, left),
+            None => left,
+        };
         let st = self.wake_status();
         if st != 0 {
             self.analog[0x44] |= st;
             self.asleep = None;
+            self.tally.woke(st);
             let ms = self.ms();
             self.wakes.push(Wake { ms, status: st });
             if self.has_event() {
@@ -2222,7 +2240,7 @@ impl Machine {
             }
             return;
         }
-        let mut chunk = max_cycles - self.cycles;
+        let mut chunk = bound;
         let c = self.cpu_hz / 1000;
         if c < chunk {
             chunk = c;
@@ -2246,6 +2264,7 @@ impl Machine {
                 }
             }
         }
+        self.tally.rest(if self.sleep_mode != 0 { Rest::Deep } else { Rest::Suspend }, chunk);
         self.cycles += chunk;
         self.tick_base_cy += chunk;
         self.tick2_base += chunk;

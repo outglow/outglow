@@ -1,3 +1,4 @@
+mod activity;
 mod adc;
 mod aes128;
 mod aes_peripheral;
