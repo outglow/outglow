@@ -1,7 +1,7 @@
 use super::{zcl, Core, Identity, State, REPORT_DEFAULTS};
 use crate::hal::{Hal, NvItem};
 use crate::util::Long;
-
+#[doc = include_str!("../../docs/status.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Status(pub u8);
 
@@ -19,7 +19,7 @@ impl Status {
     pub const INVALID_DATA_TYPE: Status = Status(zcl::INVALID_DATA_TYPE);
     pub const UNSUPPORTED_CLUSTER: Status = Status(zcl::UNSUPPORTED_CLUSTER);
 }
-
+#[doc = include_str!("../../docs/endpoint.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Endpoint {
     pub id: u8,
@@ -29,7 +29,7 @@ pub struct Endpoint {
     pub in_clusters: &'static [u16],
     pub out_clusters: &'static [u16],
 }
-
+#[doc = include_str!("../../docs/attr.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Attr {
     pub ep: u8,
@@ -37,14 +37,14 @@ pub struct Attr {
     pub id: u16,
     pub mfr: Option<u16>,
 }
-
+#[doc = include_str!("../../docs/attr-info.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AttrInfo {
     pub ty: u8,
     pub writable: bool,
     pub reportable: bool,
 }
-
+#[doc = include_str!("../../docs/zcl-command.md")]
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct ZclCommand<'a> {
@@ -58,7 +58,7 @@ pub struct ZclCommand<'a> {
     pub unicast: bool,
     pub payload: &'a [u8],
 }
-
+#[doc = include_str!("../../docs/application.md")]
 pub trait Application {
     fn endpoint(&self, index: usize) -> Option<Endpoint>;
 
@@ -108,7 +108,7 @@ pub trait Application {
 pub(crate) fn endpoints(app: &impl Application) -> impl Iterator<Item = Endpoint> + '_ {
     (0..).map_while(|index| app.endpoint(index))
 }
-
+#[doc = include_str!("../../docs/cx.md")]
 pub struct Cx<'a, H: Hal> {
     core: &'a mut Core<H>,
     held: bool,

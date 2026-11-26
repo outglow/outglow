@@ -1,0 +1,85 @@
+The part of the core an [`Application`] may use, handed to its methods.
+
+A `Cx` borrows the core for the length of one call of a trait method
+([`read`](Application::read), [`write`](Application::write),
+[`command`](Application::command) and the hooks). It cannot be made or kept
+by the application; whatever it changes takes effect in the core at once.
+
+# The node
+
+- [`now`](Cx::now): the HAL's clock in milliseconds
+  ([`Clock::now_ms`](crate::hal::Clock::now_ms)), read at the call.
+- [`joined`](Cx::joined): whether the node is on its network
+  ([`State::Up`](crate::stack::State::Up)).
+- [`identity`](Cx::identity): the [`Identity`](crate::stack::Identity) the
+  stack was constructed with, for the fields of a Basic cluster for example.
+
+# The answer to a command
+
+- [`hold_reply`](Cx::hold_reply): from inside
+  [`command`](Application::command), keep the Default Response to this
+  command until [`settled`](Application::settled) returns true at the
+  start of a later step. It changes nothing when the core sends no Default
+  Response (a broadcast, a response frame in `rsp`, or `SUCCESS` with the
+  Default Response disabled). See the [`Application`] page, "Commands".
+
+# Storage
+
+- [`nv_load`](Cx::nv_load) and [`nv_store`](Cx::nv_store): a record of the
+  register [`NvItem`](crate::hal::NvItem), through the HAL. `nv_store`
+  also counts a persistent write in the Diagnostics counters. The register
+  is fixed: an application can use only the records that exist (the lamp
+  uses `Scenes` and `Settings`), and must not write the core's.
+- [`tables_changed`](Cx::tables_changed): the core is to store its `Tables`
+  record, which includes the application's
+  [`tables_bytes`](Application::tables_bytes). It is written in the next
+  step on a network.
+
+# Reporting
+
+- [`reset_reporting`](Cx::reset_reporting): the three fixed report slots
+  of endpoint 1 (On/Off, Level Control and colour temperature, see "What
+  still assumes the lamp" on the [`Application`] page) go back to their
+  default configuration, and `Tables` is stored. The general report
+  configurations are not touched. The lamp calls it for the Basic command
+  Reset to Factory Defaults.
+
+# Groups
+
+The group table is the core's: eight entries, kept in `Tables`, used for the
+delivery of group-addressed frames (to endpoint 1) and cleared when the node
+leaves its network. The application serves the Groups cluster over these:
+
+- [`groups`](Cx::groups): the group addresses in the table.
+- [`groups_free`](Cx::groups_free): how many entries are free.
+- [`in_group`](Cx::in_group): whether the node is in a group (never for 0).
+- [`group_status`](Cx::group_status): `INVALID_VALUE` for an address
+  outside 0x0001 to 0xFFF7, `SUCCESS` if the node is in the group,
+  `NOT_FOUND` otherwise.
+- [`group_add`](Cx::group_add): adds a group and returns `SUCCESS`; also
+  `SUCCESS` if the node is in it already, `INVALID_VALUE` for an address
+  outside 0x0001 to 0xFFF7, `INSUFFICIENT_SPACE` when the table is full.
+- [`group_remove`](Cx::group_remove) and
+  [`groups_clear`](Cx::groups_clear): remove one group or all; no status.
+
+Every change marks `Tables` to be stored.
+
+# The router
+
+Values of the core for an application that shows them as attributes (the
+lamp does, on its endpoints 2 to 8):
+
+- [`relays_lost`](Cx::relays_lost): frames the node failed to relay (queue
+  full, no route, or the MAC gave up), from the Diagnostics counters.
+- [`mac_retries_x100`](Cx::mac_retries_x100): the average number of MAC
+  retries per APS frame sent, times 100.
+- [`ble_share_x10`](Cx::ble_share_x10): the share of the time since start
+  that the radio spent on BLE, in tenths of a percent (0 to 1000), from
+  [`HalCounters`](crate::hal::HalCounters).
+- [`neighbors`](Cx::neighbors): the entries of the neighbour table that
+  have not aged out.
+- [`children`](Cx::children): the end-device children that completed
+  joining.
+- [`allows_children`](Cx::allows_children) and
+  [`allow_children`](Cx::allow_children): whether end devices may join
+  through this node; the setting is kept in `Tables`.

@@ -640,7 +640,7 @@ pub(crate) struct LightConfig {
     pub sense: bool,
     pub manufacturer_code: u16,
 }
-
+#[doc = include_str!("../../docs/light-app.md")]
 pub struct LightApp {
     pub(crate) config: LightConfig,
     pub(crate) scenes: [Scene; SCENES],
