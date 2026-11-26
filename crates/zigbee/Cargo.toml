@@ -61,12 +61,15 @@ bulb-core = { path = "../bulb-core" }
 zb-crypto = { path = "../zb-crypto" }
 sense = { path = "../sense", optional = true }
 
-# The tests build the stack with the bulb's profile and `sense`: what a
-# feature adds is off unless the test's `Identity` asks for it, so the others
-# see the stack as it is without.
+# The tests build the stack with the features the command names: bare
+# `cargo test -p zigbee` tests the stack without any, `--all-features` every
+# feature at once, `cargo xtask test-profiles` each profile of
+# xtask/src/profiles.rs. `cargo test --workspace` gets the bulb's set
+# (profile-router-light and `sense`) through bulb-sim's dev-dependency. What
+# a feature adds is off unless the test's `Identity` asks for it, so the
+# other tests see the stack as it is without.
 [dev-dependencies]
 memcap = { path = "../memcap" }
-zigbee = { path = ".", features = ["profile-router-light", "sense"] }
 
 # One test binary for every file of tests/ (autotests is off): the stack is
 # generic over its HAL, so each binary compiles all of it again for the

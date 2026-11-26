@@ -30,6 +30,7 @@ mod parent;
 mod persistence;
 mod receive;
 mod relay;
+#[cfg(feature = "sense")]
 mod sense;
 mod settings;
 mod sleepy_radio;

@@ -56,6 +56,11 @@ exclude_re = [
   "zigbee/src/stack/zdo\\.rs:.*replace < with <= in Core<H>::child_alive",
 ]
 
+# every package's tests with all its features: the zigbee crate has none on
+# by default (`cargo test -p zigbee` alone tests the stack without them), and
+# a mutant in code behind a feature would otherwise not even be compiled
+all_features = true
+
 # the timeout of a test run is 5x that of the unmutated tree, at least this:
 # under a full machine (--jobs, CI's runners) the slower suites vary a lot
 minimum_test_timeout = 60

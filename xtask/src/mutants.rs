@@ -356,7 +356,7 @@ fn scratch_manifest(root: &str, members: &[String]) -> Result<String> {
 fn cargo_test(cargo: &OsStr, krate: &str, ws: &Path, dir: &Path, timeout: Option<Duration>) -> Result<(String, bool, bool)> {
     let (out_path, err_path) = (dir.join("stdout.txt"), dir.join("stderr.txt"));
     let mut child = Command::new(cargo)
-        .args(["test", "-p", krate])
+        .args(["test", "-p", krate, "--all-features"])
         .current_dir(ws)
         .env("CARGO_TARGET_DIR", dir.join("target"))
         .stdin(Stdio::null())

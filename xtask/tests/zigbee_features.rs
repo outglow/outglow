@@ -21,9 +21,12 @@ fn parse(manifest: &str) -> Features {
         .collect()
 }
 
+fn read(manifest: &str) -> String {
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(manifest)).unwrap()
+}
+
 fn declared() -> Features {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/zigbee/Cargo.toml");
-    parse(&std::fs::read_to_string(path).unwrap())
+    parse(&read("crates/zigbee/Cargo.toml"))
 }
 
 fn expand(all: &Features, name: &str) -> BTreeSet<String> {
@@ -128,16 +131,19 @@ fn every_feature_is_in_a_profile_or_on_the_list_of_those_outside() {
 
 #[test]
 fn the_bulb_s_crates_name_the_bulb_profile() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for (manifest, features) in [
         ("crates/bulb-tc32/Cargo.toml", "\"profile-router-light\""),
         ("crates/bulb-sim/Cargo.toml", "\"profile-router-light\", \"sense\""),
-        ("crates/zigbee/Cargo.toml", "\"profile-router-light\", \"sense\""),
         ("crates/ble/Cargo.toml", "\"diagnostics\""),
         ("crates/outglow/Cargo.toml", "\"blackbox\""),
     ] {
-        let text = std::fs::read_to_string(root.join(manifest)).unwrap();
+        let text = read(manifest);
         let line = text.lines().find(|l| l.starts_with("zigbee = {")).unwrap();
         assert!(line.ends_with(&format!("features = [{features}] }}")), "{manifest}: {line}");
     }
+}
+
+#[test]
+fn the_stack_does_not_depend_on_itself_so_its_tests_take_the_features_of_the_command() {
+    assert!(!read("crates/zigbee/Cargo.toml").lines().any(|l| l.starts_with("zigbee = ")));
 }

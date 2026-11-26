@@ -24,6 +24,7 @@ const SOURCE: &str = "pub fn one() -> u8 { 1 }\npub fn two() -> u8 { 2 }\n";
 
 const CARGO: &str = "#!/bin/sh\n\
     if [ \"$1\" = metadata ]; then cat metadata.json; exit 0; fi\n\
+    if [ \"$1 $2 $4\" != \"test -p --all-features\" ]; then echo 'error: not the tests with every feature'; exit 101; fi\n\
     f=crates/$3/src/lib.rs\n\
     echo '     Running unittests src/lib.rs' >&2\n\
     echo \"$3\" >> ../../../../ran.log\n\
