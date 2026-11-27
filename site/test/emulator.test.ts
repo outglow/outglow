@@ -67,7 +67,7 @@ describe("the list of images", () => {
 
   test("names the development board and the bulbs in words", () => {
     expect(titleOf(image)).toBe("LILYGO T-Zigbee development board");
-    expect(titleOf({ ...image, variant: ["sense", "trace"] })).toBe("LILYGO T-Zigbee development board (no Bluetooth, trace)");
+    expect(titleOf({ ...image, variant: ["sense", "trace"] })).toBe("LILYGO T-Zigbee development board (no Bluetooth, trace build with the firmware log)");
     expect(titleOf({ board: "ESMLFzm_w6_TW-4.63", kind: "outglow-tw", variant: ["ble", "sense"] })).toBe("ESMLFzm_w6_TW-4.63, tunable white");
   });
 });

@@ -61,8 +61,8 @@ export function pcapName(now: Date, emulatedMs: number): string {
   return `outglow-emulator-${d}-${Math.floor(emulatedMs / 1000)}s.pcap`;
 }
 
-export function download(bytes: Uint8Array<ArrayBuffer>, name: string): void {
-  const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.tcpdump.pcap" }));
+export function download(bytes: Uint8Array<ArrayBuffer>, name: string, type = "application/vnd.tcpdump.pcap"): void {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;

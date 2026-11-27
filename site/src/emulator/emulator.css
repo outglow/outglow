@@ -136,6 +136,7 @@ body.dragging .emu-setup { outline: 2px dashed var(--accent); outline-offset: 4p
 @media (prefers-color-scheme: dark) {
   .log .l-nwk .c-layer { color: #7fb0e6; }
   .log .l-aps .c-layer, .log .l-zdo .c-layer { color: #b79af0; }
+  .log .fw-info .c-level { color: #7fb0e6; }
 }
 .log-detail { position: absolute; left: 0; right: 0; top: 0; padding: .55rem .75rem .75rem 1.1rem; background: var(--surface); border-block: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--accent); white-space: normal; cursor: text; }
 .log-detail-head { margin: 0 0 .45rem; color: var(--muted); }
@@ -145,6 +146,25 @@ body.dragging .emu-setup { outline: 2px dashed var(--accent); outline-offset: 4p
 .log-fields dd { margin: 0; overflow-wrap: anywhere; }
 .log-fields .log-layer-name { font: 700 .72rem system-ui, sans-serif; letter-spacing: .06em; color: var(--accent); padding-bottom: .1rem; }
 .log-hex { margin: .55rem 0 0; padding: .45rem .6rem; background: var(--code-bg); border-radius: .35rem; font: inherit; white-space: pre; overflow-x: auto; }
+.log-tabs { display: flex; gap: .25rem; margin-left: .4rem; }
+.log-tabs [role="tab"] { font-size: .85rem; padding: .25rem .8rem; border-radius: .5rem .5rem 0 0; border: 1px solid var(--line); border-bottom-color: transparent; background: transparent; color: var(--muted); cursor: pointer; }
+.log-tabs [role="tab"][aria-selected="true"] { background: var(--code-bg); color: var(--text); font-weight: 600; }
+.fw-badge { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fw-badge:empty { display: none; }
+.log-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1rem; margin: 0 0 .55rem; }
+.log-bar > .muted { margin-right: auto; }
+.fw-table { --row-cols: 5.6rem 3.2rem 4.9rem minmax(0, 1fr); }
+.fw-row .c-level, .fw-row .c-sub { font-weight: 700; font-size: .72rem; }
+.log .fw-row { cursor: default; }
+.log .fw-debug .c-text, .log .fw-debug .c-level { color: var(--muted); }
+.log .fw-info .c-level { color: #3f7fbf; }
+.log .fw-warn .c-level, .log .fw-warn .c-text { color: var(--accent); }
+.log .fw-error .c-level, .log .fw-error .c-text { color: var(--err); font-weight: 700; }
+.log .fw-row .c-sub { color: var(--muted); }
+.fw-note { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin: 0 0 .7rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); }
+.fw-note[hidden] { display: none; }
+.fw-note p { margin: 0; flex: 1 1 20rem; }
+.fw-about { margin: .6rem 0 0; }
 .log-export { display: grid; gap: .55rem; margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--line); }
 .log-pcap, .log-key { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .8rem; }
 .log-key code { font: .78rem var(--emu-mono); overflow-wrap: anywhere; }
@@ -159,6 +179,10 @@ body.dragging .emu-setup { outline: 2px dashed var(--accent); outline-offset: 4p
   .log-row .c-ch, .log-head .c-text { display: none; }
   .log-head { grid-template-areas: "t who layer"; }
   .log .log-row { border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+  .fw-row { grid-template-columns: 4.3rem minmax(0, 1fr) 3rem; grid-template-areas: "t sub level" ". text text"; }
+  .fw-row .c-level { grid-area: level; text-align: right; }
+  .fw-row .c-sub { grid-area: sub; }
+  .log-head.fw-row { grid-template-areas: "t sub level"; }
   .log { height: 20rem; }
   .log-filters select { max-width: 9.5rem; }
   .log-find { max-width: none; }

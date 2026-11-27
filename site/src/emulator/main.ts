@@ -8,10 +8,12 @@ import { copyText } from "./log/clipboard.ts";
 import { EntryBuilder, event, type Entry } from "./log/entries.ts";
 import { Reorder } from "./log/order.ts";
 import { LogPanel } from "./log/panel.ts";
+import { FwPanel } from "./log/fwpanel.ts";
+import { fwEntries, fwTextName } from "./log/firmware.ts";
 import { download, pcapName } from "./log/pcap.ts";
 import { parseBatch } from "./records.ts";
 import { PinsPanel } from "./pins/panel.ts";
-import { NWK_KEY, O, PCAP_FRAMES, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
+import { KIND, NWK_KEY, O, PCAP_FRAMES, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
 import { Status, type Frame } from "./status.ts";
 import { makeView, type ImageInfo, type View } from "./view.ts";
 import { LILYGO } from "./board/lilygo.ts";
@@ -57,6 +59,42 @@ const log = new LogPanel({
   hidden: $("log-hidden"),
   reset: $<HTMLButtonElement>("log-reset"),
 });
+const fw = new FwPanel({
+  view: $("fw-log"),
+  follow: $<HTMLInputElement>("fw-follow"),
+  copy: $<HTMLButtonElement>("fw-copy"),
+  save: $<HTMLButtonElement>("fw-save"),
+  clear: $<HTMLButtonElement>("fw-clear"),
+  count: $("fw-count"),
+  level: $<HTMLSelectElement>("fw-level"),
+  sub: $<HTMLSelectElement>("fw-sub"),
+  text: $<HTMLInputElement>("fw-text"),
+  hidden: $("fw-hidden"),
+});
+fw.onSave = (text) => download(new TextEncoder().encode(`${text}\n`), fwTextName(new Date(), latestNow), "text/plain");
+const fwBadge = $("fw-badge");
+const fwNote = $("fw-note");
+const fwNoteText = $("fw-note-text");
+const fwTrace = $<HTMLButtonElement>("fw-trace");
+const tabs = { frames: [$("tab-frames"), $("pane-frames")], fw: [$("tab-fw"), $("pane-fw")] } as const;
+function showTab(which: keyof typeof tabs): void {
+  for (const [k, [tab, pane]] of Object.entries(tabs)) {
+    const on = k === which;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    pane.hidden = !on;
+  }
+}
+for (const k of Object.keys(tabs) as (keyof typeof tabs)[]) {
+  const tab = tabs[k][0];
+  tab.addEventListener("click", () => showTab(k));
+  tab.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const next = k === "frames" ? "fw" : "frames";
+    showTab(next);
+    tabs[next][0].focus();
+  });
+}
 const pcapBtn = $<HTMLButtonElement>("pcap-download");
 const pcapNote = $("pcap-note");
 const keyCopy = $<HTMLButtonElement>("key-copy");
@@ -130,13 +168,17 @@ interface Prepared {
   placement: Placement;
   info: ImageInfo;
   title: string;
+  /** The address of the firmware's ring ZB_TRACE; null when the image has none, undefined when only its ELF can tell. */
+  ring: number | null | undefined;
+  trace: CatalogImage | null;
 }
 
 async function prepareCatalog(item: CatalogImage): Promise<Prepared> {
   const [image, m] = await Promise.all([fetchBytes(item.bin), fetchBytes(item.manifest)]);
   const manifest = parseManifest(JSON.parse(new TextDecoder().decode(m)));
   const placement = (await place(image, { manifest }))!;
-  return { image, elf: null, placement, info: infoOf(placement.board, manifest, true), title: titleOf(item) };
+  const trace = (item.trace && catalog?.images.find((i) => i.id === item.trace)) || null;
+  return { image, elf: null, placement, info: infoOf(placement.board, manifest, true), title: titleOf(item), ring: manifest.symbols.ZB_TRACE ?? null, trace };
 }
 
 function infoOf(board: string | null, manifest: Manifest | null, ours: boolean): ImageInfo {
@@ -156,7 +198,8 @@ async function prepareOwn(o: Own): Promise<Prepared | null> {
     return null;
   }
   const ours = placement.board !== null && boardOf(placement.board) !== null;
-  return { image, elf, placement, info: infoOf(placement.board, manifest, ours), title: o.bin.name };
+  const ring = manifest?.symbols.ZB_TRACE ?? (elf ? undefined : null);
+  return { image, elf, placement, info: infoOf(placement.board, manifest, ours), title: o.bin.name, ring, trace: null };
 }
 
 function stop(): void {
@@ -172,7 +215,16 @@ function stop(): void {
 }
 
 function logState(m: Extract<FromWorker, { type: "state" }>): void {
-  for (const bytes of m.records) reorder.push(builder.add(parseBatch(bytes)));
+  for (const bytes of m.records) {
+    const batch = parseBatch(bytes);
+    reorder.push(builder.add(batch));
+    const lines = batch.records.filter((r) => r.kind === KIND.firmware).flatMap(fwEntries);
+    if (lines.length) {
+      fw.add(lines);
+      fwBadge.textContent = fw.size.toLocaleString("en-US");
+      if (!fwNote.hidden && fwNote.dataset.ring === "unknown") fwNote.hidden = true;
+    }
+  }
   reorder.push(m.notes.map((n: LogLine) => event(noteSeq--, n.t, n.kind, n.text)));
   const now = m.obs[O.now] ?? 0;
   log.add(reorder.take(now, m.paused || m.hidden));
@@ -184,6 +236,8 @@ async function start(): Promise<void> {
   speed.reset();
   showError(null);
   log.clear();
+  fw.clear();
+  fwBadge.textContent = "";
   zcl.reset();
   reorder.clear();
   builder = new EntryBuilder();
@@ -204,6 +258,7 @@ async function start(): Promise<void> {
     return;
   }
   whereEl.textContent = `${p.title}: ${describe(p.placement)}.`;
+  firmwareNote(p);
   about.image(own ? null : imageSel.value);
   viewTitle.textContent = p.info.devboard ? "Board" : "Light";
   viewNote.textContent = p.info.devboard ? "" : p.info.board ?? "";
@@ -249,6 +304,7 @@ async function start(): Promise<void> {
       cpi: state.cpi,
       coordinator: coordBox.checked,
       counterAt: counterSector(p.placement),
+      fwlog: p.ring ?? null,
     },
     transfer,
   );
@@ -262,6 +318,29 @@ async function start(): Promise<void> {
   powerBox.disabled = false;
   startBtn.textContent = "Restart";
   status.state("loading", "Starting…");
+}
+
+function firmwareNote(p: Prepared): void {
+  fwTrace.hidden = true;
+  fwNote.dataset.ring = p.ring === undefined ? "unknown" : p.ring === null ? "none" : "ring";
+  if (p.ring) {
+    fwNote.hidden = true;
+    return;
+  }
+  fwNote.hidden = false;
+  if (p.ring === undefined) {
+    fwNoteText.textContent = "If this build is a trace build, what its firmware does appears here as it runs; an image without the ring ZB_TRACE has no firmware log.";
+  } else if (p.trace) {
+    fwNoteText.textContent = `This image has no firmware log: it is built without the trace ring, as every bulb is. Its trace build (${titleOf(p.trace)}) writes one.`;
+    fwTrace.hidden = false;
+    fwTrace.onclick = () => {
+      imageSel.value = p.trace!.id;
+      imageSel.dispatchEvent(new Event("change"));
+      showTab("fw");
+    };
+  } else {
+    fwNoteText.textContent = "This image has no firmware log: it is built without the trace ring, as every bulb is, and no trace build of it is published here. Build one with cargo xtask build --profile bulb-trace (and --board for another board), then open its .bin with its .elf or .emu.json.";
+  }
 }
 
 function chooseOwn(files: FileList | File[]): void {

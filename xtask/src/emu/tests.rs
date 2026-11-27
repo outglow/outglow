@@ -140,6 +140,9 @@ fn our_images_and_the_module_are_published_for_the_page() {
     let ids: Vec<&str> = index["images"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["ESMLFzm_w6_Dimm-4.63", "LILYGO_T_ZigBee-1.00", "LILYGO_T_ZigBee-1.00-trace"]);
     let lily = &index["images"][1];
+    assert_eq!(lily["trace"], "LILYGO_T_ZigBee-1.00-trace");
+    assert_eq!((index["images"][0].get("trace"), index["images"][2].get("trace")), (None, None));
+    assert!(report.contains("ESMLFzm_w6_Dimm-4.63: no trace build beside it for the page's firmware log (cargo xtask build --board ESMLFzm_w6_Dimm-4.63 --profile bulb-trace)"), "{report}");
     assert_eq!(lily["bin"], "images/LILYGO_T_ZigBee-1.00.bin");
     assert_eq!(lily["manifest"], "images/LILYGO_T_ZigBee-1.00.emu.json");
     let bin = std::fs::read(t.path("out/images/LILYGO_T_ZigBee-1.00.bin")).unwrap();

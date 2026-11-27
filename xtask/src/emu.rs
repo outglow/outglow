@@ -137,6 +137,21 @@ pub fn publish(root: &Path, module: &Path, out: &Path) -> Result<String> {
             "source_commit": m["source_commit"],
         }));
     }
+    let ids: Vec<String> = images.iter().filter_map(|i| i["id"].as_str().map(String::from)).collect();
+    for i in images.iter_mut() {
+        let mut variant: Vec<String> = i["variant"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+        if variant.iter().any(|v| v == "trace") {
+            continue;
+        }
+        variant.push("trace".into());
+        let board_name = i["board"].as_str().unwrap_or_default().to_string();
+        let trace = image_id(&board_name, &variant);
+        if ids.contains(&trace) {
+            i["trace"] = json!(trace);
+        } else {
+            report.push(format!("{}: no trace build beside it for the page's firmware log (cargo xtask build --board {board_name} --profile bulb-trace)", i["id"].as_str().unwrap_or_default()));
+        }
+    }
     let default = images
         .iter()
         .find(|i| i["board"] == DEFAULT_BOARD && !i["variant"].as_array().is_some_and(|v| v.iter().any(|x| x == "trace")))

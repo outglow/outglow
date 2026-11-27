@@ -13,6 +13,8 @@ export interface CatalogImage {
   manifest: string;
   size: number;
   sha256: string;
+  /** The id of the trace build of the same board and features, with the firmware log, when one is published. */
+  trace: string | null;
 }
 
 export interface Catalog {
@@ -48,8 +50,10 @@ export function parseCatalog(v: unknown): Catalog {
       manifest: i.manifest!,
       size: typeof i.size === "number" ? i.size : 0,
       sha256: typeof i.sha256 === "string" ? i.sha256 : "",
+      trace: typeof i.trace === "string" ? i.trace : null,
     });
   }
+  for (const i of images) if (i.trace && !images.some((j) => j.id === i.trace)) i.trace = null;
   const module = typeof c.module === "string" && !/^[a-z]+:|^\/|\.\./i.test(c.module) ? c.module : "webemu.wasm";
   const def = typeof c.default === "string" && images.some((i) => i.id === c.default) ? c.default : (images[0]?.id ?? null);
   return { module, default: def, images };
@@ -66,7 +70,7 @@ const KIND_NAMES: Record<string, string> = {
 export function titleOf(i: { board: string; kind: string; variant: string[] }): string {
   const dev = boardOf(i.board)?.devboard;
   const name = dev === "lilygo-t-zigbee" ? "LILYGO T-Zigbee development board" : `${i.board}, ${KIND_NAMES[i.kind] ?? "bulb"}`;
-  const extra = [!i.variant.includes("ble") && "no Bluetooth", !i.variant.includes("sense") && "no sensing", i.variant.includes("trace") && "trace"].filter(Boolean);
+  const extra = [!i.variant.includes("ble") && "no Bluetooth", !i.variant.includes("sense") && "no sensing", i.variant.includes("trace") && "trace build with the firmware log"].filter(Boolean);
   return extra.length ? `${name} (${extra.join(", ")})` : name;
 }
 
