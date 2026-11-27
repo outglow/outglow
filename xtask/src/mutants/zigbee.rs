@@ -1946,9 +1946,27 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "&& rsp.len() > 3;",
     },
     Mutation {
+        name: "fwlog: a route request from a neighbour whose Link Status does not list us logged as one from a stranger",
+        file: "stack/net.rs",
+        old: "if self.neighbor_index(mac_src).is_some() { crate::fwlog::rreq::NOT_LISTED } else { crate::fwlog::rreq::STRANGER }",
+        new: "crate::fwlog::rreq::STRANGER",
+    },
+    Mutation {
+        name: "fwlog: a route reply passed on logged as one taken",
+        file: "stack/net.rs",
+        old: "route_reply(crate::fwlog::rrep::RELAYED, cost, resp, mac_src, orig)",
+        new: "route_reply(crate::fwlog::rrep::TAKEN, cost, resp, mac_src, orig)",
+    },
+    Mutation {
+        name: "fwlog: LINK gives the LQI as the incoming cost advertised",
+        file: "stack/net.rs",
+        old: "if self.neighbors[i].measured() { self.neighbors[i].cost } else { 0 }, nwk::cost_from_lqi(self.neighbors[i].lqi)));",
+        new: "if self.neighbors[i].measured() { self.neighbors[i].cost } else { 0 }, self.neighbors[i].lqi));",
+    },
+    Mutation {
         name: "NWK: route requests taken from a neighbor that may not hear us",
         file: "stack/net.rs",
-        old: "        if !self.neighbor_index(mac_src).is_some_and(|i| self.neighbors[i].out_cost != 0) {\n            return;\n        }\n",
+        old: "        if !self.neighbor_index(mac_src).is_some_and(|i| self.neighbors[i].out_cost != 0) {\n            crate::fwlog!(self.hal, route_request_dropped(if self.neighbor_index(mac_src).is_some() { crate::fwlog::rreq::NOT_LISTED } else { crate::fwlog::rreq::STRANGER }, id, h.src, mac_src, dst)); return;\n        }\n",
         new: "",
     },
     Mutation {
@@ -2206,13 +2224,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a route reply to no known discovery is taken",
         file: "stack/net.rs",
-        old: "        let Some(i) = self.routing.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)) else {\n            return;\n        };",
+        old: "        let Some(i) = self.routing.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)) else {\n            crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::NOT_OURS, cost, resp, mac_src, orig)); return;\n        };",
         new: "        let i = self.routing.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)).unwrap_or(0);",
     },
     Mutation {
         name: "NWK: a worse route reply is passed on",
         file: "stack/net.rs",
-        old: "        if self.routing.discoveries[i].residual_cost < cost {\n            return;\n        }",
+        old: "        if self.routing.discoveries[i].residual_cost < cost {\n            crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::NOT_CHEAPER, cost, resp, mac_src, orig)); return;\n        }",
         new: "",
     },
     Mutation {
@@ -3094,13 +3112,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a route reply about another address than the one looked for is taken",
         file: "stack/net.rs",
-        old: "            if self.route_index(resp).is_none() {\n                self.routing.discoveries[i].used = false;\n                return;\n            }\n",
+        old: "            if self.route_index(resp).is_none() {\n                self.routing.discoveries[i].used = false; crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::NO_ROUTE, cost, resp, mac_src, orig));\n                return;\n            }\n",
         new: "",
     },
     Mutation {
         name: "NWK: a discovery answered about the wrong address goes on",
         file: "stack/net.rs",
-        old: "            if self.route_index(resp).is_none() {\n                self.routing.discoveries[i].used = false;\n                return;\n            }\n",
+        old: "            if self.route_index(resp).is_none() {\n                self.routing.discoveries[i].used = false; crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::NO_ROUTE, cost, resp, mac_src, orig));\n                return;\n            }\n",
         new: "            if self.route_index(resp).is_none() {\n                return;\n            }\n",
     },
     Mutation {

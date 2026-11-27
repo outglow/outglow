@@ -199,6 +199,21 @@ pub mod ota {
     pub const BUSY: u8 = 5;
 }
 
+pub mod rreq {
+    pub const STRANGER: u8 = 0;
+    pub const NOT_LISTED: u8 = 1;
+    pub const NOT_CHEAPER: u8 = 2;
+    pub const NO_ROOM: u8 = 3;
+}
+
+pub mod rrep {
+    pub const TAKEN: u8 = 0;
+    pub const RELAYED: u8 = 1;
+    pub const NOT_OURS: u8 = 2;
+    pub const NO_ROUTE: u8 = 3;
+    pub const NOT_CHEAPER: u8 = 4;
+}
+
 pub mod ring {
     pub const MAGIC: u32 = 0x5452_4345;
     pub const HEAD: usize = 4;
@@ -363,6 +378,25 @@ pub const ENUMS: &[(&str, Values)] = &[
     ("onoff", &[(0, "off"), (1, "on")]),
     ("colour", &[(0, "hue and saturation"), (1, "xy"), (2, "colour temperature")]),
     ("route", &[(crate::stack::ROUTE_ACTIVE as u32, "active"), (crate::stack::ROUTE_DISCOVERY as u32, "being discovered")]),
+    (
+        "rreq",
+        &[
+            (rreq::STRANGER as u32, "the sender is not its neighbour (R22 3.6.3.5.2)"),
+            (rreq::NOT_LISTED as u32, "outgoing cost 0, no link status of the sender lists it (R22 3.6.3.5.2)"),
+            (rreq::NOT_CHEAPER as u32, "a copy no cheaper than one taken"),
+            (rreq::NO_ROOM as u32, "no room in the route discovery table"),
+        ],
+    ),
+    (
+        "rrep",
+        &[
+            (rrep::TAKEN as u32, "its route is found"),
+            (rrep::RELAYED as u32, "passed on towards the originator"),
+            (rrep::NOT_OURS as u32, "no discovery of it under way"),
+            (rrep::NO_ROUTE as u32, "no route entry waits for it"),
+            (rrep::NOT_CHEAPER as u32, "no cheaper than one taken"),
+        ],
+    ),
     ("rejoin", &[(0, "unsecured"), (1, "secured")]),
     ("start", &[(0, "cold"), (1, "warm")]),
     ("good", &[(0, "bad"), (1, "good")]),
@@ -491,14 +525,18 @@ events! {
         "commissioning: {status}";
     APP_LINK = 0x28, Info, Net, app_link(from: Link => Detail(Enum("link")), to: Link => Seq(Enum("link"))),
         "the application is told the link is {to} (was {from})";
-    LINK = 0x30, Debug, Neighbor, link(out: u8 => Detail(Dec), lqi: u8 => Seq(Dec), short: u16 => Src(Addr), cost: u8 => Peer(Dec)),
-        "link status of {short}: outgoing cost {out}, incoming cost {cost}, LQI {lqi}";
+    LINK = 0x30, Debug, Neighbor, link(out: u8 => Detail(Dec), lqi: u8 => Seq(Dec), short: u16 => Src(Addr), measured: u8 => Peer(Dec), incoming: u8 => Aux(Dec)),
+        "link status of {short}: outgoing cost {out}, incoming cost {incoming} (LQI {lqi}, as advertised), measured cost {measured} (0 before 16 attempts)";
     ROUTE = 0x31, Info, Route, route(status: u8 => Detail(Enum("route")), many_to_one: bool => Seq(Dec), dst: u16 => Src(Addr), next: u16 => Peer(Addr)),
         "route to {dst} via {next}: {status}";
     ROUTE_EXPIRED = 0x32, Debug, Route, route_expired(dst: u16 => Src(Addr)),
         "route discovery for {dst} ran out";
     ROUTE_DROPPED = 0x33, Info, Route, route_dropped(dst: u16 => Src(Addr), next: u16 => Peer(Addr)),
         "route to {dst} via {next} dropped";
+    ROUTE_REQUEST_DROPPED = 0x35, Debug, Route, route_request_dropped(why: u8 => Detail(Enum("rreq")), id: u8 => Seq(Dec), src: u16 => Src(Addr), from: u16 => Peer(Addr), dst: u16 => Aux(Addr)),
+        "route request {id} of {src} for {dst} heard from {from} dropped: {why}";
+    ROUTE_REPLY = 0x36, Debug, Route, route_reply(what: u8 => Detail(Enum("rrep")), cost: u8 => Seq(Dec), resp: u16 => Src(Addr), from: u16 => Peer(Addr), orig: u16 => Aux(Addr)),
+        "route reply of {resp} for {orig} heard from {from}, path cost {cost}: {what}";
     ADDRESS = 0x34, Warn, Net, address(old: u16 => Src(Addr), new: u16 => Peer(Addr)),
         "its address {old} is taken, now {new}";
     CHILD_JOINED = 0x38, Info, Child, child_joined(how: u8 => Detail(Enum("childhow")), router: bool => Seq(Enum("device")), short: u16 => Src(Addr)),

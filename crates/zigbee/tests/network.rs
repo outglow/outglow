@@ -1543,6 +1543,73 @@ fn a_route_reply_is_passed_back_with_the_cost_of_the_next_link_and_a_smaller_rad
     assert!(!net.nwk_sent_by(net.nodes[n].id, t).iter().any(|(_, _, p)| p[0] == nwk::CMD_ROUTE_REPLY));
 }
 
+#[cfg(feature = "fwlog")]
+#[test]
+fn the_firmware_log_says_why_a_route_request_is_dropped_what_becomes_of_a_route_reply_and_both_costs_of_a_link() {
+    use zigbee::fwlog::{id, rrep, rreq};
+    let mut net = Net::new();
+    let n = net.join_node();
+    let me = net.nodes[n].short();
+    let port = net.nodes[n].id;
+    let events = |net: &mut Net, kind: u8| -> Vec<(u8, u8, u16, u16, u32)> {
+        let mut air = net.air.borrow_mut();
+        let t = &mut air.ports[port].traces;
+        let out = t.iter().filter(|t| t.kind == kind).map(|t| (t.detail, t.seq, t.src, t.peer, t.aux)).collect();
+        t.retain(|t| t.kind != kind);
+        out
+    };
+    let mut x = peer(&mut net, n, 0x2B02);
+    events(&mut net, id::ROUTE_REQUEST_DROPPED);
+    route_request(&mut x, 0x00, 1, 0x7777);
+    net.run(500);
+    assert_eq!(events(&mut net, id::ROUTE_REQUEST_DROPPED), [(rreq::NOT_LISTED, 1, x.short, x.short, 0x7777)], "R22 3.6.3.5.2, outgoing cost 0");
+    x.link_status(&[(me, 5)]);
+    net.run(50);
+    let link = events(&mut net, id::LINK);
+    let (out, lqi, src, measured, incoming) = *link.last().expect("the link status logged");
+    assert_eq!((out, src, measured), (5, x.short, 0), "the outgoing cost heard, nothing measured yet");
+    assert_eq!(incoming, nwk::cost_from_lqi(lqi) as u32, "the incoming cost it advertises, from the LQI");
+    assert_eq!(incoming, 1);
+    route_request(&mut x, 0x00, 2, 0x7777);
+    net.run(20);
+    route_request(&mut x, 0x00, 2, 0x7777);
+    net.run(500);
+    assert_eq!(events(&mut net, id::ROUTE_REQUEST_DROPPED), [(rreq::NOT_CHEAPER, 2, x.short, x.short, 0x7777)]);
+    let mut y = neighbor(&mut net, n, 0x3C03);
+    let reply = |id: u8, orig: u16, resp: u16, cost: u8| {
+        let (o, r) = (orig.to_le_bytes(), resp.to_le_bytes());
+        vec![nwk::CMD_ROUTE_REPLY, 0x00, id, o[0], o[1], r[0], r[1], cost]
+    };
+    events(&mut net, id::ROUTE_REPLY);
+    for (rid, cost) in [(2, 2), (2, 3), (0x77, 1)] {
+        let h = y.header(nwk::FRAME_CMD, me);
+        y.nwk_send(h, &reply(rid, x.short, 0x7777, cost));
+        net.run(100);
+    }
+    let (o, f) = (x.short as u32, y.short);
+    assert_eq!(
+        events(&mut net, id::ROUTE_REPLY),
+        [(rrep::RELAYED, 2, 0x7777, f, o), (rrep::NOT_CHEAPER, 3, 0x7777, f, o), (rrep::NOT_OURS, 1, 0x7777, f, o)]
+    );
+    let t = net.now();
+    let aps = net.coord.aps_frame(0x00, 1, ON_OFF, 0x0104, 1, &[0x00, 9, 0x00, 0x00, 0x00]);
+    let mut h = net.coord.header(nwk::FRAME_DATA, me, 30);
+    h.src = 0x5E02;
+    net.coord.nwk_send(h, &aps, None);
+    net.run(100);
+    let rid = net.nwk_sent_by(port, t).iter().find(|(_, h, p)| h.src == me && p[0] == nwk::CMD_ROUTE_REQUEST).expect("the bulb's route request").2[2];
+    for (resp, cost) in [(0x5E02, 1), (0x5E02, 1), (0x4E4F, 1)] {
+        let h = y.header(nwk::FRAME_CMD, me);
+        y.nwk_send(h, &reply(rid, me, resp, cost));
+        net.run(100);
+    }
+    let o = me as u32;
+    assert_eq!(
+        events(&mut net, id::ROUTE_REPLY),
+        [(rrep::TAKEN, 1, 0x5E02, f, o), (rrep::NOT_CHEAPER, 1, 0x5E02, f, o), (rrep::NO_ROUTE, 1, 0x4E4F, f, o)]
+    );
+}
+
 fn data_through(z: &mut Zed, dst: u16, discover: u8) -> TxStatus {
     let mut h = z.header(nwk::FRAME_DATA, dst);
     h.discover = discover;

@@ -1084,7 +1084,7 @@ impl<H: Hal> Core<H> {
             return;
         };
         if !self.neighbor_index(mac_src).is_some_and(|i| self.neighbors[i].out_cost != 0) {
-            return;
+            crate::fwlog!(self.hal, route_request_dropped(if self.neighbor_index(mac_src).is_some() { crate::fwlog::rreq::NOT_LISTED } else { crate::fwlog::rreq::STRANGER }, id, h.src, mac_src, dst)); return;
         }
         let cost_here = cost.saturating_add(self.link_cost(mac_src, lqi));
         let many_to_one = (options >> 3) & 3;
@@ -1092,13 +1092,13 @@ impl<H: Hal> Core<H> {
         for (i, d) in self.routing.discoveries.iter().enumerate() {
             if d.used && d.src == h.src && d.id == id && !due(now, d.expires) {
                 if d.forward_cost <= cost_here {
-                    return;
+                    crate::fwlog!(self.hal, route_request_dropped(crate::fwlog::rreq::NOT_CHEAPER, id, h.src, mac_src, dst)); return;
                 }
                 slot = Some(i);
             }
         }
         let Some(slot) = slot.or_else(|| self.discovery_slot(now, false)) else {
-            return;
+            crate::fwlog!(self.hal, route_request_dropped(crate::fwlog::rreq::NO_ROOM, id, h.src, mac_src, dst)); return;
         };
         self.routing.discoveries[slot] = Discovery {
             used: true,
@@ -1169,17 +1169,17 @@ impl<H: Hal> Core<H> {
         };
         let now = self.hal.now_ms();
         let Some(i) = self.routing.discoveries.iter().position(|d| d.used && d.src == orig && d.id == id && !due(now, d.expires)) else {
-            return;
+            crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::NOT_OURS, cost, resp, mac_src, orig)); return;
         };
         if orig == self.nib.short {
             if self.route_index(resp).is_none() {
-                self.routing.discoveries[i].used = false;
+                self.routing.discoveries[i].used = false; crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::NO_ROUTE, cost, resp, mac_src, orig));
                 return;
             }
             if self.routing.discoveries[i].residual_cost <= cost {
-                return;
+                crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::NOT_CHEAPER, cost, resp, mac_src, orig)); return;
             }
-            self.routing.discoveries[i].residual_cost = cost;
+            self.routing.discoveries[i].residual_cost = cost; crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::TAKEN, cost, resp, mac_src, orig));
             self.route_learned(resp, mac_src, now);
             for e in self.routing.bcast.iter_mut() {
                 if e.used && e.header.src == orig && is_route_request(&e.header, &e.payload) && e.payload[2] == id {
@@ -1190,9 +1190,9 @@ impl<H: Hal> Core<H> {
             return;
         }
         if self.routing.discoveries[i].residual_cost < cost {
-            return;
+            crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::NOT_CHEAPER, cost, resp, mac_src, orig)); return;
         }
-        self.routing.discoveries[i].residual_cost = cost;
+        self.routing.discoveries[i].residual_cost = cost; crate::fwlog!(self.hal, route_reply(crate::fwlog::rrep::RELAYED, cost, resp, mac_src, orig));
         let back = self.routing.discoveries[i].sender;
         self.route_learned(resp, mac_src, now);
         self.route_learned(orig, back, now);
@@ -1519,7 +1519,7 @@ impl<H: Hal> Core<H> {
             self.remove_child(c);
         }
         self.neighbors[i].age = 0;
-        self.neighbors[i].confirmed = true; crate::fwlog!(self.hal, link(p.get(2..).map_or(0, |l| l.as_chunks::<3>().0.iter().find(|e| u16::from_le_bytes([e[0], e[1]]) == self.nib.short).map_or(0, |e| e[2] & 7)), self.neighbors[i].lqi, src, self.neighbors[i].link_cost()));
+        self.neighbors[i].confirmed = true;
         if options & 0x40 != 0 {
             let now = self.hal.now_ms();
             let idle = src != 0x0000
@@ -1527,7 +1527,7 @@ impl<H: Hal> Core<H> {
                 && elapsed(now, self.neighbors[i].acked_at) >= super::ACTIVE_MS;
             self.neighbors[i].link_status_heard(now, idle);
         }
-        let mut r = Reader::new(&p[2..]);
+        let mut r = Reader::new(&p[2..]); crate::fwlog!(self.hal, link(p.get(2..).map_or(0, |l| l.as_chunks::<3>().0.iter().find(|e| u16::from_le_bytes([e[0], e[1]]) == self.nib.short).map_or(0, |e| e[2] & 7)), self.neighbors[i].lqi, src, if self.neighbors[i].measured() { self.neighbors[i].cost } else { 0 }, nwk::cost_from_lqi(self.neighbors[i].lqi)));
         let mut listed = false;
         for _ in 0..options & 0x1F {
             let (Some(addr), Some(status)) = (r.u16(), r.u8()) else {
