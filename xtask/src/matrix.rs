@@ -102,8 +102,29 @@ fn run_sets(c: &mut Ctx, task: &str, sets: &[Set], mut command: impl FnMut(&Set)
             Ok(st.success())
         })
         .collect::<Result<Vec<bool>>>()?;
-    let table = report(sets, &ok);
-    let failed: Vec<&str> = sets.iter().zip(&ok).filter(|(_, ok)| !**ok).map(|(s, _)| s.name.as_str()).collect();
+    verdict(task, sets, &ok)
+}
+
+fn run_sets_together(c: &mut Ctx, task: &str, sets: &[Set], command: impl FnMut(&Set) -> Command) -> Result<String> {
+    let names: Vec<&str> = sets.iter().map(|s| s.name.as_str()).collect();
+    println!("== {task}: {} at once", names.join(", "));
+    let started = Instant::now();
+    let mut cmds: Vec<Command> = sets.iter().map(command).collect();
+    let ok = c
+        .sh
+        .statuses(&mut cmds)
+        .into_iter()
+        .zip(sets)
+        .map(|(st, s)| st.map(|st| st.success()).with_context(|| format!("starting cargo for {}", s.name)))
+        .collect::<Result<Vec<bool>>>()?;
+    let ok: Vec<bool> = ok.into_iter().chain(std::iter::repeat(false)).take(sets.len()).collect();
+    println!("== {task}: done ({:.0} s)", started.elapsed().as_secs_f64());
+    verdict(task, sets, &ok)
+}
+
+fn verdict(task: &str, sets: &[Set], ok: &[bool]) -> Result<String> {
+    let table = report(sets, ok);
+    let failed: Vec<&str> = sets.iter().zip(ok).filter(|(_, ok)| !**ok).map(|(s, _)| s.name.as_str()).collect();
     if !failed.is_empty() {
         print!("{table}");
         bail!("{task}: {} failed", failed.join(", "));
@@ -133,7 +154,7 @@ pub fn test_run(a: TestArgs) -> Result<()> {
 pub fn test_in(c: &mut Ctx, sets: &[Set]) -> Result<String> {
     let (cargo, root) = (cargo(c), c.root.clone());
     let dir: PathBuf = crate::coverage::target_dir(c.env, &root).join("profiles");
-    run_sets(c, "test-profiles", sets, |s| {
+    run_sets_together(c, "test-profiles", sets, |s| {
         let mut cmd = zigbee(&cargo, "test", &root, &dir.join(&s.name));
         build::with_limits(&mut cmd, s.limits).arg("--no-default-features").args(&s.args);
         cmd
