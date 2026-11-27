@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
 
 pub const OBS_LEN: usize = 64;
 pub const OBS_PINS: usize = 32;

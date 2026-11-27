@@ -26,7 +26,13 @@ pub const SYMBOLS: &str = "SYMBOL TABLE:
 00840908 g       .bss\t00000000 _end_bss_
 ";
 
+pub const FAKE_IDLE: (u32, u32) = (0x6a101, 0x24);
+
 pub fn tc32_elf(code: &[u8]) -> Vec<u8> {
+    tc32_elf_with(code, &[("FW_OFFSET", 0x6a000, 0), ("bulb_idle", FAKE_IDLE.0, FAKE_IDLE.1)])
+}
+
+pub fn tc32_elf_with(code: &[u8], syms: &[(&str, u32, u32)]) -> Vec<u8> {
     let mut out = vec![0u8; 0x34 + 32];
     out[..6].copy_from_slice(b"\x7fELF\x01\x01");
     out[0x1C..0x20].copy_from_slice(&0x34u32.to_le_bytes());
@@ -39,14 +45,34 @@ pub fn tc32_elf(code: &[u8]) -> Vec<u8> {
     out[0x44..0x48].copy_from_slice(&(code.len() as u32).to_le_bytes());
     let attrs_at = out.len() as u32;
     out.extend_from_slice(ATTRIBUTES);
+    let mut strtab = vec![0u8];
+    let mut symtab = vec![0u8; 16];
+    for (name, value, size) in syms {
+        symtab.extend_from_slice(&(strtab.len() as u32).to_le_bytes());
+        symtab.extend_from_slice(&value.to_le_bytes());
+        symtab.extend_from_slice(&size.to_le_bytes());
+        symtab.extend_from_slice(&[0x12, 0, 1, 0]);
+        strtab.extend_from_slice(name.as_bytes());
+        strtab.push(0);
+    }
+    let sym_at = out.len() as u32;
+    out.extend_from_slice(&symtab);
+    let str_at = out.len() as u32;
+    out.extend_from_slice(&strtab);
     let shoff = out.len();
-    out.extend_from_slice(&[0u8; 40]);
-    out[shoff + 4..shoff + 8].copy_from_slice(&0x7000_0003u32.to_le_bytes());
-    out[shoff + 16..shoff + 20].copy_from_slice(&attrs_at.to_le_bytes());
-    out[shoff + 20..shoff + 24].copy_from_slice(&(ATTRIBUTES.len() as u32).to_le_bytes());
+    let headers: [(u32, u32, usize, u32); 3] =
+        [(0x7000_0003, attrs_at, ATTRIBUTES.len(), 0), (2, sym_at, symtab.len(), 2), (3, str_at, strtab.len(), 0)];
+    for (typ, off, size, link) in headers {
+        let mut h = [0u8; 40];
+        h[4..8].copy_from_slice(&typ.to_le_bytes());
+        h[16..20].copy_from_slice(&off.to_le_bytes());
+        h[20..24].copy_from_slice(&(size as u32).to_le_bytes());
+        h[24..28].copy_from_slice(&link.to_le_bytes());
+        out.extend_from_slice(&h);
+    }
     out[0x20..0x24].copy_from_slice(&(shoff as u32).to_le_bytes());
     out[0x2E..0x30].copy_from_slice(&40u16.to_le_bytes());
-    out[0x30..0x32].copy_from_slice(&1u16.to_le_bytes());
+    out[0x30..0x32].copy_from_slice(&3u16.to_le_bytes());
     out
 }
 
@@ -290,6 +316,12 @@ fn a_build_runs_the_toolchain_in_order() {
     assert_eq!((f.header.manufacturer_code, f.header.image_type, f.header.file_version), (0x1141, 0x0390, 0x0100_0000));
     assert_eq!(f.header.header_string, "outglow ESMLFzm_w6_Dimm-4.63");
     assert_eq!(f.image(), Some(&staged[..]));
+    let emu: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("bulb-tc32.emu.json")).unwrap()).unwrap();
+    assert_eq!(emu["board"], "ESMLFzm_w6_Dimm-4.63");
+    assert_eq!(emu["flash_offset"], 0x6a000);
+    assert_eq!(emu["idle"], serde_json::json!([FAKE_IDLE.0 - 1, FAKE_IDLE.0 - 1 + FAKE_IDLE.1]));
+    assert_eq!(emu["sha256"], crate::emu::sha256(&code()));
+    assert_eq!(emu["variant"], serde_json::json!(["ble", "sense"]));
     assert_eq!(std::fs::read_to_string(dir.join("size.tsv")).unwrap(), "bucket\tflash\tram_code\tram\nbulb_tc32\t64\t0\t8\nother\t0\t0\t0\n");
     let report: crate::size::Report = serde_json::from_str(&std::fs::read_to_string(dir.join("size.json")).unwrap()).unwrap();
     assert_eq!((report.board.as_str(), report.profile.as_str()), ("ESMLFzm_w6_Dimm-4.63", "bulb"));

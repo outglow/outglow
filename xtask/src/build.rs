@@ -311,6 +311,7 @@ struct Plan {
     rust_src: PathBuf,
     key: Option<String>,
     cargo_dir: PathBuf,
+    commit: Option<String>,
 }
 
 struct Unit<'a> {
@@ -356,6 +357,7 @@ fn plan(c: &mut Ctx, a: &Args) -> Result<Plan> {
         rust_src,
         key,
         cargo_dir,
+        commit: crate::emu::source_commit(&c.root),
     })
 }
 
@@ -512,6 +514,7 @@ fn link(c: &mut Ctx, p: &Plan, units: &[Unit]) -> Result<()> {
         (u.tag.clone(), cmd)
     }))?;
     let images = units.iter().map(|u| bin_file(u).context(u.tag.clone())).collect::<Result<Vec<_>>>()?;
+    units.iter().zip(&images).try_for_each(|(u, image)| emu_file(p, u, image).context(u.tag.clone()))?;
     c.run(Command::new(llvm.join("llvm-size")).args(units.iter().map(|u| u.out.join("bulb-tc32.elf"))))?;
 
     println!("== OTA image");
@@ -532,6 +535,15 @@ fn bin_file(u: &Unit) -> Result<Vec<u8>> {
     std::fs::write(u.out.join("bulb-tc32.bin"), &image)?;
     println!("{}: {} bytes from {segments} segment(s)", u.out.join("bulb-tc32.bin").display(), image.len());
     Ok(image)
+}
+
+fn emu_file(p: &Plan, u: &Unit, image: &[u8]) -> Result<()> {
+    let elf_bytes = std::fs::read(u.out.join("bulb-tc32.elf"))?;
+    let m = crate::emu::manifest(&elf_bytes, image, u.known, &p.features, p.commit.as_deref())?;
+    let at = crate::emu::path_of(&u.out.join("bulb-tc32.bin"));
+    std::fs::write(&at, serde_json::to_string_pretty(&m)? + "\n")?;
+    println!("{}: flash offset {:#x}, idle loop {}", at.display(), u.known.fw_offset, m["idle"]);
+    Ok(())
 }
 
 fn ota_file(p: &Plan, u: &Unit, image: &[u8]) -> Result<()> {

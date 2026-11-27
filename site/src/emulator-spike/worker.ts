@@ -100,7 +100,7 @@ async function load(m: Extract<ToWorker, { type: "load" }>): Promise<void> {
   const ex = await instantiate(bytes);
   put(ex, ex.image_buf, new Uint8Array(m.image));
   if (m.elf) put(ex, ex.elf_buf, new Uint8Array(m.elf));
-  check(ex, ex.sim_new(m.cpi, 11, m.coordinator ? 1 : 0, 0), "sim_new");
+  check(ex, ex.sim_new(m.cpi, 11, m.coordinator ? 1 : 0, 0, m.shift, m.idle?.[0] ?? 0, m.idle?.[1] ?? 0), "sim_new");
   x = ex;
   dropped = 0;
   running = true;

@@ -17,7 +17,7 @@ async function start(logFrames = true): Promise<Exports> {
   const x = await instantiate(readFileSync(wasmPath));
   put(x, x.image_buf, readFileSync(resolve(imageDir, "bulb-tc32.bin")));
   put(x, x.elf_buf, readFileSync(resolve(imageDir, "bulb-tc32.elf")));
-  check(x, x.sim_new(3, 11, 1, logFrames ? 1 : 0), "sim_new");
+  check(x, x.sim_new(3, 11, 1, logFrames ? 1 : 0, -1, 0, 0), "sim_new");
   return x;
 }
 
@@ -51,7 +51,8 @@ test("errors come back as codes with their text", { skip }, async () => {
   const x = await instantiate(readFileSync(wasmPath));
   assert.equal(x.sim_run(10), E.noSim);
   put(x, x.image_buf, new Uint8Array(16));
-  assert.equal(x.sim_new(3, 30, 1, 1), E.arg);
+  assert.equal(x.sim_new(3, 30, 1, 1, -1, 0, 0), E.arg);
+  assert.equal(x.sim_new(3, 11, 1, 1, -1, 0x200, 0x100), E.arg);
   const y = await start();
   assert.equal(y.sim_zcl(6, 1), E.notJoined);
   assert.throws(() => check(y, y.sim_zcl(6, 1), "sim_zcl"), /notJoined: not joined yet/);

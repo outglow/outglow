@@ -89,6 +89,33 @@ pub fn cpu_name(elf: &[u8]) -> Option<String> {
     None
 }
 
+pub fn symbol(elf: &[u8], name: &str) -> Option<(u32, u32)> {
+    const SHT_SYMTAB: u32 = 2;
+    if elf.get(..6)? != b"\x7fELF\x01\x01" {
+        return None;
+    }
+    let shoff = u32_at(elf, 0x20).ok()? as usize;
+    let shentsize = u16_at(elf, 0x2E).ok()? as usize;
+    let shnum = u16_at(elf, 0x30).ok()? as usize;
+    let header = |n: usize| shoff.checked_add(n.checked_mul(shentsize)?);
+    for n in 0..shnum {
+        let h = header(n)?;
+        if u32_at(elf, h + 4).ok()? != SHT_SYMTAB {
+            continue;
+        }
+        let (off, size, link) = (u32_at(elf, h + 16).ok()? as usize, u32_at(elf, h + 20).ok()? as usize, u32_at(elf, h + 24).ok()? as usize);
+        let strtab = u32_at(elf, header(link)? + 16).ok()? as usize;
+        let syms = elf.get(off..off.checked_add(size)?)?;
+        for s in syms.as_chunks::<16>().0 {
+            let at = strtab.checked_add(u32_at(s, 0).ok()? as usize)?;
+            if cstr(elf, at).is_some_and(|(n, _)| n == name) {
+                return Some((u32_at(s, 4).ok()?, u32_at(s, 8).ok()?));
+            }
+        }
+    }
+    None
+}
+
 pub fn image_of(elf: &[u8]) -> Result<(Vec<u8>, usize), Refused> {
     if elf.len() < 0x34 || &elf[..4] != b"\x7fELF" || elf[4] != 1 || elf[5] != 1 {
         return Err(Refused("not a 32-bit little-endian ELF".into()));
@@ -401,6 +428,54 @@ mod tests {
         assert_eq!(uleb(&[0xFF, 0xFF, 0xFF, 0xFF, 0x0F], 0), Some((u32::MAX, 5)));
         assert_eq!(uleb(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x01], 0), Some((0, 6)));
         assert_eq!(uleb(&[0x80], 0), None);
+    }
+
+    fn with_symbols(syms: &[(&str, u32, u32)]) -> Vec<u8> {
+        let mut strtab = vec![0u8];
+        let mut symtab = vec![0u8; 16];
+        for (name, value, size) in syms {
+            symtab.extend_from_slice(&(strtab.len() as u32).to_le_bytes());
+            symtab.extend_from_slice(&value.to_le_bytes());
+            symtab.extend_from_slice(&size.to_le_bytes());
+            symtab.extend_from_slice(&[0x12, 0, 1, 0]);
+            strtab.extend_from_slice(name.as_bytes());
+            strtab.push(0);
+        }
+        let mut elf = vec![0u8; 0x34];
+        elf[..6].copy_from_slice(b"\x7fELF\x01\x01");
+        let sym_at = elf.len() as u32;
+        elf.extend_from_slice(&symtab);
+        let str_at = elf.len() as u32;
+        elf.extend_from_slice(&strtab);
+        let shoff = elf.len() as u32;
+        let mut sh = |typ: u32, off: u32, size: u32, link: u32| {
+            let mut h = [0u8; 40];
+            h[4..8].copy_from_slice(&typ.to_le_bytes());
+            h[16..20].copy_from_slice(&off.to_le_bytes());
+            h[20..24].copy_from_slice(&size.to_le_bytes());
+            h[24..28].copy_from_slice(&link.to_le_bytes());
+            elf.extend_from_slice(&h);
+        };
+        sh(2, sym_at, symtab.len() as u32, 1);
+        sh(3, str_at, strtab.len() as u32, 0);
+        elf[0x20..0x24].copy_from_slice(&shoff.to_le_bytes());
+        elf[0x2E..0x30].copy_from_slice(&40u16.to_le_bytes());
+        elf[0x30..0x32].copy_from_slice(&2u16.to_le_bytes());
+        elf
+    }
+
+    #[test]
+    fn a_symbol_by_name_with_its_value_and_size() {
+        let elf = with_symbols(&[("FW_OFFSET", 0x6a000, 0), ("bulb_idle", 0x1235, 0x40)]);
+        assert_eq!(symbol(&elf, "bulb_idle"), Some((0x1235, 0x40)));
+        assert_eq!(symbol(&elf, "FW_OFFSET"), Some((0x6a000, 0)));
+        assert_eq!(symbol(&elf, "bulb"), None);
+        assert_eq!(symbol(b"\x7fELF\x02\x01", "x"), None);
+        for n in [0x30, 0x40, elf.len() - 30] {
+            let mut cut = elf.clone();
+            cut.truncate(n);
+            let _ = bounded(move || symbol(&cut, "bulb_idle"));
+        }
     }
 
     #[test]

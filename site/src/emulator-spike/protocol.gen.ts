@@ -1,7 +1,7 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 1;
+export const API_VERSION = 2;
 export const OBS_LEN = 64;
 export const OBS_PINS = 32;
 

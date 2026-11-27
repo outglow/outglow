@@ -1,7 +1,7 @@
 export * from "./protocol.gen.ts";
 
 export type ToWorker =
-  | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; cpi: number; coordinator: boolean }
+  | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; shift: number; idle: [number, number] | null; cpi: number; coordinator: boolean }
   | { type: "speed"; value: number }
   | { type: "pause"; paused: boolean }
   | { type: "coordinator"; present: boolean }
@@ -18,7 +18,7 @@ export interface Exports {
   image_buf(len: number): number;
   elf_buf(len: number): number;
   arg_buf(len: number): number;
-  sim_new(cpi: number, channel: number, coordinator: number, logFrames: number): number;
+  sim_new(cpi: number, channel: number, coordinator: number, logFrames: number, shift: number, idleLo: number, idleHi: number): number;
   sim_run(ms: number): number;
   sim_now(): number;
   sim_coordinator(present: number): number;

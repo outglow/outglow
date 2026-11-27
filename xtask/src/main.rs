@@ -8,6 +8,7 @@ mod clippy;
 mod comments;
 mod compare;
 mod coverage;
+mod emu;
 mod image_hash;
 mod index;
 mod matrix;

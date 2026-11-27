@@ -202,6 +202,9 @@ fn a_bare_module_is_built_at_zero_and_left_out_of_the_bulb_site() {
     assert!(firmware_table(std::slice::from_ref(&b)).contains("        flash: crate::board::BARE_512K,\n"));
     assert!(tools_table(std::slice::from_ref(&b)).contains("image_type: 0x03a5, fw_offset: 0x00000 }"));
     assert_eq!(site_json(std::slice::from_ref(&b)), "[]\n");
+    let ts = emulator_ts(std::slice::from_ref(&b));
+    assert!(ts.contains("  { name: \"D-1.00\", kind: \"outglow-dimm\", layout: \"BARE_512K\", devboard: null },\n"), "{ts}");
+    assert!(ts.contains("  AWOX_1M: 0x6a000,\n  BARE_512K: 0x0,\n"), "{ts}");
     let d = board(&profile("ESMLFzm_w6_Dimm", &[("PC1", "PWM0")], &[0]), 0x0390).unwrap();
     assert!(firmware_table(std::slice::from_ref(&d)).contains("        flash: crate::board::AWOX_1M,\n"));
     assert!(tools_table(std::slice::from_ref(&d)).contains("fw_offset: 0x6a000 }"));
@@ -214,19 +217,19 @@ fn the_generated_files_are_up_to_date() {
 }
 
 #[test]
-fn generating_writes_the_four_files() {
+fn generating_writes_the_five_files() {
     let t = Tmp::new("boards");
-    for d in ["crates/bulb-tc32/src", "crates/outglow-image/src", "site/public"] {
+    for d in ["crates/bulb-tc32/src", "crates/outglow-image/src", "site/public", "site/src/emulator"] {
         std::fs::create_dir_all(t.path(d)).unwrap();
     }
     let profiles = crate::root().join("analysis/profiles");
     let e = run_in(&t.0, Args { check: true, profiles: Some(profiles.clone()) }).unwrap_err().to_string();
     assert_eq!(
         e,
-        "out of date (run `cargo xtask boards`): crates/bulb-tc32/src/boards.rs, crates/bulb-tc32/boards.tsv, crates/outglow-image/src/boards_table.rs, site/public/boards.json"
+        "out of date (run `cargo xtask boards`): crates/bulb-tc32/src/boards.rs, crates/bulb-tc32/boards.tsv, crates/outglow-image/src/boards_table.rs, site/public/boards.json, site/src/emulator/boards.gen.ts"
     );
     run_in(&t.0, Args { check: false, profiles: Some(profiles.clone()) }).unwrap();
-    for f in ["crates/bulb-tc32/src/boards.rs", "crates/bulb-tc32/boards.tsv", "crates/outglow-image/src/boards_table.rs", "site/public/boards.json"] {
+    for f in ["crates/bulb-tc32/src/boards.rs", "crates/bulb-tc32/boards.tsv", "crates/outglow-image/src/boards_table.rs", "site/public/boards.json", "site/src/emulator/boards.gen.ts"] {
         assert_eq!(std::fs::read_to_string(t.path(f)).unwrap(), std::fs::read_to_string(crate::root().join(f)).unwrap(), "{f}");
     }
     run_in(&t.0, Args { check: true, profiles: Some(profiles) }).unwrap();

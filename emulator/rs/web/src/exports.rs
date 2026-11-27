@@ -69,13 +69,18 @@ pub extern "C" fn arg_buf(len: usize) -> *mut u8 {
 }
 
 #[no_mangle]
-pub extern "C" fn sim_new(cpi: i32, channel: i32, coordinator: i32, log_frames: i32) -> i32 {
+pub extern "C" fn sim_new(cpi: i32, channel: i32, coordinator: i32, log_frames: i32, shift: i32, idle_lo: i32, idle_hi: i32) -> i32 {
     with(|s| {
         s.sim = None;
         if !(1..=64).contains(&cpi) || !(11..=26).contains(&channel) {
             return fail(s, E_ARG, &format!("cpi {cpi} or channel {channel} out of range"));
         }
-        let (shift, idle) = if s.elf.is_empty() { (None, None) } else { (elf_shift(&s.elf), elf_idle(&s.elf)) };
+        if idle_lo < 0 || idle_hi < idle_lo {
+            return fail(s, E_ARG, &format!("idle loop {idle_lo:#x}..{idle_hi:#x}"));
+        }
+        let elf = !s.elf.is_empty();
+        let shift = if shift >= 0 { Some(shift as i64) } else if elf { elf_shift(&s.elf) } else { None };
+        let idle = if idle_hi > idle_lo { Some((idle_lo as u32, (idle_hi - idle_lo) as u32)) } else if elf { elf_idle(&s.elf) } else { None };
         let o = Options { shift, cpi: cpi as i64, idle, channel: channel as i64, log_frames: log_frames != 0 };
         match Sim::new(&s.image, o) {
             Ok(mut sim) => {

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use webemu::*;
+use webemu::exports;
 
 fn image() -> Option<(Vec<u8>, Vec<u8>)> {
     let dir = std::env::var_os("WEBEMU_IMAGE_DIR")
@@ -92,4 +93,28 @@ fn a_small_ring_keeps_the_last_records_in_order_and_counts_the_rest() {
     assert!(out.len() <= BUF_HEAD_LEN + 2048);
     assert!(got.windows(2).all(|w| w[1].1 == w[0].1 + 1));
     assert_eq!(got.last().unwrap().1 as f64, o[O_RECORDS] - 1.0);
+}
+
+fn put(at: *mut u8, b: &[u8]) {
+    unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), at, b.len()) }
+}
+
+#[test]
+fn sim_new_takes_the_offset_and_idle_loop_of_a_manifest_in_place_of_the_elf() {
+    let Some((bin, elf)) = image() else { return };
+    let (at, size) = elf_idle(&elf).unwrap();
+    put(exports::image_buf(bin.len()), &bin);
+    let lo = (at & !1) as i32;
+    assert_eq!(exports::sim_new(3, 11, 1, 0, 0, lo + 2, lo), E_ARG);
+    assert_eq!(exports::sim_new(3, 11, 1, 0, 0, -4, 0), E_ARG);
+    assert_eq!(exports::sim_new(3, 11, 1, 0, 0, lo, lo + size as i32), E_OK);
+    let mut joined = false;
+    while exports::sim_now() < 5000.0 && !joined {
+        assert_eq!(exports::sim_run(50.0), E_OK);
+        joined = unsafe { *exports::sim_observe().add(O_JOINED) } == 1.0;
+    }
+    assert!(joined, "joined within {} ms", exports::sim_now());
+    let n = exports::sim_log();
+    let line = String::from_utf8(unsafe { std::slice::from_raw_parts(exports::out_ptr(), n) }.to_vec()).unwrap();
+    assert!(line.contains(&format!("link offset 0x0, cpi 3, idle loop Some(({lo}, {size}))")), "{line}");
 }

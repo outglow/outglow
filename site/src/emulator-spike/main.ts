@@ -1,5 +1,6 @@
 import wasmUrl from "../../../emulator/rs/web/pkg/webemu.wasm?url";
 import { O, type FromWorker, type ToWorker } from "./protocol.ts";
+import { describe, place } from "../emulator/image.ts";
 
 const MAX_LINES = 3000;
 const FRAME_LINE = /^\[\s*[\d.]+ ms\] ch\d+ /;
@@ -111,8 +112,14 @@ startBtn.addEventListener("click", async () => {
     return;
   }
   const elf = elfFile ? await elfFile.arrayBuffer() : img ? null : await preset("lilygo_t_zigbee.elf");
+  const where = await place(new Uint8Array(image), { elf: elf !== null });
+  if (!where) {
+    addLog("the image names no known board: load its .elf as well");
+    return;
+  }
+  addLog(describe(where));
   const transfer = elf ? [image, elf] : [image];
-  send({ type: "load", wasmUrl: new URL(wasmUrl, location.href).href, image, elf, cpi: Number(cpiSel.value), coordinator: coordBox.checked }, transfer);
+  send({ type: "load", wasmUrl: new URL(wasmUrl, location.href).href, image, elf, shift: where.shift, idle: where.idle, cpi: Number(cpiSel.value), coordinator: coordBox.checked }, transfer);
   send({ type: "speed", value: Number(speedSel.value) });
   paused = false;
   pauseBtn.textContent = "Pause";
