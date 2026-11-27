@@ -196,6 +196,7 @@ pub mod ota {
     pub const REFUSED: u8 = 2;
     pub const NO_SERVER: u8 = 3;
     pub const NO_ROOM: u8 = 4;
+    pub const BUSY: u8 = 5;
 }
 
 pub mod ring {
@@ -377,6 +378,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (ota::REFUSED as u32, "no image for it"),
             (ota::NO_SERVER as u32, "no server found"),
             (ota::NO_ROOM as u32, "the image does not fit"),
+            (ota::BUSY as u32, "the staging area is taken by another transfer"),
         ],
     ),
 ];

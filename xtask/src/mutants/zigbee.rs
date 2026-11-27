@@ -254,6 +254,12 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "",
     },
     Mutation {
+        name: "OTA: a staging area taken by another transfer logged as an image that does not fit",
+        file: "stack/ota.rs",
+        old: "ota_fail(if self.hal.ota_busy() { crate::fwlog::ota::BUSY } else { crate::fwlog::ota::NO_ROOM })",
+        new: "ota_fail(crate::fwlog::ota::NO_ROOM)",
+    },
+    Mutation {
         name: "OTA: the running version is downloaded again",
         file: "stack/ota.rs",
         old: "version == self.node.file_version",

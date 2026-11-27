@@ -300,8 +300,10 @@ fn an_ota_resume_starts_erasing_at_the_next_whole_sector() {
     assert!(hal.ota_begin(staging::SIZE));
     assert_eq!(hal.staging_erased, 0);
     staging::release(Owner::Zigbee);
+    assert!(!hal.ota_busy());
     assert!(staging::claim(Owner::Ble));
     assert!(!hal.ota_begin(1));
+    assert!(hal.ota_busy(), "the image fits, BLE holds the staging area");
     assert!(!hal.ota_resume(1));
     hal.ota_write(0, &[1]);
     assert_eq!(sim::flash8(staging::BASE), 0xff);

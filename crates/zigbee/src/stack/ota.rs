@@ -268,7 +268,7 @@ impl<H: Hal> Core<H> {
                 self.ota.server = Some((src, endpoint));
                 if !self.ota_restore(version, size) {
                     if !self.hal.ota_begin(size) {
-                        self.ota_idle(now); crate::fwlog!(self.hal, ota_fail(crate::fwlog::ota::NO_ROOM));
+                        self.ota_idle(now); crate::fwlog!(self.hal, ota_fail(if self.hal.ota_busy() { crate::fwlog::ota::BUSY } else { crate::fwlog::ota::NO_ROOM }));
                         return None;
                     }
                     self.ota_forget();

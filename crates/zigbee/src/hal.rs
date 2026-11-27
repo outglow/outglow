@@ -263,6 +263,9 @@ pub trait Nv {
 
 pub trait OtaStorage {
     fn ota_begin(&mut self, size: u32) -> bool;
+    fn ota_busy(&self) -> bool {
+        false
+    }
     fn ota_resume(&mut self, image_len: u32) -> bool;
     fn ota_write(&mut self, offset: u32, data: &[u8]);
     fn ota_activate(&mut self);

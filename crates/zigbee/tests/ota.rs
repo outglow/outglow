@@ -5,6 +5,7 @@ use zigbee::stack::OtaState;
 const MFG: u16 = 0x1141;
 const TYPE: u16 = 0x0390;
 const NEW: u32 = 0x0002_0000;
+const FWLOG_OTA_FAIL: u8 = 0x5e;
 
 fn offer(net: &mut Net, image: &[u8], version: u32) {
     net.coord.ota_file = Some(OtaFile { manufacturer: MFG, image_type: TYPE, version, data: make_ota_file(image, MFG, TYPE, version, 0, false) });
@@ -146,17 +147,26 @@ fn file_headers_and_other_elements_are_skipped() {
 }
 
 #[test]
-fn a_file_that_does_not_fit_is_not_started() {
-    let mut net = Net::new();
-    let n = net.join_node();
-    let short = net.nodes[n].short();
-    let image = make_image(STAGING_MAX + 100, 5);
-    offer(&mut net, &image, NEW);
-    net.coord.ota_notify(short);
-    net.run(10_000);
-    assert_eq!(net.coord.ota_queries, 1);
-    assert_eq!(net.coord.ota_blocks, 0);
-    assert_eq!(net.nodes[n].stack.ota_state(), OtaState::Idle);
+fn a_file_that_does_not_fit_or_comes_while_the_staging_area_is_taken_is_not_started_and_the_log_tells_which() {
+    for (len, taken, why) in [(STAGING_MAX + 100, false, 4u8), (3000, true, 5)] {
+        let mut net = Net::new();
+        let n = net.join_node();
+        let (short, id) = (net.nodes[n].short(), net.nodes[n].id);
+        net.air.borrow_mut().ports[id].staging_taken = taken;
+        net.air.borrow_mut().ports[id].traces.clear();
+        let image = make_image(len, 5);
+        offer(&mut net, &image, NEW);
+        let answers = net.coord.zcl_rx.iter().filter(|(s, c, _)| *s == short && *c == 0x0019).count();
+        net.coord.ota_notify(short);
+        net.run(10_000);
+        assert_eq!(net.coord.ota_queries, 1);
+        assert_eq!(net.coord.ota_blocks, 0);
+        assert_eq!(net.nodes[n].stack.ota_state(), OtaState::Idle);
+        let after = net.coord.zcl_rx.iter().filter(|(s, c, _)| *s == short && *c == 0x0019).count();
+        assert_eq!(after, answers, "no Default Response or other answer to the server (ZCL 11.13.5.4, 11.13.5.5)");
+        let fails: Vec<u8> = net.air.borrow().ports[id].traces.iter().filter(|t| t.kind == FWLOG_OTA_FAIL).map(|t| t.detail).collect();
+        assert_eq!(fails, if cfg!(feature = "fwlog") { vec![why] } else { vec![] }, "the reason in the firmware log");
+    }
 }
 
 #[test]

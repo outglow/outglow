@@ -163,6 +163,7 @@ pub struct Port {
     pub nv: HashMap<u8, Vec<u8>>,
     pub nv_writes: u32,
     pub staging: Vec<u8>,
+    pub staging_taken: bool,
     pub activated: bool,
     pub poll_children: Option<Vec<u16>>,
     pub pending: (Vec<u16>, Vec<u64>),
@@ -298,6 +299,7 @@ impl Air {
             nv: HashMap::new(),
             nv_writes: 0,
             staging: vec![],
+            staging_taken: false,
             activated: false,
             poll_children: None,
             pending: (vec![], vec![]),
@@ -592,11 +594,15 @@ impl Nv for SimHal {
 
 impl OtaStorage for SimHal {
     fn ota_begin(&mut self, size: u32) -> bool {
-        if size as usize > STAGING_MAX {
+        if size as usize > STAGING_MAX || self.ota_busy() {
             return false;
         }
         self.air.borrow_mut().ports[self.id].staging = vec![0xFF; STAGING_MAX];
         true
+    }
+
+    fn ota_busy(&self) -> bool {
+        self.air.borrow().ports[self.id].staging_taken
     }
 
     fn ota_resume(&mut self, image_len: u32) -> bool {

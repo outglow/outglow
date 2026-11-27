@@ -174,6 +174,7 @@ fn the_parts_a_bare_hal_lacks_say_so() {
     assert_eq!(h.noise_dbm(), None);
     assert_eq!(h.energy_detect(15), 0);
     assert!(!h.ota_begin(1000));
+    assert!(!h.ota_busy());
     assert!(!h.ota_resume(1000));
     assert!(h.black_box().is_none());
     assert!(h.black_box_ref().is_none());

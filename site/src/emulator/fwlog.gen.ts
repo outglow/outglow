@@ -120,5 +120,5 @@ export const ENUMS: Readonly<Record<string, Readonly<Record<number, string>>>> =
   device: { 0: "end device", 1: "router" },
   keyhow: { 0: "while joining", 1: "for a key update" },
   tclk: { 0: "received", 1: "refused: the same as the old one", 2: "verified", 3: "given up" },
-  otafail: { 0: "no answer to its block requests", 1: "the server aborted", 2: "no image for it", 3: "no server found", 4: "the image does not fit" },
+  otafail: { 0: "no answer to its block requests", 1: "the server aborted", 2: "no image for it", 3: "no server found", 4: "the image does not fit", 5: "the staging area is taken by another transfer" },
 };

@@ -313,7 +313,12 @@ The OTA client writes a downloaded image through these four methods.
 
 - [`OtaStorage::ota_begin`](hal::OtaStorage::ota_begin): a new download of an OTA file of `size` octets
   is about to start. Return `false` to refuse (no room, the storage is in
-  use); the client then gives up until its next query.
+  use); the client then gives up until its next query, sending the server
+  nothing (ZCL 11.13.5.4 leaves the download to the client).
+- [`OtaStorage::ota_busy`](hal::OtaStorage::ota_busy): whether a transfer of another kind holds the
+  storage. It is asked only for the firmware log once `ota_begin` refused,
+  which then says that rather than that the image does not fit. The default
+  is `false`.
 - [`OtaStorage::ota_write`](hal::OtaStorage::ota_write): `data` (at most 64 octets) belongs at `offset`
   of the image. Offsets are those of the image carried inside the OTA file,
   not of the file, and arrive in increasing order without gaps.

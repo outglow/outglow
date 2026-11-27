@@ -306,7 +306,7 @@ impl zigbee::hal::OtaStorage for Tc32Hal {
         self.staging_erased = 0;
         true
     }
-
+    fn ota_busy(&self) -> bool { staging::holds(Owner::Ble) }
     fn ota_resume(&mut self, image_len: u32) -> bool {
         if image_len > staging::SIZE || !staging::claim(Owner::Zigbee) {
             return false;
