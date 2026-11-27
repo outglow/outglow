@@ -68,6 +68,42 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "pub(crate) const SNAPSHOT_FIRST_MS: u32 = 1_000;",
     },
     Mutation {
+        name: "DIAG: the copy in RAM every second whatever period the HAL asks for",
+        file: "stack/diag.rs",
+        old: "        self.hal.retain_every_ms().map(|every| self.diag.retained_at.wrapping_add(every))",
+        new: "        self.hal.retain_every_ms().map(|_| self.diag.retained_at.wrapping_add(1_000))",
+    },
+    Mutation {
+        name: "DIAG: a copy in RAM every second for a HAL that asks for none",
+        file: "stack/diag.rs",
+        old: "        self.hal.retain_every_ms().map(|every| self.diag.retained_at.wrapping_add(every))",
+        new: "        Some(self.diag.retained_at.wrapping_add(self.hal.retain_every_ms().unwrap_or(1_000)))",
+    },
+    Mutation {
+        name: "DIAG: no periodic copy in RAM however the HAL asks",
+        file: "stack/diag.rs",
+        old: "        if self.retain_due_at().is_some_and(|at| due(now, at)) {",
+        new: "        if false {",
+    },
+    Mutation {
+        name: "DIAG: the copy in RAM counted from the start, not from the last copy",
+        file: "stack/diag.rs",
+        old: "            self.diag.retained_at = now;\n",
+        new: "",
+    },
+    Mutation {
+        name: "DIAG: the noise asked of a radio that cannot measure it",
+        file: "stack/diag.rs",
+        old: "        if !self.hal.measures_noise() || !due(now, self.diag.noise_at) {",
+        new: "        if !due(now, self.diag.noise_at) {",
+    },
+    Mutation {
+        name: "DIAG: a deadline for the noise of a radio that cannot measure it",
+        file: "stack/diag.rs",
+        old: "        let noise = self.hal.measures_noise().then_some(self.diag.noise_at);",
+        new: "        let noise = Some(self.diag.noise_at);",
+    },
+    Mutation {
         name: "DIAG: any manufacturer code reads our attributes",
         file: "stack/zcl.rs",
         old: "        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);",

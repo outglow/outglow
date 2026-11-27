@@ -766,3 +766,69 @@ fn a_report_waits_for_its_minimum_interval_and_comes_at_its_maximum_however_the_
     let (_, skipped) = every_way(a_report_at_its_minimum_and_maximum_interval);
     assert!(skipped > 3_000_000, "{skipped} polls left out of an hour");
 }
+
+fn a_bulb_asked_for_no_copy_of_its_diagnostics_and_no_noise() -> Net {
+    let mut net = Net::new();
+    let n = net.add_node();
+    let id = net.nodes[n].id;
+    let mut air = net.air.borrow_mut();
+    (air.ports[id].retain_every, air.ports[id].measures_noise, air.ports[id].noise) = (None, false, None);
+    drop(air);
+    net.run(10_000);
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+    net.run(600_000);
+    assert_eq!(net.air.borrow().ports[id].retains, 0, "ten minutes joined and not one copy in RAM");
+    net.nodes[n].stack.keep_for_restart();
+    assert_eq!(net.air.borrow().ports[id].retains, 1, "a copy before a restart the device makes");
+    assert_eq!(net.air.borrow().ports[id].retained.as_ref().map(Vec::len), Some(zigbee::stack::RETAIN_MAX));
+    let short = net.nodes[n].short();
+    let image = make_image(3_000, 7);
+    net.coord.ota_file = Some(OtaFile { manufacturer: MFG, image_type: IMAGE_TYPE, version: 0x0002_0000, data: make_ota_file(&image, MFG, IMAGE_TYPE, 0x0002_0000, 0, false) });
+    net.coord.ota_notify(short);
+    net.run(60_000);
+    assert!(net.air.borrow().ports[id].activated);
+    assert_eq!(net.air.borrow().ports[id].retains, 2, "and one before the new image starts");
+    net
+}
+
+#[test]
+fn a_hal_without_a_period_gets_a_copy_of_the_diagnostics_only_before_a_restart_however_the_stack_is_polled() {
+    every_way(a_bulb_asked_for_no_copy_of_its_diagnostics_and_no_noise);
+}
+
+#[test]
+fn a_hal_that_asks_for_a_copy_every_quarter_second_gets_one_every_quarter_second() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let id = net.nodes[n].id;
+    net.run(1_000);
+    let ram = |net: &Net| net.air.borrow().ports[id].retains;
+    assert!(ram(&net) > 0, "the simulated bulb is copied every second, as the firmware asks");
+    net.air.borrow_mut().ports[id].retain_every = Some(250);
+    let before = ram(&net);
+    net.run(10_000);
+    assert!((40..=41).contains(&(ram(&net) - before)), "{} copies in ten seconds", ram(&net) - before);
+    let now = net.now();
+    assert!(net.nodes[n].stack.next_deadline(now).is_some_and(|at| at.wrapping_sub(now) <= 250));
+}
+
+fn idle_with_noise(measures: bool) -> u64 {
+    let (_, skipped) = under(Polling::Leaping, || {
+        let mut net = Net::new();
+        let n = net.add_node();
+        let id = net.nodes[n].id;
+        let mut air = net.air.borrow_mut();
+        (air.ports[id].measures_noise, air.ports[id].noise, air.ports[id].retain_every) = (measures, None, None);
+        drop(air);
+        net.run(10_000);
+        assert_eq!(net.nodes[n].stack.state(), State::Up);
+        net.run(120_000);
+    });
+    skipped
+}
+
+#[test]
+fn a_hal_that_cannot_measure_the_noise_is_not_woken_to_try_again_every_second() {
+    let (busy, none) = (idle_with_noise(true), idle_with_noise(false));
+    assert!(none > busy + 60, "{busy} polls left out with a measurement that fails, {none} without any");
+}

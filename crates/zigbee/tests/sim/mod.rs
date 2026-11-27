@@ -133,12 +133,15 @@ pub struct Port {
     pub hal_counters: HalCounters,
     pub reset_cause: ResetCause,
     pub retained: Option<Vec<u8>>,
+    pub retain_every: Option<u32>,
+    pub retains: u32,
     pub zcl_received: Vec<(u16, u16, u8, u8, u8, i8)>,
     pub traces: Vec<zigbee::hal::Trace>,
     pub probe_pan: u16,
     pub busy: u32,
     pub no_black_box: bool,
     pub noise: Option<i8>,
+    pub measures_noise: bool,
 }
 
 pub struct Air {
@@ -227,12 +230,15 @@ impl Air {
             hal_counters: HalCounters::default(),
             reset_cause: ResetCause::PowerOn,
             retained: None,
+            retain_every: Some(1_000),
+            retains: 0,
             zcl_received: Vec::new(),
             traces: Vec::new(),
             probe_pan: 0xFFFF,
             busy: 0,
             no_black_box: false,
             noise: Some(-97),
+            measures_noise: true,
         });
         let n = self.ports.len();
         for row in self.lqi.iter_mut() {
@@ -458,6 +464,10 @@ impl NoiseRadio for SimHal {
     fn noise_dbm(&mut self) -> Option<i8> {
         self.air.borrow().ports[self.id].noise
     }
+
+    fn measures_noise(&self) -> bool {
+        self.air.borrow().ports[self.id].measures_noise
+    }
 }
 
 #[cfg(feature = "sense")]
@@ -549,7 +559,14 @@ impl Platform for SimHal {
 
 impl Retain for SimHal {
     fn retain(&mut self, data: &[u8]) {
-        self.air.borrow_mut().ports[self.id].retained = Some(data.to_vec());
+        let mut air = self.air.borrow_mut();
+        let port = &mut air.ports[self.id];
+        port.retained = Some(data.to_vec());
+        port.retains += 1;
+    }
+
+    fn retain_every_ms(&self) -> Option<u32> {
+        self.air.borrow().ports[self.id].retain_every
     }
 
     fn retained(&mut self, buf: &mut [u8]) -> Option<usize> {

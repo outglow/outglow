@@ -97,6 +97,12 @@ fn retained_data_survives_once_and_only_intact() {
 }
 
 #[test]
+fn the_bulb_asks_for_its_diagnostics_in_ram_every_second_against_a_reset_by_the_watchdog() {
+    let _s = sim::session();
+    assert_eq!(Tc32Hal::new().retain_every_ms(), Some(1_000));
+}
+
+#[test]
 fn an_ota_download_erases_each_staging_sector_once_before_writing() {
     let _s = sim::session();
     let mut hal = Tc32Hal::new();

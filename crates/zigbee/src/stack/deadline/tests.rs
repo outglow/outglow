@@ -152,10 +152,10 @@ fn the_soonest_time_is_counted_from_now_across_the_wrap_of_the_clock() {
 }
 
 #[test]
-fn a_quiet_joined_stack_waits_for_the_copy_of_its_diagnostics() {
+fn a_quiet_joined_stack_waits_for_the_noise_measurement_of_its_diagnostics() {
     for now in STARTS {
         let s = quiet(now);
-        assert_eq!(s.next_deadline(now), Some(now.wrapping_add(1_000)));
+        assert_eq!(s.next_deadline(now), Some(now.wrapping_add(60_000)));
     }
 }
 
@@ -206,7 +206,7 @@ fn a_touchlink_transaction_ends_at_its_time_in_a_stack_not_joined_too() {
 fn the_timer_of_joining_means_nothing_to_a_joined_stack() {
     let mut s = quiet(1_000);
     s.timer = 1_200;
-    assert_eq!(s.next_deadline(1_000), Some(2_000));
+    assert_eq!(s.next_deadline(1_000), Some(61_000));
     assert_eq!(s.join_deadline(1_000), Some(1_200));
 }
 
@@ -273,7 +273,7 @@ fn a_table_entry_not_in_use_has_no_deadline() {
     (s.tclk_step, s.tclk_at) = (0, 1_100);
     assert_eq!(s.net_deadline(1_000), None);
     assert_eq!(s.tclk_deadline(1_000), None);
-    assert_eq!(s.next_deadline(1_000), Some(2_000));
+    assert_eq!(s.next_deadline(1_000), Some(61_000));
 }
 
 fn report(min_s: u16, max_s: u16, change: u32, last: u32) -> Report {

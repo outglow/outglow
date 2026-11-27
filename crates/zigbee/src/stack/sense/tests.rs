@@ -76,7 +76,7 @@ fn a_sensing_stack_wants_every_poll_and_one_that_does_not_sense_has_no_deadline_
     use super::super::deadline::tests::{quiet, quiet_as};
     let mut s = quiet_as(1_000, SENSING, false);
     assert_eq!(s.sense_deadline(1_000), None);
-    assert_eq!(s.next_deadline(1_000), Some(2_000));
+    assert_eq!(s.next_deadline(1_000), Some(61_000));
     s.sense.rate = 5;
     assert_eq!(s.sense_deadline(1_000), Some(1_000));
     assert_eq!(s.sense_deadline(1_234), Some(1_234));

@@ -73,7 +73,6 @@ const SNAPSHOT_VERSION: u8 = 1;
 const BOOT_VERSION: u8 = 1;
 pub(crate) const SNAPSHOT_MS: u32 = 3_600_000;
 pub(crate) const SNAPSHOT_FIRST_MS: u32 = 1_800_000;
-const RETAIN_MS: u32 = 1_000;
 pub(crate) const SNAPSHOT_LEN: usize = 1 + {
     let mut n = 0;
     let mut i = 0;
@@ -382,7 +381,7 @@ pub(crate) struct Diag {
     hal_seen: HalCounters,
     started: u32,
     snapshot_at: u32,
-    retain_at: u32,
+    retained_at: u32,
     pub rssi: [u32; RSSI_BUCKETS],
     pub noise_now: i8,
     pub noise_max: i8,
@@ -417,7 +416,7 @@ impl Diag {
             },
             started: now,
             snapshot_at: now.wrapping_add(SNAPSHOT_FIRST_MS),
-            retain_at: now.wrapping_add(RETAIN_MS),
+            retained_at: now,
             rssi: [0; RSSI_BUCKETS],
             noise_now: i8::MIN,
             noise_max: i8::MIN,
@@ -674,7 +673,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn diag_noise(&mut self, now: u32) {
-        if !due(now, self.diag.noise_at) {
+        if !self.hal.measures_noise() || !due(now, self.diag.noise_at) {
             return;
         }
         let Some(dbm) = self.hal.noise_dbm() else {
@@ -795,8 +794,8 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn diag_timers(&mut self, now: u32) {
-        if due(now, self.diag.retain_at) {
-            self.diag.retain_at = now.wrapping_add(RETAIN_MS);
+        if self.retain_due_at().is_some_and(|at| due(now, at)) {
+            self.diag.retained_at = now;
             self.diag_retain_now();
         }
         if due(now, self.diag.snapshot_at) {
@@ -952,8 +951,13 @@ impl<H: Hal> Core<H> {
 }
 
 impl<H: Hal> Core<H> {
+    fn retain_due_at(&self) -> Option<u32> {
+        self.hal.retain_every_ms().map(|every| self.diag.retained_at.wrapping_add(every))
+    }
+
     pub(crate) fn diag_deadline(&self, now: u32) -> Option<u32> {
-        super::deadline::soonest(now, [self.diag.retain_at, self.diag.snapshot_at, self.diag.noise_at])
+        let noise = self.hal.measures_noise().then_some(self.diag.noise_at);
+        super::deadline::soonest(now, [self.retain_due_at(), Some(self.diag.snapshot_at), noise].into_iter().flatten())
     }
 
     pub(crate) fn box_deadline(&self, now: u32) -> Option<u32> {

@@ -1539,5 +1539,5 @@ fn a_routing_entry_not_in_use_has_no_deadline_and_neither_has_a_route_not_under_
     (r.bcast[0].at, r.held[0].at, r.discoveries[0].expires, r.routes[0].at) = (1_100, 1_100, 1_100, 1_100);
     (r.routes[15].status, r.routes[15].at) = (super::ROUTE_ACTIVE, 1_100u32.wrapping_sub(super::DISCOVERY_MS));
     assert_eq!(s.routing_deadline(1_000), Some(101_000));
-    assert_eq!(s.next_deadline(1_000), Some(2_000));
+    assert_eq!(s.next_deadline(1_000), Some(61_000));
 }

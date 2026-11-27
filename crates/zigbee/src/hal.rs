@@ -237,6 +237,9 @@ pub trait TimedRadio: Radio {
 
 pub trait NoiseRadio: Radio {
     fn noise_dbm(&mut self) -> Option<i8>;
+    fn measures_noise(&self) -> bool {
+        true
+    }
 }
 
 pub trait SleepyRadio: Radio {
@@ -273,6 +276,9 @@ pub trait Platform {
 pub trait Retain {
     fn retain(&mut self, data: &[u8]);
     fn retained(&mut self, buf: &mut [u8]) -> Option<usize>;
+    fn retain_every_ms(&self) -> Option<u32> {
+        None
+    }
 }
 
 pub trait BlackBoxStore {

@@ -221,8 +221,10 @@ not a Green Power proxy can leave the body empty.
 [`NoiseRadio::noise_dbm`](hal::NoiseRadio::noise_dbm) returns the noise floor in dBm, measured now with
 no frame on the air, or `None` when it cannot be measured at this moment (a
 frame is being received, the radio was busy a moment ago). While joined the
-stack asks once a minute and, after a `None`, again a second later. Returning
-`None` always is valid.
+stack asks once a minute and, after a `None`, again a second later.
+[`NoiseRadio::measures_noise`](hal::NoiseRadio::measures_noise) says whether the radio can measure at
+all (by default it can); a HAL that returns `false` is never asked and has
+no deadline for it, so a device that sleeps is not woken to try.
 
 ## SleepyRadio
 
@@ -310,10 +312,11 @@ not configurable on this branch; see the OTA section of
   once per construction. After `PowerOn` the retained memory is not read.
 - [`Platform::counters`](hal::Platform::counters): the HAL's own counters, [`HalCounters`](hal::HalCounters), as
   **running totals since start** (the stack takes differences). It is called
-  about once a second while joined, so it must be cheap. Fields a HAL does
-  not have stay 0. They are the radio's and the platform's (flash, main
-  loop, call stacks); the BLE counters of the bulb are handed to the lamp by
-  the product, not by the HAL.
+  for every copy of the diagnostics (once a second on the bulb), every row of
+  the black box and every read of a counter, so it must be cheap. Fields a
+  HAL does not have stay 0. They are the radio's and the platform's (flash,
+  main loop, call stacks); the BLE counters of the bulb are handed to the
+  lamp by the product, not by the HAL.
 - [`Platform::trace`](hal::Platform::trace): an optional tap that receives a [`Trace`](hal::Trace) for every
   network frame sent, relayed, held or dropped (kinds in [`trace`](hal::trace)). The
   default does nothing.
@@ -324,9 +327,13 @@ Memory that keeps its contents over a reset that is not a power cut (a
 `.noinit` section, a retention register bank).
 
 - [`Retain::retain`](hal::Retain::retain) stores `data`, at most
-  [`RETAIN_MAX`](crate::stack::RETAIN_MAX) octets. The stack calls it **every
-  second** while joined, so it must be a plain memory copy, not a flash
-  write.
+  [`RETAIN_MAX`](crate::stack::RETAIN_MAX) octets. The stack calls it before
+  a restart it knows of (from [`keep_for_restart`](crate::stack::Core::keep_for_restart) and
+  before [`OtaStorage::ota_activate`](hal::OtaStorage::ota_activate)) and, while joined, every
+  [`Retain::retain_every_ms`](hal::Retain::retain_every_ms) milliseconds when the HAL gives a period,
+  so that the counters and the event log survive a reset nobody announces (a
+  watchdog). The default is no period; the bulb asks for a copy every second.
+  It must be a plain memory copy, not a flash write.
 - [`Retain::retained`](hal::Retain::retained) returns what was stored before the reset, or `None`
   when nothing valid is there. It is the HAL's job to tell valid contents
   from the garbage of a cold start (the firmware keeps a magic word, the

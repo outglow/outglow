@@ -240,18 +240,17 @@ fn end_devices_counted_are_joined_children_that_are_no_routers() {
 }
 
 #[test]
-fn the_copy_the_snapshot_and_the_noise_measurement_of_the_diagnostics_are_deadlines() {
+fn the_snapshot_and_the_noise_measurement_of_the_diagnostics_are_deadlines_and_a_copy_in_ram_only_when_the_hal_asks() {
     use super::super::deadline::tests::{announced, earlier_of_two, quiet, Set};
-    const TIMERS: [(&str, Set); 3] = [
-        ("diagnostics kept in RAM", |s, at| s.diag.retain_at = at),
-        ("diagnostics snapshot", |s, at| s.diag.snapshot_at = at),
-        ("noise measurement", |s, at| s.diag.noise_at = at),
-    ];
+    const TIMERS: [(&str, Set); 2] = [("diagnostics snapshot", |s, at| s.diag.snapshot_at = at), ("noise measurement", |s, at| s.diag.noise_at = at)];
     for (name, set) in TIMERS {
         announced(name, set);
     }
     earlier_of_two(quiet, &TIMERS);
-    let s = quiet(1_000);
-    assert_eq!(s.diag_deadline(1_000), Some(2_000));
+    let mut s = quiet(1_000);
+    assert_eq!(s.diag_deadline(1_000), Some(61_000), "no copy in RAM for a HAL without a period");
+    s.diag.retained_at = 0;
+    assert_eq!(s.diag_deadline(2_500), Some(61_000));
+    s.diag.noise_at = 2_000;
     assert_eq!(s.diag_deadline(2_500), Some(2_500));
 }
