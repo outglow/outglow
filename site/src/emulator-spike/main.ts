@@ -87,10 +87,6 @@ function addLog(text: string): void {
 
 startBtn.addEventListener("click", async () => {
   const img = imageInput.files?.[0];
-  if (!img) {
-    addLog("choose an image first");
-    return;
-  }
   const elfFile = elfInput.files?.[0];
   worker?.terminate();
   lines = [];
@@ -105,8 +101,16 @@ startBtn.addEventListener("click", async () => {
       addLog(`error: ${m.text}`);
     }
   };
-  const image = await img.arrayBuffer();
-  const elf = elfFile ? await elfFile.arrayBuffer() : null;
+  const preset = async (name: string): Promise<ArrayBuffer | null> => {
+    const r = await fetch(new URL(`images/${name}`, location.href));
+    return r.ok ? r.arrayBuffer() : null;
+  };
+  const image = img ? await img.arrayBuffer() : await preset("lilygo_t_zigbee.bin");
+  if (!image) {
+    addLog("choose an image first");
+    return;
+  }
+  const elf = elfFile ? await elfFile.arrayBuffer() : img ? null : await preset("lilygo_t_zigbee.elf");
   const transfer = elf ? [image, elf] : [image];
   send({ type: "load", wasmUrl: new URL(wasmUrl, location.href).href, image, elf, cpi: Number(cpiSel.value), coordinator: coordBox.checked }, transfer);
   send({ type: "speed", value: Number(speedSel.value) });
