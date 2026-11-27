@@ -1,6 +1,6 @@
 use super::blackbox;
 use super::Core;
-use crate::hal::{Hal, HalCounters, NvItem, ResetCause, TxStatus};
+use crate::hal::{Hal, HalCounters, NvItem, ResetCause};
 use crate::util::{due, fresh, pack, Reader};
 
 pub(crate) mod k {
@@ -491,6 +491,15 @@ impl Diag {
         self.n[i] = self.n[i].wrapping_add(v);
     }
 
+    pub(crate) fn status_sent(&mut self, status: u8) {
+        self.last_status_tx = status;
+    }
+
+    pub(crate) fn status_received(&mut self, status: u8) {
+        self.status_rx = self.status_rx.wrapping_add(1);
+        self.last_status_rx = status;
+    }
+
     pub(crate) fn peak(&mut self, i: usize, v: u32) {
         self.n[i] = self.n[i].max(v);
     }
@@ -562,48 +571,6 @@ impl Diag {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn mac_transmit(&mut self, mpdu: &[u8]) -> TxStatus {
-        let status = self.hal.transmit(mpdu);
-        let attempts = self.hal.tx_attempts();
-        self.diag.last_attempts = attempts;
-        let unicast = mpdu.first().is_some_and(|fc| fc & 0x20 != 0);
-        let sent = attempts > 0 || status != TxStatus::ChannelBusy;
-        if unicast {
-            if sent {
-                self.diag.add(k::MAC_TX_UCAST);
-            }
-            self.diag.add_n(k::MAC_TX_UCAST_RETRY, attempts.saturating_sub(1) as u32);
-            if !status.delivered() {
-                self.diag.add(k::MAC_TX_UCAST_FAIL);
-            }
-            if mpdu.len() >= 7 && (mpdu[1] >> 2) & 0x03 == 2 {
-                let dst = u16::from_le_bytes([mpdu[5], mpdu[6]]);
-                if let Some(i) = self.neighbor_index(dst) {
-                    let n = &mut self.neighbors[i];
-                    n.tx = n.tx.saturating_add(sent as u16);
-                    n.retries = n.retries.saturating_add(attempts.saturating_sub(1) as u16);
-                    n.delivery_sample(attempts, status.delivered());
-                    let now = self.hal.now_ms();
-                    n.acked_at = now;
-                    if !status.delivered() {
-                        n.fails = n.fails.saturating_add(1);
-                    }
-                    self.box_link(now, i, attempts, status.delivered());
-                    if !status.delivered() {
-                        let now = self.hal.now_ms();
-                        self.diag.event(now, ev::TX_FAIL, dst, status.code() as u16); crate::fwlog!(self.hal, diag(ev::TX_FAIL, dst, status.code() as u16));
-                    }
-                }
-            }
-        } else if sent {
-            self.diag.add(k::MAC_TX_BCAST);
-        }
-        if status == TxStatus::ChannelBusy {
-            self.diag.add(k::CHANNEL_ACCESS_FAILURES);
-        }
-        status
-    }
-
     pub(crate) fn diag_start(&mut self) -> [u8; 5] {
         let cause = self.diag_thaw();
         self.diag.resets = self.diag.resets.wrapping_add(1);
@@ -613,6 +580,27 @@ impl<H: Hal> Core<H> {
         let now = self.hal.now_ms();
         self.diag.event(now, ev::START, cause as u16, self.diag.resets); crate::fwlog!(self.hal, diag(ev::START, cause as u16, self.diag.resets));
         self.boot_record()
+    }
+
+    pub(crate) fn store_with_diagnostics(&mut self, item: NvItem, data: &[u8]) -> bool {
+        let snapshot = self.diag_snapshot();
+        if !self.nv_room(2, data.len() + SNAPSHOT_LEN) {
+            return false;
+        }
+        self.hal.nv_store_pair(item.into(), data, NvItem::Diagnostics.into(), &snapshot);
+        self.nv_written();
+        self.nv_owed &= !super::nv::OWED_DIAGNOSTICS;
+        true
+    }
+
+    pub(crate) fn store_counters_at_boot(&mut self, counters: &[u8]) -> bool {
+        let boot = self.diag_start();
+        if !self.nv_room(2, counters.len() + boot.len()) {
+            return false;
+        }
+        self.hal.nv_store_pair(NvItem::Counters.into(), counters, NvItem::Boot.into(), &boot);
+        self.nv_written();
+        true
     }
 
     pub(crate) fn diag_thaw(&mut self) -> ResetCause {
@@ -846,10 +834,6 @@ impl<H: Hal> Core<H> {
 
     pub fn sync_hardware_counters(&mut self) {
         self.diag_sync();
-    }
-
-    pub(crate) fn live_neighbors(&self) -> usize {
-        self.neighbors.iter().filter(|n| n.used && n.age <= super::AGE_LIMIT).count() + self.upstream.routers().count()
     }
 
     pub(crate) fn diag_value(&mut self, src: Src) -> u32 {

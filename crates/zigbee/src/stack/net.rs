@@ -1,4 +1,4 @@
-use super::diag::k;
+use super::diag::{ev, k};
 use super::{Application, Core, Neighbor, Outcome, Seen, State, AGE_LIMIT};
 use crate::aes::Aes128;
 use crate::hal::{trace, Hal, Trace, TxStatus};
@@ -157,6 +157,51 @@ impl<H: Hal> Core<H> {
             }
         }
         status
+    }
+
+    pub(crate) fn mac_transmit(&mut self, mpdu: &[u8]) -> TxStatus {
+        let status = self.hal.transmit(mpdu);
+        let attempts = self.hal.tx_attempts();
+        self.diag.last_attempts = attempts;
+        let unicast = mpdu.first().is_some_and(|fc| fc & 0x20 != 0);
+        let sent = attempts > 0 || status != TxStatus::ChannelBusy;
+        if unicast {
+            if sent {
+                self.diag.add(k::MAC_TX_UCAST);
+            }
+            self.diag.add_n(k::MAC_TX_UCAST_RETRY, attempts.saturating_sub(1) as u32);
+            if !status.delivered() {
+                self.diag.add(k::MAC_TX_UCAST_FAIL);
+            }
+            if mpdu.len() >= 7 && (mpdu[1] >> 2) & 0x03 == 2 {
+                let dst = u16::from_le_bytes([mpdu[5], mpdu[6]]);
+                if let Some(i) = self.neighbor_index(dst) {
+                    let n = &mut self.neighbors[i];
+                    n.tx = n.tx.saturating_add(sent as u16);
+                    n.retries = n.retries.saturating_add(attempts.saturating_sub(1) as u16);
+                    n.delivery_sample(attempts, status.delivered());
+                    let now = self.hal.now_ms();
+                    n.acked_at = now;
+                    if !status.delivered() {
+                        n.fails = n.fails.saturating_add(1);
+                    }
+                    self.box_link(now, i, attempts, status.delivered());
+                    if !status.delivered() {
+                        self.log_event(ev::TX_FAIL, dst, status.code() as u16);
+                    }
+                }
+            }
+        } else if sent {
+            self.diag.add(k::MAC_TX_BCAST);
+        }
+        if status == TxStatus::ChannelBusy {
+            self.diag.add(k::CHANNEL_ACCESS_FAILURES);
+        }
+        status
+    }
+
+    pub(crate) fn live_neighbors(&self) -> usize {
+        self.neighbors.iter().filter(|n| n.used && n.age <= super::AGE_LIMIT).count() + self.upstream.routers().count()
     }
 
     pub(crate) fn new_header(&mut self, frame_type: u8, dst: u16, radius: u8) -> Header {
@@ -479,7 +524,7 @@ impl<H: Hal> Core<H> {
             self.diag.add(k::NWK_STATUS_SENT);
             let status = payload.get(1).copied().unwrap_or(0);
             let about = u16::from_le_bytes([payload.get(2).copied().unwrap_or(0xFF), payload.get(3).copied().unwrap_or(0xFF)]);
-            self.diag.last_status_tx = status;
+            self.diag.status_sent(status);
             self.log_event(super::diag::ev::STATUS_TX, status as u16, about);
             self.transmit_nwk(next, &h, payload);
         } else {
@@ -570,7 +615,7 @@ impl<H: Hal> Core<H> {
         }
         for n in self.neighbors.iter_mut().filter(|n| n.used && n.short == short) {
             n.used = false;
-            self.diag.n[k::NEIGHBOR_REMOVED] = self.diag.n[k::NEIGHBOR_REMOVED].wrapping_add(1);
+            self.diag.add(k::NEIGHBOR_REMOVED);
         }
         for e in self.addr_map.iter_mut().filter(|e| e.1 == short) {
             e.1 = 0xFFFF;
@@ -584,8 +629,7 @@ impl<H: Hal> Core<H> {
             Some(&nwk::CMD_LINK_STATUS) => self.on_link_status(h.src, p),
             Some(&nwk::CMD_NETWORK_STATUS) if p.len() >= 4 => {
                 let about = u16::from_le_bytes([p[2], p[3]]);
-                self.diag.status_rx = self.diag.status_rx.wrapping_add(1);
-                self.diag.last_status_rx = p[1];
+                self.diag.status_received(p[1]);
                 self.log_event(super::diag::ev::STATUS_RX, p[1] as u16, about);
                 match p[1] {
                     nwk::STATUS_NO_ROUTE | nwk::STATUS_TREE_LINK_FAILURE | nwk::STATUS_LINK_FAILURE => self.route_drop(about),

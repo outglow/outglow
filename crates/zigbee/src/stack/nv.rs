@@ -1,5 +1,5 @@
 use super::reporting::DEFAULT_REPORTS;
-use super::diag::{SNAPSHOT_LEN, SNAPSHOT_MS};
+use super::diag::SNAPSHOT_MS;
 use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, GROUPS};
 use crate::aes::Aes128;
 use crate::hal::{AppItem, Hal, NvId, NvItem};
@@ -139,17 +139,6 @@ impl<H: Hal> Core<H> {
         stored
     }
 
-    fn store_with_diagnostics(&mut self, item: NvItem, data: &[u8]) -> bool {
-        let snapshot = self.diag_snapshot();
-        if !self.nv_room(2, data.len() + SNAPSHOT_LEN) {
-            return false;
-        }
-        self.hal.nv_store_pair(item.into(), data, NvItem::Diagnostics.into(), &snapshot);
-        self.nv_written();
-        self.nv_owed &= !OWED_DIAGNOSTICS;
-        true
-    }
-
     pub(crate) fn counters_free(&mut self) -> bool {
         if !self.counters_held() {
             return true;
@@ -249,14 +238,11 @@ impl<H: Hal> Core<H> {
         }
         let step = self.counter_step();
         let (nwk, aps) = (self.fc_out.wrapping_add(step), self.aps_fc_out.wrapping_add(step)); crate::fwlog!(self.hal, counters(self.fc_out));
-        let boot = self.diag_start();
         let mut b = Blob::new();
         b.u32(nwk);
         b.u32(aps);
         (self.fc_stored, self.aps_fc_stored) = (self.fc_out, self.aps_fc_out);
-        if self.nv_room(2, b.slice().len() + boot.len()) {
-            self.hal.nv_store_pair(NvItem::Counters.into(), b.slice(), NvItem::Boot.into(), &boot);
-            self.nv_written();
+        if self.store_counters_at_boot(b.slice()) {
             (self.fc_stored, self.aps_fc_stored) = (nwk, aps);
         }
     }

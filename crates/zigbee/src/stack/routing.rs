@@ -918,13 +918,13 @@ impl<H: Hal> Core<H> {
                 n.forget_link();
             }
             if n.age == AGE_LIMIT + 1 && n.confirmed {
-                self.diag.n[k::NEIGHBOR_STALE] = self.diag.n[k::NEIGHBOR_STALE].wrapping_add(1);
+                self.diag.add(k::NEIGHBOR_STALE);
                 n.stales = n.stales.saturating_add(1);
                 self.diag.event(now, super::diag::ev::NEIGHBOR_STALE, n.short, n.lqi as u16); crate::fwlog!(self.hal, diag(super::diag::ev::NEIGHBOR_STALE, n.short, n.lqi as u16));
             }
             if n.age > NEIGHBOR_FORGET {
                 n.used = false;
-                self.diag.n[k::NEIGHBOR_REMOVED] = self.diag.n[k::NEIGHBOR_REMOVED].wrapping_add(1);
+                self.diag.add(k::NEIGHBOR_REMOVED);
                 self.diag.event(now, super::diag::ev::NEIGHBOR_REMOVED, n.short, n.lqi as u16); crate::fwlog!(self.hal, diag(super::diag::ev::NEIGHBOR_REMOVED, n.short, n.lqi as u16));
             }
         }

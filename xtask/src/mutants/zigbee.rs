@@ -369,13 +369,13 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "DIAG: MAC retries not counted",
-        file: "stack/diag.rs",
+        file: "stack/net.rs",
         old: "            self.diag.add_n(k::MAC_TX_UCAST_RETRY, attempts.saturating_sub(1) as u32);\n",
         new: "",
     },
     Mutation {
         name: "DIAG: MAC failures not counted",
-        file: "stack/diag.rs",
+        file: "stack/net.rs",
         old: "            if !status.delivered() {\n                self.diag.add(k::MAC_TX_UCAST_FAIL);\n            }",
         new: "",
     },
