@@ -82,6 +82,9 @@ fn a_press_raises_the_value_a_timer_wake_does_not_and_off_a_network_nothing_is_s
 #[test]
 fn the_sensor_is_a_sleepy_end_device_with_basic_power_configuration_temperature_and_poll_control_on_one_endpoint() {
     assert_eq!((NODE.role, NODE.mains_powered, NODE.model), (Role::EndDevice { rx_on_when_idle: false }, false, "outglow-sensor"));
+    assert_eq!(<Tc32Hal as zigbee::hal::Platform>::ROLE, Some(NODE.role));
+    let _s = sim::session();
+    assert_eq!(stand_in().role(), NODE.role);
     let s = Sensor::new(0, StandIn);
     let ep = s.endpoint(0).unwrap();
     assert_eq!((ep.id, ep.profile, ep.device_id, ep.in_clusters, ep.out_clusters), (EP, 0x0104, 0x0302, &[0x0000, 0x0001, 0x0402, 0x0020][..], &[][..]));

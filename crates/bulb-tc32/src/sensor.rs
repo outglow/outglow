@@ -67,6 +67,13 @@ pub const NODE: NodeInfo = NodeInfo {
     mains_powered: false,
 };
 
+pub const ROLE: Role = Role::EndDevice { rx_on_when_idle: false };
+
+const _: () = assert!(
+    NODE.role.routes() == ROLE.routes() && NODE.role.listens() == ROLE.listens(),
+    "the role Tc32Hal fixes in the sensor's image is the role of its node"
+);
+
 const fn basic_info(node: &NodeInfo) -> BasicInfo {
     BasicInfo { power_source: PowerSource::Battery, ..BasicInfo::new(node) }
 }
