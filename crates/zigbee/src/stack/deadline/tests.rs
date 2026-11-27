@@ -367,7 +367,7 @@ fn the_light_tells_the_values_it_reports_and_no_other() {
     assert_eq!(s.app.reported(Attr { ep: 1, cluster: 0x0006, id: 0x0000, mfr: None }), Some(0));
 }
 
-const WORK: [(&str, fn(&mut Bulb)); 7] = [
+pub(crate) const WORK: [(&str, fn(&mut Bulb)); 7] = [
     ("deferred reply", |s| s.deferred = Some(Deferred { dst: 0, dst_ep: 1, ep: 1, cluster: 6, profile: 0x0104, secured: false, len: 3, data: [0; 8] })),
     ("queued command", |s| s.app.cmds[0] = Some(Command::On)),
     ("unsaved tables", |s| s.tables_dirty = true),
@@ -521,4 +521,18 @@ fn what_the_last_step_saw_of_the_receive_queue_is_no_state() {
     let before = dump(&s);
     s.rx_drained = !s.rx_drained;
     assert_eq!(dump(&s), before);
+}
+
+#[test]
+fn an_application_without_an_ota_client_has_no_ota_deadline() {
+    for now in STARTS {
+        let mut s = quiet(now);
+        let at = now.wrapping_add(500);
+        s.ota.at = at;
+        assert_eq!(s.next_deadline(now), Some(at), "from {now}: the lamp is a client");
+        s.ota_client = None;
+        assert_ne!(s.next_deadline(now), Some(at), "from {now}: nobody to query for");
+        s.hal.now = at.wrapping_add(1_000);
+        assert_eq!(poll_at(&mut s, at.wrapping_add(1_000)), (None, false), "from {now}: and no work when it comes");
+    }
 }

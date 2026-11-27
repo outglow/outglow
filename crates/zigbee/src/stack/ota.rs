@@ -509,6 +509,6 @@ impl<H: Hal> Core<H> {
 
 impl<H: Hal> Core<H> {
     pub(crate) fn ota_deadline(&self, now: u32) -> Option<u32> {
-        super::deadline::soonest(now, [self.ota.at])
+        super::deadline::soonest(now, self.ota_client.is_some().then_some(self.ota.at))
     }
 }
