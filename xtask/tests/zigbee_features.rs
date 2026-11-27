@@ -8,7 +8,7 @@ mod profiles;
 #[path = "../../crates/zigbee/build/limits.rs"]
 mod limits;
 
-use profiles::{CHECKED_LIMITS, FEATURES, IMAGES, LIMITS, NONE, PROFILES};
+use profiles::{CHECKED_LIMITS, FEATURES, IMAGES, LIMITS, NONE, PROFILES, SLEEPS_DEEP};
 
 type Features = BTreeMap<String, Vec<String>>;
 
@@ -211,6 +211,7 @@ fn every_image_is_built_from_features_of_the_firmware_and_a_profile_of_the_stack
         let stack = PROFILES.iter().find(|p| p.zigbee[0] == i.stack).unwrap_or_else(|| panic!("{}: no profile {}", i.name, i.stack));
         assert!(stack.tc32, "{}", i.name);
         assert_eq!(i.lamp, i.name != "sensor", "{}: every image a lamp's but the sensor's", i.name);
+        assert_eq!(i.firmware.contains(&SLEEPS_DEEP), i.name == "sensor", "{}: only the sensor's image sleeps deep", i.name);
     }
     let names: Vec<&str> = IMAGES.iter().map(|i| i.name).collect();
     assert_eq!(names, ["bulb", "bulb-noble", "bulb-nosense", "bulb-trace", "sensor"]);
