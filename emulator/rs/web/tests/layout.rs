@@ -49,6 +49,7 @@ fn every_record_slot_lies_apart_and_inside_its_fixed_part() {
         ("ZCL", ZCL_LEN),
         ("ATTRS", ATTRS_LEN),
         ("ATTR", ATTR_LEN),
+        ("WAKE", WAKE_LEN),
     ];
     for (name, slots) in RECORDS.iter() {
         let len = fixed.iter().find(|x| x.0 == *name).map(|x| x.1).unwrap();
@@ -66,6 +67,8 @@ fn every_record_slot_lies_apart_and_inside_its_fixed_part() {
     }
     let kinds: HashSet<u8> = KINDS.iter().map(|k| k.1).collect();
     assert_eq!(kinds.len(), KINDS.len());
+    let bits: Vec<u8> = WAKE_BITS.iter().map(|b| b.1).collect();
+    assert_eq!(bits, tc32emu::WakeSource::ALL.map(|w| w.status()).to_vec());
     let codes: HashSet<i32> = ERRORS.iter().map(|k| k.1).collect();
     assert_eq!(codes.len(), ERRORS.len());
 }

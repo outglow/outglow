@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-pub const API_VERSION: u32 = 8;
+pub const API_VERSION: u32 = 9;
 
 pub const OBS_LEN: usize = 80;
 pub const OBS_PINS: usize = 32;
@@ -37,6 +37,11 @@ pub const O_PLAN_MS: usize = 36;
 pub const O_PLAN_DONE_MS: usize = 37;
 pub const O_PLAN_STEP: usize = 38;
 pub const O_PLAN_STEPS: usize = 39;
+pub const O_SLEEP: usize = 40;
+pub const O_SLEEP_SINCE: usize = 41;
+pub const O_WAKES: usize = 42;
+pub const O_WAKE_AT: usize = 43;
+pub const O_WAKE_SOURCE: usize = 44;
 pub const O_PINS: usize = OBS_LEN - OBS_PINS;
 
 pub struct Field {
@@ -50,7 +55,7 @@ const fn f(name: &'static str, index: usize, len: usize, unit: &'static str) -> 
     Field { name, index, len, unit }
 }
 
-pub const OBS: [Field; 33] = [
+pub const OBS: [Field; 38] = [
     f("now", O_NOW, 1, "ms"),
     f("cycles", O_CYCLES, 1, "cycles"),
     f("resets", O_RESETS, 1, "count"),
@@ -83,6 +88,11 @@ pub const OBS: [Field; 33] = [
     f("planDoneMs", O_PLAN_DONE_MS, 1, "ms of them done, 0 while the last power-on is still counted"),
     f("planStep", O_PLAN_STEP, 1, "power-ons of the sequence done, 0 while waiting"),
     f("planSteps", O_PLAN_STEPS, 1, "power-ons of the sequence, the last one resets and ends it"),
+    f("sleep", O_SLEEP, 1, "the SLEEP kind the chip is in now, -1 while it runs or stalls"),
+    f("sleepSince", O_SLEEP_SINCE, 1, "ms, when the sleep it is in began, -1 while it runs or stalls"),
+    f("wakes", O_WAKES, 1, "count of wakes from a sleep since the page started the image"),
+    f("wakeAt", O_WAKE_AT, 1, "ms, when it last woke, -1 before the first wake"),
+    f("wakeSource", O_WAKE_SOURCE, 1, "the WAKE bits of the last wake (analog 0x44), 0 before the first"),
     f("pins", O_PINS, OBS_PINS, "drive of PA0..PD7, 0..1"),
 ];
 
@@ -235,8 +245,9 @@ pub const K_STOPPED: u8 = 6;
 pub const K_FIRMWARE: u8 = 7;
 pub const K_ZCL: u8 = 8;
 pub const K_ATTRS: u8 = 9;
+pub const K_WAKE: u8 = 10;
 
-pub const KINDS: [(&str, u8); 9] = [
+pub const KINDS: [(&str, u8); 10] = [
     ("frame", K_FRAME),
     ("layers", K_LAYERS),
     ("world", K_WORLD),
@@ -246,6 +257,7 @@ pub const KINDS: [(&str, u8); 9] = [
     ("firmware", K_FIRMWARE),
     ("zcl", K_ZCL),
     ("attrs", K_ATTRS),
+    ("wake", K_WAKE),
 ];
 
 pub const WHO: [(&str, u8); 5] = [("dut", 0), ("coord", 1), ("peer", 2), ("bulb", 3), ("coord2", 4)];
@@ -395,7 +407,17 @@ pub const FIRMWARE: [Slot; 8] = [
 ];
 pub const FIRMWARE_LEN: usize = 20;
 
-pub const RECORDS: [(&str, &[Slot]); 12] = [
+pub const WAKE: [Slot; 3] = [s("source", 0, Ty::U8), s("sleep", 1, Ty::U8), s("from", 8, Ty::F64)];
+pub const WAKE_LEN: usize = 16;
+
+pub const W_COMPARATOR: u8 = 1;
+pub const W_TIMER: u8 = 2;
+pub const W_CORE: u8 = 4;
+pub const W_PIN: u8 = 8;
+
+pub const WAKE_BITS: [(&str, u8); 4] = [("comparator", W_COMPARATOR), ("timer", W_TIMER), ("core", W_CORE), ("pin", W_PIN)];
+
+pub const RECORDS: [(&str, &[Slot]); 13] = [
     ("BUF_HEAD", &BUF_HEAD),
     ("REC_HEAD", &REC_HEAD),
     ("FRAME", &FRAME),
@@ -408,6 +430,7 @@ pub const RECORDS: [(&str, &[Slot]); 12] = [
     ("ZCL", &ZCL),
     ("ATTRS", &ATTRS),
     ("ATTR", &ATTR),
+    ("WAKE", &WAKE),
 ];
 
 fn consts(out: &mut String, name: &str, items: &[(&str, impl std::fmt::Display)]) {
@@ -442,6 +465,7 @@ pub fn protocol_ts() -> String {
     let units: Vec<(&str, String)> = ACT.iter().map(|x| (x.name, format!("{:?}", x.unit))).collect();
     consts(&mut o, "A_UNIT", &units);
     consts(&mut o, "SLEEP", &SLEEPS);
+    consts(&mut o, "WAKE_BIT", &WAKE_BITS);
     let _ = writeln!(o, "\nexport const PIN_STRIDE = {PIN_STRIDE};");
     let _ = writeln!(o, "export const PWM_STRIDE = {PWM_STRIDE};");
     let _ = writeln!(o, "export const PINS_PWM_AT = {PINS_PWM_AT};");
@@ -478,6 +502,7 @@ pub fn protocol_ts() -> String {
     let _ = writeln!(o, "export const ATTR_LEN = {ATTR_LEN};");
     let _ = writeln!(o, "export const PCAP_FRAMES = {PCAP_FRAMES};");
     let _ = writeln!(o, "export const FIRMWARE_LEN = {FIRMWARE_LEN};");
+    let _ = writeln!(o, "export const WAKE_LEN = {WAKE_LEN};");
     let key: Vec<String> = scenarios::coord::NWK_KEY.iter().map(|b| format!("{b:02x}")).collect();
     let _ = writeln!(o, "/** The network key of the emulated coordinator: a test key of the emulator, for Wireshark. */");
     let _ = writeln!(o, "export const NWK_KEY = \"{}\";", key.join(":"));

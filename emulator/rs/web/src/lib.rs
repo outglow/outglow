@@ -9,7 +9,7 @@ use scenarios::coord::{Coord, NWK_KEY, TCLK_DEFAULT};
 use scenarios::frames::{aps_parse, mac_parse, nwk_parse, Keys, APS_CMD, APS_DATA, NWK_CMD, NWK_DATA};
 use scenarios::session::CapFrame;
 use scenarios::station::Tx;
-use tc32emu::{PinFunction, Range};
+use tc32emu::{PinFunction, Range, Sleep};
 use zbnode::{Node, Pin, Port};
 
 pub mod exports;
@@ -129,6 +129,8 @@ pub struct Sim {
     pub fw: Option<fwlog::Reader>,
     fw_resets: i64,
     meter: Meter,
+    wakes: u64,
+    last_wake: Option<(f64, u8)>,
 }
 
 pub fn elf_idle(elf: &[u8]) -> Option<(u32, u32)> {
@@ -326,6 +328,8 @@ impl Sim {
             fw: None,
             fw_resets: 0,
             meter: Meter::new(0.0),
+            wakes: 0,
+            last_wake: None,
         };
         s.world_line(format!("image {} B, link offset {shift:#x}, cpi {}, idle loop {:?}", img.len(), o.cpi, o.idle));
         s.sync();
@@ -375,6 +379,22 @@ impl Sim {
         }
     }
 
+    fn read_wakes(&mut self) {
+        let off = self.w.air.t_off;
+        let sleeps = Sleep::ALL;
+        for w in std::mem::take(&mut self.w.air.dut.m.wakes) {
+            let t = w.ms + off;
+            let kind = sleeps.iter().position(|k| *k == w.sleep).unwrap_or(0) as u8;
+            let mut b = vec![0u8; WAKE_LEN];
+            b[0] = w.status;
+            b[1] = kind;
+            b[8..16].copy_from_slice(&(w.from_ms + off).to_le_bytes());
+            self.ring.push(K_WAKE, t, b);
+            self.wakes += 1;
+            self.last_wake = Some((t, w.status));
+        }
+    }
+
     pub fn run(&mut self, ms: f64) -> Result<(), String> {
         let t = self.w.now() + ms;
         let r = self.run_to(t);
@@ -395,6 +415,7 @@ impl Sim {
             let to = if self.fw.is_some() { to.min(self.now() + FWLOG_STEP_MS) } else { to };
             self.w.run_ms(to)?;
             self.read_fwlog();
+            self.read_wakes();
             self.meter_step();
             if self.now() >= t {
                 return self.plan_due();
@@ -841,6 +862,12 @@ impl Sim {
             o[O_PINS..].fill(0.0);
             o[O_PWM_EN] = 0.0;
         }
+        let sleeping = self.w.air.dut.m.sleeping().filter(|_| self.powered);
+        o[O_SLEEP] = sleeping.map_or(-1.0, |(k, _)| Sleep::ALL.iter().position(|x| *x == k).unwrap_or(0) as f64);
+        o[O_SLEEP_SINCE] = sleeping.map_or(-1.0, |(_, since)| since + self.w.air.t_off);
+        o[O_WAKES] = self.wakes as f64;
+        o[O_WAKE_AT] = self.last_wake.map_or(-1.0, |w| w.0);
+        o[O_WAKE_SOURCE] = self.last_wake.map_or(0.0, |w| w.1 as f64);
         o[O_POWER] = self.powered as u8 as f64;
         o[O_CAUSE] = self.cause as f64;
         o[O_COUNTER] = self.counter().map_or(-1.0, f64::from);
