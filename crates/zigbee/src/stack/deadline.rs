@@ -69,7 +69,7 @@ impl<H: Hal> Core<H> {
             State::Down | State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey => self.join_deadline(now),
             State::Rejoin => soonest(now, [self.rejoin_wait.map_or(self.timer, |w| w.1)]),
         };
-        let deadlines = [self.touchlink_deadline(now), app.next_deadline(now, self.state == State::Up), by_state, self.poll_deadline(now), self.client_deadline(now)];
+        let deadlines = [self.touchlink_deadline(now), app.next_deadline(now, self.state == State::Up), by_state, self.poll_deadline(now), self.awake.deadline(now), self.client_deadline(now)];
         soonest(now, deadlines.into_iter().flatten())
     }
 

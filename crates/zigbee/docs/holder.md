@@ -23,7 +23,10 @@ answers when fast polling ends and
 that applies now. The holders are the positions of one bit mask with a time
 each; a time that has run out is cleared at the start of the next step, so
 that it is not taken for a time to come after the clock wraps (2³¹ ms
-later).
+later). The end of each holder's time is a deadline of
+[`Stack::next_deadline`](crate::stack::Stack::next_deadline): the poll
+interval changes then and its bit is cleared, so a device that leaps from
+deadline to deadline does both when one polled every millisecond would.
 
 All of this is the `sleepy` feature's. Without it a node does not poll,
 the calls change nothing and the state takes no octet: the lamp, a router,

@@ -4,6 +4,8 @@ use crate::hal::Hal;
 use super::MAX_SLEEP_MS;
 #[cfg(feature = "sleepy")]
 use crate::util::due;
+#[cfg(feature = "sleepy")]
+use super::deadline::soonest;
 #[doc = include_str!("../../docs/holder.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Holder {
@@ -94,6 +96,10 @@ impl Awake {
         Holder::ALL.into_iter().filter_map(|who| self.left(who, now)).max().map(|left| now.wrapping_add(left))
     }
 
+    pub(crate) fn deadline(&self, now: u32) -> Option<u32> {
+        soonest(now, Holder::ALL.into_iter().filter(|who| self.held & 1 << who.index() != 0).map(|who| self.until[who.index()]))
+    }
+
     pub(crate) fn interval(&self, now: u32) -> Option<u32> {
         Some(match self.fast_until(now) {
             Some(_) => self.rate.short_ms,
@@ -125,6 +131,10 @@ impl Awake {
     pub(crate) fn set_rate(&mut self, _rate: PollRate) {}
 
     pub(crate) fn fast_until(&self, _now: u32) -> Option<u32> {
+        None
+    }
+
+    pub(crate) fn deadline(&self, _now: u32) -> Option<u32> {
         None
     }
 
