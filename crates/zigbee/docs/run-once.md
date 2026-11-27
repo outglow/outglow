@@ -11,8 +11,10 @@ application why it woke.
    waiting for the network key) and while it exchanges the Trust Center
    link key that follows (BDB 10.2.5: the Node_Desc_rsp, the key and the
    Confirm Key come back unasked) it listens: the sleep is light and the
-   receiver stays on. Polling the parent for these instead (`ED-08`) is to
-   come.
+   receiver stays on. With the `sleepy` feature it polls its parent fast
+   for these answers instead (`ED-08`) and listens only in the window after
+   a poll: the receiver stays on through the joining states, and off
+   between the polls during the exchange.
 3. [`Stack::woke`](Stack::woke) with the reason, which the returned value
    repeats.
 
@@ -21,5 +23,8 @@ for in any other way: the loop is the same for a wake by the timer, by an
 input or by the radio.
 
 Before the sleep, the housekeeping of NV for a battery (`PWR-08`) is to
-come here; the receiver is switched on again for the whole of the next
-turn until the windows of polling the parent (`ED-08`) narrow it.
+come here. Without the `sleepy` feature the receiver is switched on again
+for the whole of the next turn; with it, a sleepy end device on its network
+keeps the receiver off after the wake and switches it on only for a poll of
+its parent and the window after it (`ED-08`), and a sleep inside such a
+window keeps it on.

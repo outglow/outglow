@@ -8,6 +8,9 @@ use zigbee::util::Long;
 
 const EXT: u64 = 0x00124B00_0000_C0DE;
 const BASIC: u16 = 0x0000;
+const ANSWER_WITHIN_MS: u32 = 5_000 + 50;
+#[cfg(feature = "sleepy")]
+const AT_THE_NEXT_POLL_MS: u32 = 500 + 50;
 const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: 1, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[BASIC], out_clusters: &[] }];
 #[cfg(feature = "sleepy")]
 const WINDOW_MS: u32 = 180_000;
@@ -42,7 +45,8 @@ struct Rig {
 
 impl Rig {
     fn joined(role: Role) -> Rig {
-        let net = Net::new();
+        let mut net = Net::new();
+        net.coord.holds_for_sleepy = cfg!(feature = "sleepy");
         let port = net.air.borrow_mut().add_port(EXT);
         let hal = SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) };
         let node = NodeInfo { role, mains_powered: false, ..IDENTITY.node() };
@@ -73,8 +77,14 @@ impl Rig {
     fn read(&mut self) -> bool {
         let short = self.stack.short_address();
         let seq = self.net.coord.zcl(short, BASIC, 0x00, 0x00, &[0x00, 0x00]);
-        self.run(50);
-        self.net.coord.last_zcl(short, BASIC, 0x01).is_some_and(|f| f.get(1) == Some(&seq))
+        let answered = |net: &Net| net.coord.last_zcl(short, BASIC, 0x01).is_some_and(|f| f.get(1) == Some(&seq));
+        for _ in 0..ANSWER_WITHIN_MS {
+            if answered(&self.net) {
+                break;
+            }
+            self.run(1);
+        }
+        answered(&self.net)
     }
 
     fn fast_until(&self) -> Option<u32> {
@@ -97,7 +107,7 @@ fn the_coordinator_reaches_a_new_sleepy_device_for_the_whole_window() {
         assert_eq!(rig.interval(), Some(PollRate::DEFAULT.short_ms), "at {at} ms the device polls fast");
         assert!(rig.read(), "and answers at {at} ms");
         until = until.max(at + EXTEND_MS);
-        assert!(rig.fast_until().is_some_and(|u| u.abs_diff(until) <= 50), "{:?} {until}", rig.fast_until());
+        assert!(rig.fast_until().is_some_and(|u| u.abs_diff(until) <= AT_THE_NEXT_POLL_MS), "{:?} {until}", rig.fast_until());
     }
     let end = rig.fast_until().unwrap();
     rig.run_to(end - 1);
@@ -120,7 +130,7 @@ fn every_command_in_the_window_extends_it_up_to_the_limit() {
         assert!(rig.read());
         let have = rig.fast_until();
         match (at < LIMIT_MS).then(|| (at + EXTEND_MS).min(LIMIT_MS)) {
-            Some(want) => assert!(have.is_some_and(|h| h.abs_diff(want) <= 50), "at {at} ms: {have:?}, not {want}"),
+            Some(want) => assert!(have.is_some_and(|h| h.abs_diff(want) <= AT_THE_NEXT_POLL_MS), "at {at} ms: {have:?}, not {want}"),
             None => assert_eq!(have, None, "at {at} ms, past the limit"),
         }
         assert!(open || have.is_none(), "a closed window stays closed");

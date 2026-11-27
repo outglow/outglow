@@ -30,6 +30,7 @@ fn the_association_request_the_announcement_and_the_rejoin_request_carry_the_cap
     {
         let mut net = Net::new();
         net.identity = zigbee::stack::Identity { role, mains_powered, ..IDENTITY };
+        net.coord.holds_for_sleepy = cfg!(feature = "sleepy");
         let n = net.join_node();
         let id = net.nodes[n].id;
         let short = net.nodes[n].short();

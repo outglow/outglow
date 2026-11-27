@@ -161,7 +161,9 @@ fn the_depth_of_a_sleep_follows_the_role_and_the_join() {
         let mut s = sleepy(1_000);
         (s.state, s.timer) = (state, 5_000);
         run_once(&mut s);
-        assert_eq!(slept(), [(1_000, Some(5_000), Depth::Light)], "{state:?}: listening while it joins");
+        let polls_for_the_key = cfg!(feature = "sleepy") && state == State::WaitKey;
+        let until = if polls_for_the_key { 1_000 + crate::stack::PollRate::DEFAULT.short_ms } else { 5_000 };
+        assert_eq!(slept(), [(1_000, Some(until), Depth::Light)], "{state:?}: listening while it joins, and polling fast for the network key");
     }
 }
 

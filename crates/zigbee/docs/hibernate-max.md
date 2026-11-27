@@ -25,6 +25,12 @@ holds, and nothing else:
   early nor forgets one, nor takes a parent that may have forgotten it for
   one that keeps it; the 500 ms wait for an End Device Timeout Response is
   not kept, so a response that comes after such a wake is not taken;
+- with the `sleepy` feature, the time of the last poll of the parent
+  (`ED-08`), from which the next one is counted, so that a device woken
+  more often than it polls still polls at its rate instead of putting the
+  poll off at each wake; the receive window after a poll and the count of
+  frames promised and not delivered are not kept (the device never sleeps
+  deep while a window is open), and without the feature the field is 0;
 - the times that run through a sleep: the start of the up-time (of the
   stack and of the diagnostics), the last frame heard, the next OTA query,
   the reporting tick, the next diagnostics snapshot, and the last value and

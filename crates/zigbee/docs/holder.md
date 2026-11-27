@@ -27,7 +27,9 @@ later).
 
 All of this is the `sleepy` feature's. Without it a node does not poll,
 the calls change nothing and the state takes no octet: the lamp, a router,
-has none. The polling itself (when the poll is sent) is the end device's
-(ED-08); this is the decision of how fast.
+has none. The polling itself (when the poll is sent, and the receive
+window after it) is the core's (ED-08), which also polls fast on its own
+while it waits for an answer; this is the decision of how fast an
+application asks for.
 
 [`ALL`](Holder::ALL) is every holder, once.

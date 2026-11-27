@@ -64,6 +64,11 @@ impl Frag {
         Frag { rx: Incoming::EMPTY, tx: Outgoing::EMPTY, next: Outgoing::EMPTY }
     }
 
+    #[cfg(feature = "sleepy")]
+    pub(crate) fn receiving(&self) -> bool {
+        self.rx.active
+    }
+
     pub(crate) fn reset(&mut self) {
         self.rx = Incoming::EMPTY;
         self.tx = Outgoing::EMPTY;

@@ -132,7 +132,11 @@ fn an_end_device_joins_on_a_hal_without_the_parts_of_a_router() {
     assert_eq!(stack.state(), State::Up);
     let d = coord.devices.iter().find(|d| d.ext == ext).unwrap();
     assert_eq!((d.short, d.announced), (stack.short_address(), true));
-    assert!(stack.hal.receiver.is_empty(), "the stack does not switch the receiver: {:?}", stack.hal.receiver);
+    let switched = &stack.hal.receiver;
+    match cfg!(feature = "sleepy") {
+        false => assert!(switched.is_empty(), "the stack does not switch the receiver: {switched:?}"),
+        true => assert_eq!(switched.last(), Some(&false), "on for each poll of the parent and off after it, off at last: {switched:?}"),
+    }
 }
 
 fn parts<H: Hal>(h: &mut H) -> (bool, bool, Option<i8>, bool, Option<usize>, Option<u32>, bool, bool) {

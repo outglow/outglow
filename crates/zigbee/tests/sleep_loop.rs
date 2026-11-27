@@ -3,7 +3,7 @@ use crate::sim::Listening;
 use crate::sim::*;
 use zigbee::hal::{Depth, Hal, Wake};
 use zigbee::mac::Role;
-use zigbee::stack::{run_once, Application, Attr, AttrInfo, Commissioning, Cx, Endpoint, Idle, Mode, NodeInfo, ReportDefault, Stack, State, Status, ZclCommand};
+use zigbee::stack::{run_once, Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, Idle, Mode, NodeInfo, PollRate, ReportDefault, Stack, State, Status, ZclCommand};
 use zigbee::util::{due, Long};
 
 const EXT: u64 = 0x00124B00_0000_5EE9;
@@ -15,6 +15,8 @@ const SAMPLE_MS: u32 = 300_000;
 const HOUR_MS: u32 = 3_600_000;
 const BUTTON: u8 = 1;
 const JOIN_BUTTON: u8 = 2;
+const RECEIVE_WINDOW_MS: u32 = 50;
+const POLLS: PollRate = PollRate { long_ms: 2 * HOUR_MS, short_ms: 500 };
 const SLEEPY: Role = Role::EndDevice { rx_on_when_idle: false };
 const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[0x0000, TEMPERATURE], out_clusters: &[] }];
 pub(crate) const MEASURED_VALUE: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
@@ -84,6 +86,10 @@ impl Application for Sensor {
         }
     }
 
+    fn restore<H: Hal>(&mut self, cx: &mut Cx<'_, H>, _joined: bool) {
+        cx.set_poll(POLLS);
+    }
+
     fn woke<H: Hal>(&mut self, cx: &mut Cx<'_, H>, why: Wake) {
         self.woken.push((cx.now(), why));
         match why {
@@ -109,7 +115,8 @@ pub(crate) fn node() -> NodeInfo {
 
 impl Rig {
     fn new(joins_on_request: bool) -> Rig {
-        let net = Net::new();
+        let mut net = Net::new();
+        net.coord.holds_for_sleepy = cfg!(feature = "sleepy");
         let port = net.air.borrow_mut().add_port(EXT);
         {
             let mut air = net.air.borrow_mut();
@@ -124,8 +131,12 @@ impl Rig {
     pub(crate) fn joined() -> Rig {
         let mut rig = Rig::new(false);
         for _ in 0..20_000 {
-            if rig.stack.state() == State::Up && rig.net.coord.devices.iter().any(|d| d.ext == EXT && d.announced && d.verified) {
+            let commissioned = rig.stack.commissioning_status() == CommissioningStatus::Success;
+            if rig.stack.state() == State::Up && commissioned && rig.net.coord.devices.iter().any(|d| d.ext == EXT && d.announced && d.verified) {
                 rig.bind();
+                while rig.stack.fast_poll_until(rig.now()).is_some() {
+                    rig.run(1);
+                }
                 rig.run(10_000);
                 slept(rig.port);
                 return rig;
@@ -151,7 +162,12 @@ impl Rig {
         p.push(1);
         let short = self.stack.short_address();
         self.net.coord.zdo(short, 0x0021, &p);
-        self.run(100);
+        for _ in 0..5_000 {
+            if self.net.coord.last_zdo(short, 0x8021).is_some() {
+                break;
+            }
+            self.run(1);
+        }
         assert_eq!(self.net.coord.last_zdo(short, 0x8021).unwrap()[1], 0x00, "bound");
     }
 
@@ -216,7 +232,8 @@ fn an_hour_of_a_sensor_is_a_sleep_for_each_deadline_and_a_step_for_each_piece_of
         assert_eq!((ticks, reports), want, "turn {i}: one step for the wake, one more for the report of a sample, none without work");
     }
     let now = rig.listening();
-    assert_eq!((now.ms - heard.ms, now.switched_on - heard.switched_on), (0, expected.len() as u32), "the receiver is on only while awake");
+    let switched_on = if cfg!(feature = "sleepy") { 0 } else { expected.len() as u32 };
+    assert_eq!((now.ms - heard.ms, now.switched_on - heard.switched_on), (0, switched_on), "the receiver is on only while awake, and with the sleepy feature only after a poll, of which a sensor polling every two hours makes none in the hour");
     assert_eq!(rig.stack.state(), State::Up);
 }
 
@@ -285,10 +302,18 @@ fn a_sensor_that_joins_through_the_loop_listens_until_its_trust_center_link_key_
     }
     assert!(verified(&rig), "the link key exchange ended within the loop");
     let exchange = slept(rig.port);
-    assert!(!exchange.is_empty() && exchange.iter().all(|s| s.listening && s.depth == Depth::Light), "{exchange:?}");
+    let listening = |s: &Slept| s.listening && s.depth == Depth::Light;
+    match cfg!(feature = "sleepy") {
+        false => assert!(!exchange.is_empty() && exchange.iter().all(listening), "{exchange:?}"),
+        true => {
+            let windows: Vec<&Slept> = exchange.iter().filter(|s| s.listening).collect();
+            assert!(!windows.is_empty() && windows.iter().all(|s| listening(s) && s.until.is_some_and(|u| u - s.at <= RECEIVE_WINDOW_MS)), "polled for the answers, listening only in the window after a poll: {exchange:?}");
+        }
+    }
     for _ in 0..3 {
         rig.turn();
     }
     let after = slept(rig.port);
-    assert!(!after.is_empty() && after.iter().all(|s| !s.listening), "the receiver off once the key is confirmed: {after:?}");
+    let in_a_window = |s: &Slept| cfg!(feature = "sleepy") && s.until.is_some_and(|u| u - s.at <= RECEIVE_WINDOW_MS);
+    assert!(!after.is_empty() && after.iter().all(|s| !s.listening || in_a_window(s)), "the receiver off once the key is confirmed, but for the window after a poll: {after:?}");
 }

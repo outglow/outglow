@@ -38,12 +38,14 @@ What the stack relies on:
   period from resetting the chip (by stopping the watchdog in sleep or by
   waking to feed it, returning `Other` or sleeping on).
 - **The receiver.** The loop switches it off before the sleep of a sleepy
-  end device on a network (or off one and not joining), but while it
-  exchanges the Trust Center link key, and on again after
-  it, through
+  end device on a network (or off one and not joining), but, without the
+  `sleepy` feature, while it exchanges the Trust Center link key, and on
+  again after it, through
   [`SleepyRadio`](crate::hal::SleepyRadio), setting its channel and filter
   again too, as a deep sleep may lose them; `sleep` itself leaves it as it
-  finds it.
+  finds it. With the feature, on a network, the polling of the parent
+  switches it instead: on for a poll and the window after it, off between
+  (`ED-08`), and a sleep inside a window keeps it on.
 
 `Sleep` is not a part of [`Hal`]: only the loop needs it. The firmware of
 the TLSR8258 implements it for its sensor image; the bulb, a router that

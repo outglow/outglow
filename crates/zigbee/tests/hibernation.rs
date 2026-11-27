@@ -91,7 +91,8 @@ fn a_hundred_wakes_that_keep_the_memory_but_lose_the_radio_store_nothing_and_cou
     assert_quiet(&rig, since, written);
     assert_eq!(rig.stack.resets(), resets);
     let radio = port(&rig, |p| (p.channel, p.pan, p.short, p.rx_on));
-    assert_eq!(radio, (rig.stack.channel(), rig.stack.pan_id(), rig.stack.short_address(), true), "the radio set again after the last wake");
+    let listening = !cfg!(feature = "sleepy");
+    assert_eq!(radio, (rig.stack.channel(), rig.stack.pan_id(), rig.stack.short_address(), listening), "the radio set again after the last wake, its receiver off until the next poll with the sleepy feature");
 }
 
 #[test]
@@ -209,6 +210,8 @@ fn a_sensor_that_wakes_without_memory_sends_what_one_that_kept_it_sends() {
     };
     let (kept, lost) = (run(false), run(true));
     assert!(kept.0.len() >= 30);
+    let polls = |log: &[(u32, usize, Vec<u8>)]| log.iter().filter(|e| e.2.first().is_some_and(|fc| fc & 7 == 3) && e.2.last() == Some(&0x04)).count();
+    assert_eq!(polls(&kept.0), usize::from(cfg!(feature = "sleepy")), "a poll in the two and a half hours of a sensor polling every two hours");
     assert_eq!(lost.0, kept.0, "the same frames at the same times");
     assert_eq!(lost.1, kept.1, "the same deadline after every report");
 }
@@ -217,8 +220,9 @@ fn a_sensor_that_wakes_without_memory_sends_what_one_that_kept_it_sends() {
 fn a_change_announced_before_a_sleep_that_loses_the_memory_is_reported_after_it() {
     let mut rig = Rig::joined();
     let short = rig.stack.short_address();
+    rig.stack.stay_awake(zigbee::stack::Holder::Transaction, 1_000);
     rig.net.coord.zcl(short, MEASURED_VALUE.cluster, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x29, 60, 0, 0, 0, 1, 0]);
-    rig.run(100);
+    rig.run(1_000);
     assert_eq!(rig.net.coord.last_zcl(short, MEASURED_VALUE.cluster, 0x07).map(|f| f[2..].to_vec()), Some(vec![0x07, 0x00]), "a minimum interval of a minute");
     report_once(&mut rig, false);
     let value = rig.stack.with_app(|app, cx| {

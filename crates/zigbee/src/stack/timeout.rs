@@ -122,6 +122,7 @@ impl<H: Hal> Core<H> {
         self.parent_link(&h, status);
         self.ed_timeout.wait = Some(now.wrapping_add(RESPONSE_WAIT_MS));
         self.ed_timeout.keepalive = keepalive;
+        self.expect_answer(now);
         status
     }
 
@@ -176,12 +177,12 @@ impl<H: Hal> Core<H> {
         crate::fwlog!(self.hal, keepalive_failed(self.ed_timeout.failures, self.nib.parent));
     }
 
-    fn keep_alive(&mut self, now: u32) {
+    pub(crate) fn keep_alive(&mut self, now: u32) {
         self.keepalive_after(now);
         match (self.nib.parent_info & KEEPALIVE_POLL, self.nib.parent_info & KEEPALIVE_TIMEOUT_REQUEST) {
             (KEEPALIVE_POLL, _) => {
                 crate::fwlog!(self.hal, keepalive(KEEPALIVE_POLL, self.nib.parent));
-                match self.data_request(Addr::Short(self.nib.short)) {
+                match self.poll_parent(Addr::Short(self.nib.short)) {
                     TxStatus::NoAck => self.keepalive_failed(),
                     TxStatus::ChannelBusy => {}
                     TxStatus::Sent | TxStatus::Acked { .. } => self.parent_kept(now),

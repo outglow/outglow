@@ -1,6 +1,8 @@
 use super::{Application, Core, Stack};
 use crate::hal::Hal;
 #[cfg(feature = "sleepy")]
+use super::MAX_SLEEP_MS;
+#[cfg(feature = "sleepy")]
 use crate::util::due;
 #[doc = include_str!("../../docs/holder.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +100,14 @@ impl Awake {
             None => self.rate.long_ms,
         })
     }
+
+    pub(crate) fn period(&self, fast: bool) -> u32 {
+        let ms = match fast {
+            true => self.rate.short_ms,
+            false => self.rate.long_ms,
+        };
+        ms.min(MAX_SLEEP_MS)
+    }
 }
 
 #[cfg(not(feature = "sleepy"))]
@@ -141,5 +151,17 @@ impl<H: Hal, A: Application> Stack<H, A> {
     #[doc = include_str!("../../docs/poll-interval.md")]
     pub fn poll_interval(&self, now: u32) -> Option<u32> {
         self.core.awake.interval(now)
+    }
+    #[doc = include_str!("../../docs/stack-set-poll.md")]
+    pub fn set_poll(&mut self, rate: PollRate) {
+        self.core.awake.set_rate(rate);
+    }
+    #[doc = include_str!("../../docs/stack-stay-awake.md")]
+    pub fn stay_awake(&mut self, who: Holder, ms: u32) {
+        self.core.stay_awake(who, ms);
+    }
+
+    pub fn release(&mut self, who: Holder) {
+        self.core.awake.release(who);
     }
 }

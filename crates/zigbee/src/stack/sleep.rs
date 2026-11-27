@@ -44,14 +44,14 @@ impl<H: Hal> Core<H> {
 
     fn listens_in_sleep(&self) -> bool {
         let joining = matches!(self.state, State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey);
-        joining || self.tclk_step != 0 || !matches!(self.node.role, Role::EndDevice { rx_on_when_idle: false })
+        joining || self.listens_for_the_link_key() || self.receive_window_open() || !matches!(self.node.role, Role::EndDevice { rx_on_when_idle: false })
     }
 
     fn radio_after_sleep(&mut self) {
         if !self.listens_in_sleep() {
             self.hal.set_channel(self.nib.channel);
             self.hal.set_filter(self.nib.pan, self.nib.short);
-            self.hal.receiver(true);
+            self.hal.receiver(!self.rests_between_polls());
         }
     }
 }

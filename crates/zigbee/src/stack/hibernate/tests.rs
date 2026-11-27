@@ -33,6 +33,7 @@ fn every(v: u32, b: u8, on: bool) -> Hibernation {
         ota_at: v ^ 9,
         report_at: v ^ 10,
         snapshot_at: v ^ 11,
+        polled_at: v ^ 14,
         reports,
     }
 }
@@ -69,13 +70,13 @@ fn a_record_with_any_octet_changed_is_none() {
 #[test]
 fn a_record_of_another_version_is_none_even_with_its_sum() {
     let e = every(7, 7, true).encode();
-    for version in [1, 2, super::VERSION + 1] {
+    for version in [1, 2, 3, super::VERSION + 1] {
         let mut b = [0u8; HIBERNATE_MAX];
         b.copy_from_slice(e.as_slice());
         b[0] = version;
         let sum = super::digest(&b[..HIBERNATE_MAX - 4]);
         b[HIBERNATE_MAX - 4..].copy_from_slice(&sum.to_le_bytes());
-        assert_eq!(Hibernation::decode(&b), None, "version {version}: the first without the keep-alive, the second without the waiting reports");
+        assert_eq!(Hibernation::decode(&b), None, "version {version}: the first without the keep-alive, the second without the waiting reports, the third without the last poll");
     }
 }
 
@@ -99,7 +100,8 @@ fn stack_of(h: &Hibernation, parent: u16) -> Bulb {
 #[test]
 fn what_a_stack_hibernates_another_takes_back_field_by_field() {
     for (v, b) in [(0x0102_0304, 0x11), (u32::MAX, u8::MAX)] {
-        let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), ..every(v, b, true) };
+        let polled_at = if cfg!(feature = "sleepy") { v ^ 14 } else { 0 };
+        let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), polled_at, ..every(v, b, true) };
         let thawed = stack_of(&h, 0x4A2C);
         assert_eq!(thawed.core.hibernation(), h, "every field set by thaw and read by hibernation");
         assert!(thawed.core.neighbors[3].used, "the other neighbours stay");

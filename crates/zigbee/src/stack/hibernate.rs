@@ -5,14 +5,14 @@ use super::{Core, Neighbor};
 use crate::hal::{Hal, NvItem, ResetCause};
 use crate::util::{Buffer, Reader};
 
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 const PARENT_LEN: usize = 1 + 2 + 8 + 1 + 4 + 1;
-const TIMES: usize = 10;
+const TIMES: usize = 11;
 const NOT_AGREED: u8 = 0xFF;
 const REPORT_KEPT: usize = 4 + 4 + 1 + 1;
 #[doc = include_str!("../../docs/hibernate-max.md")]
 pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REPORTS * REPORT_KEPT + 4;
-const _: () = assert!(HIBERNATE_MAX == 227, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the reports and the digest");
+const _: () = assert!(HIBERNATE_MAX == 231, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the reports and the digest");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ParentLink {
@@ -54,6 +54,7 @@ pub(crate) struct Hibernation {
     pub ota_at: u32,
     pub report_at: u32,
     pub snapshot_at: u32,
+    pub polled_at: u32,
     pub reports: [(u32, u32, bool, u8); REPORTS],
 }
 
@@ -76,7 +77,7 @@ impl Hibernation {
         b.u8(self.announce_at.is_some() as u8);
         b.u8(self.keepalive_at.is_some() as u8 | (self.kept_until.is_some() as u8) << 1);
         let (keepalive_at, kept_until) = (self.keepalive_at.unwrap_or(0), self.kept_until.unwrap_or(0));
-        for v in [self.announce_at.unwrap_or(0), self.tclk_at, self.booted, self.heard_at, self.started, self.ota_at, self.report_at, self.snapshot_at, keepalive_at, kept_until] {
+        for v in [self.announce_at.unwrap_or(0), self.tclk_at, self.booted, self.heard_at, self.started, self.ota_at, self.report_at, self.snapshot_at, keepalive_at, kept_until, self.polled_at] {
             b.u32(v);
         }
         for (last, sent, pending, owed) in self.reports {
@@ -135,9 +136,11 @@ impl Hibernation {
             ota_at: r.u32()?,
             report_at: r.u32()?,
             snapshot_at: r.u32()?,
+            polled_at: 0,
             reports: [(0, 0, false, 0); REPORTS],
         };
         let (keepalive_at, kept_until) = (r.u32()?, r.u32()?);
+        h.polled_at = r.u32()?;
         h.keepalive_at = (keeping & 1 != 0).then_some(keepalive_at);
         h.kept_until = (keeping & 2 != 0).then_some(kept_until);
         for slot in h.reports.iter_mut() {
@@ -183,6 +186,7 @@ impl<H: Hal> Core<H> {
             ota_at: self.ota.at,
             report_at: self.report_at,
             snapshot_at: self.diag.snapshot_at,
+            polled_at: self.polled_at(),
             reports,
         }
     }
@@ -233,6 +237,7 @@ impl<H: Hal> Core<H> {
         (self.nib.parent_info, self.ed_timeout.agreed) = (h.parent_info, h.timeout_agreed);
         (self.ed_timeout.keepalive_at, self.ed_timeout.kept_until) = (h.keepalive_at, h.kept_until);
         (self.ed_timeout.lapsed, self.ed_timeout.failures) = (h.lapsed, h.parent_failures);
+        self.thaw_poll(h.polled_at);
         if let (Some(p), Some(slot)) = (h.parent, self.neighbors.iter_mut().find(|n| !n.used)) {
             *slot = Neighbor { used: true, short: p.short, ext: p.ext, lqi: p.lqi, fc_next: p.fc_next, fc_seq: p.fc_seq, ..Neighbor::EMPTY };
         }

@@ -108,6 +108,7 @@ impl<H: Hal> Core<H> {
             self.diag.add(k::PACKET_VALIDATE_DROPS);
             return;
         };
+        self.poll_heard(&h);
         let broadcast = matches!(h.dst, Addr::None | Addr::Short(mac::BROADCAST));
         self.diag.add(if broadcast { k::MAC_RX_BCAST } else { k::MAC_RX_UCAST });
         if h.security {

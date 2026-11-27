@@ -24,9 +24,14 @@ const WINDOW: usize = 4;
 const WINDOW: usize = 0;
 const WINDOW_ON_A_HOST: usize = 2 * WINDOW;
 
+#[cfg(feature = "sleepy")]
+const POLL: usize = 24;
+#[cfg(not(feature = "sleepy"))]
+const POLL: usize = 0;
+
 const WITHOUT_THE_ROUTER_S_TABLES: usize = (80 - BTT) * 8;
 
-const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 31] = [
+const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
     ("stack.app", 412, 1),
     ("stack.app.scenes", 20, 8),
     ("stack.app.cmds", 12, 8),
@@ -58,11 +63,12 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 31] = [
     ("stack.core.diag.events", 12, 30),
     ("stack.core.awake", AWAKE, 1),
     ("stack.core.window", WINDOW, 1),
+    ("stack.core.poll", POLL, 1),
 ];
 
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 14544 + AWAKE + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES, 14472 + AWAKE + WINDOW - WITHOUT_THE_ROUTER_S_TABLES),
-    ("stack.core", 14160 + AWAKE + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES, 14088 + AWAKE + WINDOW - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack", 14544 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES, 14472 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack.core", 14160 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES, 14088 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),

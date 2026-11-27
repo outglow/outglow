@@ -1,0 +1,305 @@
+#![cfg(feature = "sleepy")]
+
+use crate::sim::*;
+use zigbee::mac::{self, Addr, Role};
+use zigbee::nwk;
+use zigbee::stack::{CommissioningStatus, EndDeviceTimeout, Holder, PollRate, State};
+
+const SLEEPY: Role = Role::EndDevice { rx_on_when_idle: false };
+const SLOW_MS: u32 = 5_000;
+const FAST_MS: u32 = 500;
+const RATE: PollRate = PollRate { long_ms: SLOW_MS, short_ms: FAST_MS };
+const ON_OFF: u16 = 0x0006;
+const ON: u8 = 0x01;
+const OFF: u8 = 0x00;
+const ANSWER_POLL_MS: u32 = 100;
+const WINDOW_MS: u32 = 50;
+const PERSISTENCE_MS: u32 = 7_500;
+const WINDOW_AFTER_JOINING_MS: u32 = 600_000;
+
+fn ext_of(net: &Net, n: usize) -> u64 {
+    net.air.borrow().ports[net.nodes[n].id].ext
+}
+
+fn polls(net: &Net, n: usize, since: u32) -> Vec<(u32, Addr)> {
+    let air = net.air.borrow();
+    let port = net.nodes[n].id;
+    let sent = air.log.iter().filter(|e| e.1 == port && e.0 >= since).filter_map(|(at, _, f)| mac::Header::parse(f).map(|(h, off)| (*at, h, f.get(off).copied())));
+    sent.filter(|(_, h, cmd)| h.frame_type == mac::FRAME_CMD && *cmd == Some(mac::CMD_DATA_REQ)).map(|(at, h, _)| (at, h.src)).collect()
+}
+
+fn gaps(at: &[(u32, Addr)]) -> Vec<u32> {
+    at.windows(2).map(|w| w[1].0 - w[0].0).collect()
+}
+
+fn sleeper(net: &mut Net, rate: PollRate) -> usize {
+    let n = net.add_end_device(SLEEPY);
+    net.nodes[n].stack.set_poll(rate);
+    n
+}
+
+fn rx_on(net: &Net, n: usize) -> bool {
+    net.air.borrow().ports[net.nodes[n].id].rx_on
+}
+
+fn under_the_simulated_parent(info: Option<u8>, rate: PollRate) -> (Net, usize, usize) {
+    let mut net = Net::new();
+    let p = net.add_parent(0x0000);
+    net.parents[p].parent_info = info;
+    let n = sleeper(&mut net, rate);
+    let (id, pid) = (net.nodes[n].id, net.parents[p].id);
+    net.link(id, pid, 255);
+    let ext = ext_of(&net, n);
+    net.run_until(30_000, "the sleepy end device joined its parent", |net| {
+        net.nodes[n].stack.state() == State::Up
+            && net.parents[p].child_by_ext(ext).is_some_and(|c| c.announced)
+            && net.nodes[n].stack.commissioning_status() == CommissioningStatus::Success
+    });
+    out_of_the_window_after_joining(&mut net, n);
+    net.run(2 * rate.long_ms);
+    (net, p, n)
+}
+
+fn out_of_the_window_after_joining(net: &mut Net, n: usize) {
+    net.run_until(WINDOW_AFTER_JOINING_MS, "the end of the fast polling after the join", |net| net.nodes[n].stack.fast_poll_until(net.now()).is_none());
+}
+
+fn until_the_next_poll(net: &mut Net, n: usize) -> u32 {
+    let before = polls(net, n, 0).len();
+    net.run_until(SLOW_MS + 1, "a poll", |net| polls(net, n, 0).len() > before);
+    polls(net, n, 0)[before].0
+}
+
+#[test]
+fn a_sleeping_end_device_joins_by_polling() {
+    let mut net = Net::new();
+    let r = net.join_node();
+    net.coord.permit(120);
+    net.run(600);
+    let n = sleeper(&mut net, RATE);
+    let (id, router) = (net.nodes[n].id, net.nodes[r].id);
+    net.link(id, router, 255);
+    let ext = ext_of(&net, n);
+    net.run_until(30_000, "joined through our router and exchanged its link key", |net| {
+        net.nodes[n].stack.state() == State::Up
+            && net.coord.devices.iter().any(|d| d.ext == ext && d.announced && d.verified)
+            && net.nodes[n].stack.commissioning_status() == CommissioningStatus::Success
+    });
+    let asked = polls(&net, n, 0);
+    let se = net.nodes[n].short();
+    assert_eq!(asked[0].1, Addr::Ext(ext), "the poll for the Association Response from the extended address: {asked:?}");
+    assert!(asked.len() > 1 && asked[1..].iter().all(|p| p.1 == Addr::Short(se)), "then from the short address, for the key and the answers: {asked:?}");
+    assert_eq!(net.nodes[r].stack.child_count(), 1, "the router keeps it as its child");
+    assert_eq!(net.nodes[n].stack.commissioning_status(), CommissioningStatus::Success);
+    assert!(!rx_on(&net, n), "its receiver off between the polls");
+}
+
+#[test]
+fn the_receiver_is_off_between_polls() {
+    let (mut net, _, n) = under_the_simulated_parent(Some(0x01), RATE);
+    until_the_next_poll(&mut net, n);
+    let (t, heard) = (net.now(), net.listening(n));
+    net.run(60_000);
+    let polled = polls(&net, n, t + 1);
+    assert_eq!(polled.len() as u32, 60_000 / SLOW_MS, "{polled:?}");
+    assert!(gaps(&polled).iter().all(|&g| g == SLOW_MS), "one every slow period: {:?}", gaps(&polled));
+    let now = net.listening(n);
+    assert_eq!((now.ms - heard.ms, now.switched_on - heard.switched_on), (0, polled.len() as u32), "on for each poll only for its acknowledgement, which takes no time here");
+    assert_eq!(net.nodes[n].stack.missed_frames(), 0);
+}
+
+#[test]
+fn an_acknowledgement_without_the_pending_bit_closes_the_receiver_at_once() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let heard = net.listening(n);
+    let at = until_the_next_poll(&mut net, n);
+    assert_eq!(net.parents[p].held.len(), 0, "nothing waits for it");
+    let now = net.listening(n);
+    assert_eq!((now.ms - heard.ms, now.switched_on - heard.switched_on), (0, 1));
+    assert!(!rx_on(&net, n), "off in the millisecond of the poll, {at}");
+    assert_eq!(net.nodes[n].stack.missed_frames(), 0);
+}
+
+#[test]
+fn a_frame_waiting_at_the_parent_is_fetched_by_the_next_poll() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let last = until_the_next_poll(&mut net, n);
+    net.run(1_000);
+    let se = net.nodes[n].short();
+    let before = net.nodes[n].commands.len();
+    net.parents[p].zcl(se, ON_OFF, 0x01, ON, &[]);
+    net.run(SLOW_MS - 1_000 - 1);
+    assert_eq!(net.nodes[n].commands.len(), before, "held by the parent until the device asks");
+    assert_eq!(net.parents[p].held.len(), 1);
+    net.run(2);
+    let fetched = polls(&net, n, last + 1);
+    assert_eq!(fetched.iter().map(|p| p.0).collect::<Vec<_>>(), [last + SLOW_MS], "by the regular poll, not an earlier one");
+    assert_eq!(net.nodes[n].commands[before..], [bulb_core::command::Command::On]);
+    assert_eq!(net.parents[p].handed.last().map(|h| (h.0, h.2, h.3.delivered())), Some((last + SLOW_MS + 1, false, true)), "handed in the window after the poll");
+    assert!(!rx_on(&net, n), "and the receiver off after the frame, which says nothing more waits");
+}
+
+#[test]
+fn a_frame_marked_pending_is_followed_by_another_poll() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let last = until_the_next_poll(&mut net, n);
+    net.run(1_000);
+    let se = net.nodes[n].short();
+    for cmd in [ON, OFF, ON] {
+        net.parents[p].zcl(se, ON_OFF, 0x01, cmd, &[]);
+    }
+    net.run(SLOW_MS - 1_000 + 10);
+    let fetched = polls(&net, n, last + 1);
+    let at = last + SLOW_MS;
+    assert_eq!(fetched.iter().map(|p| p.0).collect::<Vec<_>>(), [at, at + 1, at + 2], "a poll at once after each frame marked pending");
+    assert_eq!(net.parents[p].handed.iter().rev().take(3).map(|h| h.2).collect::<Vec<_>>(), [false, true, true], "the last one says nothing more waits");
+    net.run(SLOW_MS);
+    assert_eq!(polls(&net, n, at + 3).iter().map(|p| p.0).collect::<Vec<_>>(), [at + 2 + SLOW_MS], "then the slow rate again, counted from the last poll");
+    assert_eq!(net.nodes[n].stack.missed_frames(), 0);
+}
+
+#[test]
+fn a_promised_frame_that_never_comes_ends_the_window() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let last = until_the_next_poll(&mut net, n);
+    net.run(1_000);
+    net.parents[p].release_delay_ms = 1_000;
+    net.parents[p].zcl(net.nodes[n].short(), ON_OFF, 0x01, ON, &[]);
+    net.run(SLOW_MS - 1_000);
+    let at = last + SLOW_MS;
+    let heard = net.listening(n);
+    assert!(rx_on(&net, n), "listening in the window");
+    net.run(WINDOW_MS - 1);
+    assert!(rx_on(&net, n), "for the whole window");
+    assert_eq!(net.nodes[n].stack.missed_frames(), 0);
+    net.run(1);
+    assert!(!rx_on(&net, n), "off when it ends");
+    assert_eq!((net.listening(n).ms - heard.ms, net.nodes[n].stack.missed_frames()), (WINDOW_MS, 1), "counted once as a frame promised and not delivered");
+    net.run(SLOW_MS);
+    assert_eq!(polls(&net, n, at + 1).iter().map(|p| p.0).collect::<Vec<_>>(), [at + SLOW_MS], "no loop of polls: the next one at the slow rate");
+    assert!(net.parents[p].handed.last().is_some_and(|h| h.3 == zigbee::hal::TxStatus::NoAck), "the late frame found the receiver off");
+}
+
+#[test]
+fn waiting_for_an_answer_makes_the_polls_fast() {
+    let mut net = Net::new();
+    let p = net.add_parent(0x0000);
+    net.parents[p].parent_info = Some(0x02);
+    let n = sleeper(&mut net, PollRate { long_ms: 60_000, short_ms: FAST_MS });
+    net.nodes[n].stack.set_end_device_timeout(EndDeviceTimeout::Seconds10);
+    let (id, pid) = (net.nodes[n].id, net.parents[p].id);
+    net.link(id, pid, 255);
+    net.run_until(30_000, "the timeout agreed", |net| net.nodes[n].stack.end_device_timeout() == Some(EndDeviceTimeout::Seconds10));
+    out_of_the_window_after_joining(&mut net, n);
+    net.run(10_000);
+    let t = net.now();
+    net.run(20_000);
+    let asked: Vec<u32> = net.timed_nwk_sent_by(id, t).into_iter().filter(|e| e.2.frame_type == nwk::FRAME_CMD && e.3.first() == Some(&nwk::CMD_TIMEOUT_REQUEST)).map(|e| e.0).collect();
+    net.run(ANSWER_POLL_MS);
+    let polled: Vec<u32> = polls(&net, n, asked[0]).into_iter().map(|p| p.0).filter(|&at| at <= asked[asked.len() - 1] + ANSWER_POLL_MS).collect();
+    assert!(asked.len() >= 5, "a keep-alive request every 3.3 s: {asked:?}");
+    assert_eq!(polled, asked.iter().map(|a| a + ANSWER_POLL_MS).collect::<Vec<_>>(), "one poll 100 ms after each request, well within the 500 ms of the wait, and none while nothing is awaited");
+    assert_eq!(net.nodes[n].stack.parent_link_failures(), 0, "every response fetched");
+    assert_eq!(net.parents[p].handed.iter().rev().take(asked.len()).filter(|h| h.3.delivered()).count(), asked.len());
+}
+
+#[test]
+fn a_holder_makes_the_polls_fast_until_its_time_runs_out() {
+    let (mut net, _, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let last = until_the_next_poll(&mut net, n);
+    net.run(1_000);
+    net.nodes[n].stack.stay_awake(Holder::Transaction, 3_000);
+    let t = net.now();
+    net.run(3_000 + SLOW_MS);
+    let polled: Vec<u32> = polls(&net, n, last + 1).into_iter().map(|p| p.0).collect();
+    assert_eq!(polled[0], t + 1, "the short interval from the last poll has passed: at once");
+    let fast_gaps: Vec<u32> = polled.windows(2).map(|w| w[1] - w[0]).take_while(|&g| g == FAST_MS).collect();
+    assert_eq!(fast_gaps.len(), 5, "every 500 ms while the holder holds: {polled:?}");
+    let end = polled[fast_gaps.len()];
+    assert!(end >= t + 3_000 - FAST_MS && end < t + 3_000, "the last fast poll before the hold ends: {polled:?}");
+    assert_eq!(polled[fast_gaps.len() + 1], end + SLOW_MS, "then back to the slow rate: {polled:?}");
+}
+
+#[test]
+fn fragments_are_polled_for_within_the_persistence_time() {
+    let mut net = Net::new();
+    net.coord.holds_for_sleepy = true;
+    let n = sleeper(&mut net, PollRate { long_ms: 60_000, short_ms: FAST_MS });
+    let (id, coord) = (net.nodes[n].id, net.coord.id);
+    net.link(id, coord, 255);
+    let ext = ext_of(&net, n);
+    net.run_until(30_000, "joined the coordinator", |net| net.nodes[n].stack.state() == State::Up && net.coord.devices.iter().any(|d| d.ext == ext && d.announced && d.verified));
+    out_of_the_window_after_joining(&mut net, n);
+    let before = polls(&net, n, 0).len();
+    net.run_until(60_001, "a slow poll", |net| polls(net, n, 0).len() > before);
+    let last = net.now();
+    net.run(60_000 - 1_000);
+    let short = net.nodes[n].short();
+    let mut add = vec![0, 0, 1, 0, 0, 100];
+    add.extend_from_slice(&[b'n'; 100]);
+    add.extend_from_slice(&[0x08, 0x00, 1, 77]);
+    let seq = net.coord.zcl_fragmented(short, 0x0005, 0x01, 0x00, &add, 50);
+    net.air.borrow_mut().ports[coord].indirect.truncate(1);
+    net.run(1_000);
+    assert_eq!(polls(&net, n, last + 1)[0].0, last + 60_000, "the first block taken by the slow poll");
+    net.run(5_000);
+    net.coord.repeat_fragments();
+    net.run_until(PERSISTENCE_MS, "the message complete", |net| net.coord.zcl_rx.iter().any(|(s, c, f)| *s == short && *c == 0x0005 && f[1] == seq));
+    let during = polls(&net, n, last + 60_000);
+    assert!(during.len() > 2 && gaps(&during).iter().all(|&g| g < PERSISTENCE_MS), "polled within the persistence time until the last block: {during:?}");
+    assert!(gaps(&during).iter().all(|&g| g <= FAST_MS), "at the fast rate: {:?}", gaps(&during));
+}
+
+#[test]
+fn a_rejoin_response_is_polled_for() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    until_the_next_poll(&mut net, n);
+    net.run(1_000);
+    let se = net.nodes[n].short();
+    let (rejoins, requests) = (net.parents[p].rejoins.len(), net.parents[p].timeout_requests.len());
+    net.parents[p].nwk_command(se, &[nwk::CMD_LEAVE, 0x60]);
+    net.run_until(SLOW_MS + 5_000, "rejoined", |net| net.parents[p].timeout_requests.len() > requests);
+    assert_eq!(net.parents[p].rejoins.len(), rejoins + 1);
+    let id = net.nodes[n].id;
+    let asked = net.timed_nwk_sent_by(id, 0).into_iter().filter(|e| e.2.frame_type == nwk::FRAME_CMD && e.3.first() == Some(&nwk::CMD_REJOIN_REQUEST)).map(|e| e.0).last().unwrap();
+    let after = polls(&net, n, asked);
+    assert_eq!(after[0], (asked + ANSWER_POLL_MS, Addr::Short(se)), "a poll from its short address for the Rejoin Response the parent holds");
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+    assert_eq!(net.nodes[n].short(), se);
+}
+
+#[test]
+fn the_stack_asks_to_be_woken_only_when_something_is_due() {
+    let mut net = Net::new();
+    let p = net.add_parent(0x0000);
+    net.parents[p].parent_info = Some(0x01);
+    let n = sleeper(&mut net, RATE);
+    net.nodes[n].leaps = true;
+    let (id, pid) = (net.nodes[n].id, net.parents[p].id);
+    net.link(id, pid, 255);
+    let ext = ext_of(&net, n);
+    net.run_until(30_000, "joined while woken only for its deadlines", |net| {
+        net.nodes[n].stack.state() == State::Up && net.parents[p].child_by_ext(ext).is_some_and(|c| c.announced) && net.nodes[n].stack.commissioning_status() == CommissioningStatus::Success
+    });
+    out_of_the_window_after_joining(&mut net, n);
+    let (t, woken) = (net.now(), net.nodes[n].woken);
+    net.run(600_000);
+    let polled = polls(&net, n, t).len() as u64;
+    let worked = net.nodes[n].woken - woken;
+    assert!((119..=121).contains(&polled), "{polled}");
+    let lamp_ticks = 600_000 / 1_000;
+    assert!(worked <= lamp_ticks + polled + 10, "{worked} steps in ten minutes: the lamp's own tick of a second, one for each of {polled} polls and a few more");
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+    assert!(net.parents[p].child(net.nodes[n].short()).is_some());
+}
+
+
+
+#[test]
+fn an_interval_longer_than_the_clock_can_tell_is_the_longest_sleep() {
+    let (mut net, _, n) = under_the_simulated_parent(Some(0x00), RATE);
+    let last = until_the_next_poll(&mut net, n);
+    net.nodes[n].stack.set_poll(PollRate { long_ms: u32::MAX, short_ms: FAST_MS });
+    net.run(2 * SLOW_MS);
+    assert!(polls(&net, n, last + 1).is_empty(), "the next poll 2^30 ms after the last, not one in every step");
+}

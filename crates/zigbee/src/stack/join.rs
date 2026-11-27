@@ -114,6 +114,7 @@ impl<H: Hal> Core<H> {
         h.security = secure;
         self.transmit_nwk(parent, &h, &[nwk::CMD_REJOIN_REQUEST, self.capability() & !mac::CAPABILITY_ALLOCATE_ADDRESS]);
         self.rejoin_wait = Some((secure, now.wrapping_add(REJOIN_WAIT_MS), parent, c.beacon.depth));
+        self.expect_answer(now);
     }
 
     pub(crate) fn rejoin_parent(&mut self, now: u32) {
@@ -179,6 +180,7 @@ impl<H: Hal> Core<H> {
             crate::fwlog!(self.hal, state(self.state, State::WaitKey, crate::fwlog::why::REJOINED));
             self.state = State::WaitKey;
             self.timer = now.wrapping_add(KEY_WAIT_MS);
+            self.listen_while_joining();
         }
     }
 
@@ -204,6 +206,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn timers(&mut self, app: &mut impl Application, now: u32) {
         self.state_timers(app, now);
+        self.poll_timers(now);
         if let Some(status) = self.bdb.finished.take() { crate::fwlog!(self.hal, commissioning(status));
             app.commissioned(&mut Cx::new(self), status);
         }
@@ -258,7 +261,7 @@ impl<H: Hal> Core<H> {
                 }
             }
             State::AssocPoll => {
-                if self.data_request(Addr::Ext(self.ext)).delivered() {
+                if self.poll_parent(Addr::Ext(self.ext)).delivered() {
                     crate::fwlog!(self.hal, state(self.state, State::AssocWait, crate::fwlog::why::POLLED));
                     self.state = State::AssocWait;
                     self.timer = now.wrapping_add(RESPONSE_WAIT_MS);
@@ -311,6 +314,7 @@ impl<H: Hal> Core<H> {
         crate::fwlog!(self.hal, scan(channel));
         self.nib.channel = channel;
         self.hal.set_channel(channel);
+        self.listen_while_joining();
         if self.searching.is_none() {
             self.hal.set_filter(0xFFFF, 0xFFFF);
         }
@@ -670,6 +674,7 @@ impl<H: Hal> Core<H> {
                 }
                 self.tclk_step += 1;
                 self.tclk_at = now.wrapping_add(bdb::TC_LINK_KEY_EXCHANGE_TIMEOUT_MS);
+                self.expect_answer(now);
             }
             _ => self.tclk_step -= 1,
         }

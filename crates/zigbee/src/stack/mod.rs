@@ -19,6 +19,7 @@ mod nv;
 mod objects;
 mod ota;
 mod parent;
+mod poll;
 mod reporting;
 mod timeout;
 mod touchlink;
@@ -665,6 +666,7 @@ pub struct Core<H: Hal> {
     pub(crate) rx_drained: bool,
     pub(crate) awake: awake::Awake,
     pub(crate) window: window::Window,
+    pub(crate) poll: poll::Poll,
 }
 
 #[derive(Clone, Copy)]
@@ -914,6 +916,7 @@ impl<H: Hal> Core<H> {
             rx_drained: false,
             awake: awake::Awake::new(),
             window: window::Window::new(),
+            poll: poll::Poll::new(now),
         }
     }
 

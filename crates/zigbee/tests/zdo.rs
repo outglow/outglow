@@ -36,6 +36,15 @@ fn ask(net: &mut Net, dst: u16, cluster: u16, payload: &[u8]) -> Option<Vec<u8>>
     Some(rsp[1..].to_vec())
 }
 
+fn ask_a_sleeper(net: &mut Net, dst: u16, cluster: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    net.coord.zdo_rx.clear();
+    let seq = net.coord.zdo(dst, cluster, payload);
+    net.run_until(zigbee::stack::PollRate::DEFAULT.long_ms + 300, "an answer after the next poll", |net| net.coord.last_zdo(dst, cluster | 0x8000).is_some());
+    let rsp = net.coord.last_zdo(dst, cluster | 0x8000)?;
+    assert_eq!(rsp[0], seq, "the response carries the request's sequence number");
+    Some(rsp[1..].to_vec())
+}
+
 fn bind_payload(src_ext: u64, src_ep: u8, cluster: u16, dst: &[u8]) -> Vec<u8> {
     let mut p = src_ext.to_le_bytes().to_vec();
     p.push(src_ep);
@@ -107,11 +116,12 @@ fn the_node_descriptor_of_an_end_device_has_the_end_device_logical_type_and_the_
     ] {
         let mut net = Net::new();
         net.identity = zigbee::stack::Identity { role, mains_powered, ..IDENTITY };
+        net.coord.holds_for_sleepy = cfg!(feature = "sleepy");
         let n = net.join_node();
         let short = net.nodes[n].short();
         let s = short.to_le_bytes();
         assert_eq!(
-            ask(&mut net, short, NODE_DESC_REQ, &s),
+            ask_a_sleeper(&mut net, short, NODE_DESC_REQ, &s),
             Some(vec![0x00, s[0], s[1], logical_type, 0x40, capability, 0x41, 0x11, 82, 0xFA, 0x00, 0x00, 22 << 1, 0xFA, 0x00, 0x00]),
             "{role:?} {mains_powered}"
         );

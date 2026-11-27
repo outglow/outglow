@@ -126,8 +126,8 @@ association with the receiver on.** On this branch the role changes:
   without an answer leaves it as it was, so the next frame tries again.
   After a restart the keep-alive is due at once, though without
   `nwkParentInformation` in NV it has no method to use yet. A sleepy end
-  device wakes for its keep-alive as for any deadline; it does not yet keep
-  its receiver on for what the parent says it holds (the pending bit). An
+  device wakes for its keep-alive as for any deadline; with the `sleepy`
+  feature the keep-alive by data poll is one of its polls (below). An
   end device does not look for its network after 180 s of silence as a
   router does, since a sleepy one hears nothing between its wakes; the
   keep-alive and its local timeout have that role.
@@ -139,8 +139,45 @@ association with the receiver on.** On this branch the role changes:
   extends it to 15 s from then, up to 10 minutes after it opened (ZCL8
   3.16.3 configures an end device while it polls fast; 8.2.2.1.3 has a
   sleepy IAS Zone server poll at least every 7 s after joining). A device
-  that listens has no window. Whether the polls reach it waits for the
-  polling of ED-08.
+  that listens has no window.
+- **Polling the parent** (ED-08, `sleepy`): a sleepy end device asks its
+  parent for what it holds with a MAC Data Request (R22 3.6.2.2: with
+  macRxOnWhenIdle FALSE the NWK layer polls the parent through
+  MLME-POLL.request; 3.2.2.24.3 NLME-SYNC.request) from its extended
+  address before it has a short one (the Association Response) and from
+  its short one after (the network key, every answer). It switches its
+  receiver on for the poll and off again at once unless the acknowledgement
+  carries the frame pending bit (R22 3.6.10.4 leaves the bit to IEEE
+  802.15.4-2015, the indirect transmission of the MAC); then it listens for
+  50 ms, the window, and takes the frame. A frame whose own MAC header has
+  the pending bit set is followed by another poll at once; a window that
+  ends without a frame closes the receiver and is counted
+  ([`missed_frames`](crate::stack::Core::missed_frames)), with no extra
+  poll. The polls come at the long interval of
+  [`PollRate`](crate::stack::PollRate) (R22 2.5.4.5.5
+  `:Config_NWK_indirectPollRate`) and at the short one while a
+  [`Holder`](crate::stack::Holder) holds the device (the configuration
+  window above among them) or while the core waits for an answer: the
+  network key, a Rejoin Response (3.6.1.4.2 asks a device that does not
+  listen to poll for it, more than once if it likes), an End Device
+  Timeout Response, the exchange of the Trust Center link key, a
+  fragmented message (2.5.4.5.5: at least once every
+  macTransactionPersistenceTime) and an OTA download (BDB 6.8: fast while
+  waiting for a response, at least once every 3 s). The first poll for an
+  answer comes 100 ms after its request, inside the 500 ms the device
+  waits for an End Device Timeout Response. When the parent takes data
+  polls as keep-alives (`nwkParentInformation` bit 0) every poll is one and
+  puts the next keep-alive off: one clock for both. The receiver is
+  switched only by the polling, on in the joining states (which listen as
+  before) and off between the polls once on the network; the time of the
+  last poll survives a deep sleep that loses the memory
+  ([`HIBERNATE_MAX`](crate::stack::HIBERNATE_MAX)). A device that listens,
+  and every device without the feature, sends a Data Request only for the
+  association and for a keep-alive by data poll, and takes no octet for
+  any of it. Not done: the pending bit of the acknowledgement of the
+  device's own data frames (our parents set it only for a Data Request), a
+  wait for the network key longer than the 5 s of a router, and counting
+  failed polls toward a rejoin (ED-09).
 
 | Role | Mains powered | Capability information |
 |---|---|---|
@@ -151,10 +188,10 @@ association with the receiver on.** On this branch the role changes:
 | `EndDevice { rx_on_when_idle: false }` | yes | `0x84` |
 | `EndDevice { rx_on_when_idle: false }` | no | `0x80` |
 
-A stack given a sleepy end-device role does not poll its parent after the
-association, so the network key it is held never reaches it. Do not ship
-that. The rest of the end-device behaviour (polling, parent loss, sleep)
-is in progress.
+A stack given a sleepy end-device role without the `sleepy` feature does
+not poll its parent after the association, so the network key it is held
+never reaches it. Do not ship that. The rest of the end-device behaviour
+(parent loss, sleep) is in progress.
 
 # Cargo features
 
