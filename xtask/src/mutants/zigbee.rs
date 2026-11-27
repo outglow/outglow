@@ -2,6 +2,102 @@ use super::Mutation;
 
 pub const MUTATIONS: &[Mutation] = &[
     Mutation {
+        name: "OTA: an application without a client has the deadline of its query",
+        file: "stack/ota.rs",
+        old: "        super::deadline::soonest(now, self.ota_client.is_some().then_some(self.ota.at))\n",
+        new: "        super::deadline::soonest(now, [self.ota.at])\n",
+    },
+    Mutation {
+        name: "sleep: frames left in the queue are no work",
+        file: "stack/sleep.rs",
+        old: "        if self.wants_poll(app) || !self.rx_drained {",
+        new: "        if self.wants_poll(app) {",
+    },
+    Mutation {
+        name: "sleep: work waiting is no work",
+        file: "stack/sleep.rs",
+        old: "        if self.wants_poll(app) || !self.rx_drained {",
+        new: "        if !self.rx_drained {",
+    },
+    Mutation {
+        name: "sleep: a deadline that has come is slept for",
+        file: "stack/sleep.rs",
+        old: "            Some(at) if at == now => Idle::Busy,\n",
+        new: "",
+    },
+    Mutation {
+        name: "sleep: no bound on the wait for a deadline far ahead",
+        file: "stack/sleep.rs",
+        old: "            Some(at) if at.wrapping_sub(now) > MAX_SLEEP_MS => Idle::Until(now.wrapping_add(MAX_SLEEP_MS)),\n",
+        new: "",
+    },
+    Mutation {
+        name: "sleep: nothing planned is a wait until the bound",
+        file: "stack/sleep.rs",
+        old: "            None => Idle::Forever,\n",
+        new: "            None => Idle::Until(now.wrapping_add(MAX_SLEEP_MS)),\n",
+    },
+    Mutation {
+        name: "sleep: the threshold of a deep sleep taken as reached one short of it",
+        file: "stack/sleep.rs",
+        old: "        Idle::Until(at) if at.wrapping_sub(now) < from => Depth::Light,",
+        new: "        Idle::Until(at) if at.wrapping_sub(now) < from - 1 => Depth::Light,",
+    },
+    Mutation {
+        name: "sleep: the threshold of a deep sleep taken as reached one after it",
+        file: "stack/sleep.rs",
+        old: "        Idle::Until(at) if at.wrapping_sub(now) < from => Depth::Light,",
+        new: "        Idle::Until(at) if at.wrapping_sub(now) <= from => Depth::Light,",
+    },
+    Mutation {
+        name: "sleep: a sleep without a timer is light",
+        file: "stack/sleep.rs",
+        old: "        Idle::Until(_) | Idle::Forever => Depth::Deep,",
+        new: "        Idle::Until(_) => Depth::Deep,\n        Idle::Forever => Depth::Light,",
+    },
+    Mutation {
+        name: "sleep: an end device with its receiver on sleeps deep",
+        file: "stack/sleep.rs",
+        old: "        Role::EndDevice { rx_on_when_idle: true } | Role::Router => None,",
+        new: "        Role::EndDevice { rx_on_when_idle: true } => Some(SLEEPY_DEEP_FROM_MS),\n        Role::Router => None,",
+    },
+    Mutation {
+        name: "sleep: a sleepy end device switches its receiver off while it joins",
+        file: "stack/sleep.rs",
+        old: "        joining || !matches!",
+        new: "        !matches!",
+    },
+    Mutation {
+        name: "sleep: the receiver is not switched off for the sleep",
+        file: "stack/sleep.rs",
+        old: "            self.core.hal.receiver(false);\n",
+        new: "",
+    },
+    Mutation {
+        name: "sleep: the receiver is not switched on after the sleep",
+        file: "stack/sleep.rs",
+        old: "            self.core.hal.receiver(true);\n",
+        new: "",
+    },
+    Mutation {
+        name: "sleep: the application is not told why the device woke",
+        file: "stack/sleep.rs",
+        old: "        self.app.woke(&mut Cx::new(&mut self.core), why);\n",
+        new: "",
+    },
+    Mutation {
+        name: "sleep: no step after a wake",
+        file: "stack/sleep.rs",
+        old: "pub fn run_once<H: Hal + Sleep, A: Application>(stack: &mut Stack<H, A>) -> Wake {\n    stack.step();\n",
+        new: "pub fn run_once<H: Hal + Sleep, A: Application>(stack: &mut Stack<H, A>) -> Wake {\n",
+    },
+    Mutation {
+        name: "sleep: the loop sleeps while there is work",
+        file: "stack/sleep.rs",
+        old: "            Idle::Busy => stack.step(),\n",
+        new: "            Idle::Busy => break Idle::Busy,\n",
+    },
+    Mutation {
         name: "HAL parts: an absent OTA storage takes an image",
         file: "hal.rs",
         old: "        fn ota_begin(_: &mut H, _: u32) -> bool {\n            false\n",
@@ -52,8 +148,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "deadline: no bound on the sleep when nothing waits",
         file: "stack/deadline.rs",
-        old: "        soonest(now, deadlines.into_iter().flatten().chain([now.wrapping_add(MAX_SLEEP_MS)]))",
-        new: "        soonest(now, deadlines.into_iter().flatten())",
+        old: "        soonest(now, self.planned_deadline(app, now).into_iter().chain([now.wrapping_add(MAX_SLEEP_MS)]))",
+        new: "        self.planned_deadline(app, now)",
     },
     Mutation {
         name: "time: a timer gone by long ago is kept as if it were ahead",
