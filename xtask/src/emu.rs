@@ -101,13 +101,17 @@ pub const DEFAULT_BOARD: &str = "LILYGO_T_ZigBee-1.00";
 
 pub fn image_id(board_name: &str, variant: &[String]) -> String {
     let has = |f: &str| variant.iter().any(|v| v == f);
+    if has("sensor") {
+        return format!("{board_name}-sensor{}", if has("trace") { "-trace" } else { "" });
+    }
     let suffix = [(!has("ble"), "-noble"), (!has("sense"), "-nosense"), (has("trace"), "-trace")];
     suffix.iter().filter(|x| x.0).fold(board_name.to_string(), |s, x| s + x.1)
 }
 
-pub const EMULATOR_IMAGES: [(&str, &str); 6] = [
+pub const EMULATOR_IMAGES: [(&str, &str); 7] = [
     ("LILYGO_T_ZigBee-1.00", "bulb"),
     ("LILYGO_T_ZigBee-1.00", "bulb-trace"),
+    ("LILYGO_T_ZigBee-1.00", "sensor"),
     ("ESMLFzm_w6_Dimm-4.63", "bulb"),
     ("ESMLFzm_w6_Dimm-4.63", "bulb-trace"),
     ("EGLO_ZM_TW-4.60", "bulb"),
@@ -221,6 +225,8 @@ pub fn publish(root: &Path, module: &Path, out: &Path, p: &Publish) -> Result<St
         let trace = image_id(&board_name, &variant);
         if ids.contains(&trace) {
             i["trace"] = json!(trace);
+        } else if variant.iter().any(|v| v == "sensor") {
+            report.push(format!("{}: no trace build, as the trace ring does not fit beside the sensor's statics in the 32 KB a deep sleep keeps", i["id"].as_str().unwrap_or_default()));
         } else {
             report.push(format!("{}: no trace build beside it for the page's firmware log (cargo xtask build --board {board_name} --profile bulb-trace)", i["id"].as_str().unwrap_or_default()));
         }

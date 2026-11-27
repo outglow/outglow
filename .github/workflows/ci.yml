@@ -162,6 +162,7 @@ jobs:
         run: |
           cargo xtask build --board LILYGO_T_ZigBee-1.00
           cargo xtask build --board LILYGO_T_ZigBee-1.00 --profile bulb-trace
+          cargo xtask build --board LILYGO_T_ZigBee-1.00 --profile sensor
           cargo xtask build --board ESMLFzm_w6_Dimm-4.63
           cargo xtask build --board ESMLFzm_w6_Dimm-4.63 --profile bulb-trace
           cargo xtask build --board EGLO_ZM_TW-4.60
@@ -191,7 +192,8 @@ jobs:
   # the emulator page in headless Chrome (site/test-browser/emulator.mjs) on
   # the assets of the job web-emulator (the module and the images of the
   # emulator's list, the LILYGO T-Zigbee and dimmable ones each beside its
-  # trace build with the firmware log, the dimmable one also opened as a
+  # trace build with the firmware log, the sleepy sensor on the LILYGO T-Zigbee,
+  # the dimmable one also opened as a
   # file of one's own), ending in its ?bench mode: the speed of every phase
   # at every cpi goes to the artifact emulator-speed, to see a regression
   # from one run to the next. Information only: no speed is a threshold, and

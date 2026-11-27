@@ -445,7 +445,7 @@ mod tests {
         out(&local, " M a.rs\n").unwrap();
         assert_eq!(index()["source_dirty"], true);
         let every = Args { out_dir: None, no_opt: false, write_budget: true, site: true, allow_dirty: false, all_images: true };
-        assert!(out(&every, "").unwrap_err().to_string().starts_with("not published, 6 image(s) of the emulator's list refused:\n"));
+        assert!(out(&every, "").unwrap_err().to_string().starts_with("not published, 7 image(s) of the emulator's list refused:\n"));
         let mut fake = Fake::new(|_: &Command| (128, "fatal".into()));
         let e = env(&[]);
         let mut c = Ctx { root: t.0.clone(), sh: &mut fake, env: &e, exe: "/x".into(), toolchain: "/t".into() };

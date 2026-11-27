@@ -154,6 +154,7 @@ fn all_built(t: &Tmp, dimm: &Source) {
     put_image(t, "tc32-trace", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense", "trace"], b"dimt", &clean());
     put_image(t, "tc32-lilygo_t_zigbee-1.00", "LILYGO_T_ZigBee-1.00", &["ble", "sense"], b"lily", &clean());
     put_image(t, "tc32-lilygo_t_zigbee-1.00-trace", "LILYGO_T_ZigBee-1.00", &["ble", "sense", "trace"], b"lilt", &clean());
+    put_image(t, "tc32-lilygo_t_zigbee-1.00-sensor", "LILYGO_T_ZigBee-1.00", &["sensor"], b"sens", &clean());
     put_image(t, "tc32-eglo_zm_tw-4.60", "EGLO_ZM_TW-4.60", &["ble", "sense"], b"tw", &clean());
     put_image(t, "tc32-eglo_zm_rgb_tw-4.60", "EGLO_ZM_RGB_TW-4.60", &["ble", "sense"], b"rgb", &clean());
 }
@@ -171,7 +172,8 @@ fn the_images_of_the_emulators_list_and_the_module_are_published_for_the_page() 
     let report = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap();
     let r = t.0.display().to_string();
     assert!(report.starts_with(&format!(
-        "{r}/target/tc32-trace: not built (cargo xtask build --board ESMLFzm_w6_Dimm-4.63 --profile bulb-trace), left out\n\
+        "{r}/target/tc32-lilygo_t_zigbee-1.00-sensor: not built (cargo xtask build --board LILYGO_T_ZigBee-1.00 --profile sensor), left out\n\
+         {r}/target/tc32-trace: not built (cargo xtask build --board ESMLFzm_w6_Dimm-4.63 --profile bulb-trace), left out\n\
          {r}/target/tc32-eglo_zm_tw-4.60: not built (cargo xtask build --board EGLO_ZM_TW-4.60), left out\n\
          {r}/target/tc32-eglo_zm_rgb_tw-4.60: not built (cargo xtask build --board EGLO_ZM_RGB_TW-4.60), left out\n\
          LILYGO_T_ZigBee-1.00: "
@@ -206,15 +208,18 @@ fn the_images_of_the_emulators_list_and_the_module_are_published_for_the_page() 
     assert_eq!(files.len(), 6, "{files:?}");
     let all = Publish { all_images: true, ..publishing() };
     let e = publish(&t.0, &module, &t.path("out"), &all).unwrap_err().to_string();
-    assert!(e.starts_with("not published, 3 image(s) of the emulator's list refused:\n"), "{e}");
+    assert!(e.starts_with("not published, 4 image(s) of the emulator's list refused:\n"), "{e}");
     assert!(e.ends_with("tc32-eglo_zm_rgb_tw-4.60: not built (cargo xtask build --board EGLO_ZM_RGB_TW-4.60)"), "{e}");
     assert!(!t.path("out").exists());
     all_built(&t, &clean());
     let report = publish(&t.0, &module, &t.path("out"), &all).unwrap();
-    assert!(report.contains("\n6 image(s) and the module in "), "{report}");
+    assert!(report.contains("\n7 image(s) and the module in "), "{report}");
+    assert!(report.contains("LILYGO_T_ZigBee-1.00-sensor: no trace build, as the trace ring does not fit beside the sensor's statics in the 32 KB a deep sleep keeps"), "{report}");
     let index: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/index.json")).unwrap()).unwrap();
     let traces: Vec<(&str, &Value)> = index["images"].as_array().unwrap().iter().map(|i| (i["id"].as_str().unwrap(), &i["trace"])).collect();
-    assert_eq!(traces[2], ("ESMLFzm_w6_Dimm-4.63", &json!("ESMLFzm_w6_Dimm-4.63-trace")));
+    assert_eq!(traces[2], ("LILYGO_T_ZigBee-1.00-sensor", &Value::Null));
+    assert_eq!(traces[3], ("ESMLFzm_w6_Dimm-4.63", &json!("ESMLFzm_w6_Dimm-4.63-trace")));
+    assert_eq!(index["default"], "LILYGO_T_ZigBee-1.00");
 }
 
 #[test]
@@ -312,4 +317,6 @@ fn an_image_is_named_after_its_board_and_variant() {
     assert_eq!(image_id("B-1.00", &v(&["ble", "sense"])), "B-1.00");
     assert_eq!(image_id("B-1.00", &v(&["sense", "trace"])), "B-1.00-noble-trace");
     assert_eq!(image_id("B-1.00", &v(&[])), "B-1.00-noble-nosense");
+    assert_eq!(image_id("B-1.00", &v(&["sensor"])), "B-1.00-sensor");
+    assert_eq!(image_id("B-1.00", &v(&["sensor", "trace"])), "B-1.00-sensor-trace");
 }
