@@ -483,8 +483,13 @@ On both chips:
   how the steps were cut (`ZB_PARALLEL=1` gives the same totals and capture).
 - Totals since the start or the last `reset_activity`: `m.activity()` (awake
   cycles and time, that is everything but sleep and stall, time in suspend,
-  deep sleep and stall, wakes per source, flash programs and erases with the
-  busy time of `TC32EMU_FLASH_T*_US`), `radio.activity(&m)` (`rx_on_ms`: the
+  deep sleep and stall, `slept`: the time in each kind of sleep, `Sleep`
+  (suspend, deep sleep keeping nothing, at most 8, 16 or 32 KB of SRAM, by
+  what the mode keeps in `Config`), split by whether the 32 k clock runs
+  (`k32_ms`: a timer or comparator wake is enabled in analog 0x26, the
+  library's rule for keeping the 32 k RC on, power management reference 4.1)
+  or not (`pad_ms`: pads alone), wakes per source, flash programs and erases
+  with the busy time of `TC32EMU_FLASH_T*_US`), `radio.activity(&m)` (`rx_on_ms`: the
   receiver on and the node awake; `tx_ms`: air time of its own frames;
   `tx_mode_ms`: time in TX mode by the registers), both in
   `Node::activity()` and `World::activity(id)`. Times, not charge: the

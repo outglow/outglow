@@ -23,7 +23,7 @@ mod uart;
 #[cfg(test)]
 mod tests;
 
-pub use activity::{Activity, WakeSource};
+pub use activity::{k32_on, Activity, Sleep, Slept, WakeSource};
 pub use adc::{ADC_MODES, ADC_VBAT_CODE};
 pub use config::{parse_go_int, parse_go_uint, Config, CHIPS};
 pub use cpu::Stepped;

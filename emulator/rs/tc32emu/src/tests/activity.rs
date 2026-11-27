@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use super::chips::*;
 use super::thumb::*;
-use crate::{Activity, Chip, Config, Flash, FlashTally, Machine, WakeSource, FLASH_MEM, REG_BASE};
+use crate::{k32_on, Activity, Chip, Config, Flash, FlashTally, Machine, Sleep, Slept, WakeSource, FLASH_MEM, REG_BASE};
 
 const WORK_TICKS: u32 = 160_000;
 const PERIOD_32K: u32 = 32_768;
@@ -254,4 +254,44 @@ fn flash_programs_and_erases_are_counted_with_the_time_the_part_is_busy() {
     assert_eq!(m.activity().flash, FlashTally { erases: 4, ..want }, "a program without write enable");
     m.reset_activity();
     assert_eq!(m.activity().flash, FlashTally::default());
+}
+
+#[test]
+fn each_kind_of_sleep_counts_apart_with_the_32k_clock_running_for_a_timer_or_comparator_wake_and_stopped_for_pads_alone() {
+    use WakeSource::{Comparator, Pin, Timer};
+    let kinds = [(0x00u8, Sleep::Suspend), (0x80, Sleep::Deep), (0x61, Sleep::Deep8k), (0x43, Sleep::Deep16k), (0x07, Sleep::Deep32k)];
+    let sources = [(&[][..], false), (&[Pin][..], false), (&[Timer][..], true), (&[Comparator, Pin][..], true)];
+    for (mode, kind) in kinds {
+        for (enabled, k32) in sources {
+            let mut m = machine_of(Chip::Tlsr8258);
+            set_mode(&mut m, mode);
+            enabled.iter().for_each(|source| enable(&mut m, *source));
+            sleep(&mut m);
+            let to = m.cycles + m.cpu_hz * 3 / 1000;
+            while m.cycles < to {
+                m.sleep_until(to);
+            }
+            assert!(m.asleep.is_some(), "mode 0x{mode:02x} {enabled:?}");
+            let a = m.activity();
+            let want = if k32 { Slept { pad_ms: 0.0, k32_ms: 3.0 } } else { Slept { pad_ms: 3.0, k32_ms: 0.0 } };
+            for other in Sleep::ALL {
+                let have = a.slept_in(other);
+                assert_eq!(have, if other == kind { want } else { Slept::default() }, "mode 0x{mode:02x} {enabled:?}: {other:?}");
+            }
+            let deep = if kind == Sleep::Suspend { (3.0, 0.0) } else { (0.0, 3.0) };
+            assert_eq!((a.suspend_ms, a.deep_ms), deep, "mode 0x{mode:02x}");
+            assert_eq!(a.slept_in(kind).ms(), 3.0);
+        }
+    }
+}
+
+#[test]
+fn a_deep_sleep_is_named_by_the_sram_its_mode_keeps() {
+    assert_eq!(Sleep::of(0x00, 0x8000), Sleep::Suspend);
+    let kept = [(0, Sleep::Deep), (1, Sleep::Deep8k), (0x2000, Sleep::Deep8k), (0x2001, Sleep::Deep16k), (0x4000, Sleep::Deep16k)];
+    for (bytes, sleep) in kept.into_iter().chain([(0x4001, Sleep::Deep32k), (0x8000, Sleep::Deep32k), (0x20000, Sleep::Deep32k)]) {
+        assert_eq!(Sleep::of(0x80, bytes), sleep, "{bytes:#x} kept");
+    }
+    assert!(!k32_on(Chip::Tlsr8258, 0x30) && k32_on(Chip::Tlsr8258, 0x40) && k32_on(Chip::Tlsr8258, 0x80));
+    assert!(!k32_on(Chip::Tlsr8278, 0x18) && k32_on(Chip::Tlsr8278, 0x20) && k32_on(Chip::Tlsr8278, 0x80));
 }

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use crate::activity::{Rest, Tally, WakeSource};
+use crate::activity::{k32_on, Rest, Sleep, Tally, WakeSource};
 use crate::config::Config;
 use crate::error::{emu_err, Error};
 use crate::flash::Flash;
@@ -2253,7 +2253,8 @@ impl Machine {
                 }
             }
         }
-        self.tally.rest(if self.sleep_mode != 0 { Rest::Deep } else { Rest::Suspend }, chunk);
+        let sleep = Sleep::of(self.sleep_mode, self.cfg.retained(self.sleep_mode));
+        self.tally.rest(Rest::Sleep(sleep, k32_on(self.cfg.chip, self.analog[0x26])), chunk);
         self.cycles += chunk;
         self.tick_base_cy += chunk;
         self.tick2_base += chunk;
