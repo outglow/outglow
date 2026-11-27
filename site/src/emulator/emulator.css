@@ -77,7 +77,8 @@ body.dragging .emu-setup { outline: 2px dashed var(--accent); outline-offset: 4p
 .zcl-sec h3 { margin: .35rem 0 0; font-size: .78rem; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
 .zcl-body { display: grid; gap: .45rem; min-width: 0; }
 .zcl-body > button { justify-self: start; }
-.zcl-row { display: flex; flex-wrap: wrap; gap: .45rem .8rem; align-items: center; }
+.zcl-row { display: flex; flex-wrap: wrap; gap: .45rem .8rem; align-items: center; min-width: 0; }
+.zcl-row select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
 .zcl-slider { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 3.6rem; gap: .6rem; align-items: center; font-size: .85rem; }
 .zcl-slider > span { color: var(--muted); }
 .zcl-slider output { font: .8rem var(--emu-mono); font-variant-numeric: tabular-nums; color: var(--muted); text-align: right; }
@@ -476,6 +477,14 @@ body.emu-bench-mode #run-state { display: none; }
 .current-table tr.current-gap td { color: var(--err); }
 .current-table tr.current-board-row td:first-child::after { content: " · board"; color: var(--muted); }
 .current-board { margin: .8rem 0 0; }
+@container (max-width: 30rem) {
+  .current-table, .current-table tbody { display: block; }
+  .current-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .current-table tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: .1rem .6rem; padding: .35rem .1rem; border-bottom: 1px solid var(--line); }
+  .current-table td { display: block; padding: 0; border: 0; min-width: 0; }
+  .current-table td:first-child { grid-column: 1 / -1; font-weight: 600; white-space: normal; }
+  .current-table td:nth-child(n + 2)::before { content: attr(data-label); display: block; color: var(--muted); font-size: .7rem; }
+}
 
 /* The sleep of the chip under the drawing (sleep/panel.ts) */
 .emu-sleep { margin: .9rem 0 0; padding: .7rem .8rem .6rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--bg); display: grid; gap: .35rem; }

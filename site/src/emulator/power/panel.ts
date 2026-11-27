@@ -43,6 +43,10 @@ export const THIN_MS = 100;
 export const CHART_S = 60;
 export const DRAW_MS = 250;
 
+// The columns of the table of states; at phone width each row is a block
+// with its state above and the other columns, each named, below it.
+export const COLUMNS = ["State", "Time", "Share", "Current", "Charge"] as const;
+
 export const NOTE =
   "An estimate from the emulator's times in each state and the currents the TLSR8258's datasheet and handbook print, " +
   "each as the interval its source gives. Without the board (its LDOs, the ESP32-C3, the charger) and without the time a crystal takes to start.";
@@ -184,7 +188,7 @@ export class CurrentPanel {
     const table = el("table", "current-table");
     const head = el("thead");
     const hr = el("tr");
-    for (const h of ["State", "Time", "Share", "Current", "Charge"]) hr.append(el("th", "", h));
+    for (const h of COLUMNS) hr.append(el("th", "", h));
     head.append(hr);
     this.rows = el("tbody");
     table.append(head, this.rows);
@@ -302,7 +306,9 @@ export class CurrentPanel {
       cur.textContent = it.id === "mcu_radio" ? `0–${it.current?.max ?? "?"} mA` : it.current ? currentText(it.current) : it.id === "off" ? "0" : "no data";
       const why = [it.current?.condition, it.current?.source ? `Source: ${it.current.source}` : "", it.note].filter(Boolean).join(". ");
       if (why) tr.title = why;
-      tr.append(name, el("td", "", fmtTime(it.ms)), el("td", "", shareOf(it, e)), cur, el("td", "", it.id === "off" ? "0" : chargeOf(it)));
+      const cells = [name, el("td", "", fmtTime(it.ms)), el("td", "", shareOf(it, e)), cur, el("td", "", it.id === "off" ? "0" : chargeOf(it))];
+      cells.forEach((td, i) => (td.dataset.label = COLUMNS[i]));
+      tr.append(...cells);
       rows.push(tr);
     }
     this.rows.replaceChildren(...rows);
