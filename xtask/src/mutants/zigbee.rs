@@ -2613,9 +2613,9 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "APS: eight frames in a row push a frame out of memory",
-        file: "stack/mod.rs",
-        old: "pub(crate) const APS_DUPS: usize = 16;",
-        new: "pub(crate) const APS_DUPS: usize = 8;",
+        file: "stack/limits.rs",
+        old: "    pub const BTT: usize = 80;\n    pub const HELD: usize = 10;\n    pub const BCAST: usize = 8;\n    pub const APS_DUPS: usize = 16;",
+        new: "    pub const BTT: usize = 80;\n    pub const HELD: usize = 10;\n    pub const BCAST: usize = 8;\n    pub const APS_DUPS: usize = 8;",
     },
     Mutation {
         name: "NWK: address conflicts reported without the random wait",

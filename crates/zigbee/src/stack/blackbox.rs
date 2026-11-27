@@ -3,9 +3,9 @@ const HOLD_MS: u32 = 60_000;
 use super::NEIGHBORS;
 use crate::util::pack;
 
-pub(crate) const LINK_FRAMES: usize = 64;
-pub(crate) const RING: usize = 64;
-pub(crate) const ROWS: usize = 360;
+pub(crate) use super::limits::LINK_FRAMES;
+pub(crate) use super::limits::RING;
+pub(crate) use super::limits::ROWS;
 pub(crate) const ROW_MS: u32 = 120_000;
 
 pub const HEADER: usize = 24;

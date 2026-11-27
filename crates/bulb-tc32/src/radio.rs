@@ -108,14 +108,14 @@ static ACK_SEEN: Shared<u8> = Shared::new(0);
 static ACK_PENDING: Shared<u8> = Shared::new(0);
 static IDLE: Shared<u8> = Shared::new(STATE_RX);
 
-const PENDING_SHORT_SLOTS: usize = zigbee::stack::PENDING_SHORTS;
-const PENDING_EXT_SLOTS: usize = zigbee::stack::INDIRECT;
+const PENDING_SHORT_SLOTS: usize = zigbee::stack::limits::PENDING_SHORTS;
+const PENDING_EXT_SLOTS: usize = zigbee::stack::limits::INDIRECT;
 static PENDING_SHORT: Shared<[u16; PENDING_SHORT_SLOTS]> = Shared::new([0xffff; PENDING_SHORT_SLOTS]);
 static PENDING_EXT: Shared<[u8; 8 * PENDING_EXT_SLOTS]> = Shared::new([0; 8 * PENDING_EXT_SLOTS]);
 static N_PENDING_SHORT: Shared<u8> = Shared::new(0);
 static N_PENDING_EXT: Shared<u8> = Shared::new(0);
 
-const CHILD_SLOTS: usize = zigbee::stack::CHILDREN;
+const CHILD_SLOTS: usize = zigbee::stack::limits::CHILDREN;
 static CHILDREN: Shared<[u16; CHILD_SLOTS]> = Shared::new([0xffff; CHILD_SLOTS]);
 static N_CHILDREN: Shared<u8> = Shared::new(0);
 

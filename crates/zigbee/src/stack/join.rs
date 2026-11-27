@@ -16,7 +16,7 @@ const TCLK_WAIT_MS: u32 = 5_000;
 const TCLK_ATTEMPTS: u8 = 3;
 const COMMISSIONING_S: u8 = 180;
 
-pub(crate) const CANDIDATES: usize = 4;
+pub(crate) use super::limits::CANDIDATES;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Candidate {

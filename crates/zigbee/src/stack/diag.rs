@@ -159,7 +159,7 @@ pub(crate) const NOISE_MS: u32 = 60_000;
 pub(crate) const NEIGHBORS_PER_PAGE: usize = 4;
 pub(crate) const NEIGHBOR_ENTRY: usize = 15;
 pub(crate) const NEIGHBOR_PAGES: usize = super::NEIGHBORS / NEIGHBORS_PER_PAGE;
-pub(crate) const EVENTS: usize = 30;
+pub(crate) use super::limits::EVENTS;
 pub(crate) const EVENTS_PER_PAGE: usize = 5;
 pub(crate) const EVENT_ENTRY: usize = 12;
 pub(crate) const EVENT_PAGES: usize = EVENTS / EVENTS_PER_PAGE;

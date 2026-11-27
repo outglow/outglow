@@ -67,7 +67,7 @@ pub struct Buffer<const N: usize> {
 pub type Buf = Buffer<MAX_MPDU>;
 pub type Long = Buffer<MAX_TRANSFER>;
 
-pub const MAX_TRANSFER: usize = 250;
+pub use crate::stack::limits::MAX_TRANSFER;
 
 impl<const N: usize> Buffer<N> {
     pub const fn new() -> Self {

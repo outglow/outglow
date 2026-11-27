@@ -13,6 +13,13 @@ const SENSE: usize = 892;
 #[cfg(not(feature = "sense"))]
 const SENSE: usize = 0;
 
+#[cfg(feature = "router")]
+const BTT: usize = 80;
+#[cfg(not(feature = "router"))]
+const BTT: usize = 9;
+
+const WITHOUT_THE_ROUTER_S_TABLES: usize = (80 - BTT) * 8;
+
 const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 30] = [
     ("stack.app", 380, 1),
     ("stack.app.scenes", 20, 8),
@@ -25,7 +32,7 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 30] = [
     ("stack.core.routing.discoveries", 12, 6),
     ("stack.core.routing.held", 176, 10),
     ("stack.core.routing.bcast", 176, 8),
-    ("stack.core.seen", 8, 80),
+    ("stack.core.seen", 8, BTT),
     ("stack.core.aps_dups", 8, 16),
     ("stack.core.groups", 2, 8),
     ("stack.core.bindings", 16, 8),
@@ -48,8 +55,8 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 30] = [
 
 #[cfg(feature = "sense")]
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 15392, 15328),
-    ("stack.core", 15008, 14944),
+    ("stack", 15392 - WITHOUT_THE_ROUTER_S_TABLES, 15328 - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack.core", 15008 - WITHOUT_THE_ROUTER_S_TABLES, 14944 - WITHOUT_THE_ROUTER_S_TABLES),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),
@@ -58,8 +65,8 @@ const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, 
 
 #[cfg(not(feature = "sense"))]
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 14496, 14436),
-    ("stack.core", 14112, 14052),
+    ("stack", 14496 - WITHOUT_THE_ROUTER_S_TABLES, 14436 - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack.core", 14112 - WITHOUT_THE_ROUTER_S_TABLES, 14052 - WITHOUT_THE_ROUTER_S_TABLES),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),
@@ -128,3 +135,4 @@ fn the_statics_beside_the_stack_are_pinned_to_the_octet() {
     assert_eq!(zigbee::stack::blackbox::BOX_LEN, 24 + 16 * 36 + 64 * 16 + 360 * 12);
     assert_eq!(12 + zigbee::stack::RETAIN_MAX, 483);
 }
+

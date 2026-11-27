@@ -1,0 +1,66 @@
+use super::reporting::DEFAULT_REPORTS;
+
+#[cfg(feature = "router")]
+mod role {
+    pub const NEIGHBORS: usize = 16;
+    pub const ROUTES: usize = 16;
+    pub const DISCOVERIES: usize = 6;
+    pub const BTT: usize = 80;
+    pub const HELD: usize = 10;
+    pub const BCAST: usize = 8;
+    pub const APS_DUPS: usize = 16;
+    pub const GROUPS: usize = 8;
+    pub const BINDINGS: usize = 8;
+    pub const ADDR_MAP: usize = 4;
+    pub const CHILDREN: usize = 32;
+    pub const INDIRECT: usize = 24;
+    pub const CANDIDATES: usize = 4;
+}
+
+#[cfg(not(feature = "router"))]
+mod role {
+    pub const NEIGHBORS: usize = 16;
+    pub const ROUTES: usize = 16;
+    pub const DISCOVERIES: usize = 6;
+    pub const BTT: usize = 9;
+    pub const HELD: usize = 10;
+    pub const BCAST: usize = 8;
+    pub const APS_DUPS: usize = 16;
+    pub const GROUPS: usize = 8;
+    pub const BINDINGS: usize = 8;
+    pub const ADDR_MAP: usize = 4;
+    pub const CHILDREN: usize = 32;
+    pub const INDIRECT: usize = 24;
+    pub const CANDIDATES: usize = 4;
+}
+
+pub use role::{ADDR_MAP, APS_DUPS, BCAST, BINDINGS, BTT, CANDIDATES, CHILDREN, DISCOVERIES, GROUPS, HELD, INDIRECT, NEIGHBORS, ROUTES};
+
+pub const INDIRECT_PER_CHILD: usize = 4;
+pub const PENDING_SHORTS: usize = CHILDREN + INDIRECT;
+pub const PROXIES: usize = 5;
+pub const SINKS: usize = 2;
+pub const SINK_GROUPS: usize = 2;
+pub const GP_SEEN: usize = 4;
+pub const GP_PENDING: usize = 2;
+pub const MAX_TRANSFER: usize = 250;
+pub const EVENTS: usize = 30;
+pub const LINK_FRAMES: usize = 64;
+pub const RING: usize = 64;
+pub const ROWS: usize = 360;
+
+const TABLES_LEN: usize = 1 + 2 * GROUPS + 12 * BINDINGS + 6 * DEFAULT_REPORTS + 3 + 1;
+const SCENE_LEN: usize = 17;
+
+const _: () = assert!(NEIGHBORS <= 16, "a held frame marks the neighbours that relayed it in a u16");
+const _: () = assert!(NEIGHBORS.is_multiple_of(super::diag::NEIGHBORS_PER_PAGE), "the diagnostics show whole pages of neighbours");
+const _: () = assert!(TABLES_LEN <= super::nv::ITEM_MAX, "groups, bindings and the default reports fit the record NvItem::Tables");
+const _: () = assert!(1 + SCENE_LEN * super::SCENES <= super::nv::ITEM_MAX, "the scenes fit the record NvItem::Scenes");
+const _: () = assert!(PROXIES <= 5, "five records (NvItem::proxy) hold the proxy table");
+const _: () = assert!(INDIRECT <= u8::MAX as usize, "the frames kept for one child are counted in a u8");
+
+#[cfg(feature = "profile-router-light")]
+const _: () = assert!(
+    GROUPS == 8 && BINDINGS == 8 && DEFAULT_REPORTS == 3 && super::SCENES == 8 && CHILDREN == 32 && PROXIES == 5 && TABLES_LEN == 135,
+    "the bulb's NV records keep their layout: 8 groups, 8 bindings, 3 default reports, 8 scenes, 32 children, 5 proxies"
+);

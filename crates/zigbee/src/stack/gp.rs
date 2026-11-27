@@ -11,11 +11,11 @@ pub(crate) const GP_ENDPOINT: u8 = 242;
 pub(crate) const PROFILE_GP: u16 = 0xA1E0;
 pub(crate) const CLUSTER_GP: u16 = 0x0021;
 pub(crate) const DEVICE_PROXY_BASIC: u16 = 0x0061;
-pub(crate) const PROXIES: usize = 5;
+pub(crate) use super::limits::PROXIES;
 pub(crate) const GP_DESCRIPTOR: Endpoint =
     Endpoint { id: GP_ENDPOINT, profile: PROFILE_GP, device_id: DEVICE_PROXY_BASIC, device_version: 0, in_clusters: &[], out_clusters: &[CLUSTER_GP] };
-const SINKS: usize = 2;
-const SINK_GROUPS: usize = 2;
+use super::limits::SINKS;
+use super::limits::SINK_GROUPS;
 
 const GP_NOTIFICATION: u8 = 0x00;
 const GP_COMMISSIONING_NOTIFICATION: u8 = 0x04;
@@ -306,8 +306,8 @@ pub(crate) struct Pending {
     pub zcl: [u8; 96],
 }
 
-const SEEN: usize = 4;
-const PENDING: usize = 2;
+use super::limits::GP_SEEN as SEEN;
+use super::limits::GP_PENDING as PENDING;
 
 #[derive(Debug)]
 pub(crate) struct Gp {
