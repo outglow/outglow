@@ -186,11 +186,10 @@ fn an_hour_of_a_sensor_is_a_sleep_for_each_deadline_and_a_step_for_each_piece_of
     let heard = rig.listening();
     let mut was_sample = rig.stack.app().sample_at == start;
     let (mut samples, mut expected, mut steps) = (vec![], vec![], vec![]);
-    let mut keepalive = start.wrapping_add(180_001);
     while samples.len() < 12 {
         let sample = rig.stack.app().sample_at;
         let sample = if was_sample { sample.wrapping_add(SAMPLE_MS) } else { sample };
-        let at = if due(keepalive, sample) { sample } else { keepalive };
+        let at = sample;
         let (ticks, reports) = (rig.stack.app().ticks, rig.reports().len());
         assert_eq!(rig.turn(), Wake::Timer);
         steps.push((was_sample, rig.stack.app().ticks - ticks, rig.reports().len() - reports));
@@ -202,16 +201,12 @@ fn an_hour_of_a_sensor_is_a_sleep_for_each_deadline_and_a_step_for_each_piece_of
         if was_sample {
             samples.push(at);
         }
-        keepalive = at.wrapping_add(180_001);
     }
     assert!(rig.now().wrapping_sub(start) <= HOUR_MS, "12 samples, one every 5 minutes, in an hour");
     let slept = slept(rig.port);
     assert_eq!(slept.iter().map(|s| s.woke_at).collect::<Vec<_>>(), expected, "a sleep for each deadline");
     assert!(slept.iter().all(|s| (s.depth, s.listening, s.why) == (Depth::Deep, false, Wake::Timer) && s.until == Some(s.woke_at)), "{slept:?}");
-    for pair in samples.windows(2) {
-        let between = expected.iter().filter(|&&at| at.wrapping_sub(pair[0]) as i32 > 0 && pair[1].wrapping_sub(at) as i32 > 0).count();
-        assert_eq!(between, 1, "between two samples one wake for the silence of the parent, until the end device polls it: {expected:?}");
-    }
+    assert_eq!(expected, samples, "no wake but for the samples: no silence of the parent to wake for, and no keep-alive for a parent that answers no timeout request");
     for (i, &(sample, ticks, reports)) in steps.iter().enumerate() {
         let want = if sample { (2, 1) } else { (1, 0) };
         assert_eq!((ticks, reports), want, "turn {i}: one step for the wake, one more for the report of a sample, none without work");
@@ -224,7 +219,7 @@ fn an_hour_of_a_sensor_is_a_sleep_for_each_deadline_and_a_step_for_each_piece_of
 #[test]
 fn an_input_in_a_sleep_is_told_to_the_application_and_reported_in_the_same_wake() {
     let mut rig = Rig::joined();
-    while !(1..180_001).contains(&rig.stack.app().sample_at.wrapping_sub(rig.now())) {
+    if rig.stack.app().sample_at == rig.now() {
         rig.turn();
     }
     let sample = rig.stack.app().sample_at;

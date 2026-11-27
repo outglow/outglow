@@ -802,3 +802,13 @@ fn when_the_local_timeout_runs_out_the_next_send_starts_with_a_rejoin() {
     assert!(net.parents[p].child(se).is_some());
 }
 
+
+#[test]
+fn an_end_device_that_hears_nothing_for_minutes_does_not_search() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), None);
+    let (ed, t) = (net.nodes[n].id, net.now());
+    net.run(600_000);
+    assert!(mac_commands(&net, ed, t, mac::CMD_BEACON_REQ).is_empty(), "no scan after 180 s heard of nobody");
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+    assert!(net.parents[p].child(net.nodes[n].short()).is_some(), "its place kept for the 256 minutes agreed");
+}

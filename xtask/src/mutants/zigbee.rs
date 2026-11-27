@@ -3476,6 +3476,30 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "",
     },
     Mutation {
+        name: "ED: an end device looks for its network after 180 s of silence",
+        file: "stack/mod.rs",
+        old: "        if self.routes() && elapsed(now, self.heard_at) > SILENCE_MS {",
+        new: "        if elapsed(now, self.heard_at) > SILENCE_MS {",
+    },
+    Mutation {
+        name: "ED: a router does not look for its network after 180 s of silence",
+        file: "stack/mod.rs",
+        old: "        if self.routes() && elapsed(now, self.heard_at) > SILENCE_MS {",
+        new: "        if false && elapsed(now, self.heard_at) > SILENCE_MS {",
+    },
+    Mutation {
+        name: "ED: the silence of 180 s is a deadline of an end device",
+        file: "stack/deadline.rs",
+        old: "self.routes().then_some(self.heard_at.wrapping_add(SILENCE_MS + 1))",
+        new: "Some(self.heard_at.wrapping_add(SILENCE_MS + 1))",
+    },
+    Mutation {
+        name: "ED: the silence of 180 s is no deadline of a router",
+        file: "stack/deadline.rs",
+        old: "self.routes().then_some(self.heard_at.wrapping_add(SILENCE_MS + 1))",
+        new: "None::<u32>",
+    },
+    Mutation {
         name: "join: the network is opened before the link key exchange is complete",
         file: "stack/join.rs",
         old: "        if self.steering == STEERING_JOINING && self.nib.tclk_state == 3 {",

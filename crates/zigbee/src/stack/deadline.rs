@@ -22,7 +22,8 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn link_deadline(&self, now: u32) -> Option<u32> {
         let once = [self.leave_at, self.channel_at.map(|c| c.0), self.pan_at.map(|p| p.0), self.announce_at, self.beacon_at, self.rejoin_wait.map(|w| w.1)];
-        soonest(now, once.into_iter().flatten().chain([self.heard_at.wrapping_add(SILENCE_MS + 1)]))
+        let silence = self.routes().then_some(self.heard_at.wrapping_add(SILENCE_MS + 1));
+        soonest(now, once.into_iter().flatten().chain(silence))
     }
 
     pub(crate) fn tclk_deadline(&self, now: u32) -> Option<u32> {

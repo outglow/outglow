@@ -1311,7 +1311,7 @@ impl<H: Hal> Core<H> {
             self.start_rejoin(now, false);
             return;
         }
-        if elapsed(now, self.heard_at) > SILENCE_MS {
+        if self.routes() && elapsed(now, self.heard_at) > SILENCE_MS {
             self.search_network(now);
             return;
         }

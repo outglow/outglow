@@ -127,7 +127,10 @@ association with the receiver on.** On this branch the role changes:
   After a restart the keep-alive is due at once, though without
   `nwkParentInformation` in NV it has no method to use yet. A sleepy end
   device wakes for its keep-alive as for any deadline; it does not yet keep
-  its receiver on for what the parent says it holds (the pending bit).
+  its receiver on for what the parent says it holds (the pending bit). An
+  end device does not look for its network after 180 s of silence as a
+  router does, since a sleepy one hears nothing between its wakes; the
+  keep-alive and its local timeout have that role.
 
 | Role | Mains powered | Capability information |
 |---|---|---|
