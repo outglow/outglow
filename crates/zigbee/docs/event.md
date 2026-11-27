@@ -11,6 +11,7 @@ What the core tells the application of, through
 | `Bound { ep, cluster }` | a `Bind_req` or `Unbind_req` made or removed a binding of `ep` and `cluster` ([`Cx::has_binding`](crate::stack::Cx::has_binding) says which is left); a request that changes nothing tells nothing | now |
 | `Rejoined` | an end device that started on its network got its Rejoin Response and is `Up` again (BDB 3.0.1 clause 7.1 step 5) | now |
 | `RejoinFailed { retry_in_ms }` | a session of that rejoin found no parent; the next one starts in `retry_in_ms` | now |
+| `AddressChanged { short }` | the node's network address changed during a step in which it was on its network and is `Up` after it: a router that chose a new one after an address conflict, an end device given one by its parent in a Rejoin Response, asked for or not (the NLME-NWK-STATUS.indication "Network Address Update" of R22 3.6.1.9.3), told after `Link` | now |
 
 For one send the order is `Sent`, then at most one of `DefaultResponse`,
 `Response` and `Unanswered`; an answer that comes before `Sent` was told

@@ -47,6 +47,7 @@ pub enum Event<'a> {
     Bound { ep: u8, cluster: u16 },
     Rejoined,
     RejoinFailed { retry_in_ms: u32 },
+    AddressChanged { short: u16 },
 }
 #[doc = include_str!("../../docs/dest.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +78,7 @@ pub enum SendError {
 impl<H: Hal> Core<H> {
     pub(crate) fn step_told(&mut self, app: &mut impl Application) {
         let before = Link::of(self.state);
+        let (on, short) = (matches!(self.state, State::Up | State::Rejoin), self.nib.short);
         self.awake_expire();
         self.client_tell(app);
         self.step(app);
@@ -84,6 +86,10 @@ impl<H: Hal> Core<H> {
         let after = Link::of(self.state);
         if after != before {
             app.event(&mut Cx::new(self), Event::Link(after)); crate::fwlog!(self.hal, app_link(before, after));
+        }
+        let changed = self.nib.short;
+        if on && self.state == State::Up && changed != short {
+            app.event(&mut Cx::new(self), Event::AddressChanged { short: changed });
         }
     }
 }

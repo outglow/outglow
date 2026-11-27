@@ -368,7 +368,9 @@ impl<H: Hal> Core<H> {
             self.heard_at = now;
             if h.dst == me && h.dst_ext.is_some_and(|e| e != self.ext) {
                 self.trace_rx(trace::RX_OWN_ADDRESS, &h, mac_src, 1);
-                self.address_conflict(me);
+                if self.state == State::Up {
+                    self.address_conflict(me);
+                }
                 return;
             }
             if clash && nwk::is_broadcast(h.dst) && h.frame_type == nwk::FRAME_DATA {
@@ -518,6 +520,8 @@ impl<H: Hal> Core<H> {
         }
         let clash = if short == self.nib.short {
             ext != self.ext
+        } else if !self.routes() {
+            false
         } else if let Some(known) = self.child_ext(short) {
             known != ext
         } else {
@@ -573,6 +577,10 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn address_conflict_resolve(&mut self, short: u16) {
         let now = self.hal.now_ms();
+        if short == self.nib.short && !self.routes() {
+            self.lose_parent(now, super::lost::Seek::Conflict);
+            return;
+        }
         if short == self.nib.short {
             let new = self.new_address();
             self.nib.short = new; crate::fwlog!(self.hal, address(short, new));

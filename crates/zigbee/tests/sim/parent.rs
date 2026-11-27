@@ -590,10 +590,14 @@ impl Parent {
     }
 
     pub fn rejoin_response(&mut self, child: u16, short: u16, src_ext: u64, dst_ext: u64) {
+        self.rejoin_response_with(child, short, Some(src_ext), dst_ext, 0x00, true);
+    }
+
+    pub fn rejoin_response_with(&mut self, child: u16, short: u16, src_ext: Option<u64>, dst_ext: u64, status: u8, secured: bool) {
         let mut h = self.header(nwk::FRAME_CMD, child);
-        (h.src_ext, h.dst_ext) = (Some(src_ext), Some(dst_ext));
+        (h.src_ext, h.dst_ext, h.security) = (src_ext, Some(dst_ext), secured);
         let s = short.to_le_bytes();
-        let body = self.nwk_frame(h, &[nwk::CMD_REJOIN_RESPONSE, s[0], s[1], 0x00]);
+        let body = self.nwk_frame(h, &[nwk::CMD_REJOIN_RESPONSE, s[0], s[1], status]);
         let f = self.mac_frame(mac::FRAME_DATA, Addr::Short(child), false, &body);
         self.tx(&f);
     }

@@ -142,3 +142,13 @@ fn a_router_leaves_for_anyone_after_its_delay() {
     s.core.leave_after(500, true);
     assert_eq!((s.core.leave_at, s.core.leave_rejoin), (Some(2_500), true));
 }
+
+#[test]
+fn an_address_conflict_waits_for_the_parent_to_give_a_new_address() {
+    let mut s = end_device(1_000);
+    (s.core.nib.parent, s.core.nib.depth, s.core.nib.parent_info) = (0x4D2E, 2, 0x01);
+    s.core.lose_parent(1_000, Seek::Conflict);
+    assert_eq!(s.core.state, State::Rejoin);
+    assert_eq!(s.core.rejoin_wait, Some((true, 1_000 + crate::stack::join::REJOIN_WAIT_MS, 0x4D2E, 1)), "its parent's answer, secured, for 2 s");
+    assert_eq!((s.core.searching, s.core.nib.parent_info), (None, 0), "no scan yet");
+}

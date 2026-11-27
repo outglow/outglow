@@ -86,8 +86,9 @@ broadcast transactions, 32 children, 24 held frames, 8 groups, 8 bindings.
   receiver on and sending and receiving its unicasts and broadcasts through
   the parent, asking for its end-device timeout and keeping its place by
   the keep-alive, rejoining after a cold start and after losing its parent,
-  and leaving or rejoining when its parent asks it to: polling and sleepy
-  end devices.
+  and leaving or rejoining when its parent asks it to, and resolving a
+  conflict of its address through its parent: polling and sleepy end
+  devices.
 - The **coordinator** and **Trust Center** roles. The stack cannot form a
   centralized network. (As a touchlink target it can start a
   distributed-security network on the initiator's request.)

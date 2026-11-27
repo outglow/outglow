@@ -4,6 +4,7 @@ use zigbee::stack::State;
 
 const ON_OFF: u16 = 0x0006;
 
+#[cfg(feature = "router")]
 fn neighbor(net: &mut Net, n: usize, short: u16) -> Zed {
     let me = net.nodes[n].short();
     let mut z = Zed::router(&net.air, short, me);
@@ -19,6 +20,7 @@ fn readdress(z: &mut Zed, short: u16) {
     z.air.borrow_mut().ports[z.id].short = short;
 }
 
+#[cfg(feature = "router")]
 fn conflicts(net: &Net) -> Vec<(u16, u16)> {
     net.coord
         .nwk_cmd_rx
@@ -103,6 +105,7 @@ fn a_neighbouring_router_that_takes_a_new_address_is_reached_under_it() {
     assert!(conflicts(&net).iter().all(|c| c.1 != new), "no conflict reported on the new address: {:x?}", conflicts(&net));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn late_copies_of_its_own_announcement_are_no_conflict() {
     let mut net = Net::new();
@@ -185,6 +188,12 @@ fn a_node_whose_address_is_announced_for_a_green_power_alias_takes_another_with_
     annce.push(0x00);
     net.coord.zdo(0xFFFD, 0x0013, &annce);
     net.run(2_000);
+    if !net.nodes[n].stack.role().routes() {
+        let o = short.to_le_bytes();
+        assert!(net.coord.nwk_cmd_rx.iter().any(|(_, p)| p.as_slice() == [nwk::CMD_NETWORK_STATUS, 0x0D, o[0], o[1]]), "an end device reports it and rejoins for a new address instead (ED-11): {:?}", net.coord.nwk_cmd_rx);
+        assert_eq!(net.nodes[n].short(), short, "none of its own choosing");
+        return;
+    }
     let now = net.nodes[n].short();
     assert_ne!(now, short);
     assert_eq!(net.coord.devices.iter().find(|d| d.ext == ext).unwrap().short, now, "announced under the new address");

@@ -759,6 +759,7 @@ fn data_encrypted_with_the_link_key_is_read_and_answered_in_kind() {
     assert_eq!(net.nodes[n].commands.len(), commands);
 }
 
+#[cfg(feature = "router")]
 fn conflicts(net: &Net) -> Vec<(u16, u16)> {
     net.coord
         .nwk_cmd_rx
@@ -768,6 +769,7 @@ fn conflicts(net: &Net) -> Vec<(u16, u16)> {
         .collect()
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn another_device_under_the_bulbs_address_makes_it_take_a_new_one() {
     let mut net = Net::new();
@@ -794,6 +796,7 @@ fn another_device_under_the_bulbs_address_makes_it_take_a_new_one() {
     assert_eq!(net.nodes[n].short(), new);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_reported_conflict_about_its_own_address_is_obeyed() {
     let mut net = Net::new();
@@ -813,6 +816,7 @@ fn a_reported_conflict_about_its_own_address_is_obeyed() {
     assert_eq!(net.nodes[n].short(), new);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn two_other_devices_under_one_address_are_reported_once() {
     let mut net = Net::new();
@@ -2268,6 +2272,7 @@ fn addresses_in_the_header_are_checked_and_unknown_commands_answered() {
     assert_eq!(net.nodes[n].short(), me);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_broadcast_under_the_bulbs_address_that_it_never_sent_is_another_devices() {
     let mut net = Net::new();

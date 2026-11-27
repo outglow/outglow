@@ -86,7 +86,8 @@ fn nwk_commands_cut_short_out_of_place_or_for_another_network_change_nothing() {
     net.coord.nwk_command(short, 1, &update(0x01, 0x1234));
     net.coord.nwk_command(short, 1, &update(0x21, EXT_PAN));
     net.run(12_000);
-    assert_eq!((net.nodes[n].stack.short_address(), net.nodes[n].stack.pan_id()), (short, pan));
+    let kept = if net.nodes[n].stack.role().routes() { short } else { 0x7779 };
+    assert_eq!((net.nodes[n].stack.short_address(), net.nodes[n].stack.pan_id()), (kept, pan), "an end device takes the Rejoin Response of its parent, the coordinator (ED-11)");
 }
 
 #[test]

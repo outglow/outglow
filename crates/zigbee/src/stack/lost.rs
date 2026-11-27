@@ -1,4 +1,5 @@
 use super::deadline::soonest;
+use super::join::REJOIN_WAIT_MS;
 use super::{Core, State};
 use crate::hal::{Hal, TxStatus};
 use crate::nwk::Header;
@@ -12,6 +13,7 @@ pub(crate) enum Seek {
     Lost,
     Left,
     Gone,
+    Conflict,
 }
 
 impl<H: Hal> Core<H> {
@@ -45,14 +47,22 @@ impl<H: Hal> Core<H> {
             Seek::Lost => crate::fwlog::why::PARENT_LOST,
             Seek::Left => crate::fwlog::why::LEFT_TO_REJOIN,
             Seek::Gone => crate::fwlog::why::PARENT_LEFT,
+            Seek::Conflict => crate::fwlog::why::ADDRESS_CONFLICT,
         }));
         self.state = State::Rejoin;
         self.timer = now;
         self.forget_parent_information();
         self.bdb.rejoin_begins();
-        if how != Seek::Lapsed {
-            self.rejoin_scan(now);
+        match how {
+            Seek::Lapsed => {}
+            Seek::Conflict => self.await_new_address(now),
+            Seek::Lost | Seek::Left | Seek::Gone => self.rejoin_scan(now),
         }
+    }
+
+    fn await_new_address(&mut self, now: u32) {
+        self.rejoin_wait = Some((true, now.wrapping_add(REJOIN_WAIT_MS), self.nib.parent, self.nib.depth.saturating_sub(1)));
+        self.expect_answer(now);
     }
 
     pub(crate) fn obeys_leave_from(&self, mac_src: u16) -> bool {

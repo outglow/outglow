@@ -23,6 +23,7 @@ struct Remote {
     links: Vec<Link>,
     commands: Vec<(u8, u16, u8, bool, bool, Vec<u8>)>,
     bound: Vec<(u8, u16)>,
+    addresses: Vec<u16>,
 }
 
 impl Application for Remote {
@@ -54,6 +55,10 @@ impl Application for Remote {
             Event::Bound { ep, cluster } => self.bound.push((ep, cluster)),
             Event::Sent { .. } | Event::DefaultResponse { .. } | Event::Response { .. } | Event::Unanswered { .. } => panic!("this application sends nothing: {event:?}"),
             Event::Rejoined | Event::RejoinFailed { .. } => panic!("a router does not rejoin at its start: {event:?}"),
+            Event::AddressChanged { short } => {
+                assert_eq!(short, cx.short(), "the address told is the one the core has");
+                self.addresses.push(short);
+            }
         }
     }
 }
@@ -92,6 +97,23 @@ fn the_application_is_told_of_every_change_of_the_link_once() {
     }
     assert_eq!(states, [State::Down, State::Scan, State::AssocPoll, State::AssocWait, State::WaitKey, State::Up], "it joins again");
     assert_eq!(rig.stack.app().links, [Link::Searching, Link::Up, Link::Down, Link::Searching, Link::Up], "four states of searching, one change");
+}
+
+#[cfg(feature = "router")]
+#[test]
+fn the_application_is_told_of_a_new_address_once() {
+    let mut rig = Rig::joined(Remote::default());
+    rig.run(10_000);
+    assert_eq!(rig.stack.app().addresses, [], "joining gives an address, it does not change one");
+    let old = rig.stack.short_address().to_le_bytes();
+    rig.net.coord.nwk_command(0xFFFD, 30, &[0x03, 0x0D, old[0], old[1]]);
+    rig.run(1_000);
+    let new = rig.stack.short_address();
+    assert_ne!(new, u16::from_le_bytes(old), "another device has its address");
+    assert_eq!(rig.stack.app().addresses, [new]);
+    rig.stack.leave();
+    rig.run(30_000);
+    assert_eq!(rig.stack.app().addresses, [new], "nor does leaving and joining again");
 }
 
 #[test]

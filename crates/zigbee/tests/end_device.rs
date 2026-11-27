@@ -1086,7 +1086,7 @@ fn a_rejoin_response_from_the_wrong_device_is_ignored() {
     assert_eq!((net.nodes[n].short(), net.nodes[n].stack.state()), (se, State::Rejoin), "nor from another MAC source than the candidate");
     net.parents[p].rejoin_response(se, 0x7777, ext_p, 0x0012_4B00_DEAD_BEEF);
     net.run(10);
-    assert!(net.nodes[n].stack.state() == State::Rejoin && net.nodes[n].short() != 0x7777, "nor to another destination IEEE address (which, with its own short address, is taken for an address conflict and gives it a new one, ED-11)");
+    assert_eq!((net.nodes[n].short(), net.nodes[n].stack.state()), (se, State::Rejoin), "nor to another destination IEEE address, which while it rejoins is no address conflict either (ED-11)");
     net.run_until(REJOIN_WAIT_MS + REJOIN_INTERVAL_MS + 100, "the Rejoin Request of the next session", |net| net.parents[p].rejoins.len() == 2);
     let at = net.nodes[n].short();
     net.parents[p].rejoin_response(at, 0x7777, ext_p, ext);
@@ -1405,4 +1405,148 @@ fn the_application_leaving_tells_the_parent_only() {
     net.run(1_000);
     assert_eq!(net.nodes[r].stack.child_count(), 0);
     assert!(net.coord.updates.contains(&(sr, ext, DEVICE_LEFT)), "its parent tells the Trust Center: {:?}", net.coord.updates);
+}
+
+const FOREIGN_EXT: u64 = 0x0012_4B00_DEAD_BEEF;
+
+fn annce_of(p: &[u8]) -> Option<(u16, u64, u8)> {
+    let annce = p.first().is_some_and(|fc| fc & 3 == 0) && p.get(2..4) == Some(&[0x13, 0x00]) && p.len() >= 20;
+    annce.then(|| (u16::from_le_bytes([p[9], p[10]]), u64::from_le_bytes(p[11..19].try_into().unwrap()), p[19]))
+}
+
+fn annces_by(net: &Net, port: usize, since: u32) -> Vec<(u32, mac::Header, nwk::Header, (u16, u64, u8))> {
+    net.timed_nwk_sent_by(port, since).into_iter().filter_map(|(at, mh, h, p)| annce_of(&p).map(|a| (at, mh, h, a))).collect()
+}
+
+fn statuses_by(net: &Net, port: usize, since: u32) -> Vec<(u32, mac::Header, nwk::Header, Vec<u8>)> {
+    net.timed_nwk_sent_by(port, since).into_iter().filter(|e| e.2.frame_type == nwk::FRAME_CMD && e.3.first() == Some(&nwk::CMD_NETWORK_STATUS)).collect()
+}
+
+fn stored_short(net: &Net, n: usize) -> u16 {
+    let record = network_record(net, n);
+    u16::from_le_bytes([record[4], record[5]])
+}
+
+fn filtered_on(net: &Net, n: usize) -> u16 {
+    net.air.borrow().ports[net.nodes[n].id].short
+}
+
+fn readdressed_by_its_rejoin(net: &mut Net, p: usize, n: usize, conflict_at: u32) {
+    let (ed, se, ext) = (net.nodes[n].id, net.nodes[n].short(), ext_of(net, n));
+    net.run(100);
+    let reported = statuses_by(net, ed, conflict_at);
+    assert_eq!(reported.len(), 1, "one report of the conflict: {reported:?}");
+    let (at, mh, h, payload) = &reported[0];
+    let o = se.to_le_bytes();
+    assert_eq!((mh.dst, h.dst, payload.as_slice()), (Addr::Short(0x0000), 0xFFFD, &[nwk::CMD_NETWORK_STATUS, 0x0D, o[0], o[1]][..]), "a Network Status with its address, through its parent");
+    assert_eq!((net.nodes[n].short(), stored_short(net, n), net.nodes[n].stack.state()), (se, se, State::Rejoin), "no address of its own choosing");
+    net.run_until(REJOIN_WAIT_MS + 5_000, "the Rejoin Request", |net| net.parents[p].rejoins.len() == 1);
+    let asked = rejoin_requests_by(net, ed, conflict_at);
+    assert_eq!(asked.len(), 1);
+    assert_eq!((asked[0].2.src, asked[0].2.security, asked[0].1.dst), (se, true, Addr::Short(0x0000)), "secured, from the address it had");
+    assert!(asked[0].0 - at >= REJOIN_WAIT_MS, "after waiting for its parent to give it one: {} {at}", asked[0].0);
+    net.run_until(1_000, "a parent again", |net| net.nodes[n].stack.state() == State::Up);
+    net.run(500);
+    assert_eq!((net.nodes[n].short(), stored_short(net, n), filtered_on(net, n)), (0x7777, 0x7777, 0x7777), "the address of the Rejoin Response");
+    let annces = annces_by(net, ed, asked[0].0);
+    assert_eq!(annces.iter().map(|a| a.3).collect::<Vec<_>>(), [(0x7777, ext, 0x8C)]);
+    let asked_timeout: Vec<u32> = net.timed_nwk_sent_by(ed, asked[0].0).into_iter().filter(|e| e.2.frame_type == nwk::FRAME_CMD && e.3.first() == Some(&nwk::CMD_TIMEOUT_REQUEST)).map(|e| e.0).collect();
+    assert!(asked_timeout.len() == 1 && annces[0].0 <= asked_timeout[0], "its Device_annce before its End Device Timeout Request: {annces:?} {asked_timeout:?}");
+    assert_eq!(net.parents[p].child_by_ext(ext).map(|c| c.short), Some(0x7777));
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn after_joining_an_end_device_announces_itself_with_its_own_capability() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, sr, se, ext) = (net.nodes[n].id, net.nodes[r].short(), net.nodes[n].short(), ext_of(&net, n));
+    let annces = annces_by(&net, ed, 0);
+    assert_eq!(annces.len(), 1, "{annces:?}");
+    let (_, mh, h, annce) = &annces[0];
+    assert_eq!((mh.dst, mh.ack_request, h.dst, h.src), (Addr::Short(sr), true, 0xFFFD, se));
+    assert_eq!(*annce, (se, ext, 0x8C), "an end device on mains that listens, not a router");
+    assert!(net.coord.devices.iter().any(|d| d.ext == ext && d.short == se && d.announced));
+}
+
+#[test]
+fn an_end_device_whose_address_is_claimed_rejoins_instead_of_choosing() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x01));
+    let (se, ext_p) = (net.nodes[n].short(), net.parents[p].ext);
+    net.parents[p].rejoin_address = Some(0x7777);
+    let t = net.now();
+    net.parents[p].rejoin_response(se, 0x1234, ext_p, FOREIGN_EXT);
+    readdressed_by_its_rejoin(&mut net, p, n, t);
+}
+
+#[test]
+fn a_broadcast_from_its_own_address_after_the_delivery_time_is_a_conflict() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x01));
+    let q = net.add_parent(0x4D2E);
+    let (ed, qid, se) = (net.nodes[n].id, net.parents[q].id, net.nodes[n].short());
+    net.link(ed, qid, 200);
+    net.parents[p].rejoin_address = Some(0x7777);
+    net.run(10_000);
+    let t = net.now();
+    net.parents[q].broadcast_command_as(se, 0xFFFD, &[nwk::CMD_LINK_STATUS, 0x40]);
+    readdressed_by_its_rejoin(&mut net, p, n, t);
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn an_unsolicited_rejoin_response_from_the_parent_changes_the_address() {
+    let mut net = Net::new();
+    let (r, n) = end_device_with_a_short_timeout_behind_our_router(&mut net);
+    let (ed, sr, se, ext) = (net.nodes[n].id, net.nodes[r].short(), net.nodes[n].short(), ext_of(&net, n));
+    net.run(2_000);
+    let t = net.now();
+    let o = se.to_le_bytes();
+    net.coord.nwk_command(0xFFFD, 30, &[nwk::CMD_NETWORK_STATUS, 0x0D, o[0], o[1]]);
+    net.run(1_000);
+    let new = net.nodes[n].short();
+    assert!(new != se && new < 0xFFF8, "{new:04X}");
+    assert_eq!((stored_short(&net, n), filtered_on(&net, n), net.nodes[n].stack.state(), net.nodes[n].stack.parent_address()), (new, new, State::Up, sr));
+    assert!(rejoin_requests_by(&net, ed, t).is_empty(), "given by its parent, not asked for");
+    assert!(statuses_by(&net, ed, t).is_empty(), "it learned of the conflict from a Network Status, so it reports none");
+    assert_eq!(annces_by(&net, ed, t).iter().map(|a| (a.1.dst, a.3)).collect::<Vec<_>>(), [(Addr::Short(sr), (new, ext, 0x8C))]);
+    assert_eq!(net.coord.devices.iter().find(|d| d.ext == ext).map(|d| d.short), Some(new), "the coordinator knows it by its new address");
+    assert_eq!(net.nodes[r].stack.child_count(), 1);
+    let t = net.now();
+    send_a_report(&mut net, n);
+    net.run(2_000);
+    let sent = unicasts_by(&net, ed, t);
+    assert!(!sent.is_empty() && sent.iter().all(|(_, h, _)| h.src == new), "{sent:?}");
+    assert!(net.coord.last_zcl(new, 0x0006, 0x0A).is_some(), "its report reaches the coordinator from the new address");
+    net.run(KEEPALIVE_MS * 4);
+    assert_eq!((net.nodes[n].short(), net.nodes[n].stack.state(), net.nodes[r].stack.child_count()), (new, State::Up, 1), "its keep-alives from its new address keep it");
+}
+
+#[test]
+fn an_unsolicited_rejoin_response_is_taken_only_from_the_parent() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), None);
+    let q = net.add_parent(0x4D2E);
+    let (ed, qid, se, ext) = (net.nodes[n].id, net.parents[q].id, net.nodes[n].short(), ext_of(&net, n));
+    let (ext_p, ext_q) = (net.parents[p].ext, net.parents[q].ext);
+    net.link(ed, qid, 200);
+    let t = net.now();
+    net.parents[q].rejoin_response(se, 0x7777, ext_q, ext);
+    net.run(10);
+    let not_taken = [
+        (Some(ext_q), 0x7777, 0x00, true, "another source IEEE address than its parent's"),
+        (None, 0x7777, 0x00, true, "no source IEEE address"),
+        (Some(ext_p), 0x7777, 0x00, false, "not secured"),
+        (Some(ext_p), 0x7777, 0x01, true, "a refusal"),
+        (Some(ext_p), 0xFFF8, 0x00, true, "no address to take"),
+    ];
+    for (src_ext, short, status, secured, why) in not_taken {
+        net.parents[p].rejoin_response_with(se, short, src_ext, ext, status, secured);
+        net.run(10);
+        assert_eq!((net.nodes[n].short(), net.nodes[n].stack.state()), (se, State::Up), "{why}");
+    }
+    assert_eq!((net.nodes[n].short(), stored_short(&net, n)), (se, se), "nor from another MAC source than its parent");
+    net.parents[p].rejoin_response(se, 0x7777, ext_p, ext);
+    net.run(500);
+    assert_eq!((net.nodes[n].short(), stored_short(&net, n), filtered_on(&net, n), net.nodes[n].stack.state()), (0x7777, 0x7777, 0x7777, State::Up), "its parent's");
+    assert_eq!(annces_by(&net, ed, t).iter().map(|a| a.3).collect::<Vec<_>>(), [(0x7777, ext, 0x8C)], "announced once, with the new address");
+    assert!(rejoin_requests_by(&net, ed, t).is_empty() && statuses_by(&net, ed, t).is_empty());
 }

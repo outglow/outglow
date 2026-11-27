@@ -10,7 +10,7 @@ const SCAN_MS: u32 = 140;
 pub(crate) const RESPONSE_WAIT_MS: u32 = 500;
 const KEY_WAIT_MS: u32 = 5_000;
 const RETRY_MS: u32 = 3_000;
-const REJOIN_WAIT_MS: u32 = 2_000;
+pub(crate) const REJOIN_WAIT_MS: u32 = 2_000;
 
 pub(crate) use super::limits::CANDIDATES;
 
@@ -199,6 +199,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn on_rejoin_response(&mut self, h: &nwk::Header, mac_src: u16, p: &[u8]) {
         let Some((secure, _, parent, depth)) = self.rejoin_wait else {
+            self.readdressed(h, mac_src, p);
             return;
         };
         if mac_src != parent || p.len() < 4 {
@@ -229,7 +230,13 @@ impl<H: Hal> Core<H> {
         }
         if secure {
             self.store_network();
-            self.announce_at = Some(now.wrapping_add(50));
+            match self.routes() {
+                true => self.announce_at = Some(now.wrapping_add(50)),
+                false => {
+                    self.parent_regained();
+                    self.device_announce();
+                }
+            }
             self.ask_for_timeout(now);
             self.window_open(now);
         } else {
@@ -238,6 +245,24 @@ impl<H: Hal> Core<H> {
             self.timer = now.wrapping_add(KEY_WAIT_MS);
             self.listen_while_joining();
         }
+    }
+
+    fn readdressed(&mut self, h: &nwk::Header, mac_src: u16, p: &[u8]) {
+        let from_parent = !self.routes() && self.state == State::Up && mac_src == self.nib.parent && h.dst_ext == Some(self.ext);
+        let known = h.src_ext.is_some_and(|from| self.ext_of(mac_src).is_none_or(|parent| parent == from));
+        let (true, Some(&[lo, hi, 0])) = (from_parent && known, p.get(1..4)) else {
+            return;
+        };
+        let (old, short) = (self.nib.short, u16::from_le_bytes([lo, hi]));
+        if short >= 0xFFF8 || short == old {
+            return;
+        }
+        crate::fwlog!(self.hal, address(old, short));
+        let now = self.hal.now_ms();
+        self.nib.short = short;
+        self.hal.set_filter(self.nib.pan, short);
+        self.store_network();
+        self.announce_at = Some(now.wrapping_add(50 + self.hal.random() % 200));
     }
 
     fn back_home(&mut self, now: u32) {

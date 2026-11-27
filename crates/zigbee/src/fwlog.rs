@@ -194,6 +194,7 @@ pub mod why {
     pub const PARENT_LAPSED: u8 = 15;
     pub const LEFT_TO_REJOIN: u8 = 16;
     pub const PARENT_LEFT: u8 = 17;
+    pub const ADDRESS_CONFLICT: u8 = 18;
 }
 
 pub mod ota {
@@ -281,6 +282,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (why::PARENT_LAPSED as u32, "its parent may have forgotten it and it has a frame to send, rejoins it first"),
             (why::LEFT_TO_REJOIN as u32, "told by its parent to leave and rejoin, looks for a parent in a scan of its network"),
             (why::PARENT_LEFT as u32, "its parent left the network, looks for a parent in a scan of its network"),
+            (why::ADDRESS_CONFLICT as u32, "another device has its address: waits for its parent to give it a new one, then rejoins through a scan for one"),
         ],
     ),
     (

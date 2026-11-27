@@ -478,6 +478,7 @@ fn a_change_of_channel_and_of_pan_identifier_is_made_at_the_same_time_however_th
     every_way(a_network_that_moves);
 }
 
+#[cfg(feature = "router")]
 fn conflicts_of_addresses_and_networks() -> Net {
     let (mut net, n, short) = joined();
     let stranger = net.air.borrow_mut().add_port(0x00AA_0000_0000_0001);
@@ -521,6 +522,7 @@ fn conflicts_of_addresses_and_networks() -> Net {
     net
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn conflicts_are_reported_and_forgotten_at_the_same_times_however_the_stack_is_polled() {
     every_way(conflicts_of_addresses_and_networks);

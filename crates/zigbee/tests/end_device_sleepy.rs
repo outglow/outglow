@@ -399,3 +399,35 @@ fn a_sleeping_end_device_told_to_leave_at_its_poll_leaves_at_once() {
     assert_eq!(beacon_requests(&net, n, polled), [polled + 1], "and the scan of the rejoin");
     net.run_until(10_000, "back with its parent", |net| net.nodes[n].stack.state() == State::Up && net.parents[p].child(se).is_some());
 }
+
+#[cfg(feature = "parent")]
+#[test]
+fn a_sleeping_end_device_gets_its_new_address_at_the_next_poll() {
+    let mut net = Net::new();
+    let r = net.join_node();
+    net.coord.permit(120);
+    net.run(600);
+    let n = sleeper(&mut net, RATE);
+    let (id, router) = (net.nodes[n].id, net.nodes[r].id);
+    net.link(id, router, 255);
+    let ext = ext_of(&net, n);
+    net.run_until(30_000, "joined through our router", |net| {
+        net.nodes[n].stack.state() == State::Up && net.coord.devices.iter().any(|d| d.ext == ext && d.announced && d.verified)
+    });
+    out_of_the_window_after_joining(&mut net, n);
+    let se = net.nodes[n].short();
+    until_the_next_poll(&mut net, n);
+    let o = se.to_le_bytes();
+    net.coord.nwk_command(0xFFFD, 30, &[nwk::CMD_NETWORK_STATUS, 0x0D, o[0], o[1]]);
+    net.run(100);
+    assert_eq!(net.nodes[n].short(), se, "asleep: its parent holds the news");
+    let polled = until_the_next_poll(&mut net, n);
+    net.run(500);
+    let new = net.nodes[n].short();
+    assert!(new != se && new < 0xFFF8, "taken from the Rejoin Response its poll fetched: {new:04X}");
+    assert_eq!(polls(&net, n, polled)[0], (polled, Addr::Short(se)), "that poll from the old address");
+    let after = until_the_next_poll(&mut net, n);
+    assert_eq!(polls(&net, n, after)[0].1, Addr::Short(new), "the next one from the new");
+    assert_eq!(net.coord.devices.iter().find(|d| d.ext == ext).map(|d| d.short), Some(new), "its Device_annce through its parent");
+    assert_eq!((net.nodes[n].stack.state(), net.nodes[r].stack.child_count()), (State::Up, 1));
+}

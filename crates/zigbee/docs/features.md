@@ -212,6 +212,35 @@ association with the receiver on.** On this branch the role changes:
   it rejoins through a scan at once, without waiting for three failures.
   A sleepy end device does not hear it (it goes to `0xFFFD`) and finds
   out by its polls (ED-09).
+- **Addresses** (ED-11): an end device does not choose an address itself.
+  A conflict on its own address (a frame for its address with another
+  destination IEEE address, a broadcast from its address heard after
+  `nwkNetworkBroadcastDeliveryTime`, a `Device_annce` of another device
+  with its address, R22 3.6.1.9.2) is reported once, by a Network Status
+  0x0D with its address to `0xFFFD` through its parent, unless it learned
+  of it from such a Network Status (3.6.1.9.3), and then it rejoins to
+  get a new address (3.6.1.9.3: an end device shall rejoin): it enters
+  `State::Rejoin` and waits 2 s for its parent's unsolicited Rejoin
+  Response (a parent informed of a conflict of its child shall pick it a
+  new address and send one; our router does), polling for it when it
+  sleeps, and when none comes rejoins through a scan of its network from
+  its old address, the parent deciding the address. Conflicts of other
+  addresses are not looked for (it keeps no tables a router keeps, and the
+  report is a router's duty, 3.6.1.9.3), and a Rejoin Response for its
+  address with another destination IEEE address while it rejoins is
+  dropped, not taken for a conflict. Up, an end device takes an
+  unsolicited Rejoin Response (3.6.1.4.2: "at any other time") only when
+  it is secured, comes from its parent's MAC address with the parent's
+  source IEEE address and its own destination IEEE address, has status 0
+  and a valid new address: it takes the address for the radio and in NV,
+  sends a `Device_annce` 50 to 250 ms later, as a router does after
+  choosing one, and the application is told
+  ([`Event::AddressChanged`](crate::stack::Event)). After a secured
+  rejoin its `Device_annce` goes at once, before its End Device Timeout
+  Request (3.6.1.9.2: before other messages); after a join by association
+  it still goes 50 ms after the request. The `Device_annce` carries the
+  capability of its role (the table below) and goes to `0xFFFD` through
+  its parent (ED-04).
 
 | Role | Mains powered | Capability information |
 |---|---|---|

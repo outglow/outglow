@@ -8,7 +8,7 @@ Where the stack is on its way into a network.
 | `AssocWait` | waiting for the association response |
 | `WaitKey` | has an address; waiting for the network key |
 | `Up` | joined: routing, answering, relaying |
-| `Rejoin` | an end device on its network (the `Network` record is kept) without a parent: started cold and rejoining it (BDB 3.0.1 clause 7.1), or it took its parent for lost, was told to leave and rejoin, saw its parent leave, or its local timeout ran out with a frame to send (R22 2.5.4.5.5, 3.6.10.6); waiting for a Rejoin Response or for the next attempt; it takes in no frame but a Rejoin Response and sends nothing but its rejoin |
+| `Rejoin` | an end device on its network (the `Network` record is kept) without a parent: started cold and rejoining it (BDB 3.0.1 clause 7.1), or it took its parent for lost, was told to leave and rejoin, saw its parent leave, has an address another device has, or its local timeout ran out with a frame to send (R22 2.5.4.5.5, 3.6.10.6); waiting for a Rejoin Response or for the next attempt; it takes in no frame but a Rejoin Response and sends nothing but its rejoin |
 
 Only `Up` means the device is on a network ([`Core::is_joined`]).
 
