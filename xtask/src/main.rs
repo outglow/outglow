@@ -21,6 +21,7 @@ mod sh;
 mod size;
 mod toolchain;
 mod web;
+mod web_assets;
 
 #[derive(Parser)]
 #[command(name = "cargo xtask")]
@@ -60,6 +61,9 @@ enum Task {
     CheckProfiles,
     #[doc = " The website's emulator (emulator/rs/web) for wasm32-unknown-unknown, through wasm-opt -O3; no imports, and no larger than xtask/web-size.tsv allows"]
     Web(web::Args),
+    #[doc = " The emulator's assets for the site, before they are published: the module and only our own images, each with the manifest"]
+    #[doc = " of this commit and our board tag; no original firmware, nothing under or pointing to original/"]
+    WebAssets(web_assets::Args),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -83,6 +87,7 @@ fn main() -> anyhow::Result<()> {
         Task::TestProfiles(a) => matrix::test_run(a),
         Task::CheckProfiles => matrix::check_run(),
         Task::Web(a) => web::run(a),
+        Task::WebAssets(a) => web_assets::run(a),
     }
 }
 

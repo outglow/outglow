@@ -15,7 +15,7 @@ const BUDGET_HEADER: &str = "# cargo xtask web: the website's emulator module (e
                              # may not exceed its line. A commit that needs more rewrites it with `cargo xtask web --write-budget`\n\
                              # and says why.\n\
                              module\twasm_opt\tgzip\n";
-const MAGIC: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+pub const MAGIC: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
 const IMPORTS: u8 = 2;
 
 #[derive(clap::Args)]
