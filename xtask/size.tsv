@@ -2,11 +2,11 @@
 # exceed the sum of its lines by more than 64, 16 and 16. A commit that needs more rewrites them with
 # `cargo xtask size --update` and says why.
 board	profile	bucket	flash	ram_code	ram
-ESMLFzm_w6_Dimm-4.63	bulb	bulb_tc32	28356	1840	27465
+ESMLFzm_w6_Dimm-4.63	bulb	bulb_tc32	28400	1840	27465
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::net	27616	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zcl	20842	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	ble	20050	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	other	17524	1304	71
+ESMLFzm_w6_Dimm-4.63	bulb	other	17520	1304	71
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::aps	11936	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack	9716	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	bulb_core	7342	0	0
