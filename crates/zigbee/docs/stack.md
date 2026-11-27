@@ -281,11 +281,15 @@ it starts by itself: a stack without a stored network is in
 1. **Scan.** A beacon request on each channel, 140 ms of listening per
    channel, the primary channels (by default 11, 15, 20, 25) first and then
    the secondary ones (the other twelve). Beacons of Zigbee PRO networks that permit joining and have
-   room for a router are kept, the four best by link quality.
+   room for the node's role (a router or an end device) are kept, the four best by link quality.
+   A network whose joins failed
+   [`Commissioning::same_network_attempts`](stack::Commissioning::same_network_attempts)
+   times in this procedure is passed over (BDB 3.0.1 clause 8.2 steps 8 and 10).
 2. **Associate.** The stack associates with the best candidate; if that
    fails, with the next. Candidates found on the primary channels are tried
    before the other channels are scanned at all.
-3. **Wait for the network key** ([`State::WaitKey`](stack::State::WaitKey)), up to 5 s. The key is
+3. **Wait for the network key** ([`State::WaitKey`](stack::State::WaitKey)), up to 5 s
+   (`apsSecurityTimeOutPeriod`); a key that does not come is a failed join. The key is
    accepted under the default Trust Center link key, under the link key of
    distributed-security networks, and — if [`NodeInfo::install_code`](stack::NodeInfo::install_code) is set
    — under the key derived from the install code. Setting an install code

@@ -80,6 +80,7 @@ pub struct Parent {
     pub refuse_rejoin: bool,
     pub rejoin_address: Option<u16>,
     pub release_delay_ms: u32,
+    pub withhold_key: bool,
     pub children: Vec<Child>,
     pub held: Vec<Held>,
     pub expired: Vec<Held>,
@@ -132,6 +133,7 @@ impl Parent {
             refuse_rejoin: false,
             rejoin_address: None,
             release_delay_ms: 0,
+            withhold_key: false,
             children: vec![],
             held: vec![],
             expired: vec![],
@@ -337,7 +339,9 @@ impl Parent {
         }
         while let Some(i) = self.keys_due.iter().position(|k| now.wrapping_sub(k.0) as i32 >= 0) {
             let (_, short) = self.keys_due.remove(i);
-            self.transport_key(short);
+            if !self.withhold_key {
+                self.transport_key(short);
+            }
         }
         self.sync();
     }

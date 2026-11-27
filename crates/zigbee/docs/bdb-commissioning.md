@@ -19,8 +19,19 @@ read once when the stack is constructed.
   derived from [`NodeInfo::install_code`](crate::stack::NodeInfo::install_code)
   (the mode of clause 6.4 that considers only networks requiring it). Without
   an install code nothing is accepted then.
+- `same_network_attempts`: how many joins of one network (one extended PAN
+  identifier) may fail in one steering procedure before the rest of the
+  procedure passes the network over; `None` tries it as often as it is
+  found. A failure is an association that was refused, unacknowledged or
+  unanswered, and a network key that did not come or could not be
+  decrypted within `apsSecurityTimeOutPeriod` (BDB 3.0.1 clause 8.2 steps 8
+  and 10). More than [`MAX_SAME_NETWORK_RETRY_ATTEMPTS`] is taken as that
+  many, the most the clause allows.
 
 [`Commissioning::AUTO`] is the behaviour of the bulb and the default:
 steering by itself, without limit, on the default channel sets, three
-attempts. [`Commissioning::ON_REQUEST`] waits for the application and gives
-up after [`REC_SAME_NETWORK_RETRY_ATTEMPTS`] rounds.
+attempts, no limit on the same network. [`Commissioning::ON_REQUEST`] waits
+for the application, gives up after [`REC_SAME_NETWORK_RETRY_ATTEMPTS`]
+rounds and passes a network over after as many failed joins.
+
+[`MAX_SAME_NETWORK_RETRY_ATTEMPTS`]: crate::stack::bdb::MAX_SAME_NETWORK_RETRY_ATTEMPTS

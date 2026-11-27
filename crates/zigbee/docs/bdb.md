@@ -33,9 +33,21 @@ wait for each answer of the link key exchange of clause 10.2.5).
 
 A node not on a network steers by the procedure of clause 8.2: one **round**
 sends a beacon request on each channel of the primary set and then of the
-secondary set, associates with the networks found that permit joining (the
-best first, those of the primary channels before the secondary ones are
-scanned), waits for the network key and exchanges the Trust Center link key.
+secondary set, associates with the networks found that permit joining and
+have room for the node's role, a router or an end device (the best first,
+those of the primary channels before the secondary ones are scanned), waits
+for the network key and exchanges the Trust Center link key. The
+association carries the capability information of the role (step 7): an end
+device's has no FFD bit.
+
+After a successful association the node waits for the network key for
+`apsSecurityTimeOutPeriod` (steps 9 and 10, R22 4.6.3.2.3), 5 s here: R22
+Table 4-28 leaves the value to the stack profile, whose text is not among
+the documents this crate was written from. A key that does not come or does
+not decrypt in that time is a failed join, and the node goes on with the
+next network at once. A sleepy end device polls its parent fast for that
+time (BDB 6.8, the polling of the `sleepy` feature), because the key comes
+through its parent's indirect queue.
 The status is `InProgress` from the start of the procedure. It ends:
 
 - with `Success` once the node has joined, finished the link key exchange
@@ -48,13 +60,25 @@ The status is `InProgress` from the start of the procedure. It ends:
   the node is in, which is the "manufacturer specific procedure" step 17
   allows.
 
-Each round tries each network it found once, so a limit of up to
-[`MAX_SAME_NETWORK_RETRY_ATTEMPTS`] rounds keeps the rule of steps 8 and 10
-that the same network is not tried more often in succession.
+Steps 8 and 10 allow the same network to be tried again, but not more than
+[`MAX_SAME_NETWORK_RETRY_ATTEMPTS`] times in succession, and recommend
+[`REC_SAME_NETWORK_RETRY_ATTEMPTS`]. A network can be found under several
+parents in one round, so the core counts the failed joins of each extended
+PAN identifier in the procedure (a small table of four networks; a fifth
+takes the place of the one that failed least) and passes over a network
+that reached [`Commissioning::same_network_attempts`]: its beacons are not
+kept and its parents already kept are dropped, so the next network is tried.
+The count starts anew with each procedure. Without a limit (`None`, the
+bulb's [`Commissioning::AUTO`]) a network is tried as often as it is found.
+
+A node that joined broadcasts `Mgmt_Permit_Joining_req` with
+[`MIN_COMMISSIONING_TIME_S`] and TC significance (step 14) whatever its
+type; only a router opens itself as well (step 15), an end device takes no
+children.
 
 A node on a network steers by clause 8.1 instead: it broadcasts
-`Mgmt_Permit_Joining_req` for [`MIN_COMMISSIONING_TIME_S`] and opens itself,
-and the status is `Success`. This is what
+`Mgmt_Permit_Joining_req` for [`MIN_COMMISSIONING_TIME_S`] (step 3), opens
+itself if it is a router (step 4), and the status is `Success`. This is what
 [`Core::commission`](crate::stack::Core::commission) does when
 `bdbNodeIsOnANetwork` is true, the boundary of step 1 of both clauses.
 

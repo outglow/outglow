@@ -87,9 +87,13 @@ impl<H: Hal> Core<H> {
     }
 
     fn candidate_take(&mut self) -> Option<Candidate> {
-        let c = self.scan_found[0].take();
-        self.scan_found.rotate_left(1);
-        c
+        let found = core::mem::replace(&mut self.scan_found, [None; CANDIDATES]);
+        let mut left = found.into_iter().flatten().filter(|c| !self.bdb.passed_over(c.beacon.ext_pan));
+        let first = left.next();
+        for (slot, c) in self.scan_found.iter_mut().zip(left) {
+            *slot = Some(c);
+        }
+        first
     }
 
     pub(crate) fn start_rejoin(&mut self, now: u32, secure: bool) {
@@ -266,11 +270,11 @@ impl<H: Hal> Core<H> {
                     self.state = State::AssocWait;
                     self.timer = now.wrapping_add(RESPONSE_WAIT_MS);
                 } else {
-                    self.join_next(now);
+                    self.join_failed(now);
                 }
             }
-            State::AssocWait => self.join_next(now),
-            State::WaitKey if self.steering == STEERING_JOINING => self.join_next(now),
+            State::AssocWait => self.join_failed(now),
+            State::WaitKey if self.steering == STEERING_JOINING => self.join_failed(now),
             State::WaitKey => self.back_home(now),
         }
     }
@@ -291,6 +295,11 @@ impl<H: Hal> Core<H> {
         .write(&mut f);
         f.u8(mac::CMD_DATA_REQ);
         self.mac_transmit(f.as_slice())
+    }
+
+    fn join_failed(&mut self, now: u32) {
+        self.bdb.join_failed(self.nib.ext_pan);
+        self.join_next(now);
     }
 
     fn join_next(&mut self, now: u32) {
@@ -356,7 +365,7 @@ impl<H: Hal> Core<H> {
             if b.ext_pan != self.nib.ext_pan || (b.pan != self.nib.pan && !newer) {
                 return;
             }
-        } else if b.stack_profile != 2 || !b.permit_join || !b.room_for(self.node.role) || b.pan == 0xFFFF {
+        } else if b.stack_profile != 2 || !b.permit_join || !b.room_for(self.node.role) || b.pan == 0xFFFF || self.bdb.passed_over(b.ext_pan) {
             return;
         }
         self.candidate_add(Candidate { channel: self.nib.channel, lqi, beacon: b });
@@ -399,7 +408,7 @@ impl<H: Hal> Core<H> {
             self.state = State::AssocPoll;
             self.timer = self.hal.now_ms().wrapping_add(RESPONSE_WAIT_MS);
         } else {
-            self.join_next(now);
+            self.join_failed(now);
         }
     }
 
@@ -413,7 +422,7 @@ impl<H: Hal> Core<H> {
                 let now = self.hal.now_ms();
                 if payload[3] != 0 || short >= 0xFFF8 {
                     crate::fwlog!(self.hal, join_refused(payload[3], self.nib.parent));
-                    self.join_next(now);
+                    self.join_failed(now);
                     return;
                 }
                 self.nib.short = short;

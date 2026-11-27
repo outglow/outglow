@@ -101,3 +101,54 @@ fn only_the_install_code_key_is_admitted_when_joining_in_the_install_code_mode()
         assert_eq!(only.admits(true, key), key == Some(JoinLinkKey::InstallCode), "{key:?}");
     }
 }
+
+#[test]
+fn a_network_is_passed_over_after_its_attempts_only_while_steering_and_until_the_next_procedure() {
+    let (a, b) = (0xAAAA_AAAA_AAAA_AAAA, 0xBBBB_BBBB_BBBB_BBBB);
+    let mut s = with(Commissioning::ON_REQUEST);
+    s.join_failed(a);
+    s.join_failed(a);
+    s.join_failed(a);
+    assert!(!s.passed_over(a), "not while no procedure runs");
+    s.begin();
+    assert!(!s.passed_over(a), "a procedure counts anew");
+    for n in 1..=3 {
+        s.join_failed(a);
+        assert_eq!(s.passed_over(a), n == 3, "bdbcRecSameNetworkRetryAttempts (BDB 8.2 steps 8 and 10), after {n}");
+    }
+    assert!(!s.passed_over(b), "another network is not");
+    s.join_failed(b);
+    assert!(s.passed_over(a) && !s.passed_over(b));
+    s.finish(CommissioningStatus::Success);
+    assert!(!s.passed_over(a), "nor after the procedure ended");
+}
+
+#[test]
+fn the_attempts_on_one_network_are_capped_at_bdbc_max_same_network_retry_attempts() {
+    let mut s = with(Commissioning { same_network_attempts: core::num::NonZeroU8::new(255), ..Commissioning::ON_REQUEST });
+    s.begin();
+    for n in 1..=MAX_SAME_NETWORK_RETRY_ATTEMPTS {
+        assert!(!s.passed_over(7), "{n}");
+        s.join_failed(7);
+    }
+    assert!(s.passed_over(7));
+    let mut s = with(Commissioning::AUTO);
+    s.begin();
+    (0..20).for_each(|_| s.join_failed(7));
+    assert!(!s.passed_over(7), "without a limit, as the bulb");
+    assert_eq!(Commissioning::ON_REQUEST.same_network_attempts.map(|n| n.get()), Some(REC_SAME_NETWORK_RETRY_ATTEMPTS));
+}
+
+#[test]
+fn a_fifth_network_takes_the_place_of_the_one_that_failed_least() {
+    let mut s = with(Commissioning::ON_REQUEST);
+    s.begin();
+    for (net, times) in [(1, 3), (2, 1), (3, 2), (4, 2)] {
+        (0..times).for_each(|_| s.join_failed(net));
+    }
+    (0..3).for_each(|_| s.join_failed(5));
+    assert!(s.passed_over(1) && s.passed_over(5));
+    assert_eq!((s.tries.failures(2), s.tries.failures(3), s.tries.failures(4)), (0, 2, 2), "the network with one failure forgotten");
+    s.join_failed(2);
+    assert_eq!(s.tries.failures(2), 1, "and counted from one when it fails again");
+}

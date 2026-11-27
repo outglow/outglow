@@ -47,6 +47,7 @@ mod sim_radio;
 mod sleep_loop;
 mod sleepy_commissioning;
 mod sleepy_radio;
+mod steering;
 mod touchlink;
 mod traces;
 mod util;

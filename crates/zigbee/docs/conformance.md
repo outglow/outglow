@@ -103,8 +103,11 @@ These were read off the code on this branch.
   without limit, so the same network can be tried more than the
   `bdbcMaxSameNetworkRetryAttempts` times in succession of BDB 3.0.1 clause
   8.2 steps 8 and 10; the stack counts this as the manufacturer specific
-  retry of step 17. An application can limit the rounds or start steering
-  only on request (the [`bdb`](crate::stack::bdb) module). Finding & binding,
+  retry of step 17. An application can limit the rounds and the joins of
+  one network ([`Commissioning::same_network_attempts`](crate::stack::Commissioning::same_network_attempts))
+  or start steering only on request (the [`bdb`](crate::stack::bdb) module).
+  `apsSecurityTimeOutPeriod` is 5 s; R22 Table 4-28 leaves it to the stack
+  profile, which was not at hand. Finding & binding,
   formation and touchlink as initiator are not implemented, and
   `bdbCommissioningStatus` is one value for the node, not one per endpoint.
 - **A role of `EndDevice` is acted on in joining, in unicasts and in
