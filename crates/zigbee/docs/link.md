@@ -19,7 +19,10 @@ not four. A change during construction is not an event: the application
 learns whether a network was stored from
 [`restore`](crate::stack::Application::restore).
 
-A rejoin of a node that is up (the network key missed, a new channel, an
-end device whose local timeout ran out) keeps the state `Up` and so the
-link `Up`. The rejoin of an end device after a cold start does not: it
-starts `Searching` and the link becomes `Up` with the Rejoin Response.
+A rejoin of a node that is up (the network key missed, a new channel)
+keeps the state `Up` and so the link `Up`. The rejoin of an end device
+that has no parent does not: after a cold start, after taking its parent
+for lost (three parent link failures in a row), after a Leave with rejoin
+from its parent and when its local timeout ran out and it has a frame to
+send, it is `Searching` and the link becomes `Up` with the Rejoin
+Response.

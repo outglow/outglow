@@ -1,5 +1,6 @@
 use super::deadline::soonest;
 use super::join::RESPONSE_WAIT_MS;
+use super::lost::Seek;
 use super::Core;
 use crate::hal::{Hal, TxStatus};
 use crate::mac::Addr;
@@ -173,7 +174,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn keepalive_failed(&mut self) {
-        self.ed_timeout.failures = self.ed_timeout.failures.saturating_add(1);
+        self.parent_failed();
         crate::fwlog!(self.hal, keepalive_failed(self.ed_timeout.failures, self.nib.parent));
     }
 
@@ -183,7 +184,9 @@ impl<H: Hal> Core<H> {
             (KEEPALIVE_POLL, _) => {
                 crate::fwlog!(self.hal, keepalive(KEEPALIVE_POLL, self.nib.parent));
                 match self.poll_parent(Addr::Short(self.nib.short)) {
-                    TxStatus::NoAck => self.keepalive_failed(),
+                    TxStatus::NoAck => {
+                        crate::fwlog!(self.hal, keepalive_failed(self.ed_timeout.failures, self.nib.parent));
+                    }
                     TxStatus::ChannelBusy => {}
                     TxStatus::Sent | TxStatus::Acked { .. } => self.parent_kept(now),
                 }
@@ -196,7 +199,7 @@ impl<H: Hal> Core<H> {
                     self.ed_timeout.keepalive = false;
                 }
                 if status == TxStatus::NoAck {
-                    self.keepalive_failed();
+                    crate::fwlog!(self.hal, keepalive_failed(self.ed_timeout.failures, self.nib.parent));
                 }
             }
             _ => {}
@@ -204,12 +207,16 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn waits_for_a_rejoin(&mut self) -> bool {
+        if self.rejoining() {
+            self.wants_to_send();
+            return true;
+        }
         if !self.ed_timeout.lapsed {
             return false;
         }
         if self.rejoin_wait.is_none() && self.searching.is_none() {
             let now = self.hal.now_ms();
-            self.rejoin_parent(now);
+            self.lose_parent(now, Seek::Lapsed);
         }
         true
     }

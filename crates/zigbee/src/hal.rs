@@ -52,6 +52,7 @@ pub mod trace {
     pub const DROP_CHANNEL_BUSY: u8 = 10;
     pub const DROP_PARENT_LINK: u8 = 11;
     pub const DROP_PARENT_LAPSED: u8 = 12;
+    pub const DROP_NO_PARENT: u8 = 13;
     pub const HOLD: u8 = 4;
     pub const HELD_FAIL: u8 = 5;
     pub const FAIL_EXPIRED: u8 = 1;

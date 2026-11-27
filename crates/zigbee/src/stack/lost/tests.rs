@@ -1,0 +1,119 @@
+use super::{Seek, PARENT_RETRIES};
+use crate::hal::TxStatus;
+use crate::mac::Role;
+use crate::stack::bdb::Rejoining;
+use crate::stack::deadline::tests::{quiet, Bulb};
+use crate::stack::State;
+
+const LISTENING: Role = Role::EndDevice { rx_on_when_idle: true };
+
+fn end_device(now: u32) -> Bulb {
+    let mut s = quiet(now);
+    s.core.state = State::Up;
+    s.core.node.role = LISTENING;
+    s
+}
+
+#[test]
+fn an_acknowledgement_counts_the_failures_from_zero_and_a_busy_channel_is_none() {
+    let mut s = end_device(1_000);
+    s.core.parent_failed();
+    s.core.parent_failed();
+    for status in [TxStatus::ChannelBusy, TxStatus::NoAck, TxStatus::Sent] {
+        s.core.parent_acked(status);
+    }
+    assert_eq!(s.core.parent_link_failures(), 2);
+    s.core.parent_acked(TxStatus::Acked { frame_pending: false });
+    assert_eq!(s.core.parent_link_failures(), 0);
+    s.core.ed_timeout.failures = u8::MAX;
+    s.core.parent_failed();
+    assert_eq!(s.core.parent_link_failures(), u8::MAX);
+}
+
+#[test]
+fn a_poll_is_counted_only_on_the_network() {
+    let mut s = end_device(1_000);
+    s.core.state = State::AssocPoll;
+    s.core.parent_polled(TxStatus::NoAck);
+    assert_eq!(s.core.parent_link_failures(), 0);
+    s.core.state = State::Up;
+    for status in [TxStatus::NoAck, TxStatus::ChannelBusy, TxStatus::NoAck] {
+        s.core.parent_polled(status);
+    }
+    assert_eq!(s.core.parent_link_failures(), 2);
+    s.core.parent_polled(TxStatus::Acked { frame_pending: true });
+    assert_eq!(s.core.parent_link_failures(), 0);
+}
+
+#[test]
+fn a_router_never_takes_its_parent_for_lost() {
+    let mut s = end_device(1_000);
+    s.core.node.role = Role::Router;
+    s.core.ed_timeout.failures = PARENT_RETRIES;
+    assert_eq!(s.core.lost_deadline(1_000), None);
+    assert!(!s.core.lost_timers(1_000));
+    assert_eq!(s.core.state, State::Up);
+}
+
+#[test]
+fn the_third_failure_is_due_at_once_and_a_rejoin_already_running_is_not() {
+    let mut s = end_device(1_000);
+    s.core.ed_timeout.failures = PARENT_RETRIES - 1;
+    assert_eq!(s.core.lost_deadline(1_000), None);
+    assert!(!s.core.lost_timers(1_000));
+    s.core.ed_timeout.failures = PARENT_RETRIES;
+    assert_eq!(s.core.lost_deadline(1_000), Some(1_000));
+    s.core.rejoin_wait = Some((true, 3_000, 0, 0));
+    assert_eq!(s.core.lost_deadline(1_000), None);
+    s.core.rejoin_wait = None;
+    s.core.searching = Some(11);
+    assert_eq!(s.core.lost_deadline(1_000), None);
+    s.core.searching = None;
+    assert!(s.core.lost_timers(1_000));
+    assert_eq!((s.core.state, s.core.bdb.rejoining.map(|r| r.scanned)), (State::Scan, Some(true)), "a scan first, the session counted as scanned");
+}
+
+#[test]
+fn a_lost_parent_is_forgotten_and_a_lapsed_one_is_asked_first() {
+    let mut s = end_device(1_000);
+    s.core.nib.parent_info = 0x03;
+    s.core.ed_timeout.keepalive_at = Some(2_000);
+    s.core.lose_parent(1_000, Seek::Lapsed);
+    assert_eq!((s.core.state, s.core.timer, s.core.nib.parent_info, s.core.ed_timeout.keepalive_at), (State::Rejoin, 1_000, 0, None));
+    assert_eq!(s.core.bdb.rejoining.map(|r| r.scanned), Some(false), "its parent first, the scan if it does not answer");
+}
+
+#[test]
+fn a_frame_brings_the_next_session_forward_only_after_the_shortest_wait() {
+    let mut s = end_device(100_000);
+    let interval = s.core.bdb.config.rejoin_interval_ms;
+    let ended = 100_000;
+    s.core.state = State::Rejoin;
+    s.core.bdb.rejoining = Some(Rejoining { interval: 4 * interval, scanned: false });
+    s.core.timer = ended + 2 * interval;
+    s.core.hal.now = ended + interval - 1;
+    s.core.wants_to_send();
+    assert_eq!(s.core.timer, ended + 2 * interval, "too soon after the last session");
+    s.core.hal.now = ended + interval;
+    s.core.rejoin_wait = Some((true, 0, 0, 0));
+    s.core.wants_to_send();
+    assert_eq!(s.core.timer, ended + 2 * interval, "not while a session waits for an answer");
+    s.core.rejoin_wait = None;
+    s.core.wants_to_send();
+    assert_eq!(s.core.timer, ended + interval, "the next session at once");
+    s.core.state = State::Up;
+    s.core.timer = 7;
+    s.core.wants_to_send();
+    assert_eq!(s.core.timer, 7);
+}
+
+#[test]
+fn frames_are_held_back_only_while_it_rejoins() {
+    let mut s = end_device(1_000);
+    assert!(!s.core.rejoining());
+    s.core.bdb.rejoining = Some(Rejoining { interval: 1, scanned: false });
+    for (state, held) in [(State::Rejoin, true), (State::Scan, true), (State::Up, false), (State::Down, false)] {
+        s.core.state = state;
+        assert_eq!(s.core.rejoining(), held, "{state:?}");
+    }
+}

@@ -40,6 +40,7 @@ impl<H: Hal> Core<H> {
         self.listen_for_poll();
         let status = self.data_request(src);
         self.polled(status);
+        self.parent_polled(status);
         status
     }
 }

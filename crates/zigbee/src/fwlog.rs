@@ -190,6 +190,9 @@ pub mod why {
     pub const JOIN: u8 = 11;
     pub const COLD_START: u8 = 12;
     pub const NO_PARENT: u8 = 13;
+    pub const PARENT_LOST: u8 = 14;
+    pub const PARENT_LAPSED: u8 = 15;
+    pub const LEFT_TO_REJOIN: u8 = 16;
 }
 
 pub mod ota {
@@ -273,6 +276,9 @@ pub const ENUMS: &[(&str, Values)] = &[
             (why::JOIN as u32, "looks for a network to join"),
             (why::COLD_START as u32, "started on its network, rejoins it first"),
             (why::NO_PARENT as u32, "no parent answered, rejoins again later"),
+            (why::PARENT_LOST as u32, "its parent failed it too often in a row, looks for a parent in a scan of its network"),
+            (why::PARENT_LAPSED as u32, "its parent may have forgotten it and it has a frame to send, rejoins it first"),
+            (why::LEFT_TO_REJOIN as u32, "told by its parent to leave and rejoin, looks for a parent in a scan of its network"),
         ],
     ),
     (
@@ -300,6 +306,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (trace::DROP_CHANNEL_BUSY as u32, "channel busy"),
             (trace::DROP_PARENT_LINK as u32, "not acknowledged by the parent (parent link failure)"),
             (trace::DROP_PARENT_LAPSED as u32, "its parent may have forgotten it, rejoins first"),
+            (trace::DROP_NO_PARENT as u32, "no parent: rejoining, or waiting for its next try"),
         ],
     ),
     (
@@ -542,6 +549,8 @@ events! {
         "its parent {parent} did not take the keepalive: parent link failure, {failures} in a row";
     PARENT_LAPSED = 0x2e, Warn, Net, parent_lapsed(parent: u16 => Peer(Addr)),
         "no keepalive taken for its whole timeout: its parent {parent} may have forgotten it, the next frame starts with a rejoin";
+    PARENT_LOST = 0x37, Warn, Net, parent_lost(failures: u8 => Detail(Dec), parent: u16 => Peer(Addr)),
+        "its parent {parent} failed it {failures} times in a row: taken for lost";
     APP_LINK = 0x28, Info, Net, app_link(from: Link => Detail(Enum("link")), to: Link => Seq(Enum("link"))),
         "the application is told the link is {to} (was {from})";
     LINK = 0x30, Debug, Neighbor, link(out: u8 => Detail(Dec), lqi: u8 => Seq(Dec), short: u16 => Src(Addr), measured: u8 => Peer(Dec), incoming: u8 => Aux(Dec)),

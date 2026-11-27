@@ -166,7 +166,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn rejoin_scan(&mut self, now: u32) {
+    pub(crate) fn rejoin_scan(&mut self, now: u32) {
         self.bdb.rejoining = self.bdb.rejoining.map(|r| bdb::Rejoining { scanned: true, ..r });
         self.rejoin = Some(true);
         self.search_network(now);
@@ -430,6 +430,9 @@ impl<H: Hal> Core<H> {
         if self.searching.is_some() {
             let newer = (b.update_id.wrapping_sub(self.nib.update_id) as i8) > 0;
             if b.ext_pan != self.nib.ext_pan || (b.pan != self.nib.pan && !newer) {
+                return;
+            }
+            if !self.routes() && !b.room_for(self.node.role) {
                 return;
             }
         } else if b.stack_profile != 2 || !b.permit_join || !b.room_for(self.node.role) || b.pan == 0xFFFF || self.bdb.passed_over(b.ext_pan) {

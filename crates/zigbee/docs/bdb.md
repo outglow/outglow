@@ -139,6 +139,41 @@ session and a sleepy one does not listen. The `Network` record stays, so
 [`Event::RejoinFailed`](crate::stack::Event::RejoinFailed) tell the
 application.
 
+# Losing the parent
+
+The same sessions bring back an end device that loses its parent while it
+runs (R22 2.5.4.5.5 and 3.6.1.4.2). A frame, a broadcast handed to the
+parent, a data poll (with the `sleepy` feature every poll of the parent,
+2.5.4.5.5 `:Config_Parent_Link_Threshold_Retry`) or a keep-alive the parent
+does not acknowledge, and a keep-alive by End Device Timeout Request left
+unanswered or refused, is a parent link failure (the NLME-NWK-STATUS of
+status 0x09 of 3.6.3.7.1 and 3.6.10.3), counted in a row by
+[`parent_link_failures`](crate::stack::Core::parent_link_failures); one the
+parent acknowledges counts them from 0 again and a busy channel is none. At
+the third in a row (`:Config_Parent_Link_Retry_Threshold`, which the
+specification leaves to the device) the end device takes its parent for
+lost: in the next step it forgets `nwkParentInformation` and its
+keep-alive, enters `State::Rejoin` and starts the session with the scan,
+not with the parent that failed it, which is a candidate like any other
+(3.6.1.4.2: the rejoin starts with an active scan). Of the beacons of its
+network it asks only parents that say they have room for an end device
+(3.6.1.4.2: a suitable parent shall advertise capacity of the requested
+type), the shallowest first, then those with a link cost of 3 at most,
+then the best heard; the Rejoin Request carries its own IEEE address and
+the candidate's when it heard that parent before (a beacon does not carry
+it). A Leave with rejoin from the parent (ED-10) starts the same way. When
+the local timeout ran out (3.6.10.6) the end device rejoins only when it has
+a frame to send, and then begins with its parent, as after a cold start.
+Later sessions and the waits between them are those above.
+
+While an end device rejoins or waits for its next session, a frame the
+application or the core would send is dropped, not queued (3.6.1.4.2: a
+device that could not rejoin shall not transmit on the network), and traced
+as `DROP` with `DROP_NO_PARENT`; while it waits, such a frame brings the next
+session forward to the next step once the last session ended at least
+[`Commissioning::rejoin_interval_ms`] ago (2.5.4.5.5: rejoin attempts at
+least `:Config_Rejoin_Interval` apart).
+
 A wake from a sleep is not an initialization: a stack that kept its memory
 is not constructed again, and one constructed from the record of
 [`Retain::hibernate`](crate::hal::Retain::hibernate) after a wake

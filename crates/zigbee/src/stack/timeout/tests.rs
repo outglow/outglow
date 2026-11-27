@@ -352,7 +352,9 @@ fn when_the_local_timeout_runs_out_the_parent_may_have_forgotten_it_and_the_next
     s.hal.sent.clear();
     let h = s.new_header(nwk::FRAME_DATA, 0x0000, 30);
     s.nwk_send(&h, &[0x00]);
-    assert_eq!(s.hal.sent.len(), 1, "the frame itself is not sent");
+    assert_eq!((s.hal.sent.len(), s.state), (0, State::Rejoin), "the frame itself is not sent, the rejoin comes in the next step");
+    s.step();
+    assert_eq!(s.hal.sent.len(), 1);
     let (mh, rh, p) = sent(&s, 0);
     assert_eq!((mh.dst, rh.dst, rh.src, rh.security), (crate::mac::Addr::Short(PARENT), PARENT, 0x0042, true));
     assert_eq!(p.first(), Some(&nwk::CMD_REJOIN_REQUEST), "a secured rejoin with its parent, without a scan");
@@ -362,7 +364,8 @@ fn when_the_local_timeout_runs_out_the_parent_may_have_forgotten_it_and_the_next
     assert_eq!(s.hal.sent.len(), 1, "one rejoin at a time, the frame dropped");
     let now = s.hal.now;
     s.rejoin_next(now, true);
-    assert!(s.parent_may_have_forgotten(), "no answer: still forgotten, so the next frame tries again");
+    assert!(s.parent_may_have_forgotten(), "no answer: still forgotten");
+    assert_eq!(s.state, State::Scan, "and a scan of its network follows");
     s.ask_for_timeout(now);
     assert!(!s.parent_may_have_forgotten() && s.parent_link_failures() == 0, "a parent found again");
 }

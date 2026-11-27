@@ -10,6 +10,7 @@ mod gp;
 mod join;
 #[cfg(test)]
 mod link_eval;
+mod lost;
 #[cfg(test)]
 pub(crate) mod address_tests;
 #[cfg(test)]
@@ -1269,7 +1270,10 @@ impl<H: Hal> Core<H> {
                 self.leave_at = None;
                 self.send_leave();
                 if core::mem::take(&mut self.leave_rejoin) {
-                    self.start_rejoin(now, true);
+                    match self.routes() {
+                        true => self.start_rejoin(now, true),
+                        false => self.lose_parent(now, lost::Seek::Left),
+                    }
                 } else {
                     self.leave_network(app, now);
                 }
@@ -1323,6 +1327,9 @@ impl<H: Hal> Core<H> {
         {
             self.unknown_key_frames = 0;
             self.start_rejoin(now, false);
+            return;
+        }
+        if self.lost_timers(now) {
             return;
         }
         if self.routes() && elapsed(now, self.heard_at) > SILENCE_MS {

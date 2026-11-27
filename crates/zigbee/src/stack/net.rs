@@ -268,8 +268,10 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn nwk_send(&mut self, h: &Header, payload: &[u8]) {
+        let rejoining = self.rejoining();
         if self.waits_for_a_rejoin() {
-            self.trace(trace::DROP, trace::DROP_PARENT_LAPSED, h, self.nib.parent, 0);
+            let detail = if rejoining { trace::DROP_NO_PARENT } else { trace::DROP_PARENT_LAPSED };
+            self.trace(trace::DROP, detail, h, self.nib.parent, 0);
             return;
         }
         if nwk::is_broadcast(h.dst) {
@@ -284,13 +286,17 @@ impl<H: Hal> Core<H> {
 
     fn to_parent(&mut self, h: &Header, payload: &[u8]) {
         let status = self.transmit_nwk(self.nib.parent, h, payload);
+        self.parent_acked(status);
         self.parent_link(h, status);
     }
 
     pub(crate) fn parent_link(&mut self, h: &Header, status: TxStatus) {
         let why = match status {
             TxStatus::Sent | TxStatus::Acked { .. } => return,
-            TxStatus::NoAck => trace::DROP_PARENT_LINK,
+            TxStatus::NoAck => {
+                self.parent_failed();
+                trace::DROP_PARENT_LINK
+            }
             TxStatus::ChannelBusy => trace::DROP_CHANNEL_BUSY,
         };
         if h.frame_type == nwk::FRAME_DATA && !nwk::is_broadcast(h.dst) {
@@ -338,6 +344,7 @@ impl<H: Hal> Core<H> {
             self.seen_before(h.src, h.seq, now, true);
         }
         let status = self.transmit_nwk(self.nib.parent, h, payload);
+        self.parent_acked(status);
         self.parent_link(h, status);
     }
 

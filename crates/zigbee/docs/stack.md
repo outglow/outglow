@@ -329,7 +329,11 @@ network key, resolves a conflict of short addresses, and when a router has
 heard nothing of its network for 180 s it scans the channels for it and
 rejoins if the network has moved. An end device, which may hear nothing for
 much longer, does not: it keeps its place at its parent by the keep-alive
-instead and rejoins when its local timeout has run out.
+instead, takes its parent for lost after three parent link failures in a
+row and then rejoins through a parent a scan of its network finds, and
+rejoins its parent when its local timeout has run out and it has a frame
+to send (the procedure, the back-off and what is dropped meanwhile:
+[`bdb`](stack::bdb), "Losing the parent").
 
 [`Core::state`](stack::Core::state), [`Core::is_joined`](stack::Core::is_joined), [`Core::short_address`](stack::Core::short_address),
 [`Core::pan_id`](stack::Core::pan_id) and [`Core::channel`](stack::Core::channel) say where the stack is.

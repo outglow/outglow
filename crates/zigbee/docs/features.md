@@ -43,8 +43,9 @@ association with the receiver on.** On this branch the role changes:
   a route. It asks for no route, holds no frame and tries no frame again
   above the MAC's own retries; a frame the parent does not acknowledge is
   given up at once, counted as a failed APS unicast when it is data and
-  traced as a parent link failure (the status 0x09 of 3.6.3.7.1). Counting
-  such failures towards losing the parent is not done yet;
+  traced as a parent link failure (the status 0x09 of 3.6.3.7.1), one of
+  the failures in a row after which it takes its parent for lost and
+  rejoins (ED-09, [`bdb`](crate::stack::bdb), "Losing the parent");
 - what it takes of the frames it receives: R22 3.6.2.2 gives relaying and
   route discovery to a coordinator and an operating router only, so an end
   device drops at once, counted as a frame that failed validation, a unicast
@@ -116,14 +117,17 @@ association with the receiver on.** On this branch the role changes:
   or a request not acknowledged, unanswered within 500 ms or refused, is a
   parent link failure, counted in a row by
   [`parent_link_failures`](crate::stack::Core::parent_link_failures) (a busy
-  channel is none; what the count leads to is not done yet). When a whole
+  channel is none; one the parent acknowledges, a frame or a poll, counts
+  from 0 again). At the third failure in a row it takes its parent for lost
+  and rejoins through a scan of its network (ED-09, [`bdb`](crate::stack::bdb), "Losing the parent"). When a whole
   timeout passes without a keep-alive taken, it takes its parent to have
   forgotten it
   ([`parent_may_have_forgotten`](crate::stack::Core::parent_may_have_forgotten)),
   goes on with its keep-alives, and drops the next frame it would send to
   start a secured rejoin with the same parent on its channel instead,
-  without a scan; frames during that rejoin are dropped too, and a rejoin
-  without an answer leaves it as it was, so the next frame tries again.
+  without a scan, in `State::Rejoin`; frames during that rejoin are dropped
+  too, and when the parent does not answer the scan follows, as after a
+  cold start.
   After a restart the keep-alive is due at once, though without
   `nwkParentInformation` in NV it has no method to use yet. A sleepy end
   device wakes for its keep-alive as for any deadline; with the `sleepy`
@@ -176,8 +180,9 @@ association with the receiver on.** On this branch the role changes:
   association and for a keep-alive by data poll, and takes no octet for
   any of it. Not done: the pending bit of the acknowledgement of the
   device's own data frames (our parents set it only for a Data Request), a
-  wait for the network key longer than the 5 s of a router, and counting
-  failed polls toward a rejoin (ED-09).
+  wait for the network key longer than the 5 s of a router. A poll the
+  parent does not acknowledge is a parent link failure like a keep-alive
+  (ED-09).
 
 | Role | Mains powered | Capability information |
 |---|---|---|
@@ -191,7 +196,7 @@ association with the receiver on.** On this branch the role changes:
 A stack given a sleepy end-device role without the `sleepy` feature does
 not poll its parent after the association, so the network key it is held
 never reaches it. Do not ship that. The rest of the end-device behaviour
-(parent loss, sleep) is in progress.
+(sleep) is in progress.
 
 # Cargo features
 

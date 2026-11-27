@@ -53,6 +53,7 @@ impl<H: Hal> Core<H> {
             self.ota_deadline(now),
             self.tclk_deadline(now),
             self.timeout_deadline(now),
+            self.lost_deadline(now),
             self.report_deadline(app, now),
         ];
         soonest(now, modules.into_iter().flatten())
