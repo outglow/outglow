@@ -1,5 +1,5 @@
 use super::thumb::machine;
-use crate::Machine;
+use crate::{Machine, PinFunction, PWM_PINS};
 
 fn pc1_as_pwm0(cmp: u16, max: u16, invert: bool) -> Machine {
     let mut m = machine();
@@ -138,4 +138,65 @@ fn pwm_ir_fifo_clear_empties_it() {
     }
     m.reg_write(0x7CE, 1, 0x01).unwrap();
     assert_ne!(fifo_status(&mut m) & 0x10, 0);
+}
+
+fn pa0_as_pwm0_n(cmp: u16, max: u16) -> Machine {
+    let mut m = pc1_as_pwm0(cmp, max, false);
+    m.regs[0x5AC] = 0x00;
+    m.regs[0x5A8] = (m.regs[0x5A8] & !0x03) | 0x01;
+    m.regs[0x586] &= !0x01;
+    m.regs[0x581] |= 0x01;
+    m
+}
+
+fn pa0_percent(m: &mut Machine, max: u16) -> f64 {
+    let n = 4 * max as usize;
+    let mut high = 0;
+    for _ in 0..n {
+        m.cycles += 1;
+        if m.reg_read(0x580, 1).unwrap() & 0x01 != 0 {
+            high += 1;
+        }
+    }
+    100.0 * high as f64 / n as f64
+}
+
+#[test]
+fn pa0_as_pwm0_n_is_high_for_one_minus_the_duty() {
+    for cmp in [10u16, 25, 60, 90] {
+        let mut m = pa0_as_pwm0_n(cmp, 100);
+        let d = cmp as f64 / 100.0;
+        assert_eq!(m.pin_function(0, 0), PinFunction::Pwm(PWM_PINS[0]));
+        assert!((m.pin_drive(0, 0) - (1.0 - d)).abs() < 1e-9, "{cmp}: {}", m.pin_drive(0, 0));
+        let p = pa0_percent(&mut m, 100);
+        assert!((p - 100.0 * (1.0 - d)).abs() < 1.0, "{cmp} / 100: {p}%");
+    }
+}
+
+#[test]
+fn pin_drive_of_pc1_is_the_duty_and_follows_the_polarity() {
+    let mut m = pc1_as_pwm0(30, 120, false);
+    assert!((m.pin_drive(2, 1) - 0.25).abs() < 1e-9);
+    let mut m = pc1_as_pwm0(30, 120, true);
+    assert!((m.pin_drive(2, 1) - 0.75).abs() < 1e-9);
+}
+
+#[test]
+fn pin_drive_of_a_gpio_output_is_its_level() {
+    let mut m = pc1_as_pwm0(30, 120, false);
+    m.regs[0x596] |= 0x02;
+    m.regs[0x592] &= !0x02;
+    m.regs[0x593] |= 0x02;
+    assert_eq!(m.pin_function(2, 1), PinFunction::Gpio { output: true });
+    assert_eq!(m.pin_drive(2, 1), 1.0);
+    m.regs[0x593] &= !0x02;
+    assert_eq!(m.pin_drive(2, 1), 0.0);
+}
+
+#[test]
+fn a_pin_muxed_to_another_function_drives_nothing() {
+    let mut m = pc1_as_pwm0(30, 120, false);
+    m.regs[0x5AC] = 0x0C;
+    assert_eq!(m.pin_function(2, 1), PinFunction::Other(3));
+    assert_eq!(m.pin_drive(2, 1), 0.0);
 }

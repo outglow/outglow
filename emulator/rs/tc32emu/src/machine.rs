@@ -2102,18 +2102,12 @@ impl Machine {
         let own = self.regs[b + 6] & !self.regs[b + 2];
         let mut lvl = self.regs[b + 3] & own;
         let mut rest = !own;
-        let pwm_pin = match port {
-            2 => Some(1usize),
-            1 => Some(5usize),
-            _ => None,
-        };
-        if let Some(bit) = pwm_pin {
-            if rest & (1 << bit) != 0 {
-                if let Some((ch, true)) = self.pwm_channel(port, bit) {
-                    rest &= !(1 << bit);
-                    if self.pwm_level(ch) {
-                        lvl |= 1 << bit;
-                    }
+        for p in crate::pins::PWM_PINS.iter().filter(|p| p.port == port && own & (1 << p.pin) == 0) {
+            let gpio = self.regs[b + 6] >> p.pin & 1 != 0;
+            if !gpio && self.pin_mux(port, p.pin) == p.mux && self.pwm_enabled(p.channel) {
+                rest &= !(1 << p.pin);
+                if self.pwm_level(p.channel) != p.inverted {
+                    lvl |= 1 << p.pin;
                 }
             }
         }
@@ -2121,21 +2115,6 @@ impl Machine {
         let (lo, hi) = (pulls & 0x5555, (pulls >> 1) & 0x5555);
         let (up, none) = (even_bits(lo), even_bits(!(lo | hi) & 0x5555));
         (lvl | (up & rest), none & rest)
-    }
-
-    fn pwm_channel(&self, port: usize, pin: usize) -> Option<(usize, bool)> {
-        if (self.regs[0x586 + 8 * port] >> pin) & 1 != 0 {
-            return None;
-        }
-        let mux = ((self.regs[0x5A8 + 2 * port + (pin >> 2)] >> (2 * (pin & 3))) & 3) as usize;
-        let ch = if port == 2 && pin == 1 && mux == 2 {
-            0
-        } else if port == 1 && pin == 5 && mux == 1 {
-            5
-        } else {
-            return None;
-        };
-        Some((ch, self.pwm_enabled(ch)))
     }
 
     pub(crate) fn pwm_enabled(&self, ch: usize) -> bool {
@@ -2154,7 +2133,7 @@ impl Machine {
         ((self.cycles / div) % max as i64) as u32
     }
 
-    fn pwm_level(&self, ch: usize) -> bool {
+    pub(crate) fn pwm_level(&self, ch: usize) -> bool {
         let cmp = le16(&self.regs, 0x794 + 4 * ch) as u32;
         let mut high = self.pwm_count(ch) < cmp;
         if self.regs[0x784] & (1 << ch) != 0 {
