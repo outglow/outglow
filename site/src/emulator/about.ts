@@ -66,7 +66,7 @@ export class About {
     this.source.href = sourceUrl(c);
     this.source.dataset.commit = c ?? "";
     this.license.href = licenseUrl(c);
-    this.commit.textContent = c ? `at commit ${short(c)}` : "(this copy of the site names no commit: the latest source)";
+    this.commit.textContent = c ? ` at commit ${short(c)}` : " (this copy of the site names no commit: the latest source)";
     void this.loadPackages();
   }
 

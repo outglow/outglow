@@ -269,5 +269,6 @@ svg.board-svg.portrait { max-width: 26rem; }
 /* the license and the source (about.ts) */
 .emu-image-source { margin: 0; }
 .emu-license { margin: 0 0 .4rem; }
+.emu-license strong { white-space: nowrap; }
 .emu-packages { margin: 0 0 .8rem; }
 .emu-packages ul { margin: .3rem 0 0; padding-left: 1.2rem; font-variant-numeric: tabular-nums; }
