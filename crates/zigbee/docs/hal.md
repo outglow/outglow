@@ -311,8 +311,9 @@ not configurable on this branch; see the OTA section of
 - [`Platform::counters`](hal::Platform::counters): the HAL's own counters, [`HalCounters`](hal::HalCounters), as
   **running totals since start** (the stack takes differences). It is called
   about once a second while joined, so it must be cheap. Fields a HAL does
-  not have stay 0. The fields named after BLE and flash exist because the
-  light bulb reports them; they are due to move out of the stack.
+  not have stay 0. They are the radio's and the platform's (flash, main
+  loop, call stacks); the BLE counters of the bulb are handed to the lamp by
+  the product, not by the HAL.
 - [`Platform::trace`](hal::Platform::trace): an optional tap that receives a [`Trace`](hal::Trace) for every
   network frame sent, relayed, held or dropped (kinds in [`trace`](hal::trace)). The
   default does nothing.

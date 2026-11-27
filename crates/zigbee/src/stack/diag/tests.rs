@@ -50,14 +50,12 @@ fn a_peak_keeps_the_largest_value() {
 }
 
 #[test]
-fn relays_lost_add_up_the_three_causes_and_ble_time_is_the_hals() {
+fn relays_lost_add_up_the_three_causes() {
     let mut d = Diag::new(0);
     d.n[k::RELAY_DROP_QUEUE_FULL] = 1;
     d.n[k::RELAY_DROP_NO_ROUTE] = 20;
     d.n[k::RELAY_DROP_MAC_FAIL] = 300;
     assert_eq!(d.relays_lost(), 321);
-    d.hal_seen.ble_ms = 1234;
-    assert_eq!(d.ble_ms_since_start(), 1234);
 }
 
 #[test]

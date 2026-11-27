@@ -384,12 +384,10 @@ fn the_counters_gather_the_radio_flash_and_ble_figures() {
     assert_eq!((c.flash_erases, c.flash_stores, c.flash_busy_max_us, c.loop_max_us), (21, 22, 23, 77));
     #[cfg(feature = "ble")]
     {
-        let (l, m) = crate::ble_radio::lent();
-        assert_eq!((c.ble_lends, c.ble_ms, c.ble_lend_max_us), (l, m, crate::ble_radio::lent_max_us()));
-        assert_eq!((l, m, crate::ble_radio::lent_max_us()), (31, 32, 33));
-        BLE_STATS.set(ble::Stats { adv_events: 1, connections: 2, events: 3, events_heard: 4, events_skipped: 5, disconnects: 6, links_lost: 7 });
-        let c = hal.counters();
-        assert_eq!((c.ble_connections, c.ble_disconnects, c.ble_links_lost, c.ble_events, c.ble_events_skipped), (2, 6, 7, 3, 5));
+        let stats = ble::Stats { adv_events: 1, connections: 2, events: 3, events_heard: 4, events_skipped: 5, disconnects: 6, links_lost: 7 };
+        let b = ble_counters(&stats);
+        assert_eq!((b.lends, b.ms, b.lend_max_us), (31, 32, 33), "the radio lent to BLE, for the lamp and not the HAL");
+        assert_eq!((b.connections, b.disconnects, b.links_lost, b.events, b.events_skipped), (2, 6, 7, 3, 5));
     }
 }
 
@@ -660,9 +658,9 @@ mod over_ble {
         assert!(staging::claim(Owner::Zigbee));
         let _ = link.poll();
         assert!(!staging::holds(Owner::Zigbee));
-        let c = link.stack.as_mut().map(|s| s.hal.counters()).unwrap_or_default();
-        assert_eq!(c.ble_connections, 1);
-        assert!(c.ble_events > 0);
+        let c = link.stack.as_ref().map(|s| s.ble_counters()).unwrap_or_default();
+        assert_eq!(c.connections, 1);
+        assert!(c.events > 0);
     }
 
     #[test]

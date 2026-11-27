@@ -6,7 +6,7 @@ use zigbee::hal::{Entropy as _, HalCounters, NvId, NvItem, ResetCause};
 use zigbee::stack::OtaState;
 use zigbee::stack::Identity;
 #[cfg(feature = "ble")]
-use zigbee::stack::BleMode;
+use zigbee::stack::{BleCounters, BleMode};
 use zigbee::{RxMeta, Stack, TxStatus};
 
 use crate::board::BOARD;
@@ -24,8 +24,6 @@ pub static BLE_NEXT: Shared<Option<u32>> = Shared::new(None);
 const ADV_GUARD: u32 = 4_000 * reg::TICKS_PER_US;
 #[cfg(feature = "ble")]
 const DIAG_ROOM: u32 = 6_000 * reg::TICKS_PER_US;
-#[cfg(feature = "ble")]
-static BLE_STATS: Shared<ble::Stats> = Shared::new(ble::Stats { adv_events: 0, connections: 0, events: 0, events_heard: 0, events_skipped: 0, disconnects: 0, links_lost: 0 });
 
 pub(crate) const IDENTITY: Identity = Identity {
     manufacturer: "Outglow",
@@ -327,42 +325,19 @@ impl zigbee::hal::Platform for Tc32Hal {
 
     fn counters(&mut self) -> HalCounters {
         let (cca_busy, rx_queue_full, rx_queue_peak, _) = radio::counters();
-        #[cfg(feature = "ble")]
-        let (ble_lends, ble_ms, ble_lend_max_us) = {
-            let (l, m) = crate::ble_radio::lent();
-            (l, m, crate::ble_radio::lent_max_us())
-        };
-        #[cfg(not(feature = "ble"))]
-        let (ble_lends, ble_ms, ble_lend_max_us) = (0, 0, 0);
         let (flash_erases, flash_stores, flash_busy_max_us, loop_max_us) =
             (flash::ERASES.get(), flash::STORES.get(), flash::ERASE_MAX_US.get(), LOOP_MAX_US.get());
-        #[cfg(feature = "ble")]
-        let b = BLE_STATS.get();
         let (stack_free, irq_stack_free) = crate::stack::free();
         HalCounters {
             cca_busy,
             rx_queue_full,
             rx_queue_peak: rx_queue_peak as u32,
-            ble_lends,
-            ble_ms,
             flash_erases,
             flash_stores,
             loop_max_us,
-            ble_lend_max_us,
             flash_busy_max_us,
             stack_free,
             irq_stack_free,
-            #[cfg(feature = "ble")]
-            ble_connections: b.connections,
-            #[cfg(feature = "ble")]
-            ble_disconnects: b.disconnects,
-            #[cfg(feature = "ble")]
-            ble_links_lost: b.links_lost,
-            #[cfg(feature = "ble")]
-            ble_events: b.events,
-            #[cfg(feature = "ble")]
-            ble_events_skipped: b.events_skipped,
-            ..HalCounters::default()
         }
     }
 
@@ -480,6 +455,21 @@ fn start_ble(stack: &mut Stack<Tc32Hal>, slot: &mut Option<ble::Ble<crate::ble::
 }
 
 #[cfg(feature = "ble")]
+fn ble_counters(st: &ble::Stats) -> BleCounters {
+    let (lends, ms) = crate::ble_radio::lent();
+    BleCounters {
+        lends,
+        ms,
+        lend_max_us: crate::ble_radio::lent_max_us(),
+        connections: st.connections,
+        disconnects: st.disconnects,
+        links_lost: st.links_lost,
+        events: st.events,
+        events_skipped: st.events_skipped,
+    }
+}
+
+#[cfg(feature = "ble")]
 fn ble_wanted(stack: &mut Stack<Tc32Hal>, window_over: &mut bool) -> bool {
     match stack.ble_mode() {
         BleMode::On => true,
@@ -555,7 +545,7 @@ impl Radio for Link {
         }
         #[cfg(feature = "ble")]
         if let Some(ble) = self.ble.as_mut() {
-            BLE_STATS.set(ble.stats);
+            stack.set_ble_counters(ble_counters(&ble.stats));
             if !ble.ota_active() {
                 staging::release(Owner::Ble);
             }

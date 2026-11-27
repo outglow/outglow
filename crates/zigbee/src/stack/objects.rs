@@ -121,7 +121,7 @@ impl LightApp {
         let v: f32 = match o.value {
             Value::RelaysLost => cx.relays_lost() as f32,
             Value::MacRetries => cx.mac_retries_x100() as f32 / 100.0,
-            Value::BleShare => cx.ble_share_x10() as f32 / 10.0,
+            Value::BleShare => self.ble_share_x10(cx) as f32 / 10.0,
             Value::Neighbors => cx.neighbors() as f32,
             Value::Children => cx.children() as f32,
             Value::AllowChildren => return cx.allows_children() as u32,

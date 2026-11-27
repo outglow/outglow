@@ -931,17 +931,20 @@ fn the_network_and_platform_attributes_have_the_values_they_stand_for() {
     let id = net.nodes[n].id;
     net.air.borrow_mut().ports[id].hal_counters = zigbee::hal::HalCounters {
         loop_max_us: 0x0102_0304,
-        ble_lend_max_us: 0x0506_0708,
         flash_busy_max_us: 0x090A_0B0C,
         stack_free: 0x0D0E_0F10,
         irq_stack_free: 0x1112,
-        ble_connections: 21,
-        ble_disconnects: 22,
-        ble_links_lost: 23,
-        ble_events: 24,
-        ble_events_skipped: 25,
         ..Default::default()
     };
+    net.nodes[n].stack.set_ble_counters(zigbee::stack::BleCounters {
+        lend_max_us: 0x0506_0708,
+        connections: 21,
+        disconnects: 22,
+        links_lost: 23,
+        events: 24,
+        events_skipped: 25,
+        ..Default::default()
+    });
     let ids: Vec<u16> = [0x5023, 0x5031, 0x5033, 0x5034, 0x5035, 0x5036, 0x5037].into_iter().chain(0x5040..=0x5044).chain(0x5048..=0x504C).collect();
     let p = mfr(&mut net, short, &ids);
     let v = |id: u16| number(&p[&id].1);
@@ -957,6 +960,14 @@ fn the_network_and_platform_attributes_have_the_values_they_stand_for() {
         [0x0102_0304, 0x0506_0708, 0x090A_0B0C, 0x0D0E_0F10, 0x1112]
     );
     assert_eq!([0x5048, 0x5049, 0x504A, 0x504B, 0x504C].map(v), [21, 22, 23, 24, 25]);
+    let lent = |net: &mut Net| [0x5012, 0x5013].map(|id| mfr1(net, short, id));
+    let before = lent(&mut net);
+    let mut c = zigbee::stack::BleCounters { lends: 7, ms: 900, ..Default::default() };
+    net.nodes[n].stack.set_ble_counters(c);
+    (c.lends, c.ms) = (10, 1_000);
+    net.nodes[n].stack.set_ble_counters(c);
+    assert_eq!(lent(&mut net), [before[0] + 10, before[1] + 1_000], "the radio lent to BLE adds up in the application's counters");
+    assert_eq!(net.nodes[n].stack.ble_counters(), c);
     let fc = v(0x5035);
     net.coord.zcl(short, ON_OFF, 0x01, 0x02, &[]);
     net.run(100);
@@ -983,11 +994,11 @@ fn the_platform_figures_for_the_firmware() {
     let signal = diag(&mut net, short, &[0x011C, 0x011D]);
     let heard = (signal[&0x011C].1[0], signal[&0x011D].1[0] as i8);
     assert_eq!(net.nodes[n].stack.last_signal(), heard);
-    net.air.borrow_mut().ports[id].hal_counters.ble_connections = 1;
     let s = &mut net.nodes[n].stack;
     let seq = s.event_seq();
-    s.sync_hardware_counters();
-    assert_eq!(s.event_seq(), seq.wrapping_add(1), "a BLE connection is logged when the counters are taken");
+    s.set_ble_counters(zigbee::stack::BleCounters { connections: 1, ..Default::default() });
+    assert_eq!(s.event_seq(), seq.wrapping_add(1), "a BLE connection is logged when the lamp is given the counters");
+    assert_eq!(s.event(0).unwrap().kind, zigbee::stack::ble_ev::CONNECT);
     assert_eq!(s.event(0).unwrap().a, 1);
     net.air.borrow_mut().ports[id].retained = None;
     net.nodes[n].stack.keep_for_restart();
@@ -1220,17 +1231,16 @@ fn leaving_the_network_keeps_the_count_of_restarts() {
 fn ble_disconnects_are_logged_as_such_unless_the_link_was_lost() {
     let mut net = Net::new();
     let n = net.join_node();
-    let id = net.nodes[n].id;
     let seq = net.nodes[n].stack.event_seq();
-    net.air.borrow_mut().ports[id].hal_counters.ble_disconnects = 1;
-    net.nodes[n].stack.sync_hardware_counters();
+    let mut c = zigbee::stack::BleCounters { disconnects: 1, ..Default::default() };
+    net.nodes[n].stack.set_ble_counters(c);
     assert_eq!(net.nodes[n].stack.event_seq(), seq.wrapping_add(1));
     let e = net.nodes[n].stack.event(0).unwrap();
-    net.air.borrow_mut().ports[id].hal_counters.ble_disconnects = 2;
-    net.air.borrow_mut().ports[id].hal_counters.ble_links_lost = 1;
-    net.nodes[n].stack.sync_hardware_counters();
+    (c.disconnects, c.links_lost) = (2, 1);
+    net.nodes[n].stack.set_ble_counters(c);
+    net.nodes[n].stack.set_ble_counters(c);
     let lost = net.nodes[n].stack.event(0).unwrap();
-    assert_ne!(e.kind, lost.kind, "a lost link is its own event");
+    assert_eq!((e.kind, lost.kind), (zigbee::stack::ble_ev::DISCONNECT, zigbee::stack::ble_ev::LOST), "a lost link is its own event");
     assert_eq!((e.a, lost.a), (1, 1));
     assert_eq!(net.nodes[n].stack.event_seq(), seq.wrapping_add(2), "one event for the lost link, not two");
 }

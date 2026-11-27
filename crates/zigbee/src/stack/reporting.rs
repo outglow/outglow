@@ -59,8 +59,14 @@ impl<H: Hal> Core<H> {
             return Some(((self.sense_lines_on() != 0) as u32, super::objects::T_BITMAP8));
         }
         if r.cluster == super::zcl::DIAGNOSTICS {
-            let (ty, src) = diag::attribute(r.mfr, r.attr)?.number()?;
-            return Some((self.diag_value(src), ty));
+            match diag::attribute(r.mfr, r.attr) {
+                Some(a) => {
+                    let (ty, src) = a.number()?;
+                    return Some((self.diag_value(src), ty));
+                }
+                None if r.mfr => {}
+                None => return None,
+            }
         }
         if !served(app, r) {
             return None;

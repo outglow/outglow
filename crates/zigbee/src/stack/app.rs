@@ -134,6 +134,13 @@ pub trait Application {
     }
 }
 
+#[doc = include_str!("../../docs/diag-counter.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagCounter {
+    First,
+    Second,
+}
+
 pub(crate) fn endpoints(app: &impl Application) -> impl Iterator<Item = Endpoint> + '_ {
     (0..).map_while(|index| app.endpoint(index))
 }
@@ -227,12 +234,20 @@ impl<'a, H: Hal> Cx<'a, H> {
         self.core.diag.average_retries_x100()
     }
 
-    pub fn ble_share_x10(&mut self) -> u32 {
-        let now = self.core.hal.now_ms();
-        self.core.diag_sync();
-        let up = self.core.diag.uptime_s(now).max(1);
-        let ms = self.core.diag.ble_ms_since_start();
-        (ms as u64 / up as u64).min(1000) as u32
+    pub fn uptime_s(&mut self) -> u32 {
+        self.core.uptime_s()
+    }
+
+    pub fn event(&mut self, kind: u8, a: u16, b: u16) {
+        self.core.log_event(kind, a, b);
+    }
+
+    pub fn count(&mut self, counter: DiagCounter, n: u32) {
+        let i = match counter {
+            DiagCounter::First => super::diag::k::APP_FIRST,
+            DiagCounter::Second => super::diag::k::APP_SECOND,
+        };
+        self.core.diag.add_n(i, n);
     }
 
     pub fn neighbors(&self) -> usize {

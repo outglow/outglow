@@ -1,6 +1,7 @@
 mod app;
 mod aps;
 pub mod blackbox;
+mod ble_diag;
 mod diag;
 mod frag;
 mod gp;
@@ -26,7 +27,8 @@ mod zdo;
 use bulb_core::colour::ColorMode;
 use bulb_core::command::{Command, StateReport};
 
-pub use app::{Application, Attr, AttrInfo, Cx, Endpoint, ReportDefault, Status, ZclCommand};
+pub use app::{Application, Attr, AttrInfo, Cx, DiagCounter, Endpoint, ReportDefault, Status, ZclCommand};
+pub use ble_diag::{ble_ev, BleCounters};
 pub use diag::{ev, LoggedEvent, MacCounters, NeighborCounts, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
 pub use zcl::LightSettings;
@@ -703,6 +705,7 @@ pub struct LightApp {
     pub(crate) ble_mode: BleMode,
     pub(crate) ble_window: u16,
     pub(crate) ble_active: bool,
+    pub(crate) ble_counters: BleCounters,
     pub(crate) light_known: bool,
 }
 #[doc = include_str!("../../docs/stack-type.md")]
@@ -775,6 +778,14 @@ impl<H: Hal> Stack<H, LightApp> {
 
     pub fn set_ble_active(&mut self, active: bool) {
         self.app.ble_active = active;
+    }
+    #[doc = include_str!("../../docs/set-ble-counters.md")]
+    pub fn set_ble_counters(&mut self, c: BleCounters) {
+        self.app.ble_counted(&mut Cx::new(&mut self.core), c);
+    }
+
+    pub fn ble_counters(&self) -> BleCounters {
+        self.app.ble_counters
     }
 
     pub fn set_light(&mut self, s: &StateReport) {
@@ -1025,6 +1036,7 @@ impl LightApp {
             ble_mode: BleMode::On,
             ble_window: BLE_WINDOW_DEFAULT_MIN,
             ble_active: false,
+            ble_counters: BleCounters::default(),
             light_known: false,
         }
     }

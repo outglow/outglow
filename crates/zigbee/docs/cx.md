@@ -36,6 +36,19 @@ by the application; whatever it changes takes effect in the core at once.
   [`tables_bytes`](Application::tables_bytes). It is written in the next
   step on a network.
 
+# Diagnostics
+
+- [`event`](Cx::event): writes an event to the core's event log (the
+  manufacturer-specific Diagnostics attributes 0x5058 to 0x505D and
+  [`Core::event`](crate::stack::Core::event)), of a kind the application
+  chooses, with two arguments, timed by the core. The kinds of the core are
+  in [`ev`](crate::stack::ev); the lamp's BLE events are 15 to 17
+  ([`ble_ev`](crate::stack::ble_ev)), and an application keeps clear of
+  the core's.
+- [`count`](Cx::count): adds to one of the two application counters among
+  the core's Diagnostics counters ([`DiagCounter`](crate::stack::DiagCounter)),
+  kept over restarts with the core's.
+
 # Reporting
 
 - [`reset_reporting`](Cx::reset_reporting): the
@@ -74,9 +87,8 @@ lamp does, on its endpoints 2 to 8):
   full, no route, or the MAC gave up), from the Diagnostics counters.
 - [`mac_retries_x100`](Cx::mac_retries_x100): the average number of MAC
   retries per APS frame sent, times 100.
-- [`ble_share_x10`](Cx::ble_share_x10): the share of the time since start
-  that the radio spent on BLE, in tenths of a percent (0 to 1000), from
-  [`HalCounters`](crate::hal::HalCounters).
+- [`uptime_s`](Cx::uptime_s): the seconds since the stack started (the
+  lamp divides the radio time lent to BLE by it).
 - [`neighbors`](Cx::neighbors): the entries of the neighbour table that
   have not aged out.
 - [`children`](Cx::children): the end-device children that completed

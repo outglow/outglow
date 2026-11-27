@@ -311,6 +311,13 @@ fn device_id(config: &LightConfig) -> u16 {
     }
 }
 
+fn app_diag(app: &impl Application, c: Ctx, id: u16) -> Option<AttrInfo> {
+    match c.mfr {
+        Some(_) => attribute_of(app, c.attr(DIAGNOSTICS, id)),
+        None => None,
+    }
+}
+
 pub(crate) fn diag_reportable(id: u16, mfr: bool) -> bool {
     diag::attribute(mfr, id).is_some_and(|a| a.number().is_some())
 }
@@ -460,7 +467,7 @@ impl<H: Hal> Core<H> {
             if !mfr && id == CLUSTER_REVISION {
                 return Some(T_U16);
             }
-            return diag::attribute(mfr, id).map(diag::Attr::ty);
+            return diag::attribute(mfr, id).map(diag::Attr::ty).or_else(|| app_diag(app, c, id).map(|a| a.ty));
         }
         #[cfg(feature = "sense")]
         if self.sense_cluster(c.ep, cluster) {
@@ -471,8 +478,20 @@ impl<H: Hal> Core<H> {
 
     fn list_of(&self, app: &impl Application, c: Ctx, cluster: u16, start: u16, mut each: impl FnMut(u16, u8)) {
         if cluster == DIAGNOSTICS {
-            for x in diag::attributes(c.mfr.is_some()).iter().filter(|x| x.0 >= start) {
-                each(x.0, x.1.ty());
+            let theirs = c.mfr.is_some();
+            let mut from = start;
+            for x in diag::attributes(c.mfr.is_some()).iter().map(|x| (x.0, x.1.ty())).filter(|x| x.0 >= start).chain([(u16::MAX, 0)]) {
+                if theirs {
+                    app.attributes(c.ep, cluster, c.mfr, &mut |id, info| {
+                        if (from..x.0).contains(&id) {
+                            each(id, info.ty);
+                        }
+                    });
+                }
+                if x.0 != u16::MAX {
+                    each(x.0, x.1);
+                }
+                from = x.0.wrapping_add(1);
             }
             if c.mfr.is_none() && start <= CLUSTER_REVISION {
                 each(CLUSTER_REVISION, T_U16);
@@ -506,7 +525,7 @@ impl<H: Hal> Core<H> {
 
     fn reportable_at(&self, app: &impl Application, c: Ctx, cluster: u16, id: u16) -> bool {
         if cluster == DIAGNOSTICS {
-            return diag_reportable(id, c.mfr.is_some());
+            return diag_reportable(id, c.mfr.is_some()) || app_diag(app, c, id).is_some_and(|a| a.reportable);
         }
         #[cfg(feature = "sense")]
         if self.sense_cluster(c.ep, cluster) {
@@ -533,10 +552,10 @@ impl<H: Hal> Core<H> {
     fn value_of(&mut self, app: &mut impl Application, c: Ctx, cluster: u16, id: u16, out: &mut Long) {
         if cluster == DIAGNOSTICS {
             match diag::attribute(c.mfr.is_some(), id) {
-                Some(attr) => self.diag_attribute(attr, out),
-                None => out.u16(DIAGNOSTICS_REVISION),
+                Some(attr) => return self.diag_attribute(attr, out),
+                None if c.mfr.is_some() => {}
+                None => return out.u16(DIAGNOSTICS_REVISION),
             }
-            return;
         }
         #[cfg(feature = "sense")]
         if self.sense_cluster(c.ep, cluster) {
@@ -886,7 +905,13 @@ impl Application for LightApp {
         }
     }
 
-    fn attributes(&self, ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        if cluster == DIAGNOSTICS {
+            if (ep, mfr) == (ENDPOINT, Some(self.config.manufacturer_code)) {
+                super::ble_diag::attributes(each);
+            }
+            return;
+        }
         if let Some(o) = objects::object(ep) {
             let mut a = [(0u16, 0u8); 10];
             let n = objects::attributes(o, &mut a);
@@ -903,6 +928,10 @@ impl Application for LightApp {
     }
 
     fn read<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
+        if at.cluster == DIAGNOSTICS {
+            out.u32(self.ble_value(at.id).unwrap_or(0));
+            return;
+        }
         match objects::object(at.ep) {
             Some(o) => self.object_value(cx, o, at.id, out),
             None => self.attribute_value(cx, at.cluster, at.id, out),
@@ -2040,11 +2069,12 @@ impl LightApp {
             ble_mode,
             ble_window,
             ble_active,
+            ble_counters,
             light_known,
         } = self;
         super::deadline::dump!(w: scenes scene_current scene_valid level_options color_options on_level global_scene_control on_time off_wait on_tick_at level_until);
         super::deadline::dump!(w: level_off_until color_until level_from level_to stopped_level colour_target stopped_colour level_since ct_from sat_from color_since);
-        super::deadline::dump!(w: hue_move scenes_dirty light cmds identify_until ble_mode ble_window ble_active light_known);
+        super::deadline::dump!(w: hue_move scenes_dirty light cmds identify_until ble_mode ble_window ble_active ble_counters light_known);
         Ok(())
     }
 }

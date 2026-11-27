@@ -47,8 +47,8 @@ pub(crate) mod k {
     pub const INDIRECT_PEAK: usize = 40;
     pub const INDIRECT_DROPPED: usize = 41;
     pub const INDIRECT_EXPIRED: usize = 42;
-    pub const BLE_LENDS: usize = 43;
-    pub const BLE_MS: usize = 44;
+    pub const APP_FIRST: usize = 43;
+    pub const APP_SECOND: usize = 44;
     pub const FLASH_ERASES: usize = 45;
     pub const COUNT: usize = 46;
 }
@@ -62,8 +62,8 @@ const WIDTH: [u8; k::COUNT] = {
     w[k::APS_MAC_RETRIES] = 4;
     w[k::APS_SENT] = 4;
     w[k::CCA_BUSY] = 4;
-    w[k::BLE_LENDS] = 4;
-    w[k::BLE_MS] = 4;
+    w[k::APP_FIRST] = 4;
+    w[k::APP_SECOND] = 4;
     w[k::RX_QUEUE_PEAK] = 1;
     w[k::INDIRECT_PEAK] = 1;
     w
@@ -118,9 +118,7 @@ pub(crate) enum Src {
     LoopMax,
     StackFree,
     IrqStackFree,
-    BleLendMax,
     FlashBusyMax,
-    Ble(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -181,9 +179,6 @@ pub mod ev {
     pub const CHANNEL: u8 = 12;
     pub const PAN: u8 = 13;
     pub const CONFLICT: u8 = 14;
-    pub const BLE_CONNECT: u8 = 15;
-    pub const BLE_DISCONNECT: u8 = 16;
-    pub const BLE_LOST: u8 = 17;
     pub const TX_FAIL: u8 = 18;
     pub const IDENTIFY: u8 = 19;
 }
@@ -275,7 +270,7 @@ pub(crate) const STANDARD: [(u16, Attr); 32] = [
     (0x011D, Attr::Number(T_I8, Src::Rssi)),
 ];
 
-pub(crate) const MANUFACTURER: [(u16, Attr); 63] = [
+pub(crate) const MANUFACTURER: [(u16, Attr); 57] = [
     (0x5000, Attr::Number(T_U32, Src::Uptime)),
     (0x5001, Attr::Number(T_ENUM8, Src::Cause)),
     (0x5002, Attr::Number(T_U16, Src::WatchdogResets)),
@@ -294,8 +289,8 @@ pub(crate) const MANUFACTURER: [(u16, Attr); 63] = [
     (0x500F, Attr::Number(T_U8, Src::Counter(k::INDIRECT_PEAK))),
     (0x5010, Attr::Number(T_U16, Src::Counter(k::INDIRECT_DROPPED))),
     (0x5011, Attr::Number(T_U16, Src::Counter(k::INDIRECT_EXPIRED))),
-    (0x5012, Attr::Number(T_U32, Src::Counter(k::BLE_LENDS))),
-    (0x5013, Attr::Number(T_U32, Src::Counter(k::BLE_MS))),
+    (0x5012, Attr::Number(T_U32, Src::Counter(k::APP_FIRST))),
+    (0x5013, Attr::Number(T_U32, Src::Counter(k::APP_SECOND))),
     (0x5014, Attr::Number(T_U16, Src::Counter(k::FLASH_ERASES))),
     (0x5015, Attr::Number(T_U32, Src::RssiBucket(0))),
     (0x5016, Attr::Number(T_U32, Src::RssiBucket(1))),
@@ -320,15 +315,9 @@ pub(crate) const MANUFACTURER: [(u16, Attr); 63] = [
     (0x5036, Attr::Number(T_U8, Src::Depth)),
     (0x5037, Attr::Number(T_U16, Src::Parent)),
     (0x5040, Attr::Number(T_U32, Src::LoopMax)),
-    (0x5041, Attr::Number(T_U32, Src::BleLendMax)),
     (0x5042, Attr::Number(T_U32, Src::FlashBusyMax)),
     (0x5043, Attr::Number(T_U32, Src::StackFree)),
     (0x5044, Attr::Number(T_U16, Src::IrqStackFree)),
-    (0x5048, Attr::Number(T_U32, Src::Ble(0))),
-    (0x5049, Attr::Number(T_U32, Src::Ble(1))),
-    (0x504A, Attr::Number(T_U32, Src::Ble(2))),
-    (0x504B, Attr::Number(T_U32, Src::Ble(3))),
-    (0x504C, Attr::Number(T_U32, Src::Ble(4))),
     (0x5050, Attr::Octets(Octets::NeighborPage(0))),
     (0x5051, Attr::Octets(Octets::NeighborPage(1))),
     (0x5052, Attr::Octets(Octets::NeighborPage(2))),
@@ -419,18 +408,10 @@ impl Diag {
                 cca_busy: 0,
                 rx_queue_full: 0,
                 rx_queue_peak: 0,
-                ble_lends: 0,
-                ble_ms: 0,
                 flash_erases: 0,
                 flash_stores: 0,
                 loop_max_us: 0,
-                ble_lend_max_us: 0,
                 flash_busy_max_us: 0,
-                ble_connections: 0,
-                ble_disconnects: 0,
-                ble_links_lost: 0,
-                ble_events: 0,
-                ble_events_skipped: 0,
                 stack_free: 0,
                 irq_stack_free: 0,
             },
@@ -519,24 +500,10 @@ impl Diag {
         let s = self.hal_seen;
         self.add_n(k::CCA_BUSY, c.cca_busy.wrapping_sub(s.cca_busy));
         self.add_n(k::PHY_TO_MAC_QUEUE_LIMIT, c.rx_queue_full.wrapping_sub(s.rx_queue_full));
-        self.add_n(k::BLE_LENDS, c.ble_lends.wrapping_sub(s.ble_lends));
-        self.add_n(k::BLE_MS, c.ble_ms.wrapping_sub(s.ble_ms));
         self.add_n(k::FLASH_ERASES, c.flash_erases.wrapping_sub(s.flash_erases));
         self.add_n(k::PERSISTENT_WRITES, c.flash_stores.wrapping_sub(s.flash_stores));
         self.peak(k::RX_QUEUE_PEAK, c.rx_queue_peak.min(255));
         self.hal_seen = c;
-    }
-
-    pub(crate) fn ble_events(&mut self, now: u32, before: HalCounters) {
-        let c = self.hal_seen;
-        if c.ble_connections != before.ble_connections {
-            self.event(now, ev::BLE_CONNECT, c.ble_connections as u16, 0);
-        }
-        if c.ble_links_lost != before.ble_links_lost {
-            self.event(now, ev::BLE_LOST, c.ble_links_lost as u16, 0);
-        } else if c.ble_disconnects != before.ble_disconnects {
-            self.event(now, ev::BLE_DISCONNECT, c.ble_disconnects as u16, 0);
-        }
     }
 
     pub(crate) fn average_retries(&self) -> u16 {
@@ -554,10 +521,6 @@ impl Diag {
             return 0;
         }
         ((self.n[k::APS_MAC_RETRIES] as u64 * 100 / sent as u64).min(u32::MAX as u64)) as u32
-    }
-
-    pub(crate) fn ble_ms_since_start(&self) -> u32 {
-        self.hal_seen.ble_ms
     }
 
     pub(crate) fn uptime_s(&self, now: u32) -> u32 {
@@ -702,10 +665,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn diag_sync(&mut self) {
         let c = self.hal.counters();
-        let before = self.diag.hal_seen;
         self.diag.take_hal(c);
-        let now = self.hal.now_ms();
-        self.diag.ble_events(now, before);
     }
 
     pub(crate) fn log_event(&mut self, kind: u8, a: u16, b: u16) {
@@ -986,12 +946,7 @@ impl<H: Hal> Core<H> {
             Src::LoopMax => self.diag.hal_seen.loop_max_us,
             Src::StackFree => self.diag.hal_seen.stack_free,
             Src::IrqStackFree => self.diag.hal_seen.irq_stack_free,
-            Src::BleLendMax => self.diag.hal_seen.ble_lend_max_us,
             Src::FlashBusyMax => self.diag.hal_seen.flash_busy_max_us,
-            Src::Ble(i) => {
-                let c = &self.diag.hal_seen;
-                [c.ble_connections, c.ble_disconnects, c.ble_links_lost, c.ble_events, c.ble_events_skipped][i as usize]
-            }
         }
     }
 }

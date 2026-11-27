@@ -1,5 +1,5 @@
 use bulb_core::command::{Command, PowerOnBehavior};
-use zigbee::stack::{ev, LightSettings};
+use zigbee::stack::{ble_ev, ev, LightSettings};
 
 use crate::hal::Hal;
 use crate::{Ble, Identity};
@@ -95,8 +95,8 @@ pub fn zigbee_event(kind: u8, a: u16, b: u16, channel: u8) -> (u8, u8) {
         ev::START => (code::START, a as u8),
         ev::UP => (code::JOINED, channel),
         ev::LEFT => (code::LEFT, 0),
-        ev::BLE_CONNECT => (code::BLE_CONNECT, 0),
-        ev::BLE_DISCONNECT => (code::BLE_DISCONNECT, 0),
+        ble_ev::CONNECT => (code::BLE_CONNECT, 0),
+        ble_ev::DISCONNECT => (code::BLE_DISCONNECT, 0),
         ev::IDENTIFY => (code::IDENTIFY, 0),
         ev::NEIGHBOR_ADDED | ev::NEIGHBOR_STALE | ev::NEIGHBOR_REMOVED | ev::TX_FAIL => (code::RUST + kind, b as u8),
         _ => (code::RUST + kind, a as u8),

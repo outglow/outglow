@@ -49,8 +49,16 @@ The core does, for any application:
 - **Clusters of its own.** Diagnostics (0x0B05) is served by the core on
   every endpoint whose input clusters list it, without asking the
   application, and so are the motion sensing clusters of the `sense`
-  feature. The OTA Upgrade client, touchlink and the Green Power proxy
-  (endpoint 242) are the core's as well.
+  feature. The one exception: under a manufacturer code, a Diagnostics
+  attribute the core does not have is the application's. The core asks
+  [`attributes`](Application::attributes) for Diagnostics on that endpoint
+  with that code (in ascending order of identifier, none the core has),
+  lists them among its own in Discover Attributes, reads them with
+  [`read`](Application::read) and reports them when `reportable`; they are
+  never writable. The lamp puts the counters of the Outglow bulb's BLE
+  stack there, on endpoint 1 ([`BleCounters`](crate::stack::BleCounters)).
+  The OTA Upgrade client, touchlink and the Green Power proxy (endpoint
+  242) are the core's as well.
 
 The application does everything that is specific to the device: the
 clusters it lists, including Basic, Identify, Groups and every

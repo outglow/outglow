@@ -2,7 +2,7 @@
 use ble::diag::{self, parse, zigbee_event, DiagCommand, FrameLog, Info, LogEntry, State};
 use bulb_core::command::{Command, PowerOnBehavior};
 use crate::sim::{Rig, DIMMABLE, TUNABLE};
-use zigbee::stack::{ev, LightSettings};
+use zigbee::stack::{ble_ev, ev, LightSettings};
 
 const INFO: u16 = 0x22;
 const STATE: u16 = 0x24;
@@ -274,13 +274,13 @@ fn the_stacks_events_take_the_c_firmwares_codes_where_they_mean_the_same() {
     assert_eq!(zigbee_event(ev::START, 1, 7, 11), (1, 1), "start, the reset cause");
     assert_eq!(zigbee_event(ev::UP, 0x1234, 0, 15), (5, 15), "joined, the channel");
     assert_eq!(zigbee_event(ev::LEFT, 0, 0, 15), (6, 0));
-    assert_eq!(zigbee_event(ev::BLE_CONNECT, 3, 0, 15), (8, 0));
-    assert_eq!(zigbee_event(ev::BLE_DISCONNECT, 3, 0, 15), (9, 0));
+    assert_eq!(zigbee_event(ble_ev::CONNECT, 3, 0, 15), (8, 0));
+    assert_eq!(zigbee_event(ble_ev::DISCONNECT, 3, 0, 15), (9, 0));
     assert_eq!(zigbee_event(ev::IDENTIFY, 0, 0, 15), (10, 0));
     assert_eq!(zigbee_event(ev::NEIGHBOR_ADDED, 0x1234, 180, 15), (37, 180), "the neighbor's link quality");
     assert_eq!(zigbee_event(ev::TX_FAIL, 0x1234, 0xe9, 15), (50, 0xe9), "the MAC status");
     assert_eq!(zigbee_event(ev::STATUS_RX, 0x0b, 0x1234, 15), (41, 0x0b), "the status code");
-    assert_eq!(zigbee_event(ev::BLE_LOST, 2, 0, 15), (49, 2));
+    assert_eq!(zigbee_event(ble_ev::LOST, 2, 0, 15), (49, 2));
 }
 
 #[test]

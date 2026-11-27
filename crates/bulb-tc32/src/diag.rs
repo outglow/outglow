@@ -30,13 +30,12 @@ pub struct Glue {
     pub(crate) refresh_at: u32,
     frames_seen: u32,
     log_seq: Option<u16>,
-    links: (u32, u32, u32),
     restart: Option<(u32, bool)>,
 }
 
 impl Glue {
     pub const fn new() -> Glue {
-        Glue { refresh_at: 0, frames_seen: 0, log_seq: None, links: (0, 0, 0), restart: None }
+        Glue { refresh_at: 0, frames_seen: 0, log_seq: None, restart: None }
     }
 
     pub fn start(&mut self, ble: &mut ble::Ble<crate::ble::BleHal>, stack: &mut Stack<Tc32Hal>) {
@@ -60,12 +59,6 @@ impl Glue {
         if frames_in != self.frames_seen {
             self.frames_seen = frames_in;
             ble.set_diag_frames(&FRAMES.get());
-        }
-        let st = ble.stats;
-        let links = (st.connections, st.disconnects, st.links_lost);
-        if links != self.links {
-            self.links = links;
-            stack.sync_hardware_counters();
         }
         if self.log_seq != Some(stack.event_seq()) {
             self.log_seq = Some(stack.event_seq());
