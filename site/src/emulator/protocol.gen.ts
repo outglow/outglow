@@ -1,7 +1,7 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 8;
+export const API_VERSION = 9;
 export const OBS_LEN = 80;
 export const OBS_PINS = 32;
 
@@ -38,6 +38,11 @@ export const O = {
   planDoneMs: 37,
   planStep: 38,
   planSteps: 39,
+  sleep: 40,
+  sleepSince: 41,
+  wakes: 42,
+  wakeAt: 43,
+  wakeSource: 44,
   pins: 48,
 } as const;
 
@@ -74,6 +79,11 @@ export const O_LEN = {
   planDoneMs: 1,
   planStep: 1,
   planSteps: 1,
+  sleep: 1,
+  sleepSince: 1,
+  wakes: 1,
+  wakeAt: 1,
+  wakeSource: 1,
   pins: 32,
 } as const;
 
@@ -110,6 +120,11 @@ export const O_UNIT = {
   planDoneMs: "ms of them done, 0 while the last power-on is still counted",
   planStep: "power-ons of the sequence done, 0 while waiting",
   planSteps: "power-ons of the sequence, the last one resets and ends it",
+  sleep: "the SLEEP kind the chip is in now, -1 while it runs or stalls",
+  sleepSince: "ms, when the sleep it is in began, -1 while it runs or stalls",
+  wakes: "count of wakes from a sleep since the page started the image",
+  wakeAt: "ms, when it last woke, -1 before the first wake",
+  wakeSource: "the WAKE bits of the last wake (analog 0x44), 0 before the first",
   pins: "drive of PA0..PD7, 0..1",
 } as const;
 
@@ -180,6 +195,13 @@ export const SLEEP = {
   deep32k: 4,
 } as const;
 
+export const WAKE_BIT = {
+  comparator: 1,
+  timer: 2,
+  core: 4,
+  pin: 8,
+} as const;
+
 export const PIN_STRIDE = 8;
 export const PWM_STRIDE = 8;
 export const PINS_PWM_AT = 256;
@@ -231,6 +253,7 @@ export const KIND = {
   firmware: 7,
   zcl: 8,
   attrs: 9,
+  wake: 10,
 } as const;
 
 export const WHO = {
@@ -294,6 +317,7 @@ export const ATTRS_LEN = 8;
 export const ATTR_LEN = 6;
 export const PCAP_FRAMES = 10000;
 export const FIRMWARE_LEN = 20;
+export const WAKE_LEN = 16;
 /** The network key of the emulated coordinator: a test key of the emulator, for Wireshark. */
 export const NWK_KEY = "01:03:05:07:09:0b:0d:0f:00:02:04:06:08:0a:0c:0d";
 
@@ -427,4 +451,10 @@ export const ATTR = {
   dir: { at: 4, ty: "u8" },
   len: { at: 5, ty: "u8" },
   value: { at: 6, ty: "bytes" },
+} as const;
+
+export const WAKE = {
+  source: { at: 0, ty: "u8" },
+  sleep: { at: 1, ty: "u8" },
+  from: { at: 8, ty: "f64" },
 } as const;
