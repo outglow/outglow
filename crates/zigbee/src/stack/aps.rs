@@ -430,7 +430,14 @@ impl<H: Hal> Core<H> {
             CMD_REMOVE_DEVICE => {
                 let ext = r.u64()?;
                 if self.state == State::Up && secured && from_tc {
-                    self.on_remove_device(ext);
+                    match ext == self.ext {
+                        true => {
+                            let now = self.hal.now_ms();
+                            self.leave_at = Some(now.wrapping_add(100));
+                            self.leave_rejoin = false;
+                        }
+                        false => self.on_remove_device(ext),
+                    }
                 }
             }
             CMD_SWITCH_KEY => {

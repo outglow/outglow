@@ -999,7 +999,7 @@ impl<H: Hal> Core<H> {
                         self.rx_signal = (meta.lqi, meta.rssi);
                         self.diag.rssi_add(meta.rssi);
                         self.on_mpdu(app, mpdu, meta.lqi, meta.end_us);
-                        self.parent.unpublished = true;
+                        self.children_to_publish();
                     }
                 }
                 None => {
@@ -1342,7 +1342,7 @@ impl<H: Hal> Core<H> {
         self.net_timers(now);
         self.key_timer(now);
         self.parent_timers(now);
-        if core::mem::take(&mut self.parent.unpublished) && self.routes() {
+        if self.children_published() && self.routes() {
             self.publish_children();
         }
         self.frag_timers(now);

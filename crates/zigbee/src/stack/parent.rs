@@ -9,7 +9,6 @@ use crate::nwk::{self, Header};
 use crate::util::{due, elapsed, pack, Buf, Reader};
 
 const CAP_ROUTER: u8 = 0x0A;
-const ADDRESS_DRAWS: usize = 8;
 pub(crate) const CHILD_ADDRESSES: core::ops::Range<u16> = 0x0001..0xFFF8;
 
 const INDIRECT_MS: u32 = 7_680;
@@ -69,6 +68,14 @@ impl Child {
 
     pub(crate) fn sleepy(&self) -> bool {
         self.capability & CAP_RX_ON == 0
+    }
+
+    pub(crate) fn ext(&self) -> u64 {
+        self.ext
+    }
+
+    pub(crate) fn short(&self) -> u16 {
+        self.short
     }
 
     fn timeout_ms(&self) -> u32 {
@@ -173,6 +180,18 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn set_allow_children(&mut self, allow: bool) {
         self.parent.allow_children = allow;
+    }
+
+    pub(crate) fn children_unpublished(&self) -> bool {
+        self.parent.unpublished
+    }
+
+    pub(crate) fn children_to_publish(&mut self) {
+        self.parent.unpublished = true;
+    }
+
+    pub(crate) fn children_published(&mut self) -> bool {
+        core::mem::take(&mut self.parent.unpublished)
     }
 
     pub(crate) fn permit_join_until(&mut self, until: Option<u32>) {
@@ -403,25 +422,6 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn has_end_device_room(&self) -> bool {
         self.parent.allow_children && self.has_child_room()
-    }
-
-    pub(crate) fn new_address(&mut self) -> u16 {
-        for _ in 0..ADDRESS_DRAWS {
-            let a = (self.hal.random() % 0xFFF7) as u16;
-            if !self.address_taken(a) {
-                return a;
-            }
-        }
-        (1..0xFFF7).find(|&a| !self.address_taken(a)).unwrap_or(0)
-    }
-
-    fn address_taken(&self, a: u16) -> bool {
-        a == 0
-            || a == self.nib.short
-            || self.child_index(a).is_some()
-            || self.neighbor_index(a).is_some()
-            || self.route_index(a).is_some()
-            || self.addr_map.iter().any(|e| e.1 == a && e.0 != 0)
     }
 
     pub(crate) fn never_a_child(&self) -> [u64; 2] {
@@ -911,11 +911,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn on_remove_device(&mut self, ext: u64) {
-        if ext == self.ext {
-            let now = self.hal.now_ms();
-            self.leave_at = Some(now.wrapping_add(100));
-            self.leave_rejoin = false;
-        } else if let Some(i) = self.child_by_ext(ext) {
+        if let Some(i) = self.child_by_ext(ext) {
             self.dismiss_child(i, 0x00);
         }
     }

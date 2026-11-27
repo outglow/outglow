@@ -93,9 +93,9 @@ impl<H: Hal> Core<H> {
                 let (ext, short) = if by_ext { (r.u64()?, 0xFFFF) } else { (u64::MAX, r.u16()?) };
                 let request_type = r.u8()?;
                 let start = r.u8()? as usize;
-                let child = self.end_devices().find(|c| if by_ext { c.ext == ext } else { c.short == short });
+                let child = self.end_devices().find(|c| if by_ext { c.ext() == ext } else { c.short() == short });
                 let found = match child {
-                    Some(c) => Some((c.ext, c.short)),
+                    Some(c) => Some((c.ext(), c.short())),
                     None if (by_ext && ext == self.ext) || (!by_ext && short == me) => Some((self.ext, me)),
                     None => None,
                 };
@@ -119,7 +119,7 @@ impl<H: Hal> Core<H> {
                         rsp.u8(start as u8);
                         let mut count = 0;
                         for c in self.end_devices().skip(start) {
-                            rsp.u16(c.short);
+                            rsp.u16(c.short());
                             count += 1;
                         }
                         rsp.set(count_at, count);
@@ -280,7 +280,7 @@ impl<H: Hal> Core<H> {
                         (n.ext, n.short, if n.short == 0 { 0 } else { 1 }, 1, relation, depth, n.lqi)
                     } else {
                         let c = self.end_devices().nth(index - neighbors)?;
-                        (c.ext, c.short, 2, if c.sleepy() { 0 } else { 1 }, 1, self.nib.depth + 1, 255)
+                        (c.ext(), c.short(), 2, if c.sleepy() { 0 } else { 1 }, 1, self.nib.depth + 1, 255)
                     };
                     rsp.u64(self.nib.ext_pan);
                     rsp.u64(ext);

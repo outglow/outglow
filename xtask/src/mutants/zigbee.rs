@@ -1294,7 +1294,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZDO: address requests about children unanswered",
         file: "stack/zdo.rs",
-        old: "                let child = self.end_devices().find(|c| if by_ext { c.ext == ext } else { c.short == short });",
+        old: "                let child = self.end_devices().find(|c| if by_ext { c.ext() == ext } else { c.short() == short });",
         new: "                let child = self.end_devices().find(|_| false);",
     },
     Mutation {
@@ -1564,7 +1564,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: the radio not told of the children a frame brought",
         file: "stack/mod.rs",
-        old: "                        self.parent.unpublished = true;\n",
+        old: "                        self.children_to_publish();\n",
         new: "",
     },
     Mutation {
@@ -1576,7 +1576,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: a list not yet told to the radio is no work for a poll",
         file: "stack/deadline.rs",
-        old: "(unsaved || opening || self.parent.unpublished)",
+        old: "(unsaved || opening || self.children_unpublished())",
         new: "(unsaved || opening)",
     },
     Mutation {
@@ -3130,8 +3130,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: an end device hands the list of its children to the radio",
         file: "stack/mod.rs",
-        old: "        if core::mem::take(&mut self.parent.unpublished) && self.routes() {",
-        new: "        if core::mem::take(&mut self.parent.unpublished) {",
+        old: "        if self.children_published() && self.routes() {",
+        new: "        if self.children_published() {",
     },
     Mutation {
         name: "ED: an end device is woken for the Link Status and the ageing it does not do",
@@ -3867,9 +3867,9 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "APS: Remove Device naming the router itself is ignored",
-        file: "stack/parent.rs",
-        old: "        if ext == self.ext {\n            let now = self.hal.now_ms();\n            self.leave_at = Some(now.wrapping_add(100));\n            self.leave_rejoin = false;\n        } else if let Some(i) = self.child_by_ext(ext) {",
-        new: "        if let Some(i) = self.child_by_ext(ext) {",
+        file: "stack/aps.rs",
+        old: "                    match ext == self.ext {\n                        true => {",
+        new: "                    match false {\n                        true => {",
     },
     Mutation {
         name: "parent: a sleeping child that is removed gets no Leave",

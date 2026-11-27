@@ -83,7 +83,7 @@ impl<H: Hal> Core<H> {
     pub(crate) fn work_waiting(&self) -> bool {
         let unsaved = self.tables_dirty || self.reports_dirty;
         let opening = self.steering == STEERING_OPEN_DUE && self.announce_at.is_none();
-        self.state == State::Up && (unsaved || opening || self.parent.unpublished)
+        self.state == State::Up && (unsaved || opening || self.children_unpublished())
     }
 
     pub(crate) fn wants_poll(&self, app: &impl Application) -> bool {

@@ -440,7 +440,7 @@ pub(crate) const WORK: [(&str, fn(&mut Bulb)); 7] = [
     ("unsaved scenes", |s| s.app.scenes_dirty = true),
     ("unsaved reporting", |s| s.reports_dirty = true),
     ("network to open after joining", |s| s.steering = STEERING_OPEN_DUE),
-    ("child list not yet given to the radio", |s| s.parent.unpublished = true),
+    ("child list not yet given to the radio", |s| s.children_to_publish()),
 ];
 
 #[test]

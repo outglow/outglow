@@ -13,6 +13,7 @@ use crate::util::{due, elapsed, pack, Buf, Reader};
 
 const CONFLICT_QUIET_MS: u32 = 5_000;
 const CONFLICT_JITTER_MS: u32 = 64;
+const ADDRESS_DRAWS: usize = 8;
 const BROADCAST_MEMORY_MS: u32 = 9_000;
 const OWN_SEQ_WINDOW: u8 = 64;
 const BTT_KEEP_MS: u32 = 2_000;
@@ -1306,6 +1307,25 @@ impl<H: Hal> Core<H> {
         let a = short.to_le_bytes();
         self.nwk_send(&h, &[nwk::CMD_NETWORK_STATUS, nwk::STATUS_ADDRESS_CONFLICT, a[0], a[1]]);
         self.address_conflict_resolve(short);
+    }
+
+    pub(crate) fn new_address(&mut self) -> u16 {
+        for _ in 0..ADDRESS_DRAWS {
+            let a = (self.hal.random() % 0xFFF7) as u16;
+            if !self.address_taken(a) {
+                return a;
+            }
+        }
+        (1..0xFFF7).find(|&a| !self.address_taken(a)).unwrap_or(0)
+    }
+
+    fn address_taken(&self, a: u16) -> bool {
+        a == 0
+            || a == self.nib.short
+            || self.child_index(a).is_some()
+            || self.neighbor_index(a).is_some()
+            || self.route_index(a).is_some()
+            || self.addr_map.iter().any(|e| e.1 == a && e.0 != 0)
     }
 
     pub(crate) fn address_conflict_resolve(&mut self, short: u16) {
