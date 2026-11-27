@@ -197,6 +197,14 @@ pub extern "C" fn sim_records() -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn sim_pcap() -> i32 {
+    with_sim(|sim, out, _| {
+        sim.pcap.pcap_into(out);
+        Ok(())
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn sim_observe() -> *const f64 {
     with(|s| {
         if let Some(sim) = s.sim.as_mut() {

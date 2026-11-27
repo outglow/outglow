@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-pub const API_VERSION: u32 = 4;
+pub const API_VERSION: u32 = 5;
 
 pub const OBS_LEN: usize = 64;
 pub const OBS_PINS: usize = 32;
@@ -27,6 +27,8 @@ pub const O_RECORDS: usize = 26;
 pub const O_RECORDS_DROPPED: usize = 27;
 pub const O_RING_BYTES: usize = 28;
 pub const O_LOG_DROPPED: usize = 29;
+pub const O_PCAP_FRAMES: usize = 30;
+pub const O_PCAP_DROPPED: usize = 31;
 pub const O_PINS: usize = OBS_LEN - OBS_PINS;
 
 pub struct Field {
@@ -40,7 +42,7 @@ const fn f(name: &'static str, index: usize, len: usize, unit: &'static str) -> 
     Field { name, index, len, unit }
 }
 
-pub const OBS: [Field; 23] = [
+pub const OBS: [Field; 25] = [
     f("now", O_NOW, 1, "ms"),
     f("cycles", O_CYCLES, 1, "cycles"),
     f("resets", O_RESETS, 1, "count"),
@@ -63,6 +65,8 @@ pub const OBS: [Field; 23] = [
     f("recordsDropped", O_RECORDS_DROPPED, 1, "count"),
     f("ringBytes", O_RING_BYTES, 1, "bytes"),
     f("logDropped", O_LOG_DROPPED, 1, "bytes"),
+    f("pcapFrames", O_PCAP_FRAMES, 1, "frames held for sim_pcap, at most PCAP_FRAMES"),
+    f("pcapDropped", O_PCAP_DROPPED, 1, "frames gone from the pcap ring, the oldest first"),
     f("pins", O_PINS, OBS_PINS, "drive of PA0..PD7, 0..1"),
 ];
 
@@ -169,8 +173,9 @@ pub const K_JOINED: u8 = 5;
 pub const K_STOPPED: u8 = 6;
 pub const K_FIRMWARE: u8 = 7;
 pub const K_ZCL: u8 = 8;
+pub const K_ATTRS: u8 = 9;
 
-pub const KINDS: [(&str, u8); 8] = [
+pub const KINDS: [(&str, u8); 9] = [
     ("frame", K_FRAME),
     ("layers", K_LAYERS),
     ("world", K_WORLD),
@@ -179,6 +184,7 @@ pub const KINDS: [(&str, u8); 8] = [
     ("stopped", K_STOPPED),
     ("firmware", K_FIRMWARE),
     ("zcl", K_ZCL),
+    ("attrs", K_ATTRS),
 ];
 
 pub const WHO: [(&str, u8); 5] = [("dut", 0), ("coord", 1), ("peer", 2), ("bulb", 3), ("coord2", 4)];
@@ -285,11 +291,37 @@ pub const ADDR_DEVICE: u8 = 0;
 pub const ADDR_GROUP: u8 = 1;
 pub const ADDRS: [(&str, u8); 2] = [("device", ADDR_DEVICE), ("group", ADDR_GROUP)];
 
+pub const ATTR_NONE: u8 = 0xFF;
+pub const ATTRS_TRUNCATED: u8 = 1;
+
+pub const ATTRS: [Slot; 6] = [
+    s("frame", 0, Ty::U32),
+    s("count", 4, Ty::U8),
+    s("status", 5, Ty::U8),
+    s("ofCmd", 6, Ty::U8),
+    s("flags", 7, Ty::U8),
+    s("entries", 8, Ty::Bytes),
+];
+pub const ATTRS_LEN: usize = 8;
+
+pub const ATTR: [Slot; 6] = [
+    s("attr", 0, Ty::U16),
+    s("status", 2, Ty::U8),
+    s("type", 3, Ty::U8),
+    s("dir", 4, Ty::U8),
+    s("len", 5, Ty::U8),
+    s("value", 6, Ty::Bytes),
+];
+pub const ATTR_LEN: usize = 6;
+
+pub const PCAP_FRAMES: usize = 10_000;
+pub const PSDU_MAX: usize = 127;
+
 pub const RESET: [Slot; 1] = [s("resets", 0, Ty::U32)];
 pub const JOINED: [Slot; 2] = [s("short", 0, Ty::U16), s("ext", 2, Ty::U64)];
 pub const TEXT: [Slot; 1] = [s("text", 0, Ty::Bytes)];
 
-pub const RECORDS: [(&str, &[Slot]); 10] = [
+pub const RECORDS: [(&str, &[Slot]); 12] = [
     ("BUF_HEAD", &BUF_HEAD),
     ("REC_HEAD", &REC_HEAD),
     ("FRAME", &FRAME),
@@ -300,6 +332,8 @@ pub const RECORDS: [(&str, &[Slot]); 10] = [
     ("STOPPED", &TEXT),
     ("FIRMWARE", &TEXT),
     ("ZCL", &ZCL),
+    ("ATTRS", &ATTRS),
+    ("ATTR", &ATTR),
 ];
 
 fn consts(out: &mut String, name: &str, items: &[(&str, impl std::fmt::Display)]) {
@@ -339,6 +373,14 @@ pub fn protocol_ts() -> String {
     consts(&mut o, "LAYER", &LAYER_BITS);
     consts(&mut o, "FLAG", &FLAGS);
     consts(&mut o, "ADDR", &ADDRS);
+    let _ = writeln!(o, "\nexport const ATTR_NONE = {ATTR_NONE};");
+    let _ = writeln!(o, "export const ATTRS_TRUNCATED = {ATTRS_TRUNCATED};");
+    let _ = writeln!(o, "export const ATTRS_LEN = {ATTRS_LEN};");
+    let _ = writeln!(o, "export const ATTR_LEN = {ATTR_LEN};");
+    let _ = writeln!(o, "export const PCAP_FRAMES = {PCAP_FRAMES};");
+    let key: Vec<String> = scenarios::coord::NWK_KEY.iter().map(|b| format!("{b:02x}")).collect();
+    let _ = writeln!(o, "/** The network key of the emulated coordinator: a test key of the emulator, for Wireshark. */");
+    let _ = writeln!(o, "export const NWK_KEY = \"{}\";", key.join(":"));
     let _ = writeln!(o, "\nexport const BUF_HEAD_LEN = {BUF_HEAD_LEN};");
     let _ = writeln!(o, "export const REC_HEAD_LEN = {REC_HEAD_LEN};");
     let _ = writeln!(o, "\nexport type SlotType = \"u8\" | \"u16\" | \"u32\" | \"u64\" | \"f64\" | \"bytes\";");

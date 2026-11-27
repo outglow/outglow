@@ -197,3 +197,80 @@ fn a_pin_held_from_outside_reads_its_level_until_let_go() {
     assert_eq!((pin_field(&p, pd7, 3), pin_field(&p, pd7, 4)), free);
     assert!(s.hold_pin(32, None).is_err());
 }
+
+#[test]
+fn the_pcap_holds_every_frame_of_the_records_with_its_fcs_and_the_same_bytes_as_a_file() {
+    let Some(mut s) = sim() else { return };
+    let mut out = Vec::new();
+    let mut frames = Vec::new();
+    while s.now() < 20_000.0 {
+        s.run(50.0).unwrap();
+        s.take_records(&mut out);
+        let mut at = BUF_HEAD_LEN;
+        while at < out.len() {
+            let len = u16::from_le_bytes([out[at + 2], out[at + 3]]) as usize;
+            if out[at] == K_FRAME {
+                let t = f64::from_le_bytes(out[at + 8..at + 16].try_into().unwrap());
+                let b = &out[at + REC_HEAD_LEN..at + REC_HEAD_LEN + len];
+                frames.push((t, b[FRAME_LEN..FRAME_LEN + b[11] as usize].to_vec()));
+            }
+            at += REC_HEAD_LEN + len;
+        }
+    }
+    assert!(s.joined.is_some());
+    let mut pcap = Vec::new();
+    s.pcap.pcap_into(&mut pcap);
+    let path = std::env::temp_dir().join(format!("webemu-{}.pcap", std::process::id()));
+    let mut f = scenarios::pcap::Pcap::create(&path).unwrap();
+    for (t, p) in &frames {
+        f.write(*t, p).unwrap();
+    }
+    drop(f);
+    let file = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(s.pcap.len(), frames.len());
+    assert_eq!(s.observe()[O_PCAP_FRAMES], frames.len() as f64);
+    assert!(pcap == file, "{} B from the ring, {} B through a file", pcap.len(), file.len());
+    for (_, p) in &frames {
+        let n = p.len() - 2;
+        assert_eq!(scenarios::frames::crc16_kermit(&p[..n]).to_le_bytes(), p[n..], "every frame ends in its FCS");
+    }
+}
+
+#[test]
+fn a_full_pcap_ring_keeps_the_last_frames() {
+    let mut r = webemu::records::FrameRing::new(3);
+    for i in 0..5u8 {
+        r.push(i as f64, &[i; 4]);
+    }
+    let v: Vec<(f64, Vec<u8>)> = r.iter().map(|(t, p, _)| (t, p.to_vec())).collect();
+    assert_eq!(v, vec![(2.0, vec![2; 4]), (3.0, vec![3; 4]), (4.0, vec![4; 4])]);
+    assert_eq!(r.dropped, 2);
+}
+
+#[test]
+fn after_on_the_bulb_answers_a_default_response_in_a_zcl_record() {
+    let Some(mut s) = joined_sim() else { return };
+    assert!(s.zcl(0x0006, 0x01, &[]));
+    let mut out = Vec::new();
+    let mut cluster = 0xFFFF;
+    let mut seen = Vec::new();
+    let t = s.now();
+    while s.now() < t + 10_000.0 {
+        s.run(50.0).unwrap();
+        s.take_records(&mut out);
+        let mut at = BUF_HEAD_LEN;
+        while at < out.len() {
+            let len = u16::from_le_bytes([out[at + 2], out[at + 3]]) as usize;
+            let b = &out[at + REC_HEAD_LEN..at + REC_HEAD_LEN + len];
+            if out[at] == K_LAYERS {
+                cluster = u16::from_le_bytes([b[44], b[45]]);
+            }
+            if out[at] == K_ATTRS {
+                seen.push((cluster, b[4], b[5], b[6], b[7]));
+            }
+            at += REC_HEAD_LEN + len;
+        }
+    }
+    assert!(seen.contains(&(0x0006, 0, 0x00, 0x01, 0)), "cluster, entries, status, command, flags: {seen:x?}");
+}

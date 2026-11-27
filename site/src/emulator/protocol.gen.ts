@@ -1,7 +1,7 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 4;
+export const API_VERSION = 5;
 export const OBS_LEN = 64;
 export const OBS_PINS = 32;
 
@@ -28,6 +28,8 @@ export const O = {
   recordsDropped: 27,
   ringBytes: 28,
   logDropped: 29,
+  pcapFrames: 30,
+  pcapDropped: 31,
   pins: 32,
 } as const;
 
@@ -54,6 +56,8 @@ export const O_LEN = {
   recordsDropped: 1,
   ringBytes: 1,
   logDropped: 1,
+  pcapFrames: 1,
+  pcapDropped: 1,
   pins: 32,
 } as const;
 
@@ -80,6 +84,8 @@ export const O_UNIT = {
   recordsDropped: "count",
   ringBytes: "bytes",
   logDropped: "bytes",
+  pcapFrames: "frames held for sim_pcap, at most PCAP_FRAMES",
+  pcapDropped: "frames gone from the pcap ring, the oldest first",
   pins: "drive of PA0..PD7, 0..1",
 } as const;
 
@@ -142,6 +148,7 @@ export const KIND = {
   stopped: 6,
   firmware: 7,
   zcl: 8,
+  attrs: 9,
 } as const;
 
 export const WHO = {
@@ -178,6 +185,14 @@ export const ADDR = {
   device: 0,
   group: 1,
 } as const;
+
+export const ATTR_NONE = 255;
+export const ATTRS_TRUNCATED = 1;
+export const ATTRS_LEN = 8;
+export const ATTR_LEN = 6;
+export const PCAP_FRAMES = 10000;
+/** The network key of the emulated coordinator: a test key of the emulator, for Wireshark. */
+export const NWK_KEY = "01:03:05:07:09:0b:0d:0f:00:02:04:06:08:0a:0c:0d";
 
 export const BUF_HEAD_LEN = 16;
 export const REC_HEAD_LEN = 16;
@@ -282,4 +297,22 @@ export const ZCL = {
   cmd: { at: 10, ty: "u8" },
   mfg: { at: 12, ty: "u16" },
   payload: { at: 14, ty: "bytes" },
+} as const;
+
+export const ATTRS = {
+  frame: { at: 0, ty: "u32" },
+  count: { at: 4, ty: "u8" },
+  status: { at: 5, ty: "u8" },
+  ofCmd: { at: 6, ty: "u8" },
+  flags: { at: 7, ty: "u8" },
+  entries: { at: 8, ty: "bytes" },
+} as const;
+
+export const ATTR = {
+  attr: { at: 0, ty: "u16" },
+  status: { at: 2, ty: "u8" },
+  type: { at: 3, ty: "u8" },
+  dir: { at: 4, ty: "u8" },
+  len: { at: 5, ty: "u8" },
+  value: { at: 6, ty: "bytes" },
 } as const;

@@ -13,9 +13,10 @@ use zbnode::{Node, Pin, Port};
 pub mod exports;
 pub mod layout;
 pub mod records;
+pub mod zcl;
 
 pub use layout::*;
-use records::{Ring, RING_BYTES};
+use records::{FrameRing, Ring, RING_BYTES};
 
 pub const AIR_KEEP: usize = 8;
 pub const LOG_KEEP: usize = 8;
@@ -51,6 +52,7 @@ pub struct Sim {
     dut_frames: u64,
     resets: u64,
     pub ring: Ring,
+    pub pcap: FrameRing,
     pub joined: Option<(u16, u64)>,
     last_aps: Option<(u16, u8)>,
     pub log_frames: bool,
@@ -235,6 +237,7 @@ impl Sim {
             dut_frames: 0,
             resets: 0,
             ring: Ring::new(RING_BYTES),
+            pcap: FrameRing::new(PCAP_FRAMES),
             joined: None,
             last_aps: None,
             log_frames: o.log_frames,
@@ -324,6 +327,7 @@ impl Sim {
                 self.dut_frames += 1;
             }
             let t0 = f.t0;
+            self.pcap.push(t0, &f.psdu);
             let frame_seq = self.ring.push(K_FRAME, t0, frame_body(&f));
             let c = self.decode(f);
             self.ring.push(K_LAYERS, t0, layers_body(frame_seq, &c));
@@ -331,6 +335,9 @@ impl Sim {
                 if let Some(b) = self.zcl_body(&c) {
                     self.ring.push(K_ZCL, t0, b);
                 }
+            }
+            if let Some(b) = c.zcl().and_then(|z| zcl::attrs_body(frame_seq, &z)) {
+                self.ring.push(K_ATTRS, t0, b);
             }
             if self.log_frames {
                 let line = format!("[{:9.3} ms] ch{} {}", c.t0, c.ch, c.brief());
@@ -515,6 +522,8 @@ impl Sim {
         o[O_RECORDS_DROPPED] = self.ring.dropped as f64;
         o[O_RING_BYTES] = self.ring.bytes() as f64;
         o[O_LOG_DROPPED] = self.text_dropped as f64;
+        o[O_PCAP_FRAMES] = self.pcap.len() as f64;
+        o[O_PCAP_DROPPED] = self.pcap.dropped as f64;
         self.obs = o;
         &self.obs
     }

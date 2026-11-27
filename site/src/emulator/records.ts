@@ -206,6 +206,8 @@ export function lines(b: Batch, withFrames: boolean): Line[] {
     } else if (r.kind === KIND.layers) {
       if (frame && withFrames) out.push({ t: frame.t0, kind: r.kind, text: `${ms(frame.t0)} ch${frame.ch} ${brief(frame, layersOf(r))}` });
       frame = null;
+    } else if (r.kind === KIND.attrs) {
+      continue;
     } else if (r.kind === KIND.joined) {
       const j = joinedOf(r);
       out.push({ t: r.t, kind: r.kind, text: `${ms(r.t)} joined as ${h4(j.short)} (${j.ext.toString(16).padStart(16, "0")})` });

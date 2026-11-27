@@ -47,6 +47,8 @@ fn every_record_slot_lies_apart_and_inside_its_fixed_part() {
         ("STOPPED", 0),
         ("FIRMWARE", 0),
         ("ZCL", ZCL_LEN),
+        ("ATTRS", ATTRS_LEN),
+        ("ATTR", ATTR_LEN),
     ];
     for (name, slots) in RECORDS.iter() {
         let len = fixed.iter().find(|x| x.0 == *name).map(|x| x.1).unwrap();
@@ -77,6 +79,38 @@ fn protocol_gen_ts_is_current() {
     }
     let have = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(have == want, "{} differs from layout.rs: WEBEMU_WRITE_PROTOCOL=1 cargo test rewrites it", path.display());
+}
+
+#[test]
+fn names_gen_ts_is_current() {
+    let want = webemu::zcl::names_ts();
+    let path = gen_path().with_file_name("names.gen.ts");
+    if std::env::var_os("WEBEMU_WRITE_PROTOCOL").is_some() {
+        std::fs::write(&path, &want).unwrap();
+    }
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(have == want, "{} differs from zcl.rs: WEBEMU_WRITE_PROTOCOL=1 cargo test rewrites it", path.display());
+}
+
+#[test]
+fn every_name_table_has_each_key_once() {
+    use webemu::zcl::*;
+    fn once<K: std::hash::Hash + Eq + std::fmt::Debug>(what: &str, keys: impl IntoIterator<Item = K>) {
+        let mut seen = HashSet::new();
+        for k in keys {
+            assert!(seen.insert(format!("{k:?}")), "{what}: {k:?} twice");
+        }
+    }
+    once("clusters", CLUSTERS.iter().map(|x| x.0));
+    once("general", GENERAL.iter().map(|x| x.0));
+    once("specific", SPECIFIC.iter().map(|x| (x.0, x.1, x.2)));
+    once("attributes", ATTR_NAMES.iter().map(|x| (x.0, x.1)));
+    once("status", STATUS.iter().map(|x| x.0));
+    once("types", TYPES.iter().map(|x| x.0));
+    once("zdo", ZDO.iter().map(|x| x.0));
+    for cl in SPECIFIC.iter().map(|x| x.0).chain(ATTR_NAMES.iter().map(|x| x.0).filter(|&c| c != GLOBAL)) {
+        assert!(CLUSTERS.iter().any(|c| c.0 == cl), "cluster {cl:#06x} has no name");
+    }
 }
 
 type Parsed = (u8, u32, Vec<u8>);
