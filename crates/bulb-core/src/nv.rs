@@ -29,11 +29,12 @@ pub struct NvLog<F, const N: usize> {
     active: usize,
     free: usize,
     spare_blank: bool,
+    compacted: bool,
 }
 
 impl<F: Flash, const N: usize> NvLog<F, N> {
     pub fn new(flash: F, sectors: [usize; 2], size: usize, feed: fn()) -> Self {
-        let mut nv = NvLog { flash, sectors, size, feed, active: 0, free: size, spare_blank: false };
+        let mut nv = NvLog { flash, sectors, size, feed, active: 0, free: size, spare_blank: false, compacted: false };
         nv.active = match (nv.generation(0), nv.generation(1)) {
             (Some(a), Some(b)) => {
                 if b.wrapping_sub(a) as i8 > 0 {
@@ -165,9 +166,44 @@ impl<F: Flash, const N: usize> NvLog<F, N> {
         3 + data.len()
     }
 
+    pub fn fits(&self, records: usize, octets: usize) -> bool {
+        self.free + 3 * records + octets <= self.size
+    }
+
+    fn valid(data: &[u8]) -> bool {
+        !data.is_empty() && data.len() <= MAX_ITEM
+    }
+
+    pub fn try_store(&mut self, id: u8, data: &[u8]) -> bool {
+        if Self::valid(data) && !self.fits(1, data.len()) {
+            return false;
+        }
+        self.store(id, data);
+        true
+    }
+
+    pub fn try_store_pair(&mut self, a: (u8, &[u8]), b: (u8, &[u8])) -> bool {
+        let octets = [a.1, b.1].iter().filter(|d| Self::valid(d)).map(|d| d.len()).sum();
+        let records = [a.1, b.1].iter().filter(|d| Self::valid(d)).count();
+        if !self.fits(records, octets) {
+            return false;
+        }
+        self.store_pair(a, b);
+        true
+    }
+
+    pub fn untidy(&self) -> bool {
+        !self.compacted && self.free * 4 >= self.size * 3
+    }
+
+    pub fn compact(&mut self) {
+        self.rewrite(None);
+        self.compacted = true;
+    }
+
     pub fn store_pair(&mut self, a: (u8, &[u8]), b: (u8, &[u8])) {
         let (la, lb) = (a.1.len(), b.1.len());
-        if la == 0 || lb == 0 || la > MAX_ITEM || lb > MAX_ITEM || self.free + 6 + la + lb > self.size {
+        if la == 0 || lb == 0 || la > MAX_ITEM || lb > MAX_ITEM || !self.fits(2, la + lb) {
             self.store(a.0, a.1);
             self.store(b.0, b.1);
             return;
@@ -180,16 +216,23 @@ impl<F: Flash, const N: usize> NvLog<F, N> {
         self.write(at + second, &[b.0]);
         self.write(at, &[a.0]);
         self.free += n;
+        self.compacted = false;
     }
 
     pub fn store(&mut self, id: u8, data: &[u8]) {
-        if data.is_empty() || data.len() > MAX_ITEM {
+        if !Self::valid(data) {
             return;
         }
-        if self.free + 3 + data.len() <= self.size {
+        if self.fits(1, data.len()) {
             self.free = self.append(self.sectors[self.active], self.free, id, data);
+            self.compacted = false;
             return;
         }
+        self.rewrite(Some((id, data)));
+    }
+
+    fn rewrite(&mut self, with: Option<(u8, &[u8])>) {
+        let skip = with.map_or(0, |(id, _)| id as usize);
         let old_valid = self.generation(self.active);
         let target = 1 - self.active;
         if !self.blank(self.sectors[target]) {
@@ -204,7 +247,7 @@ impl<F: Flash, const N: usize> NvLog<F, N> {
         });
         let mut off = HEADER;
         for other in 1..N {
-            if other != id as usize {
+            if other != skip {
                 if let Some((at, len)) = latest[other] {
                     let mut item = [0u8; MAX_ITEM];
                     self.flash.read(base + at, &mut item[..len]);
@@ -213,12 +256,15 @@ impl<F: Flash, const N: usize> NvLog<F, N> {
             }
             (self.feed)();
         }
-        off = self.append(self.sectors[target], off, id, data);
+        if let Some((id, data)) = with {
+            off = self.append(self.sectors[target], off, id, data);
+        }
         let next = old_valid.map_or(0, |g| g.wrapping_add(1));
         self.write(self.sectors[target], &[0xa5, next, !next, 0x5a]);
         self.active = target;
         self.free = off;
         self.spare_blank = false;
+        self.compacted = false;
     }
 
     pub fn prepare(&mut self) -> bool {
