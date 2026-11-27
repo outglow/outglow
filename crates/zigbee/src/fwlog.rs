@@ -1,5 +1,5 @@
 use crate::hal::{trace, ResetCause, Trace};
-use crate::stack::{ble_ev, ev as diag, State};
+use crate::stack::{ble_ev, ev as diag, CommissioningStatus, State};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -334,6 +334,24 @@ pub const ENUMS: &[(&str, Values)] = &[
             (19, "Sense (light)"),
         ],
     ),
+    (
+        "bdb",
+        &[
+            (CommissioningStatus::Success as u32, "success"),
+            (CommissioningStatus::InProgress as u32, "in progress"),
+            (CommissioningStatus::NotAaCapable as u32, "not capable of the method"),
+            (CommissioningStatus::NoNetwork as u32, "no network found"),
+            (CommissioningStatus::TargetFailure as u32, "target failure"),
+            (CommissioningStatus::FormationFailure as u32, "formation failure"),
+            (CommissioningStatus::NoIdentifyQueryResponse as u32, "no identify query response"),
+            (CommissioningStatus::BindingTableFull as u32, "binding table full"),
+            (CommissioningStatus::NoScanResponse as u32, "no scan response"),
+            (CommissioningStatus::NotPermitted as u32, "not permitted"),
+            (CommissioningStatus::TclkExFailure as u32, "trust centre link key exchange failed"),
+            (CommissioningStatus::NotOnANetwork as u32, "not on a network"),
+            (CommissioningStatus::OnANetwork as u32, "on a network"),
+        ],
+    ),
     ("flash", &[(0, "program"), (1, "erase")]),
     ("ble", &[(0, "advertising"), (1, "connection event"), (2, "mesh send"), (3, "mesh listen")]),
     ("onoff", &[(0, "off"), (1, "on")]),
@@ -378,7 +396,7 @@ macro_rules! put {
 }
 
 macro_rules! events {
-    ($($name:ident = $id:expr, $level:ident $([$($dv:literal => $dl:ident),*])?, $sub:ident, $fun:ident($($arg:ident: $ty:ty => $slot:ident($show:expr)),*), $text:literal;)*) => {
+    ($($name:ident = $id:expr, $level:ident $([$($dv:expr => $dl:ident),*])?, $sub:ident, $fun:ident($($arg:ident: $ty:ty => $slot:ident($show:expr)),*), $text:literal;)*) => {
         pub mod id {
             #[allow(unused_imports)]
             use super::*;
@@ -462,6 +480,8 @@ events! {
         "beacon request on channel {channel}";
     PARENT = 0x2f, Info, Neighbor, parent(lqi: u8 => Seq(Dec), short: u16 => Src(Addr)),
         "neighbour {short} added as its parent, LQI {lqi}";
+    COMMISSIONING = 0x27, Info [CommissioningStatus::NoNetwork as u8 => Warn, CommissioningStatus::NotPermitted as u8 => Warn, CommissioningStatus::TclkExFailure as u8 => Warn], Net, commissioning(status: CommissioningStatus => Detail(Enum("bdb"))),
+        "commissioning: {status}";
     LINK = 0x30, Debug, Neighbor, link(out: u8 => Detail(Dec), lqi: u8 => Seq(Dec), short: u16 => Src(Addr), cost: u8 => Peer(Dec)),
         "link status of {short}: outgoing cost {out}, incoming cost {cost}, LQI {lqi}";
     ROUTE = 0x31, Info, Route, route(status: u8 => Detail(Enum("route")), many_to_one: bool => Seq(Dec), dst: u16 => Src(Addr), next: u16 => Peer(Addr)),

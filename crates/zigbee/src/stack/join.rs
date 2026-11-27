@@ -160,12 +160,12 @@ impl<H: Hal> Core<H> {
         self.nib.channel = first;
         self.hal.set_channel(first);
         self.timer = now.wrapping_add(RETRY_MS + self.hal.random() % 2000);
-        self.bdb.off_network();
+        self.bdb.off_network(); crate::fwlog!(if self.bdb.rounds == Some(0), self.hal, commissioning(self.bdb.status));
     }
 
     pub(crate) fn timers(&mut self, app: &mut impl Application, now: u32) {
         self.state_timers(app, now);
-        if let Some(status) = self.bdb.finished.take() {
+        if let Some(status) = self.bdb.finished.take() { crate::fwlog!(self.hal, commissioning(status));
             app.commissioned(&mut Cx::new(self), status);
         }
     }
@@ -507,7 +507,7 @@ impl<H: Hal> Core<H> {
     pub fn commission(&mut self, mode: Mode) {
         match mode {
             Mode::Steering => {
-                self.bdb.begin();
+                self.bdb.begin(); crate::fwlog!(self.hal, commissioning(self.bdb.status));
                 match self.is_on_a_network() {
                     true => self.steering = STEERING_OPEN_DUE,
                     false if self.state == State::Down => self.timer = self.hal.now_ms(),

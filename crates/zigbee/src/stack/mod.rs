@@ -917,7 +917,7 @@ impl<H: Hal> Core<H> {
             self.resume(now);
         } else {
             self.hal.set_filter(0xFFFF, 0xFFFF);
-            self.bdb.off_network();
+            self.bdb.off_network(); crate::fwlog!(if self.bdb.rounds == Some(0), self.hal, commissioning(self.bdb.status));
         }
         self.diag_started();
     }

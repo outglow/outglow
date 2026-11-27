@@ -3232,14 +3232,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "BDB: a node that starts without a network does not steer",
         file: "stack/mod.rs",
-        old: "            self.hal.set_filter(0xFFFF, 0xFFFF);\n            self.bdb.off_network();\n",
-        new: "            self.hal.set_filter(0xFFFF, 0xFFFF);\n",
+        old: "            self.hal.set_filter(0xFFFF, 0xFFFF);\n            self.bdb.off_network();",
+        new: "            self.hal.set_filter(0xFFFF, 0xFFFF);\n           ",
     },
     Mutation {
         name: "BDB: a node that left its network does not steer again",
         file: "stack/join.rs",
-        old: "        self.timer = now.wrapping_add(RETRY_MS + self.hal.random() % 2000);\n        self.bdb.off_network();\n",
-        new: "        self.timer = now.wrapping_add(RETRY_MS + self.hal.random() % 2000);\n",
+        old: "        self.timer = now.wrapping_add(RETRY_MS + self.hal.random() % 2000);\n        self.bdb.off_network();",
+        new: "        self.timer = now.wrapping_add(RETRY_MS + self.hal.random() % 2000);\n       ",
     },
     Mutation {
         name: "BDB: a node told to wait scans all the same",
@@ -3250,7 +3250,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "BDB: the application is not told how a procedure ended",
         file: "stack/join.rs",
-        old: "        if let Some(status) = self.bdb.finished.take() {\n            app.commissioned(&mut Cx::new(self), status);\n        }\n",
+        old: "        if let Some(status) = self.bdb.finished.take() { crate::fwlog!(self.hal, commissioning(status));\n            app.commissioned(&mut Cx::new(self), status);\n        }\n",
         new: "",
     },
     Mutation {
@@ -3286,8 +3286,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "BDB: steering asked for does not count the rounds anew",
         file: "stack/join.rs",
-        old: "            Mode::Steering => {\n                self.bdb.begin();\n",
-        new: "            Mode::Steering => {\n",
+        old: "            Mode::Steering => {\n                self.bdb.begin();",
+        new: "            Mode::Steering => {\n               ",
     },
     Mutation {
         name: "BDB: opening the network after joining does not end the procedure",
