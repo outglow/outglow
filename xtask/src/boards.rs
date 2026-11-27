@@ -90,6 +90,12 @@ impl Layout {
             Layout::Bare512K => 0,
         }
     }
+    fn reset_sector(self) -> u32 {
+        match self {
+            Layout::Awox1M => 0xc_f000,
+            Layout::Bare512K => 0x7_f000,
+        }
+    }
 }
 
 struct Board {
@@ -344,7 +350,12 @@ fn emulator_ts(boards: &[Board]) -> String {
     for l in Layout::ALL {
         let _ = writeln!(s, "  {}: {:#x},", l.name(), l.fw_offset());
     }
-    s.push_str("} as const;\n\nexport type FlashLayout = keyof typeof FLASH_LAYOUTS;\n\nexport const BOARDS: readonly EmuBoard[] = [\n");
+    s.push_str("} as const;\n\nexport type FlashLayout = keyof typeof FLASH_LAYOUTS;\n\n");
+    s.push_str("// The sector of the firmware's power-on counter (the factory reset's sequence) in each layout.\nexport const RESET_SECTORS: Record<FlashLayout, number> = {\n");
+    for l in Layout::ALL {
+        let _ = writeln!(s, "  {}: {:#x},", l.name(), l.reset_sector());
+    }
+    s.push_str("};\n\nexport const BOARDS: readonly EmuBoard[] = [\n");
     for b in boards {
         let dev = DEVBOARDS.iter().find(|d| d.0 == b.name).map_or("null".to_string(), |d| format!("\"{}\"", d.4));
         let _ = writeln!(s, "  {{ name: \"{}\", kind: \"{}\", layout: \"{}\", devboard: {dev}, ct: [{}, {}], beside: {}, channels: {} }},",

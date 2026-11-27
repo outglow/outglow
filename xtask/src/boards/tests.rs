@@ -232,6 +232,7 @@ fn a_bare_module_is_built_at_zero_and_left_out_of_the_bulb_site() {
     let ts = emulator_ts(std::slice::from_ref(&b));
     assert!(ts.contains("  { name: \"D-1.00\", kind: \"outglow-dimm\", layout: \"BARE_512K\", devboard: null, ct: [153, 454], beside: false, channels: [{ role: \"warm\", pwm: 0, pin: \"PA0\", invert: true }] },\n"), "{ts}");
     assert!(ts.contains("  AWOX_1M: 0x6a000,\n  BARE_512K: 0x0,\n"), "{ts}");
+    assert!(ts.contains("export const RESET_SECTORS: Record<FlashLayout, number> = {\n  AWOX_1M: 0xcf000,\n  BARE_512K: 0x7f000,\n};\n"), "{ts}");
     let d = board(&profile("ESMLFzm_w6_Dimm", &[("PC1", "PWM0")], &[0]), 0x0390).unwrap();
     assert!(firmware_table(std::slice::from_ref(&d)).contains("        flash: crate::board::AWOX_1M,\n"));
     assert!(tools_table(std::slice::from_ref(&d)).contains("fw_offset: 0x6a000 }"));
@@ -277,4 +278,15 @@ fn a_missing_or_unjoined_profile() {
     assert_eq!(format!("{e:#}"), format!("{}: no model", p.display()));
     t.put("ESMLFzm_w6_Dimm__4.63.json", "not json");
     assert!(run_in(&t.0, Args { check: true, profiles: Some(t.0.clone()) }).is_err());
+}
+
+#[test]
+fn the_reset_sector_of_each_layout_is_the_firmware_s() {
+    let src = std::fs::read_to_string(crate::root().join("crates/bulb-tc32/src/board.rs")).unwrap();
+    for l in Layout::ALL {
+        let name = l.firmware().rsplit("::").next().unwrap();
+        let line = src.lines().find(|x| x.starts_with(&format!("pub const {name}: Flash = "))).unwrap_or_else(|| panic!("{name} in board.rs"));
+        let reset = line.split("reset: ").nth(1).and_then(|r| r.split(',').next()).unwrap().replace('_', "");
+        assert_eq!(u32::from_str_radix(reset.trim_start_matches("0x"), 16).unwrap(), l.reset_sector(), "{line}");
+    }
 }
