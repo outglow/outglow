@@ -732,3 +732,37 @@ fn a_timed_off_and_its_guard() -> Net {
 fn a_timed_off_turns_off_on_the_tenth_and_its_guard_ends_the_same_however_the_stack_is_polled() {
     every_way(a_timed_off_and_its_guard);
 }
+
+fn reported_at(net: &mut Net, short: u16, cluster: u16) -> u32 {
+    let count = |net: &Net| net.coord.zcl_rx.iter().filter(|(s, c, f)| *s == short && *c == cluster && f[2] == 0x0A).count();
+    let before = count(net);
+    for _ in 0..3_700_000 {
+        net.run(1);
+        if count(net) > before {
+            return net.now();
+        }
+    }
+    panic!("no report of {cluster:#06x} within an hour");
+}
+
+fn a_report_at_its_minimum_and_maximum_interval() -> Net {
+    let (mut net, n, short) = joined();
+    bind(&mut net, n, short, LEVEL);
+    net.coord.zcl(short, LEVEL, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x20, 1, 0, 0x10, 0x0E, 1]);
+    net.run(300);
+    net.coord.zcl(short, LEVEL, 0x01, 0x00, &[100, 0, 0]);
+    let first = reported_at(&mut net, short, LEVEL);
+    net.run(200);
+    net.coord.zcl(short, LEVEL, 0x01, 0x00, &[120, 0, 0]);
+    let second = reported_at(&mut net, short, LEVEL);
+    assert_eq!(second.wrapping_sub(first), 1_000, "a change 200 ms after a report is reported when the minimum interval is over");
+    let third = reported_at(&mut net, short, LEVEL);
+    assert_eq!(third.wrapping_sub(second), 3_600_000, "and without one the maximum interval after the last");
+    net
+}
+
+#[test]
+fn a_report_waits_for_its_minimum_interval_and_comes_at_its_maximum_however_the_stack_is_polled() {
+    let (_, skipped) = every_way(a_report_at_its_minimum_and_maximum_interval);
+    assert!(skipped > 3_000_000, "{skipped} polls left out of an hour");
+}

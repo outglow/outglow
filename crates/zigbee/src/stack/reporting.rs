@@ -156,7 +156,7 @@ impl<H: Hal> Core<H> {
             self.reports_dirty = false;
             self.store_reports();
         }
-        let tick = due(now, self.report_at);
+        let tick = self.reports_configured() && due(now, self.report_at);
         if tick {
             self.report_at = now.wrapping_add(TICK_MS);
         }
@@ -167,10 +167,14 @@ impl<H: Hal> Core<H> {
         }
     }
 
+    fn reports_configured(&self) -> bool {
+        self.reports[DEFAULT_REPORTS..].iter().any(|r| r.ep != 0)
+    }
+
     pub(crate) fn report_deadline(&self, app: &impl Application, now: u32) -> Option<u32> {
         let defaults = self.reports[..DEFAULT_REPORTS].iter().filter(|r| served(app, r));
         let due = defaults.filter_map(|r| r.deadline(now, app.reported(self.report_attr(r))));
-        soonest(now, due.chain([self.report_at]))
+        soonest(now, due.chain(self.reports_configured().then_some(self.report_at)))
     }
 
     pub(crate) fn store_reports(&mut self) {

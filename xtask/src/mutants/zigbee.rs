@@ -1406,6 +1406,24 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "            if tick {",
     },
     Mutation {
+        name: "reporting: the tick of one second runs with no report configured",
+        file: "stack/reporting.rs",
+        old: "        let tick = self.reports_configured() && due(now, self.report_at);",
+        new: "        let tick = due(now, self.report_at);",
+    },
+    Mutation {
+        name: "reporting: the configured reports are never looked at",
+        file: "stack/reporting.rs",
+        old: "        self.reports[DEFAULT_REPORTS..].iter().any(|r| r.ep != 0)",
+        new: "        false",
+    },
+    Mutation {
+        name: "reporting: the deadline leaves out the tick of the configured reports",
+        file: "stack/reporting.rs",
+        old: "        soonest(now, due.chain(self.reports_configured().then_some(self.report_at)))",
+        new: "        soonest(now, due)",
+    },
+    Mutation {
         name: "reporting: the default reports take their values at the first light state",
         file: "stack/reporting.rs",
         old: "        for i in DEFAULT_REPORTS..REPORTS {",
