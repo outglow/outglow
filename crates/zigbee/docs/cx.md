@@ -46,8 +46,9 @@ by the application; whatever it changes takes effect in the core at once.
 # Groups
 
 The group table is the core's: eight entries, kept in `Tables`, used for the
-delivery of group-addressed frames (to endpoint 1) and cleared when the node
-leaves its network. The application serves the Groups cluster over these:
+delivery of group-addressed frames (to every endpoint whose input clusters
+list Groups, of the frame's profile; the table has no endpoint) and cleared
+when the node leaves its network. The application serves the Groups cluster over these:
 
 - [`groups`](Cx::groups): the group addresses in the table.
 - [`groups_free`](Cx::groups_free): how many entries are free.

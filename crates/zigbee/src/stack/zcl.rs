@@ -277,6 +277,10 @@ pub(crate) fn clusters_of(app: &impl Application, ep: u8) -> &'static [u16] {
     endpoints(app).find(|e| e.id == ep).map_or(&[], |e| e.in_clusters)
 }
 
+pub(crate) fn profile_of(app: &impl Application, ep: u8) -> Option<u16> {
+    endpoints(app).find(|e| e.id == ep).map(|e| e.profile)
+}
+
 const OUT_CLUSTERS: [u16; 1] = [super::ota::OTA];
 
 fn in_clusters(config: &LightConfig) -> &'static [u16] {
@@ -340,8 +344,8 @@ pub struct LightSettings {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn on_zcl(&mut self, app: &mut impl Application, src: u16, src_ep: u8, dst_ep: u8, cluster: u16, p: &[u8], unicast: bool) {
-        let ep = dst_ep;
+    pub(crate) fn on_zcl(&mut self, app: &mut impl Application, src: u16, src_ep: u8, to: Endpoint, cluster: u16, p: &[u8], unicast: bool) {
+        let ep = to.id;
         let mut r = Reader::new(p);
         let Some(fc) = r.u8() else {
             return;
@@ -376,7 +380,7 @@ impl<H: Hal> Core<H> {
             || (cluster == SENSE && self.sense_cluster(ep, cluster) && manufacturer.is_none_or(|c| c == self.node.manufacturer_code));
         let status = if manufacturer.is_some() && !ours {
             Some(UNSUP_COMMAND)
-        } else if !clusters_of(app, ep).contains(&cluster) {
+        } else if !to.in_clusters.contains(&cluster) {
             Some(UNSUPPORTED_CLUSTER)
         } else if fc & 3 == 0 {
             self.zcl_global(app, Ctx { ep, mfr: manufacturer }, cluster, cmd, r, seq, &mut rsp)
@@ -403,7 +407,7 @@ impl<H: Hal> Core<H> {
             }
         };
         if !rsp.is_empty() {
-            self.aps_data(src, src_ep, cluster, PROFILE_HA, ep, rsp.as_slice());
+            self.aps_data(src, src_ep, cluster, to.profile, ep, rsp.as_slice());
         } else if let Some(status) = status {
             if unicast && (status != SUCCESS || fc & 0x10 == 0) {
                 let mut f = Buf::new();
@@ -416,19 +420,20 @@ impl<H: Hal> Core<H> {
                 }
                 f.bytes(&[seq, DEFAULT_RSP, cmd, status]);
                 if held {
-                    self.defer_reply(src, src_ep, ep, cluster, f.as_slice());
+                    self.defer_reply(src, src_ep, to, cluster, f.as_slice());
                 } else {
-                    self.aps_data(src, src_ep, cluster, PROFILE_HA, ep, f.as_slice());
+                    self.aps_data(src, src_ep, cluster, to.profile, ep, f.as_slice());
                 }
             }
         }
     }
 
-    fn defer_reply(&mut self, dst: u16, dst_ep: u8, ep: u8, cluster: u16, payload: &[u8]) {
+    fn defer_reply(&mut self, dst: u16, dst_ep: u8, from: Endpoint, cluster: u16, payload: &[u8]) {
         self.send_deferred();
         let mut data = [0u8; super::DEFERRED_MAX];
         data[..payload.len()].copy_from_slice(payload);
-        self.deferred = Some(super::Deferred { dst, dst_ep, ep, cluster, secured: self.reply_secured, len: payload.len() as u8, data });
+        let (ep, profile) = (from.id, from.profile);
+        self.deferred = Some(super::Deferred { dst, dst_ep, ep, cluster, profile, secured: self.reply_secured, len: payload.len() as u8, data });
     }
 
     pub(crate) fn send_deferred(&mut self) {
@@ -436,7 +441,7 @@ impl<H: Hal> Core<H> {
             return;
         };
         let secured = core::mem::replace(&mut self.reply_secured, d.secured);
-        self.aps_data(d.dst, d.dst_ep, d.cluster, PROFILE_HA, d.ep, &d.data[..d.len as usize]);
+        self.aps_data(d.dst, d.dst_ep, d.cluster, d.profile, d.ep, &d.data[..d.len as usize]);
         self.reply_secured = secured;
     }
 
@@ -567,7 +572,7 @@ impl<H: Hal> Core<H> {
         app.write(&mut Cx::new(self), c.attr(cluster, id), value);
     }
 
-    pub(crate) fn send_report(&mut self, ep: u8, cluster: u16, mfr: bool, attr: u16, ty: u8, value: u32) {
+    pub(crate) fn send_report(&mut self, ep: u8, profile: u16, cluster: u16, mfr: bool, attr: u16, ty: u8, value: u32) {
         self.zcl_seq = self.zcl_seq.wrapping_add(1);
         let mut f = Long::new();
         if mfr {
@@ -580,10 +585,10 @@ impl<H: Hal> Core<H> {
         f.u16(attr);
         f.u8(ty);
         put_number(&mut f, ty, value);
-        self.send_to_bindings(ep, cluster, f.as_slice());
+        self.send_to_bindings(ep, profile, cluster, f.as_slice());
     }
 
-    fn send_to_bindings(&mut self, ep: u8, cluster: u16, frame: &[u8]) {
+    fn send_to_bindings(&mut self, ep: u8, profile: u16, cluster: u16, frame: &[u8]) {
         let now = self.hal.now_ms();
         let mut unknown = None;
         for (i, b) in self.bindings.into_iter().enumerate() {
@@ -595,8 +600,8 @@ impl<H: Hal> Core<H> {
                 continue;
             }
             match short {
-                None => self.aps_group(b.dst as u16, cluster, PROFILE_HA, ep, frame),
-                Some(Some(short)) => self.aps_data(short, b.dst_ep, cluster, PROFILE_HA, ep, frame),
+                None => self.aps_group(b.dst as u16, cluster, profile, ep, frame),
+                Some(Some(short)) => self.aps_data(short, b.dst_ep, cluster, profile, ep, frame),
                 Some(None) => {}
             }
         }

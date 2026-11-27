@@ -2,7 +2,8 @@ use super::frag::{Addressing, SINGLE_MAX};
 use super::gp::{CLUSTER_GP, GP_ENDPOINT, PROFILE_GP};
 use super::diag::k;
 use super::app::endpoints;
-use super::{Application, Core, Seen, State, APS_BROADCAST_RX_ON};
+use super::zcl::GROUPS_CLUSTER;
+use super::{Application, Core, Endpoint, Seen, State, APS_BROADCAST_RX_ON};
 use crate::aes::Aes128;
 use crate::crypto;
 use crate::hal::Hal;
@@ -13,6 +14,7 @@ pub(crate) const PROFILE_ZDO: u16 = 0x0000;
 pub(crate) const PROFILE_HA: u16 = 0x0104;
 pub(crate) const PROFILE_WILDCARD: u16 = 0xFFFF;
 pub(crate) const ENDPOINT: u8 = 1;
+const BROADCAST_EP: u8 = 0xFF;
 
 const CMD_TRANSPORT_KEY: u8 = 0x05;
 pub(crate) const CMD_UPDATE_DEVICE: u8 = 0x06;
@@ -60,17 +62,18 @@ impl<H: Hal> Core<H> {
         let mut r = Reader::new(p);
         let fc = r.u8()?;
         let delivery = (fc >> 2) & 3;
-        let dst_ep = match delivery {
-            0 | 2 => r.u8()?,
+        let to = match delivery {
+            0 | 2 => Some(r.u8()?),
             3 => {
                 let group = r.u16()?;
                 if group == 0 || !self.groups.contains(&group) {
                     return None;
                 }
-                ENDPOINT
+                None
             }
             _ => return None,
         };
+        let dst_ep = to.unwrap_or(BROADCAST_EP);
         let cluster = r.u16()?;
         let profile = r.u16()?;
         let src_ep = r.u8()?;
@@ -113,7 +116,7 @@ impl<H: Hal> Core<H> {
             return None;
         }
         self.reply_secured = secured;
-        self.aps_deliver(app, h.src, dst_ep, src_ep, cluster, profile, payload, unicast);
+        self.aps_deliver(app, h.src, to, src_ep, cluster, profile, payload, unicast);
         self.reply_secured = false;
         Some(())
     }
@@ -170,31 +173,38 @@ impl<H: Hal> Core<H> {
         f.set(aux_at, 0x20);
     }
 
-    pub(crate) fn aps_deliver(&mut self, app: &mut impl Application, src: u16, dst_ep: u8, src_ep: u8, cluster: u16, profile: u16, payload: &[u8], unicast: bool) {
-        match (dst_ep, profile) {
-            (0, PROFILE_ZDO) => self.on_zdo(app, src, cluster, payload, unicast),
-            (0xFF, PROFILE_HA | PROFILE_WILDCARD) => {
-                let mut served = false;
-                for index in 0..usize::MAX {
-                    let Some(ep) = app.endpoint(index) else {
-                        break;
-                    };
-                    if ep.in_clusters.contains(&cluster) {
-                        self.on_zcl(app, src, src_ep, ep.id, cluster, payload, unicast);
-                        served = true;
-                    }
-                }
-                if !served {
-                    self.on_zcl(app, src, src_ep, ENDPOINT, cluster, payload, unicast);
-                }
-            }
-            (ep, PROFILE_HA | PROFILE_WILDCARD) if endpoints(app).any(|e| e.id == ep) => {
-                self.on_zcl(app, src, src_ep, ep, cluster, payload, unicast)
-            }
-            (GP_ENDPOINT, PROFILE_GP) if cluster == CLUSTER_GP => {
+    pub(crate) fn aps_deliver(&mut self, app: &mut impl Application, src: u16, to: Option<u8>, src_ep: u8, cluster: u16, profile: u16, payload: &[u8], unicast: bool) {
+        match (to, profile) {
+            (Some(0), PROFILE_ZDO) => self.on_zdo(app, src, cluster, payload, unicast),
+            (Some(GP_ENDPOINT), PROFILE_GP) if cluster == CLUSTER_GP => {
                 let _ = self.on_gp(src, src_ep, payload, unicast);
             }
-            _ => {}
+            _ => self.zcl_deliver(app, src, to, src_ep, cluster, profile, payload, unicast),
+        }
+    }
+
+    fn zcl_deliver(&mut self, app: &mut impl Application, src: u16, to: Option<u8>, src_ep: u8, cluster: u16, profile: u16, payload: &[u8], unicast: bool) {
+        let fits = |e: &Endpoint| profile == e.profile || profile == PROFILE_WILDCARD;
+        let mut served = false;
+        for index in 0..usize::MAX {
+            let Some(e) = app.endpoint(index) else {
+                break;
+            };
+            let wanted = match to {
+                None => e.in_clusters.contains(&GROUPS_CLUSTER),
+                Some(BROADCAST_EP) => e.in_clusters.contains(&cluster),
+                Some(ep) => e.id == ep,
+            };
+            if wanted && fits(&e) {
+                self.on_zcl(app, src, src_ep, e, cluster, payload, unicast);
+                served = true;
+            }
+        }
+        if !served && to == Some(BROADCAST_EP) {
+            let first = endpoints(app).find(fits);
+            if let Some(e) = first {
+                self.on_zcl(app, src, src_ep, e, cluster, payload, unicast);
+            }
         }
     }
 

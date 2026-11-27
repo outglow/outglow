@@ -39,7 +39,7 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 30] = [
     ("stack.core.gp.tx", 72, 1),
     ("stack.core.touchlink", 32, 1),
     ("stack.core.reports", 24, 14),
-    ("stack.core.deferred", 16, 1),
+    ("stack.core.deferred", 18, 1),
     ("stack.core.diag", 668, 1),
     ("stack.core.diag.n", 4, 46),
     ("stack.core.diag.events", 12, 30),

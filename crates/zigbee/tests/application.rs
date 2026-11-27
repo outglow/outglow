@@ -720,3 +720,155 @@ fn a_default_report_of_the_application_is_made_from_the_start_on_any_endpoint_an
     rig.run(3_000);
     assert_eq!(rig.reports().len(), before);
 }
+
+const HA: u16 = 0x0104;
+const SE: u16 = 0x0109;
+const WILDCARD: u16 = 0xFFFF;
+const EP_SE: u8 = 6;
+const EP_NO_GROUPS: u8 = 7;
+const GROUPS: u16 = 0x0004;
+const METERING: u16 = 0x0702;
+const JOIN_GROUP: u8 = 0x05;
+const MARK: u8 = 0x06;
+const GROUP: u16 = 0x4321;
+
+const PROFILES: [Endpoint; 3] = [
+    Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 2, in_clusters: &[CLUSTER, GROUPS], out_clusters: &[OTHER_CLUSTER] },
+    Endpoint { id: EP_SE, profile: SE, device_id: 0x0501, device_version: 1, in_clusters: &[CLUSTER, GROUPS, METERING], out_clusters: &[OTHER_CLUSTER, 0x0019] },
+    Endpoint { id: EP_NO_GROUPS, profile: HA, device_id: 0x0100, device_version: 0, in_clusters: &[CLUSTER], out_clusters: &[] },
+];
+
+#[derive(Default)]
+struct Profiles {
+    values: [u16; 3],
+    heard: Vec<(u8, u8, bool)>,
+}
+
+fn slot(ep: u8) -> usize {
+    PROFILES.iter().position(|e| e.id == ep).unwrap()
+}
+
+impl Application for Profiles {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        PROFILES.get(index).copied()
+    }
+
+    fn attributes(&self, _ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        if cluster == CLUSTER {
+            each(SETPOINT, AttrInfo { ty: T_U16, writable: true, reportable: true });
+        }
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
+        out.u16(self.values[slot(at.ep)]);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
+        self.values[slot(at.ep)] = u16::from_le_bytes([value[0], value[1]]);
+    }
+
+    fn command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        self.heard.push((c.ep, c.id, c.unicast));
+        let mut r = Reader::new(c.payload);
+        match c.id {
+            JOIN_GROUP => Some(cx.group_add(r.u16()?)),
+            SET_LATER => {
+                self.values[slot(c.ep)] = r.u16()?;
+                cx.hold_reply();
+                Some(Status::SUCCESS)
+            }
+            _ => Some(Status::SUCCESS),
+        }
+    }
+}
+
+impl Rig<Profiles> {
+    fn asked_as(&mut self, profile: u16, ep: u8, cluster: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<(u8, u16, Vec<u8>)> {
+        self.seq += 1;
+        let zcl = [&[fc, self.seq, cmd][..], payload].concat();
+        let aps = self.net.coord.aps_frame(0x40, ep, cluster, profile, 1, &zcl);
+        self.net.coord.nwk_data(self.short(), &aps);
+        self.run(100);
+        self.answered(cluster, self.seq)
+    }
+
+    fn answered(&self, cluster: u16, seq: u8) -> Vec<(u8, u16, Vec<u8>)> {
+        let rx = &self.net.coord;
+        let frames = rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).zip(rx.zcl_rx_profile.iter());
+        let ours = frames.filter(|(((src, c, f), _), _)| *src == self.short() && *c == cluster && f.get(1) == Some(&seq));
+        ours.map(|(((_, _, f), ep), profile)| (*ep, *profile, [&f[..1], &f[2..]].concat())).collect()
+    }
+
+    fn to_group(&mut self, profile: u16, cmd: u8) {
+        let mut aps = vec![0x0C];
+        aps.extend_from_slice(&GROUP.to_le_bytes());
+        aps.extend_from_slice(&CLUSTER.to_le_bytes());
+        aps.extend_from_slice(&profile.to_le_bytes());
+        aps.push(1);
+        aps.push(0x31);
+        aps.extend_from_slice(&[0x11, 0x77, cmd]);
+        self.net.coord.nwk_data(0xFFFD, &aps);
+        self.run(100);
+    }
+}
+
+fn value_of(v: u16) -> Vec<u8> {
+    [&[0x18, 0x01, 0x10, 0x00, 0x00, T_U16][..], &v.to_le_bytes()].concat()
+}
+
+#[test]
+fn a_frame_is_delivered_by_the_profile_of_its_endpoint_and_answered_under_that_profile() {
+    let mut rig = Rig::joined(Profiles { values: [0x0105, 0x0106, 0x0107], ..Profiles::default() });
+    let read = [0x10, 0x00];
+    assert_eq!(rig.asked_as(HA, EP, CLUSTER, 0x00, 0x00, &read), [(EP, HA, value_of(0x0105))]);
+    assert_eq!(rig.asked_as(SE, EP_SE, CLUSTER, 0x00, 0x00, &read), [(EP_SE, SE, value_of(0x0106))], "endpoint 6 under its own profile");
+    assert!(rig.asked_as(HA, EP_SE, CLUSTER, 0x00, 0x00, &read).is_empty(), "endpoint 6 under the profile of the other endpoints");
+    assert!(rig.asked_as(SE, EP, CLUSTER, 0x00, 0x00, &read).is_empty(), "endpoint 5 under the profile of endpoint 6");
+    assert_eq!(rig.asked_as(WILDCARD, EP_SE, CLUSTER, 0x00, 0x00, &read), [(EP_SE, SE, value_of(0x0106))], "the wildcard, answered under the endpoint's profile");
+    assert_eq!(rig.asked_as(SE, 0xFF, CLUSTER, 0x00, 0x00, &read), [(EP_SE, SE, value_of(0x0106))], "endpoint 0xFF: every endpoint of the profile with the cluster");
+    let every = [(EP, HA, value_of(0x0105)), (EP_SE, SE, value_of(0x0106)), (EP_NO_GROUPS, HA, value_of(0x0107))];
+    assert_eq!(rig.asked_as(WILDCARD, 0xFF, CLUSTER, 0x00, 0x00, &read), every, "and of any profile under the wildcard");
+    assert_eq!(rig.asked_as(SE, 0xFF, METERING, 0x00, 0x00, &read), [(EP_SE, SE, vec![0x18, 0x01, 0x10, 0x00, 0x86])], "a cluster of endpoint 6 alone");
+    let unsupported = vec![0x18, 0x0B, 0x00, 0xC3];
+    assert_eq!(rig.asked_as(SE, 0xFF, 0x0B04, 0x00, 0x00, &read), [(EP_SE, SE, unsupported.clone())], "a cluster none has: the first endpoint of the profile answers");
+    assert_eq!(rig.asked_as(HA, 0xFF, 0x0B04, 0x00, 0x00, &read), [(EP, HA, unsupported)]);
+    assert!(rig.asked_as(0x0108, 0xFF, 0x0B04, 0x00, 0x00, &read).is_empty(), "nor any endpoint of a profile the node does not have");
+    assert!(rig.asked_as(0x0108, 0xFF, CLUSTER, 0x00, 0x00, &read).is_empty());
+}
+
+#[test]
+fn a_group_frame_reaches_the_endpoints_with_the_groups_cluster_of_its_profile() {
+    let mut rig = Rig::joined(Profiles::default());
+    let group = GROUP.to_le_bytes();
+    assert_eq!(rig.asked_as(HA, EP, CLUSTER, 0x01, JOIN_GROUP, &group), [(EP, HA, vec![0x18, 0x0B, JOIN_GROUP, 0x00])]);
+    rig.stack.app_mut().heard.clear();
+    rig.to_group(HA, MARK);
+    assert_eq!(rig.stack.app().heard, [(EP, MARK, false)], "not endpoint 6 of another profile nor endpoint 7 without Groups");
+    rig.stack.app_mut().heard.clear();
+    rig.to_group(WILDCARD, MARK);
+    assert_eq!(rig.stack.app().heard, [(EP, MARK, false), (EP_SE, MARK, false)], "under the wildcard both endpoints with Groups");
+    rig.stack.app_mut().heard.clear();
+    rig.to_group(SE, MARK);
+    assert_eq!(rig.stack.app().heard, [(EP_SE, MARK, false)]);
+}
+
+#[test]
+fn a_held_answer_and_a_report_go_out_under_the_profile_of_their_endpoint() {
+    let mut rig = Rig::joined(Profiles::default());
+    let seq = rig.seq + 1;
+    let zcl = [0x01, seq, SET_LATER, 9, 0];
+    rig.seq = seq;
+    let aps = rig.net.coord.aps_frame(0x40, EP_SE, CLUSTER, SE, 1, &zcl);
+    let short = rig.short();
+    rig.net.coord.nwk_data(short, &aps);
+    rig.run(100);
+    assert_eq!(rig.answered(CLUSTER, seq), [(EP_SE, SE, vec![0x18, 0x0B, SET_LATER, 0x00])], "the Default Response it held");
+    assert_eq!(rig.bind(EP_SE), 0x00);
+    let configure = [0x00, 0x10, 0x00, T_U16, 1, 0, 0x10, 0x0E, 1, 0];
+    assert_eq!(rig.asked_as(SE, EP_SE, CLUSTER, 0x00, 0x06, &configure), [(EP_SE, SE, vec![0x18, 0x07, 0x00])]);
+    rig.stack.app_mut().values[1] = 10;
+    rig.run(3_000);
+    let rx = &rig.net.coord;
+    let reports: Vec<(u8, u16)> = rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).zip(rx.zcl_rx_profile.iter()).filter(|(((_, c, f), _), _)| *c == CLUSTER && f.get(2) == Some(&0x0A)).map(|((_, ep), p)| (*ep, *p)).collect();
+    assert_eq!(reports, [(EP_SE, SE)]);
+}

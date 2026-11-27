@@ -760,6 +760,7 @@ pub struct Coord {
     pub last_encrypted: Vec<u8>,
     pub zcl_rx: Vec<(u16, u16, Vec<u8>)>,
     pub zcl_rx_ep: Vec<u8>,
+    pub zcl_rx_profile: Vec<u16>,
     pub group_rx: Vec<(u16, u16)>,
     pub zdo_rx: Vec<(u16, u16, Vec<u8>)>,
     pub nwk_cmd_rx: Vec<(u16, Vec<u8>)>,
@@ -844,6 +845,7 @@ impl Coord {
             last_encrypted: vec![],
             zcl_rx: vec![],
             zcl_rx_ep: vec![],
+            zcl_rx_profile: vec![],
             group_rx: vec![],
             zdo_rx: vec![],
             nwk_cmd_rx: vec![],
@@ -1471,6 +1473,7 @@ impl Coord {
                 } else {
                     self.zcl_rx.push((src, cluster, payload));
                     self.zcl_rx_ep.push(p[6]);
+                    self.zcl_rx_profile.push(profile);
                 }
             }
         }

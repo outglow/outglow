@@ -178,7 +178,7 @@ impl<H: Hal> Core<H> {
             rx.expires = now.wrapping_add(REASSEMBLY_MS);
             let len = (rx.total as usize - 1) * rx.block_len as usize + rx.last_len as usize;
             let whole = rx.buf;
-            self.aps_deliver(app, a.peer, a.dst_ep, a.src_ep, a.cluster, a.profile, &whole[..len], true);
+            self.aps_deliver(app, a.peer, Some(a.dst_ep), a.src_ep, a.cluster, a.profile, &whole[..len], true);
         }
         Some(())
     }

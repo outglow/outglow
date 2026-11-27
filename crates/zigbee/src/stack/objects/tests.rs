@@ -2,7 +2,7 @@ use super::super::address_tests::{Scripted, IDENTITY};
 use super::super::reporting::DEFAULT_REPORTS;
 use super::super::Report;
 use super::ANALOG_INPUT;
-use crate::stack::{Identity, Stack};
+use crate::stack::{Application, Identity, Stack};
 extern crate std;
 use std::vec::Vec;
 
@@ -88,19 +88,19 @@ fn a_binding_whose_address_is_unknown_is_asked_for_again_however_long_after_the_
     s.bindings[0] = crate::stack::Binding { used: true, src_ep: 1, cluster: 0x0006, group: false, dst: 0x00124B00_0000_7777, dst_ep: 1 };
     let t = s.hal.now;
     let sent = s.hal.sent.len();
-    s.send_report(1, 0x0006, false, 0, 0x10, 1);
+    s.send_report(1, 0x0104, 0x0006, false, 0, 0x10, 1);
     assert!(s.hal.sent.len() > sent, "the first NWK_addr_req");
     s.hal.now = t + 9_999;
     let sent = s.hal.sent.len();
-    s.send_report(1, 0x0006, false, 0, 0x10, 1);
+    s.send_report(1, 0x0104, 0x0006, false, 0, 0x10, 1);
     assert_eq!(s.hal.sent.len(), sent, "not again within ten seconds");
     s.hal.now = t + 10_000;
-    s.send_report(1, 0x0006, false, 0, 0x10, 1);
+    s.send_report(1, 0x0104, 0x0006, false, 0, 0x10, 1);
     assert!(s.hal.sent.len() > sent, "again after ten seconds");
     let t = t + 10_000;
     s.hal.now = t + 10_000 + 0x8000_0000;
     let sent = s.hal.sent.len();
-    s.send_report(1, 0x0006, false, 0, 0x10, 1);
+    s.send_report(1, 0x0104, 0x0006, false, 0, 0x10, 1);
     assert!(s.hal.sent.len() > sent, "24.9 days later the address is asked for again");
 }
 
@@ -131,6 +131,7 @@ fn an_identify_over_before_the_timers_tick_is_no_longer_identifying() {
     let mut s = stack();
     let t = s.hal.now;
     s.app.identify_until = Some(t - 5);
-    s.core.on_zcl(&mut s.app, 0x0000, 1, 1, 0x0004, &[0x01, 7, 0x05, 0x34, 0x12], true);
+    let ep = s.app.endpoint(0).unwrap();
+    s.core.on_zcl(&mut s.app, 0x0000, 1, ep, 0x0004, &[0x01, 7, 0x05, 0x34, 0x12], true);
     assert!(!s.groups.contains(&0x1234), "Add Group If Identifying after the identify ended");
 }

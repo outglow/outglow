@@ -522,6 +522,7 @@ pub(crate) struct Deferred {
     pub dst_ep: u8,
     pub ep: u8,
     pub cluster: u16,
+    pub profile: u16,
     pub secured: bool,
     pub len: u8,
     pub data: [u8; DEFERRED_MAX],

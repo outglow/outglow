@@ -31,10 +31,16 @@ The core does, for any application:
   endpoint and cluster. See [Reporting](#reporting).
 - **ZDO.** `Active_EP_rsp`, `Simple_Desc_rsp`, `Match_Desc_rsp` and the check
   of `Bind_req` are built from [`endpoint`](Application::endpoint).
-- **APS delivery.** A frame to one of the application's endpoints, of the
-  Home Automation profile (0x0104) or the wildcard profile, goes to that
-  endpoint; one to endpoint 0xFF goes to every endpoint whose input clusters
-  contain the frame's cluster.
+- **APS delivery**, by the profile of each endpoint. A frame of the
+  endpoint's own profile or of the wildcard profile (0xFFFF) goes to that
+  endpoint; one to endpoint 0xFF to every endpoint of its profile whose
+  input clusters contain the frame's cluster, or, if none does, to the first
+  endpoint of its profile (which answers a unicast with
+  `UNSUPPORTED_CLUSTER`); one addressed to a group the node is in to every
+  endpoint of its profile whose input clusters contain Groups (0x0004).
+  A frame of a profile no endpoint has is dropped. Answers, Default
+  Responses and reports go out under the profile of the endpoint they come
+  from.
 - **Clusters of its own.** Diagnostics (0x0B05) is served by the core on
   every endpoint whose input clusters list it, without asking the
   application, and so are the motion sensing clusters of the `sense`
@@ -425,8 +431,8 @@ payload. What it returns decides the answer:
 `None` is meant for a payload that is too short, so that a `Reader` and
 `?` are enough to parse it. `rsp`, when used, is a complete ZCL frame:
 frame control, sequence number (`c.seq`), command id and payload. The
-core sends it from `c.ep` back to `c.src` and `c.src_ep` in the Home
-Automation profile, with APS security if the request had it. It is sent
+core sends it from `c.ep` back to `c.src` and `c.src_ep` under the profile
+of `c.ep`, with APS security if the request had it. It is sent
 whether or not the command was unicast: an application that must not
 answer a broadcast or a group (most responses) leaves `rsp` empty when
 `c.unicast` is false.
@@ -556,8 +562,8 @@ endpoint 1:
   [`Stack::set_light`](crate::stack::Stack::set_light) after a start; an
   application other than the lamp has no such call, so its configured
   reports start from 0 after a restart.
-- **Groups.** A frame addressed to a group the node is in is delivered to
-  endpoint 1 only.
+- **Groups.** The group table has no endpoint: a node in a group has every
+  endpoint with the Groups cluster in it, whichever endpoint added it.
 - **OTA.** The OTA client sends its requests from endpoint 1.
 - **Touchlink** reports endpoint 1 and the device id of the application's
   endpoint 1 (0xFFFF if it has none).
@@ -565,8 +571,6 @@ endpoint 1:
   its reporting are on endpoint 1 only.
   [`ZclObserver::zcl_received`](crate::hal::ZclObserver::zcl_received) is
   called only for frames to endpoint 1.
-- **A broadcast to endpoint 0xFF** for a cluster none of the endpoints has
-  is handled as a frame to endpoint 1.
 - **Motion sensing.** With the `sense` feature, [`NodeInfo`](crate::stack::NodeInfo)
   has the product's field `sense`, and the core serves the motion sensing
   clusters on endpoint 1.

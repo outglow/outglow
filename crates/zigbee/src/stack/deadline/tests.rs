@@ -354,7 +354,7 @@ fn the_light_tells_the_values_it_reports_and_no_other() {
 }
 
 const WORK: [(&str, fn(&mut Bulb)); 7] = [
-    ("deferred reply", |s| s.deferred = Some(Deferred { dst: 0, dst_ep: 1, ep: 1, cluster: 6, secured: false, len: 3, data: [0; 8] })),
+    ("deferred reply", |s| s.deferred = Some(Deferred { dst: 0, dst_ep: 1, ep: 1, cluster: 6, profile: 0x0104, secured: false, len: 3, data: [0; 8] })),
     ("queued command", |s| s.app.cmds[0] = Some(Command::On)),
     ("unsaved tables", |s| s.tables_dirty = true),
     ("unsaved scenes", |s| s.app.scenes_dirty = true),
@@ -406,7 +406,7 @@ fn a_network_is_opened_after_joining_only_once_the_device_was_announced() {
 fn a_queued_command_is_work_while_a_reply_waits_behind_it() {
     let mut s = quiet(1_000);
     s.app.cmds[0] = Some(Command::Off);
-    s.deferred = Some(Deferred { dst: 0, dst_ep: 1, ep: 1, cluster: 6, secured: false, len: 3, data: [0; 8] });
+    s.deferred = Some(Deferred { dst: 0, dst_ep: 1, ep: 1, cluster: 6, profile: 0x0104, secured: false, len: 3, data: [0; 8] });
     assert_eq!(poll_at(&mut s, 1_000).0, Some(Command::Off));
     assert!(s.wants_poll());
     assert!(s.deferred.is_some());

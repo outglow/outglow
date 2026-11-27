@@ -124,7 +124,7 @@ impl<H: Hal> Core<H> {
         if since < r.min_s as u32 * 1000 {
             return;
         }
-        let Some((value, ty)) = self.report_value(app, &r) else {
+        let (Some((value, ty)), Some(profile)) = (self.report_value(app, &r), super::zcl::profile_of(app, r.ep)) else {
             return;
         };
         let changed = match ty {
@@ -142,7 +142,7 @@ impl<H: Hal> Core<H> {
         }
         self.reports[i].last_sent = now;
         self.reports[i].last = value;
-        self.send_report(r.ep, r.cluster, r.mfr, r.attr, ty, value);
+        self.send_report(r.ep, profile, r.cluster, r.mfr, r.attr, ty, value);
     }
 
     pub(crate) fn report_timers(&mut self, app: &mut impl Application, now: u32) {
