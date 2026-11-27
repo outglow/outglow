@@ -40,7 +40,7 @@ const layers = (over: Partial<Layers>): Layers => {
   return { ...(l as Layers), ...over };
 };
 
-const frame = (who: number = WHO.coord): Frame => ({ seq: 1, t0: 1250.5, t1: 1252, ch: 11, who, whoIndex: 0, psdu: new Uint8Array([0x02, 0, 0x41, 0, 0]) });
+const frame = (who: number = WHO.coord): Frame => ({ seq: 1, node: who === WHO.dut ? 0 : 1, t0: 1250.5, t1: 1252, ch: 11, who, whoIndex: 0, psdu: new Uint8Array([0x02, 0, 0x41, 0, 0]) });
 
 const zclLayers = (cluster: number, fc: number, cmd: number, payload: number[] = []): Layers =>
   layers({
@@ -176,9 +176,9 @@ describe("the records the frame log leaves to others", () => {
       dropped: 0,
       firstSeq: 0,
       records: [
-        { kind: KIND.firmware, seq: 0, t: 36_633, body: fw },
-        { kind: KIND.world, seq: 1, t: 36_700, body: world },
-        { kind: KIND.firmware, seq: 2, t: 36_937, body: fw },
+        { kind: KIND.firmware, node: 0, seq: 0, t: 36_633, body: fw },
+        { kind: KIND.world, node: 0, seq: 1, t: 36_700, body: world },
+        { kind: KIND.firmware, node: 0, seq: 2, t: 36_937, body: fw },
       ],
     });
     expect(out.map((e) => [e.t, e.from, e.text])).toEqual([[36_700, "world", "coordinator started"]]);
@@ -186,7 +186,7 @@ describe("the records the frame log leaves to others", () => {
 
   test("the chip's wakes go to the sleep strip, not to the log", async () => {
     const { EntryBuilder } = await import("../src/emulator/log/entries");
-    const out = new EntryBuilder().add({ count: 1, dropped: 0, firstSeq: 0, records: [{ kind: KIND.wake, seq: 0, t: 30_011, body: new Uint8Array(16).fill(2) }] });
+    const out = new EntryBuilder().add({ count: 1, dropped: 0, firstSeq: 0, records: [{ kind: KIND.wake, node: 0, seq: 0, t: 30_011, body: new Uint8Array(16).fill(2) }] });
     expect(out).toEqual([]);
   });
 

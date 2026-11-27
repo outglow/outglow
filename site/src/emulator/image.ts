@@ -1,7 +1,7 @@
 // Where an image lies in flash and where its idle loop is: from the manifest
 // that `cargo xtask build` writes beside each of our images, from the ELF, or,
 // for a bare .bin, from the board tag in the image and the board table.
-import { BOARDS, FLASH_LAYOUTS, RESET_SECTORS, type EmuBoard, type FlashLayout } from "./boards.gen.ts";
+import { BOARDS, FLASH_LAYOUTS, MAC_SECTORS, RESET_SECTORS, type EmuBoard, type FlashLayout } from "./boards.gen.ts";
 
 export const MANIFEST_SCHEMA = 1;
 
@@ -155,6 +155,13 @@ export interface Placement {
 export function counterSector(p: Placement): number {
   const layout = boardOf(p.board)?.layout ?? p.layout;
   return layout ? RESET_SECTORS[layout] : -1;
+}
+
+// The sector of the chip's MAC record, by the board's layout or the one chosen;
+// -1 when neither is known.
+export function macSector(p: Placement): number {
+  const layout = boardOf(p.board)?.layout ?? p.layout;
+  return layout ? MAC_SECTORS[layout] : -1;
 }
 
 export interface Given {

@@ -3,18 +3,22 @@
 // the worker reports, once per animation frame.
 import { CPIS, SPEEDS, isSensor, parseCatalog, readState, titleOf, writeState, type Catalog, type CatalogImage, type PageState } from "./catalog.ts";
 import type { FlashLayout } from "./boards.gen.ts";
-import { boardOf, counterSector, describe, LAYOUT_NAMES, parseManifest, place, type Manifest, type Placement } from "./image.ts";
+import { boardOf, counterSector, describe, LAYOUT_NAMES, macSector, parseManifest, place, type Manifest, type Placement } from "./image.ts";
 import { copyText } from "./log/clipboard.ts";
 import { EntryBuilder, event, type Entry } from "./log/entries.ts";
 import { Reorder } from "./log/order.ts";
 import { LogPanel } from "./log/panel.ts";
 import { FwPanel } from "./log/fwpanel.ts";
-import { fwEntries, fwTextName } from "./log/firmware.ts";
+import { fwEntries, fwTextName, type FwEntry } from "./log/firmware.ts";
 import { download, pcapName } from "./log/pcap.ts";
-import { frameOf, layersOf, parseBatch } from "./records.ts";
+import { layersOf, parseBatch } from "./records.ts";
 import { PinsPanel } from "./pins/panel.ts";
-import { KIND, NWK_KEY, O, PCAP_FRAMES, WHO, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
-import { Status, type Frame } from "./status.ts";
+import { KIND, NODE_COORD, NODE_KIND, NWK_KEY, O, PCAP_FRAMES, type ChipImage, type FromWorker, type LogLine, type NodeSpec, type ToWorker } from "./protocol.ts";
+import { NetPanel } from "./net/panel.ts";
+import { freeSpot, imageFor, kindName, layoutOf, type Role } from "./net/model.ts";
+import { MAX_FW_ENTRIES } from "./log/fwpanel.ts";
+import { RADIO } from "./protocol.ts";
+import { Status } from "./status.ts";
 import { makeView, type ImageInfo, type View } from "./view.ts";
 import { LILYGO } from "./board/lilygo.ts";
 import { pinRoles } from "./bulb/model.ts";
@@ -116,6 +120,42 @@ const power = new PowerPanel(powerBox, (m) => send(m));
 const current = new CurrentPanel($("current"));
 const sleep = new SleepPanel($("sleep"));
 const about = new About();
+// The nodes of the world as the page knows them: a chip with its image, the
+// coordinator, a scripted node; by their number in the module.
+interface PageNode {
+  name: string;
+  prepared: Prepared | null;
+  kind: number;
+  glyph: string;
+}
+let pageNodes = new Map<number, PageNode>();
+const waitingAdd = new Map<string, PageNode>();
+const fwLines = new Map<number, FwEntry[]>();
+// The chip the board, pins, current, ZCL and firmware panels show.
+let shown = 0;
+const netPanel = new NetPanel(
+  {
+    layout: $<HTMLSelectElement>("net-layout"),
+    walls: $<HTMLInputElement>("net-walls"),
+    wallsOut: $<HTMLOutputElement>("net-walls-out"),
+    addWhat: $<HTMLSelectElement>("net-add-what"),
+    add: $<HTMLButtonElement>("net-add"),
+    remove: $<HTMLButtonElement>("net-remove"),
+    map: $("net-map"),
+    list: $("net-list"),
+    note: $("net-note"),
+    speed: $("net-speed"),
+  },
+  {
+    name: (id) => pageNodes.get(id)?.name ?? `node ${id}`,
+    what: (id) => {
+      const n = pageNodes.get(id);
+      return n?.prepared ? n.prepared.title : kindName(n?.kind ?? -1);
+    },
+    glyph: (id) => pageNodes.get(id)?.glyph ?? "?",
+  },
+);
+let walls: number = RADIO.defaultWalls;
 const speed = new SpeedNotice($("st-speed"), $("speed-note"), (cpi) => {
   cpiSel.value = String(cpi);
   setState({ cpi });
@@ -133,7 +173,7 @@ let state: PageState = readState(location.search);
 let own: Own | null = null;
 let worker: Worker | null = null;
 let view: View | null = null;
-let latest: Frame | null = null;
+let latest: Extract<FromWorker, { type: "state" }> | null = null;
 let latestNow = 0;
 let paused = false;
 let generation = 0;
@@ -228,17 +268,24 @@ function logState(m: Extract<FromWorker, { type: "state" }>): void {
   for (const bytes of m.records) {
     const batch = parseBatch(bytes);
     reorder.push(builder.add(batch));
-    let dutFrame = -1;
+    let shownFrame = -1;
     for (const r of batch.records) {
-      if (r.kind === KIND.wake) sleep.wake(wakeOf(r));
-      else if (r.kind === KIND.frame) dutFrame = frameOf(r).who === WHO.dut ? r.seq : -1;
-      else if (r.kind === KIND.layers && dutFrame >= 0) {
+      if (r.kind === KIND.wake && r.node === shown) sleep.wake(wakeOf(r));
+      else if (r.kind === KIND.frame) shownFrame = r.node === shown ? r.seq : -1;
+      else if (r.kind === KIND.layers && shownFrame >= 0) {
         const l = layersOf(r);
-        if (l.frame === dutFrame && l.macType === 3 && l.payload[0] === 0x04) sleep.poll(r.t);
+        if (l.frame === shownFrame && l.macType === 3 && l.payload[0] === 0x04) sleep.poll(r.t);
       }
     }
-    const lines = batch.records.filter((r) => r.kind === KIND.firmware).flatMap(fwEntries);
-    if (lines.length) {
+    // The firmware log of every chip is kept, the one shown printed.
+    for (const r of batch.records) {
+      if (r.kind !== KIND.firmware) continue;
+      const lines = fwEntries(r);
+      const kept = fwLines.get(r.node) ?? [];
+      kept.push(...lines);
+      if (kept.length > MAX_FW_ENTRIES) kept.splice(0, kept.length - MAX_FW_ENTRIES);
+      fwLines.set(r.node, kept);
+      if (r.node !== shown) continue;
       fw.add(lines);
       fwBadge.textContent = fw.size.toLocaleString("en-US");
       if (!fwNote.hidden && fwNote.dataset.ring === "unknown") fwNote.hidden = true;
@@ -249,6 +296,50 @@ function logState(m: Extract<FromWorker, { type: "state" }>): void {
   log.add(reorder.take(now, m.paused || m.hidden));
 }
 
+function chipOf(p: Prepared): ChipImage {
+  return {
+    image: p.image.buffer,
+    elf: p.elf?.buffer ?? null,
+    shift: p.placement.shift,
+    idle: p.placement.idle,
+    counterAt: counterSector(p.placement),
+    macAt: macSector(p.placement),
+    fwlog: p.ring ?? null,
+  };
+}
+
+function transferOf(c: ChipImage): Transferable[] {
+  return c.elf ? [c.image, c.elf] : [c.image];
+}
+
+function glyphOf(name: string, p: Prepared | null, kind: number): string {
+  if (kind === NODE_KIND.coord) return "C";
+  if (kind === NODE_KIND.router) return "R";
+  if (kind === NODE_KIND.endDevice) return "E";
+  if (kind === NODE_KIND.sleepy) return "Z";
+  const m = /^bulb ([A-Z])$/.exec(name);
+  if (m) return m[1]!;
+  if (p && p.info.buttons?.length) return "S";
+  return p?.info.devboard ? "T" : "B";
+}
+
+// The chips of a layout and their images: the chosen image for "main", ours
+// for the others by their role; a role without an image here is left out.
+async function prepareLayout(roles: readonly { role: Role; name: string }[]): Promise<(Prepared | null)[]> {
+  return Promise.all(
+    roles.map(async ({ role }) => {
+      if (role === "main") {
+        const item = own ? null : catalog?.images.find((i) => i.id === imageSel.value);
+        if (!own && !item) throw new Error("no image: build one (cargo xtask build --board LILYGO_T_ZigBee-1.00, then cargo xtask web --site) or open your own file");
+        return own ? prepareOwn(own) : prepareCatalog(item!);
+      }
+      if (role === "router" || role === "endDevice" || role === "sleepy") return null;
+      const item = imageFor(role, catalog?.images ?? []);
+      return item ? prepareCatalog(item) : null;
+    }),
+  );
+}
+
 async function start(): Promise<void> {
   const gen = ++generation;
   stop();
@@ -257,38 +348,55 @@ async function start(): Promise<void> {
   log.clear();
   fw.clear();
   fwBadge.textContent = "";
+  fwLines.clear();
   zcl.reset();
   reorder.clear();
   builder = new EntryBuilder();
+  netPanel.reset();
   status.state("loading", "Loading the image…");
-  let p: Prepared | null;
+  const layout = layoutOf(own || !catalog ? null : state.net);
+  netPanel.setLayout(layout.id, walls);
+  let prepared: (Prepared | null)[];
   try {
-    const item = own ? null : catalog?.images.find((i) => i.id === imageSel.value);
-    if (!own && !item) throw new Error("no image: build one (cargo xtask build --board LILYGO_T_ZigBee-1.00, then cargo xtask web --site) or open your own file");
-    p = own ? await prepareOwn(own) : await prepareCatalog(item!);
+    prepared = await prepareLayout(layout.nodes);
   } catch (e) {
     status.state("stopped", "Not started");
     showError(e instanceof Error ? e.message : String(e));
     return;
   }
   if (gen !== generation) return;
+  const p = prepared[0];
   if (!p) {
-    status.state("idle", "Waiting for the flash layout");
+    if (layout.id === "one") status.state("idle", "Waiting for the flash layout");
+    else {
+      status.state("stopped", "Not started");
+      showError(`no image for ${layout.nodes[0]!.name} on this site`);
+    }
     return;
   }
-  whereEl.textContent = `${p.title}: ${describe(p.placement)}.`;
-  firmwareNote(p);
+  whereEl.textContent = layout.id === "one" ? `${p.title}: ${describe(p.placement)}.` : `${layout.title}: ${layout.nodes.map((n, i) => `${n.name}, ${prepared[i]?.title ?? "not on this site"}`).join("; ")}.`;
   about.image(own ? null : imageSel.value);
-  viewTitle.textContent = p.info.devboard ? "Board" : "Light";
-  viewNote.textContent = p.info.devboard ? "" : p.info.board ?? "";
-  view = makeView(viewHost, p.info);
-  view.onPin?.((pin) => pins.highlight(pin));
-  view.onAction?.((a) => (a.type === "hold" ? hold(a.pin, a.level) : a.type === "power" ? power.power(a.on) : send(a)));
-  power.reset(p.info.devboard !== null);
-  current.reset(ledsOf(p.info.devboard === LILYGO.id ? LILYGO : null));
-  sleep.reset();
-  const bulb = p.info.devboard ? null : boardOf(p.info.board);
-  pins.reset(p.info.devboard === LILYGO.id ? LILYGO : null, bulb ? pinRoles(bulb) : undefined);
+  pageNodes = new Map();
+  pageNodes.set(0, { name: layout.nodes[0]!.name, prepared: p, kind: NODE_KIND.device, glyph: glyphOf(layout.nodes[0]!.name, p, NODE_KIND.device) });
+  pageNodes.set(NODE_COORD, { name: "coordinator", prepared: null, kind: NODE_KIND.coord, glyph: "C" });
+  waitingAdd.clear();
+  const rest: NodeSpec[] = [];
+  const transfer: Transferable[] = [];
+  layout.nodes.slice(1).forEach((spec, k) => {
+    const q = prepared[k + 1];
+    const kind = q ? NODE_KIND.device : spec.role === "router" || spec.role === "endDevice" || spec.role === "sleepy" ? NODE_KIND[spec.role] : -1;
+    if (kind < 0) return;
+    waitingAdd.set(spec.name, { name: spec.name, prepared: q ?? null, kind, glyph: glyphOf(spec.name, q ?? null, kind) });
+    if (q) {
+      const chip = chipOf(q);
+      transfer.push(...transferOf(chip));
+      rest.push({ kind: "chip", name: spec.name, x: spec.x, y: spec.y, chip });
+    } else rest.push({ kind: spec.role as "router" | "endDevice" | "sleepy", name: spec.name, x: spec.x, y: spec.y });
+  });
+  if (layout.id !== "one") {
+    builder.names.labels.set(0, layout.nodes[0]!.name);
+    builder.names.labels.set(NODE_COORD, "coord");
+  }
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   worker = w;
   w.onmessage = (e: MessageEvent<FromWorker>) => {
@@ -301,9 +409,16 @@ async function start(): Promise<void> {
       for (const r of m.replies) if (!isZdo(r) && isGeneral(r) && r.cmd === 0x0a) sleep.report(r.t);
       sleep.update(m.obs, m.act);
       zcl.update(m.obs, m.replies);
+    } else if (m.type === "added") {
+      const n = waitingAdd.get(m.name);
+      waitingAdd.delete(m.name);
+      if (n) pageNodes.set(m.node, n);
+      if (layout.id !== "one" || pageNodes.size > 2) builder.names.labels.set(m.node, m.name);
     } else if (m.type === "pcap") {
       download(m.bytes as Uint8Array<ArrayBuffer>, pcapName(new Date(), latestNow));
       pcapNote.textContent = `${m.frames.toLocaleString("en-US")} frames saved: the last ${PCAP_FRAMES.toLocaleString("en-US")} on air at most, each with its FCS.`;
+    } else if (m.text.startsWith("not added: ")) {
+      showError(m.text);
     } else {
       log.add(reorder.take(Infinity, true));
       showError(m.text);
@@ -315,25 +430,22 @@ async function start(): Promise<void> {
   };
   w.onerror = (e) => showError(`the emulator's worker failed: ${e.message}`);
   const wasmUrl = new URL(`emulator/${catalog?.module ?? "webemu.wasm"}`, location.href).href;
-  const transfer: Transferable[] = [p.image.buffer];
-  if (p.elf) transfer.push(p.elf.buffer);
+  const first = chipOf(p);
+  const f = layout.nodes[0]!;
   send(
     {
       type: "load",
       wasmUrl,
-      image: p.image.buffer,
-      elf: p.elf?.buffer ?? null,
-      shift: p.placement.shift,
-      idle: p.placement.idle,
       cpi: state.cpi,
       coordinator: coordBox.checked,
-      counterAt: counterSector(p.placement),
-      fwlog: p.ring ?? null,
+      ...first,
+      world: { first: { name: f.name, x: f.x, y: f.y }, coord: layout.coord, walls, seed: 1, nodes: rest },
     },
-    transfer,
+    [...transferOf(first), ...transfer],
   );
   send({ type: "speed", value: state.speed });
   send({ type: "hidden", hidden: document.hidden });
+  showNode(0);
   paused = false;
   pauseBtn.textContent = "Pause";
   pauseBtn.disabled = false;
@@ -343,6 +455,99 @@ async function start(): Promise<void> {
   startBtn.textContent = "Restart";
   status.state("loading", "Starting…");
 }
+
+// The panels below the network follow the chip chosen on the map; the
+// coordinator and a scripted node are only marked there.
+function showNode(id: number): void {
+  const n = pageNodes.get(id);
+  netPanel.select(id);
+  if (!n?.prepared) return;
+  const p = n.prepared;
+  const again = id === shown && view !== null;
+  shown = id;
+  send({ type: "select", node: id });
+  if (again) return;
+  firmwareNote(p);
+  const several = pageNodes.size > 2;
+  viewTitle.textContent = p.info.devboard ? "Board" : "Light";
+  viewNote.textContent = [several ? n.name : "", p.info.devboard ? "" : (p.info.board ?? "")].filter(Boolean).join(" · ");
+  view?.destroy();
+  view = makeView(viewHost, p.info);
+  view.onPin?.((pin) => pins.highlight(pin));
+  view.onAction?.((a) => (a.type === "hold" ? hold(a.pin, a.level) : a.type === "power" ? power.power(a.on) : send(a)));
+  power.reset(p.info.devboard !== null);
+  current.reset(ledsOf(p.info.devboard === LILYGO.id ? LILYGO : null));
+  sleep.reset();
+  zcl.reset();
+  const bulb = p.info.devboard ? null : boardOf(p.info.board);
+  pins.reset(p.info.devboard === LILYGO.id ? LILYGO : null, bulb ? pinRoles(bulb) : undefined);
+  fw.clear();
+  const kept = fwLines.get(id) ?? [];
+  if (kept.length) fw.add(kept);
+  fwBadge.textContent = kept.length ? fw.size.toLocaleString("en-US") : "";
+  latest = null;
+}
+
+let added = 0;
+
+async function addNode(what: string): Promise<void> {
+  if (!worker) return;
+  const present = netPanel.nodes.filter((n) => n.present);
+  const near = present.find((n) => n.id === shown) ?? present[0] ?? { x: 0, y: 0 };
+  const at = freeSpot(present, near);
+  added++;
+  const scripted = what === "router" || what === "endDevice" || what === "sleepy";
+  if (scripted) {
+    const kind = NODE_KIND[what];
+    const name = `${{ router: "router", endDevice: "end device", sleepy: "sleepy device" }[what]} ${added}`;
+    waitingAdd.set(name, { name, prepared: null, kind, glyph: glyphOf(name, null, kind) });
+    send({ type: "add", node: { kind: what, name, x: at.x, y: at.y } });
+    return;
+  }
+  const item = catalog?.images.find((i) => `img:${i.id}` === what);
+  if (!item) return;
+  const w = worker;
+  const p = await prepareCatalog(item);
+  if (w !== worker) return;
+  const letters = [...pageNodes.values(), ...waitingAdd.values()].map((n) => /^bulb ([A-Z])$/.exec(n.name)?.[1]).filter(Boolean);
+  const next = String.fromCharCode(Math.max(64, ...letters.map((l) => l!.charCodeAt(0))) + 1);
+  const name = p.info.buttons?.length ? `sensor ${added}` : p.info.devboard ? `board ${added}` : `bulb ${next}`;
+  waitingAdd.set(name, { name, prepared: p, kind: NODE_KIND.device, glyph: glyphOf(name, p, NODE_KIND.device) });
+  const chip = chipOf(p);
+  send({ type: "add", node: { kind: "chip", name, x: at.x, y: at.y, chip } }, transferOf(chip));
+}
+
+function removeNode(id: number): void {
+  const n = pageNodes.get(id);
+  if (!n || n.kind === NODE_KIND.coord) return;
+  send({ type: "remove", node: id });
+  if (id !== shown) return;
+  const next = [...pageNodes.entries()].find(([k, m]) => k !== id && m.prepared && netPanel.nodes.find((x) => x.id === k)?.present);
+  if (next) showNode(next[0]);
+}
+
+function addChoices(): void {
+  const images = (catalog?.images ?? []).filter((i) => !i.variant.includes("trace"));
+  netPanel.setChoices([
+    ...images.map((i) => ({ value: `img:${i.id}`, label: titleOf(i) })),
+    { value: "router", label: "Scripted router" },
+    { value: "endDevice", label: "Scripted end device" },
+    { value: "sleepy", label: "Scripted sleepy end device" },
+  ]);
+}
+
+netPanel.onSelect = (id) => showNode(id);
+netPanel.onLayout = (id) => {
+  setState({ net: id === "one" ? null : id });
+  void start();
+};
+netPanel.onWalls = (db) => {
+  walls = db;
+  send({ type: "walls", db });
+};
+netPanel.onAdd = (what) => void addNode(what).catch((e: unknown) => showError(e instanceof Error ? e.message : String(e)));
+netPanel.onRemove = (id) => removeNode(id);
+netPanel.map.onMove = (id, x, y) => send({ type: "place", node: id, x, y });
 
 function firmwareNote(p: Prepared): void {
   fwTrace.hidden = true;
@@ -389,7 +594,7 @@ function chooseOwn(files: FileList | File[]): void {
   opt.textContent = `Your file: ${bin.name}${own.elf ? " + .elf" : ""}${own.manifest ? " + manifest" : ""}`;
   imageSel.value = "__own__";
   imageSel.disabled = false;
-  setState({ image: null });
+  setState({ image: null, net: null });
   void start();
 }
 
@@ -398,7 +603,7 @@ imageSel.addEventListener("change", () => {
   own = null;
   imageSel.querySelector("option[data-own]")?.remove();
   layoutAsk.hidden = true;
-  setState({ image: imageSel.value === catalog?.default ? null : imageSel.value });
+  setState({ image: imageSel.value === catalog?.default ? null : imageSel.value, net: null });
   void start();
 });
 ownInput.addEventListener("change", () => {
@@ -454,6 +659,10 @@ function render(): void {
     view?.update(f);
     pins.update(f);
     power.update(f.obs);
+    {
+      netPanel.update(f.nodes, f.links, f.obs[O.nodes] ?? 2, latestNow);
+      netPanel.speed(netPanel.nodes.filter((n) => n.present && n.kind === NODE_KIND.device).length, f.capacity, state.cpi);
+    }
   }
   requestAnimationFrame(render);
 }
@@ -475,6 +684,7 @@ async function init(): Promise<void> {
   imageSel.replaceChildren();
   for (const i of catalog?.images ?? []) imageSel.add(new Option(titleOf(i), i.id));
   imageSel.disabled = !catalog?.images.length;
+  addChoices();
   if (!catalog?.images.length) {
     imageSel.add(new Option("No images on this site", ""));
     status.state("idle", "Open an image");

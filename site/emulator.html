@@ -107,6 +107,32 @@
     <button type="button" class="small speed-dismiss" hidden>Keep this cpi</button>
   </div>
 
+  <section class="card emu-net" aria-labelledby="net-title">
+    <div class="card-head">
+      <h2 id="net-title">Network</h2>
+      <span class="muted small" id="net-note"></span>
+    </div>
+    <div class="net-bar">
+      <label class="field inline" for="net-layout"><span>Layout</span><select id="net-layout"></select></label>
+      <label class="field inline net-walls" for="net-walls"><span>Walls</span><input type="range" id="net-walls"><output id="net-walls-out" for="net-walls"></output></label>
+      <span class="net-add">
+        <label class="field inline" for="net-add-what"><span>Add</span><select id="net-add-what"></select></label>
+        <button type="button" class="small" id="net-add">Add</button>
+      </span>
+      <button type="button" class="small" id="net-remove" disabled>Remove</button>
+    </div>
+    <div class="net-main">
+      <div class="net-map-host" id="net-map"></div>
+      <ol class="net-list" id="net-list" aria-label="The nodes of the network"></ol>
+    </div>
+    <p class="muted small net-about">Every node stands on a floor in metres; what one hears of another follows from the distance and the walls
+      (−40 dBm a metre away, then a path loss exponent of 2.5 and the walls' dB per metre), with frames lost more and more over the last
+      6 dB before −97 dBm, below which nothing is heard. A model to place nodes with, not a measurement of a house. Solid lines are in
+      reach, dashed ones at its edge, bright ones carried a frame in the last 20 s; an arrow points from a child to its parent. Drag a node
+      to move it; choose one to see its board or light, pins, current, ZCL panel and firmware log below.</p>
+    <p class="small net-speed" id="net-speed" role="status"></p>
+  </section>
+
   <div class="emu-grid">
     <section class="card emu-view" aria-labelledby="view-title">
       <div class="card-head">

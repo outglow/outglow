@@ -15,7 +15,7 @@ function wakeRec(t: number, from: number, source: number, sleep: number) {
   v.setUint8(WAKE.source.at, source);
   v.setUint8(WAKE.sleep.at, sleep);
   v.setFloat64(WAKE.from.at, from, true);
-  return { kind: 10, seq: 0, t, body };
+  return { kind: 10, node: 0, seq: 0, t, body };
 }
 
 describe("the sleep of the chip", () => {

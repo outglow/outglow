@@ -1,5 +1,6 @@
 import { type FromWorker, type ToWorker } from "./protocol.ts";
 import { Runner } from "./runner.ts";
+import { addNode } from "./net/add.ts";
 import { check, instantiate, put } from "./webemu.ts";
 
 interface Scope {
@@ -35,7 +36,24 @@ async function load(m: Extract<ToWorker, { type: "load" }>): Promise<void> {
   check(x, x.sim_new(m.cpi, 11, m.coordinator ? 1 : 0, 0, m.shift, m.idle?.[0] ?? 0, m.idle?.[1] ?? 0), "sim_new");
   check(x, x.sim_counter_at(m.counterAt), "sim_counter_at");
   if (m.fwlog !== null) check(x, x.sim_fwlog(m.fwlog), "sim_fwlog");
-  runner = new Runner(x, (msg, transfer) => scope.postMessage(msg, transfer));
+  const post = (msg: FromWorker, transfer?: Transferable[]) => scope.postMessage(msg, transfer);
+  const failed: string[] = [];
+  if (m.world) {
+    const w = m.world;
+    if (m.macAt >= 0) check(x, x.sim_mac(m.macAt), "sim_mac");
+    check(x, x.sim_place(0, w.first.x, w.first.y), "sim_place");
+    check(x, x.sim_place(1, w.coord.x, w.coord.y), "sim_place");
+    check(x, x.sim_walls(w.walls), "sim_walls");
+    check(x, x.sim_seed(w.seed), "sim_seed");
+    for (const n of w.nodes) {
+      const r = addNode(x, n);
+      if (typeof r === "string") failed.push(r);
+      else post({ type: "added", node: r, name: n.name });
+    }
+    check(x, x.sim_select(0), "sim_select");
+  }
+  runner = new Runner(x, post);
+  for (const text of failed) post({ type: "error", text: `not added: ${text}` });
   runner.hidden = hidden;
   runner.speed = speed;
   tick();

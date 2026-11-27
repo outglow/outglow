@@ -24,6 +24,8 @@ export interface Batch {
 
 export interface Rec {
   kind: number;
+  /** The node of the world the record is of (NODE_NONE for a line of the world's). */
+  node: number;
   seq: number;
   t: number;
   body: Uint8Array;
@@ -31,6 +33,8 @@ export interface Rec {
 
 export interface Frame {
   seq: number;
+  /** The node that sent it, NODE_NONE when it is none of the world's. */
+  node: number;
   t0: number;
   t1: number;
   ch: number;
@@ -85,6 +89,7 @@ export function parseBatch(bytes: Uint8Array): Batch {
     const len = num(v, at, REC_HEAD.len);
     records.push({
       kind: num(v, at, REC_HEAD.kind),
+      node: num(v, at, REC_HEAD.node),
       seq: num(v, at, REC_HEAD.seq),
       t: num(v, at, REC_HEAD.t),
       body: bytes.slice(at + REC_HEAD_LEN, at + REC_HEAD_LEN + len),
@@ -100,6 +105,7 @@ export function frameOf(r: Rec): Frame {
   const n = num(v, 0, FRAME.psduLen);
   return {
     seq: r.seq,
+    node: r.node,
     t0: r.t,
     t1: num(v, 0, FRAME.t1),
     ch: num(v, 0, FRAME.ch),

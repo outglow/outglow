@@ -26,7 +26,7 @@ function record(r: FwRecord, seq = 1, t = 1234.5): Rec {
   v.setUint32(FIRMWARE.aux.at, r.aux, true);
   v.setUint32(FIRMWARE.lost.at, r.lost, true);
   v.setUint32(FIRMWARE.tick.at, r.tick, true);
-  return { kind: KIND.firmware, seq, t, body };
+  return { kind: KIND.firmware, node: 0, seq, t, body };
 }
 
 describe("an event of the firmware in words", () => {

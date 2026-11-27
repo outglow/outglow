@@ -157,10 +157,29 @@ function zclText(l: Layers, z: ZclRecord | undefined): string {
 export class Names {
   dut: number | null = null;
   dutExt: bigint | null = null;
+  /** The names of the nodes of a network, by their number; none for one device and the coordinator. */
+  readonly labels = new Map<number, string>();
+  private readonly shorts = new Map<number, string>();
+  private readonly exts = new Map<bigint, string>();
 
-  node(who: number, index: number): string {
+  node(who: number, index: number, node?: number): string {
+    const label = node === undefined ? undefined : this.labels.get(node);
+    if (label) return label;
     const name = Object.entries(WHO).find(([, v]) => v === who)?.[0] ?? `node${who}`;
     return who === WHO.dut || who === WHO.coord ? name : `${name}${index}`;
+  }
+
+  /** What a node's frame or join tells of its addresses. */
+  learn(node: number, short: number | null, ext: bigint | null): void {
+    const label = this.labels.get(node);
+    if (label === undefined) {
+      if (node !== 0) return;
+      if (short !== null) this.dut = short;
+      if (ext !== null) this.dutExt = ext;
+      return;
+    }
+    if (short !== null) this.shorts.set(short, label);
+    if (ext !== null) this.exts.set(ext, label);
   }
 
   short(a: number): string {
@@ -169,13 +188,13 @@ export class Names {
     if (a === 0xfffc) return "routers";
     if (a === 0x0000) return "coord";
     if (a === this.dut) return "dut";
-    return h4(a);
+    return this.shorts.get(a) ?? h4(a);
   }
 
   dest(l: Layers): string {
     if (!(l.layers & LAYER.mac)) return "?";
     if (l.macDstMode === 2) return this.short(Number(l.macDst));
-    if (l.macDstMode === 3) return l.macDst === this.dutExt ? "dut" : l.macDst.toString(16).padStart(16, "0");
+    if (l.macDstMode === 3) return l.macDst === this.dutExt ? "dut" : (this.exts.get(l.macDst) ?? l.macDst.toString(16).padStart(16, "0"));
     return "–";
   }
 }
@@ -210,8 +229,9 @@ export function describe(f: Frame, l: Layers, z?: ZclRecord): string {
 }
 
 export function frameEntry(names: Names, f: Frame, l: Layers, z?: ZclRecord): Entry {
-  if (f.who === WHO.dut && l.macSrcMode === 2 && l.macSrc !== 0xffffn && l.macSrc !== 0n) names.dut = Number(l.macSrc);
-  if (f.who === WHO.dut && l.macSrcMode === 3) names.dutExt = l.macSrc;
+  const chip = f.who === WHO.dut || f.who === WHO.bulb;
+  if (chip && l.macSrcMode === 2 && l.macSrc !== 0xffffn && l.macSrc !== 0n) names.learn(f.node, Number(l.macSrc), null);
+  if (chip && l.macSrcMode === 3) names.learn(f.node, null, l.macSrc);
   // An Association Response that grants an address names the device.
   if (l.macType === 3 && l.payload[0] === 2 && l.payload.length >= 4 && l.payload[3] === 0 && l.macDst === names.dutExt) names.dut = (l.payload[1] ?? 0) | ((l.payload[2] ?? 0) << 8);
   const layer = layerOf(l);
@@ -220,7 +240,7 @@ export function frameEntry(names: Names, f: Frame, l: Layers, z?: ZclRecord): En
     t: f.t0,
     kind: KIND.frame,
     ch: f.ch,
-    from: names.node(f.who, f.whoIndex),
+    from: names.node(f.who, f.whoIndex, f.node),
     to: l.macType === 2 ? "–" : names.dest(l),
     layer,
     cluster: layer === "ZCL" ? l.apsCluster : null,
@@ -272,7 +292,9 @@ export class EntryBuilder {
         this.layers = null;
       } else {
         this.flush(out);
-        out.push(this.eventOf(r.seq, r.t, r.kind, r));
+        const e = this.eventOf(r.seq, r.t, r.kind, r);
+        const label = this.names.labels.get(r.node);
+        out.push(label ? { ...e, from: label } : e);
       }
     }
     // A frame's records are written together, so none of them waits for the
@@ -284,8 +306,7 @@ export class EntryBuilder {
   private eventOf(seq: number, t: number, kind: number, r: Parameters<typeof textOf>[0]): Entry {
     if (kind === KIND.joined) {
       const j = joinedOf(r);
-      this.names.dut = j.short;
-      this.names.dutExt = j.ext;
+      this.names.learn(r.node, j.short, j.ext);
       return event(seq, t, kind, `joined as ${h4(j.short)} (${j.ext.toString(16).padStart(16, "0")})`);
     }
     if (kind === KIND.reset) return event(seq, t, kind, startText(startOf(r)));

@@ -1,4 +1,4 @@
-import { ACT_LEN, API_VERSION, E, OBS_LEN, PINS_LEN, type Exports } from "./protocol.ts";
+import { ACT_LEN, API_VERSION, E, LINKS_LEN, NODES_LEN, OBS_LEN, PINS_LEN, type Exports } from "./protocol.ts";
 import { parseBatch, type Batch } from "./records.ts";
 
 export class ApiError extends Error {}
@@ -77,4 +77,14 @@ export function pins(x: Exports): Float64Array {
 /** The totals of time in each state since the start, for the current estimate. */
 export function activity(x: Exports): Float64Array {
   return new Float64Array(x.memory.buffer, x.sim_activity(), ACT_LEN).slice();
+}
+
+/** The table of the world's nodes (NODE_STRIDE numbers each). */
+export function nodes(x: Exports): Float64Array {
+  return new Float64Array(x.memory.buffer, x.sim_nodes(), NODES_LEN).slice();
+}
+
+/** The links between every two nodes, their count first (LINK_STRIDE numbers each). */
+export function links(x: Exports): Float64Array {
+  return new Float64Array(x.memory.buffer, x.sim_links(), LINKS_LEN).slice();
 }

@@ -78,16 +78,18 @@ describe("the list of images", () => {
 });
 
 describe("the state in the address", () => {
-  test("carries the image, cpi and speed, and only what differs from the defaults", () => {
-    expect(readState("?image=LILYGO_T_ZigBee-1.00&cpi=12&speed=4")).toEqual({ image: "LILYGO_T_ZigBee-1.00", cpi: 12, speed: 4 });
-    expect(readState("")).toEqual({ image: null, cpi: 3, speed: 1 });
+  test("carries the image, cpi, speed and network, and only what differs from the defaults", () => {
+    expect(readState("?image=LILYGO_T_ZigBee-1.00&cpi=12&speed=4")).toEqual({ image: "LILYGO_T_ZigBee-1.00", cpi: 12, speed: 4, net: null });
+    expect(readState("")).toEqual({ image: null, cpi: 3, speed: 1, net: null });
     expect(readState("?speed=0")).toMatchObject({ speed: 0 });
     expect(readState("?speed=100")).toMatchObject({ speed: 100 });
     expect(readState("?speed=10")).toMatchObject({ speed: 10 });
-    expect(readState("?image=../x&cpi=7&speed=3")).toEqual({ image: null, cpi: 3, speed: 1 });
-    expect(writeState({ image: null, cpi: 3, speed: 1 })).toBe("");
-    expect(writeState({ image: "A-1.00", cpi: 24, speed: 0.25 })).toBe("?image=A-1.00&cpi=24&speed=0.25");
-    for (const s of [{ image: "A-1.00", cpi: 12, speed: 0 }, { image: null, cpi: 3, speed: 4 }]) expect(readState(writeState(s))).toEqual(s);
+    expect(readState("?net=house")).toMatchObject({ net: "house" });
+    expect(readState("?net=one")).toMatchObject({ net: null });
+    expect(readState("?image=../x&cpi=7&speed=3&net=../a")).toEqual({ image: null, cpi: 3, speed: 1, net: null });
+    expect(writeState({ image: null, cpi: 3, speed: 1, net: null })).toBe("");
+    expect(writeState({ image: "A-1.00", cpi: 24, speed: 0.25, net: "chain" })).toBe("?image=A-1.00&cpi=24&speed=0.25&net=chain");
+    for (const s of [{ image: "A-1.00", cpi: 12, speed: 0, net: null }, { image: null, cpi: 3, speed: 4, net: "sensor" }]) expect(readState(writeState(s))).toEqual(s);
   });
 });
 
@@ -193,6 +195,15 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
       x.power.push("erase");
       return E.ok;
     },
+    sim_add: () => E.ok,
+    sim_remove: () => E.ok,
+    sim_place: () => E.ok,
+    sim_walls: () => E.ok,
+    sim_seed: () => E.ok,
+    sim_select: () => E.ok,
+    sim_mac: () => E.ok,
+    sim_nodes: () => 24576,
+    sim_links: () => 28672,
     sim_counter_at: () => E.ok,
     out_ptr: () => outAt,
     out_len: () => outLen,

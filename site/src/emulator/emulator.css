@@ -511,3 +511,67 @@ svg.sleep-strip { display: block; width: 100%; height: 46px; overflow: visible; 
 .sleep-legend .lg-report i { width: .55rem; height: .55rem; border-radius: 50%; background: var(--emu-report); }
 .sleep-facts { margin: 0; font-variant-numeric: tabular-nums; }
 .sleep-note { margin: 0; }
+
+/* the network: the bar of its controls, the map of the floor and the list of its nodes */
+.emu-page { --net-coord: #c2610c; --net-chip: #2f6f9f; --net-script: #6b6f76; --net-link: #8f8a80; --net-live: #2f9e6a; --net-parent: #c2610c; --net-floor: color-mix(in srgb, var(--text) 3%, var(--surface)); }
+@media (prefers-color-scheme: dark) {
+  .emu-page { --net-coord: #f39a4a; --net-chip: #6cb2e8; --net-script: #a3a7ae; --net-link: #8a857c; --net-live: #5cd69b; --net-parent: #f39a4a; --net-floor: color-mix(in srgb, var(--text) 4%, var(--surface)); }
+}
+.emu-net { margin: 0 0 1rem; }
+.net-bar { display: flex; flex-wrap: wrap; gap: .5rem 1.1rem; align-items: center; margin: 0 0 .75rem; }
+.net-bar select { max-width: min(17rem, 100%); }
+.net-bar .field.inline { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.net-add { display: inline-flex; gap: .5rem; align-items: center; min-width: 0; max-width: 100%; }
+.net-add .field { min-width: 0; flex: 0 1 auto; }
+.net-walls input { width: 8rem; accent-color: var(--accent); }
+.net-walls output { font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.net-main { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 52rem) { .net-main { grid-template-columns: minmax(0, 2.2fr) minmax(15rem, 1fr); align-items: start; } }
+.net-map-host { min-width: 0; border: 1px solid var(--line); border-radius: .6rem; background: var(--net-floor); overflow: hidden; }
+.net-map { display: block; width: 100%; height: auto; max-height: 30rem; touch-action: none; user-select: none; -webkit-user-select: none; font-family: inherit; }
+.net-grid line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.net-scale-bar { stroke: var(--muted); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.net-map .net-scale text { fill: var(--muted); font-size: 11px; }
+.net-reach-clear { fill: color-mix(in srgb, var(--net-live) 7%, transparent); stroke: none; }
+.net-reach-far { fill: none; stroke: color-mix(in srgb, var(--net-live) 45%, transparent); stroke-width: 1.2; stroke-dasharray: 5 5; vector-effect: non-scaling-stroke; }
+.net-link { stroke: var(--net-link); stroke-width: 1.2; opacity: .45; vector-effect: non-scaling-stroke; transition: opacity .4s, stroke .4s; }
+.net-link.edge { stroke-dasharray: 4 4; }
+.net-link.live { stroke: var(--net-live); opacity: .85; stroke-width: 1.8; }
+.net-link.mine { opacity: 1; }
+.net-parent { stroke: var(--net-parent); stroke-width: 2.6; vector-effect: non-scaling-stroke; }
+.net-parent.lost { stroke-dasharray: 3 4; opacity: .55; }
+.net-arrow { fill: var(--net-parent); }
+.net-arrow.lost { opacity: .55; }
+.net-map text { stroke: none; }
+.net-lqi rect { fill: var(--surface); stroke: var(--line); }
+.net-lqi text { font-size: 10.5px; fill: var(--text); font-variant-numeric: tabular-nums; }
+.net-node { cursor: grab; outline: none; }
+.net-node:active { cursor: grabbing; }
+.net-body { fill: var(--surface); stroke: var(--net-chip); stroke-width: 2.4; }
+.net-node.coord .net-body { stroke: var(--net-coord); fill: color-mix(in srgb, var(--net-coord) 16%, var(--surface)); }
+.net-node.chip.joined .net-body { fill: color-mix(in srgb, var(--net-chip) 18%, var(--surface)); }
+.net-node.scripted .net-body { stroke: var(--net-script); stroke-dasharray: 3 2.5; }
+.net-node.end .net-body { stroke-width: 1.8; }
+.net-node.asleep .net-body { fill: color-mix(in srgb, var(--emu-deep) 16%, var(--surface)); stroke: var(--emu-deep); }
+.net-node.off .net-body { fill: var(--surface); stroke: var(--muted); opacity: .55; }
+.net-node.off .net-glyph { fill: var(--muted); }
+.net-node.selected .net-body { stroke-width: 3.4; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 55%, transparent)); }
+.net-node:focus-visible .net-body { stroke: var(--accent); stroke-width: 3.4; }
+.net-glyph { font-size: 13px; font-weight: 700; fill: var(--text); pointer-events: none; }
+.net-map .net-label { font-size: 11.5px; font-weight: 600; fill: var(--text); paint-order: stroke; stroke: var(--net-floor); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.net-map .net-sub { font-size: 10px; fill: var(--muted); font-family: var(--emu-mono); paint-order: stroke; stroke: var(--net-floor); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.net-pulse { fill: none; stroke: var(--net-live); stroke-width: 2; animation: net-pulse .7s ease-out forwards; pointer-events: none; }
+@keyframes net-pulse { from { r: 14px; opacity: .9; } to { r: 30px; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .net-pulse { animation: none; opacity: 0; } .net-link { transition: none; } }
+.net-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.net-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .05rem .6rem; width: 100%; text-align: left; padding: .45rem .65rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.net-row:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.net-list li.selected .net-row { border-color: var(--accent); background: var(--accent-soft); }
+.net-list li.off .net-row { opacity: .6; }
+.net-name { font-weight: 600; font-size: .9rem; }
+.net-what { font-size: .78rem; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.net-state { grid-column: 1 / -1; font-size: .8rem; font-family: var(--emu-mono); color: var(--muted); overflow-wrap: anywhere; }
+.net-about { margin: .75rem 0 0; }
+@media (max-width: 32rem) { .net-map .net-sub { display: none; } }
+.net-speed { margin: .35rem 0 0; min-height: 1.2em; }
+.net-speed.warn { color: var(--err); }

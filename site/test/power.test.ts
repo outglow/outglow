@@ -60,9 +60,9 @@ describe("the start of the chip", () => {
       dropped: 0,
       firstSeq: 0,
       records: [
-        { kind: KIND.reset, seq: 0, t: 0, body: body(0, CAUSE.powerOn, 1) },
-        { kind: KIND.reset, seq: 1, t: 12_000, body: body(1, CAUSE.watchdog, NO_COUNTER) },
-        { kind: KIND.reset, seq: 2, t: 13_000, body: body(2, CAUSE.software, 0) },
+        { kind: KIND.reset, node: 0, seq: 0, t: 0, body: body(0, CAUSE.powerOn, 1) },
+        { kind: KIND.reset, node: 0, seq: 1, t: 12_000, body: body(1, CAUSE.watchdog, NO_COUNTER) },
+        { kind: KIND.reset, node: 0, seq: 2, t: 13_000, body: body(2, CAUSE.software, 0) },
       ],
     };
     expect(startOf(b.records[1]!)).toEqual({ resets: 1, cause: CAUSE.watchdog, counter: null });

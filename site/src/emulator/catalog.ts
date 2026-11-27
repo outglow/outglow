@@ -97,16 +97,20 @@ export interface PageState {
   image: string | null;
   cpi: number;
   speed: number;
+  /** The layout of the network, null the one device of the image. */
+  net: string | null;
 }
 
-export const DEFAULT_STATE: PageState = { image: null, cpi: 3, speed: 1 };
+export const DEFAULT_STATE: PageState = { image: null, cpi: 3, speed: 1, net: null };
 
 export function readState(search: string): PageState {
   const q = new URLSearchParams(search);
   const image = q.get("image");
   const cpi = Number(q.get("cpi"));
   const speed = Number(q.get("speed") ?? NaN);
+  const net = q.get("net");
   return {
+    net: net && /^[a-z]+$/.test(net) && net !== "one" ? net : null,
     image: image && /^[A-Za-z0-9_.-]+$/.test(image) ? image : null,
     cpi: (CPIS as readonly number[]).includes(cpi) ? cpi : DEFAULT_STATE.cpi,
     speed: SPEEDS.some((s) => s.value === speed) ? speed : DEFAULT_STATE.speed,
@@ -120,6 +124,7 @@ export function writeState(s: PageState): string {
   if (s.image) q.set("image", s.image);
   if (s.cpi !== DEFAULT_STATE.cpi) q.set("cpi", String(s.cpi));
   if (s.speed !== DEFAULT_STATE.speed) q.set("speed", String(s.speed));
+  if (s.net) q.set("net", s.net);
   const t = q.toString();
   return t ? `?${t}` : "";
 }

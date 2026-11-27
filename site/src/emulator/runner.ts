@@ -7,7 +7,8 @@
 import { replyOf, type Reply } from "./controls/zcl.ts";
 import { ADDR, E, KIND, O, type Exports, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
 import { batchHead, parseBatch } from "./records.ts";
-import { activity, errorName, observe, outText, pcapBytes, pins, put, takeRecordBytes } from "./webemu.ts";
+import { activity, errorName, links, nodes, observe, outText, pcapBytes, pins, put, takeRecordBytes } from "./webemu.ts";
+import { addNode } from "./net/add.ts";
 
 export interface Clock {
   now(): number;
@@ -40,6 +41,8 @@ export class Runner {
   private replies: Reply[] = [];
   private batches: Uint8Array[] = [];
   private dropped = 0;
+  /** The chip the page shows: its observation, and the ZCL replies of it alone. */
+  selected = 0;
 
   constructor(
     private readonly x: Exports,
@@ -72,7 +75,7 @@ export class Runner {
     }
     if (b.count) this.batches.push(bytes);
     if (this.batches.length > MAX_BATCHES) this.batches.splice(0, this.batches.length - MAX_BATCHES);
-    for (const r of parseBatch(bytes).records) if (r.kind === KIND.zcl) this.replies.push(replyOf(r.t, r.body));
+    for (const r of parseBatch(bytes).records) if (r.kind === KIND.zcl && r.node === this.selected) this.replies.push(replyOf(r.t, r.body));
     if (this.replies.length > MAX_REPLIES) this.replies.splice(0, this.replies.length - MAX_REPLIES);
   }
 
@@ -80,6 +83,8 @@ export class Runner {
     const obs = observe(this.x);
     const p = pins(this.x);
     const act = activity(this.x);
+    const n = nodes(this.x);
+    const l = links(this.x);
     this.drain();
     const notes = this.pending;
     const records = this.batches;
@@ -88,8 +93,8 @@ export class Runner {
     this.batches = [];
     this.replies = [];
     this.post(
-      { type: "state", obs, pins: p, act, records, notes, replies, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden },
-      [obs.buffer, p.buffer, act.buffer, ...records.map((r) => r.buffer)],
+      { type: "state", obs, pins: p, act, nodes: n, links: l, records, notes, replies, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden },
+      [obs.buffer, p.buffer, act.buffer, n.buffer, l.buffer, ...records.map((r) => r.buffer)],
     );
   }
 
@@ -140,6 +145,33 @@ export class Runner {
 
   handle(m: Exclude<ToWorker, { type: "load" }>): void {
     switch (m.type) {
+      case "add": {
+        const r = addNode(this.x, m.node);
+        if (typeof r === "string") this.pending.push({ t: this.x.sim_now(), kind: 0, text: r });
+        else this.post({ type: "added", node: r, name: m.node.name });
+        this.x.sim_select(this.selected);
+        this.postState();
+        break;
+      }
+      case "remove":
+        this.checked(this.x.sim_remove(m.node));
+        this.postState();
+        break;
+      case "place":
+        this.checked(this.x.sim_place(m.node, m.x, m.y));
+        break;
+      case "walls":
+        this.checked(this.x.sim_walls(m.db));
+        break;
+      case "select":
+        {
+          const code = this.x.sim_select(m.node);
+          if (code === E.ok) this.selected = m.node;
+          else this.checked(code);
+        }
+        this.replies = [];
+        this.postState();
+        break;
       case "speed":
         this.speed = m.value;
         this.rebase();

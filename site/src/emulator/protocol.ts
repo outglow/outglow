@@ -1,8 +1,37 @@
 export * from "./protocol.gen.ts";
 import type { Reply } from "./controls/zcl.ts";
 
+/** An image for a chip of the world, as the page placed it. */
+export interface ChipImage {
+  image: ArrayBuffer;
+  elf: ArrayBuffer | null;
+  shift: number;
+  idle: [number, number] | null;
+  counterAt: number;
+  /** The sector of its MAC record, -1 when the layout is not known (then the chip keeps its own address). */
+  macAt: number;
+  fwlog: number | null;
+}
+
+/** A node the worker adds to the world: a chip with its image, or a scripted router or end device. */
+export type NodeSpec = { name: string; x: number; y: number } & ({ kind: "chip"; chip: ChipImage } | { kind: "router" | "endDevice" | "sleepy" });
+
+/** Where the first chip and the coordinator stand, the walls, the seed and the nodes after them. */
+export interface World {
+  first: { name: string; x: number; y: number };
+  coord: { x: number; y: number };
+  walls: number;
+  seed: number;
+  nodes: NodeSpec[];
+}
+
 export type ToWorker =
-  | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; shift: number; idle: [number, number] | null; cpi: number; coordinator: boolean; counterAt: number; fwlog: number | null }
+  | ({ type: "load"; wasmUrl: string; cpi: number; coordinator: boolean; world?: World } & ChipImage)
+  | { type: "add"; node: NodeSpec }
+  | { type: "remove"; node: number }
+  | { type: "place"; node: number; x: number; y: number }
+  | { type: "walls"; db: number }
+  | { type: "select"; node: number }
   | { type: "speed"; value: number }
   | { type: "pause"; paused: boolean }
   | { type: "hidden"; hidden: boolean }
@@ -18,7 +47,22 @@ export type ToWorker =
   | { type: "eraseNv" };
 
 export type FromWorker =
-  | { type: "state"; obs: Float64Array; pins: Float64Array; act: Float64Array; records: Uint8Array[]; notes: LogLine[]; replies: Reply[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
+  | {
+      type: "state";
+      obs: Float64Array;
+      pins: Float64Array;
+      act: Float64Array;
+      nodes: Float64Array;
+      links: Float64Array;
+      records: Uint8Array[];
+      notes: LogLine[];
+      replies: Reply[];
+      rate: number;
+      capacity: number;
+      paused: boolean;
+      hidden: boolean;
+    }
+  | { type: "added"; node: number; name: string }
   | { type: "pcap"; bytes: Uint8Array; frames: number }
   | { type: "error"; text: string };
 
@@ -56,6 +100,15 @@ export interface Exports {
   sim_factory_reset(): number;
   sim_erase_nv(): number;
   sim_counter_at(at: number): number;
+  sim_add(kind: number, x: number, y: number, shift: number, idleLo: number, idleHi: number, counterAt: number, macAt: number): number;
+  sim_remove(node: number): number;
+  sim_place(node: number, x: number, y: number): number;
+  sim_walls(dbPerM: number): number;
+  sim_seed(seed: number): number;
+  sim_select(node: number): number;
+  sim_mac(at: number): number;
+  sim_nodes(): number;
+  sim_links(): number;
   out_ptr(): number;
   out_len(): number;
   out_clear(): void;
