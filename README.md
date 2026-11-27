@@ -96,13 +96,15 @@ Other tasks: `cargo xtask boards` (the board table from the stock profiles),
 and `cargo xtask mutants` (coverage and mutation tests, under Testing).
 
 `cargo xtask clippy` runs clippy with warnings as errors (`--all-targets
---no-deps -- -D warnings`) over the workspace crate by crate, over the
-emulator's workspace and over the website's emulator (`emulator/rs/web`, a
-workspace of its own), and CI runs it; the crates not held to it yet
-(`zigbee`, `bulb-tc32`) are named in its output and in the table of
-`xtask/src/clippy.rs`. A lint is switched off only in
-`[workspace.lints.clippy]` of `Cargo.toml` and `emulator/rs/Cargo.toml`,
-with its reason, never by an attribute in the code.
+--no-deps -- -D warnings`) over the workspace crate by crate (the Zigbee
+stack bare, with every feature and with each profile), over the firmware
+(`crates/bulb-tc32`) with each feature set its tests run with in CI, the
+sensor's for its board, over the emulator's workspace and over the
+website's emulator (`emulator/rs/web`, a workspace of its own), and CI runs
+it; the table is in `xtask/src/clippy.rs`. A lint is switched off only in
+`[workspace.lints.clippy]` of `Cargo.toml`, `crates/bulb-tc32/Cargo.toml`
+and `emulator/rs/Cargo.toml`, with its reason, never by an attribute in the
+code.
 
 The Zigbee stack has no feature on by default and no dev-dependency on
 itself, so its tests take the features the command names: `cargo test -p

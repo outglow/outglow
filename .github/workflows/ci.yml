@@ -52,11 +52,11 @@ jobs:
           cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features sensor,zigbee/profile-sleepy-sensor
       - name: Board tables up to date
         run: cargo xtask boards --check
-      # clippy's default set with warnings as errors, crate by crate and for
-      # the emulator's workspace and the website's emulator (emulator/rs/web);
-      # the crates not held to it yet are named in
-      # the output (xtask/src/clippy.rs). A lint is off only in
-      # [workspace.lints.clippy], with its reason
+      # clippy's default set with warnings as errors, crate by crate (the
+      # stack with each profile), for the firmware with each feature set
+      # tested above and for the emulator's workspace and the website's
+      # emulator (emulator/rs/web), as xtask/src/clippy.rs lists them. A lint
+      # is off only in [workspace.lints.clippy], with its reason
       - name: Clippy
         run: cargo xtask clippy
       - name: Emulator unit tests

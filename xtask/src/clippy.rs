@@ -10,31 +10,40 @@ pub struct Unit {
     pub name: &'static str,
     pub manifest: &'static str,
     pub runs: &'static [&'static [&'static str]],
+    pub env: &'static [(&'static str, &'static str)],
 }
 
 const HOST: &str = "Cargo.toml";
+const TC32: &str = "crates/bulb-tc32/Cargo.toml";
+const SENSOR: &[&str] = &["--no-default-features", "--features", "sensor,zigbee/profile-sleepy-sensor"];
+const STACK: &[&[&str]] = &[
+    &["-p", "zigbee"],
+    &["-p", "zigbee", "--all-features"],
+    &["-p", "zigbee", "--features", "profile-router-light"],
+    &["-p", "zigbee", "--features", "profile-router"],
+    &["-p", "zigbee", "--features", "profile-end-device"],
+    &["-p", "zigbee", "--features", "profile-sleepy-sensor"],
+];
 
 const UNITS: &[Unit] = &[
-    Unit { name: "memcap", manifest: HOST, runs: &[&["-p", "memcap"]] },
-    Unit { name: "bulb-core", manifest: HOST, runs: &[&["-p", "bulb-core"]] },
-    Unit { name: "bulb-sim", manifest: HOST, runs: &[&["-p", "bulb-sim"]] },
-    Unit { name: "zb-crypto", manifest: HOST, runs: &[&["-p", "zb-crypto"]] },
-    Unit { name: "zigbee", manifest: HOST, runs: &[&["-p", "zigbee"]] },
-    Unit { name: "ble", manifest: HOST, runs: &[&["-p", "ble"]] },
-    Unit { name: "sense", manifest: HOST, runs: &[&["-p", "sense"]] },
-    Unit { name: "zigbee-sense", manifest: HOST, runs: &[&["-p", "zigbee-sense"]] },
-    Unit { name: "outglow-image", manifest: HOST, runs: &[&["-p", "outglow-image"]] },
-    Unit { name: "outglow", manifest: HOST, runs: &[&["-p", "outglow"]] },
-    Unit { name: "xtask", manifest: HOST, runs: &[&["-p", "xtask"]] },
-    Unit { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", runs: &[&[], &["--no-default-features", "--features", "zigbee/profile-router-light"], &["--features", "trace"]] },
-    Unit { name: "emulator", manifest: "emulator/rs/Cargo.toml", runs: &[&["--workspace"]] },
-    Unit { name: "webemu", manifest: "emulator/rs/web/Cargo.toml", runs: &[&[]] },
+    Unit { name: "memcap", manifest: HOST, runs: &[&["-p", "memcap"]], env: &[] },
+    Unit { name: "bulb-core", manifest: HOST, runs: &[&["-p", "bulb-core"]], env: &[] },
+    Unit { name: "bulb-sim", manifest: HOST, runs: &[&["-p", "bulb-sim"]], env: &[] },
+    Unit { name: "zb-crypto", manifest: HOST, runs: &[&["-p", "zb-crypto"]], env: &[] },
+    Unit { name: "zigbee", manifest: HOST, runs: STACK, env: &[] },
+    Unit { name: "ble", manifest: HOST, runs: &[&["-p", "ble"]], env: &[] },
+    Unit { name: "sense", manifest: HOST, runs: &[&["-p", "sense"]], env: &[] },
+    Unit { name: "zigbee-sense", manifest: HOST, runs: &[&["-p", "zigbee-sense"]], env: &[] },
+    Unit { name: "outglow-image", manifest: HOST, runs: &[&["-p", "outglow-image"]], env: &[] },
+    Unit { name: "outglow", manifest: HOST, runs: &[&["-p", "outglow"]], env: &[] },
+    Unit { name: "xtask", manifest: HOST, runs: &[&["-p", "xtask"]], env: &[] },
+    Unit { name: "bulb-tc32", manifest: TC32, runs: &[&[], &["--no-default-features", "--features", "zigbee/profile-router-light"], &["--features", "trace"]], env: &[] },
+    Unit { name: "sensor", manifest: TC32, runs: &[SENSOR], env: &[("BULB_BOARD", crate::build::BATTERY_BOARD)] },
+    Unit { name: "emulator", manifest: "emulator/rs/Cargo.toml", runs: &[&["--workspace"]], env: &[] },
+    Unit { name: "webemu", manifest: "emulator/rs/web/Cargo.toml", runs: &[&[]], env: &[] },
 ];
 
-const NOT_YET: &[(&str, &str)] = &[
-    ("zigbee", "the stack is being refactored; its findings are fixed after that"),
-    ("bulb-tc32", "it is being refactored with the stack; its findings are fixed after that"),
-];
+const NOT_YET: &[(&str, &str)] = &[];
 
 const LINTS: [&str; 5] = ["--all-targets", "--no-deps", "--", "-D", "warnings"];
 
@@ -48,7 +57,7 @@ fn waits(not_yet: &[(&str, &str)], name: &str) -> bool {
 
 fn command(cargo: &str, root: &Path, unit: &Unit, run: &[&str]) -> Command {
     let mut cmd = Command::new(cargo);
-    cmd.arg("clippy").arg("--manifest-path").arg(root.join(unit.manifest)).args(run).args(LINTS);
+    cmd.envs(unit.env.iter().copied()).arg("clippy").arg("--manifest-path").arg(root.join(unit.manifest)).args(run).args(LINTS);
     cmd
 }
 
@@ -86,9 +95,9 @@ mod tests {
     use super::*;
     use crate::sh::fake::{env, Fake};
 
-    const A: Unit = Unit { name: "a", manifest: "Cargo.toml", runs: &[&["-p", "a"]] };
-    const B: Unit = Unit { name: "b", manifest: "b/Cargo.toml", runs: &[&[], &["--features", "x"], &["--features", "y"]] };
-    const C: Unit = Unit { name: "c", manifest: "c/Cargo.toml", runs: &[&["--workspace"]] };
+    const A: Unit = Unit { name: "a", manifest: "Cargo.toml", runs: &[&["-p", "a"]], env: &[] };
+    const B: Unit = Unit { name: "b", manifest: "b/Cargo.toml", runs: &[&[], &["--features", "x"], &["--features", "y"]], env: &[] };
+    const C: Unit = Unit { name: "c", manifest: "c/Cargo.toml", runs: &[&["--workspace"]], env: &[("BOARD", "k")] };
 
     fn clippy(vars: &[(&str, &str)], units: &[Unit], not_yet: &[(&str, &str)], fail: &[&str]) -> (Result<String>, Vec<String>) {
         let e = env(vars);
@@ -104,8 +113,9 @@ mod tests {
     #[test]
     fn every_unit_that_does_not_wait_is_run_with_warnings_as_errors() {
         let (r, log) = clippy(&[], UNITS, NOT_YET, &[]);
-        assert_eq!(r.unwrap(), "clippy: 12 clean under -D warnings; not checked yet: zigbee, bulb-tc32");
+        assert_eq!(r.unwrap(), "clippy: 15 clean under -D warnings");
         let host = |p: &str| format!("cargo clippy --manifest-path /r/Cargo.toml -p {p} --all-targets --no-deps -- -D warnings");
+        let tc32 = |f: &str| format!("cargo clippy --manifest-path /r/crates/bulb-tc32/Cargo.toml {f}--all-targets --no-deps -- -D warnings");
         assert_eq!(
             log,
             [
@@ -113,12 +123,22 @@ mod tests {
                 host("bulb-core"),
                 host("bulb-sim"),
                 host("zb-crypto"),
+                host("zigbee"),
+                host("zigbee --all-features"),
+                host("zigbee --features profile-router-light"),
+                host("zigbee --features profile-router"),
+                host("zigbee --features profile-end-device"),
+                host("zigbee --features profile-sleepy-sensor"),
                 host("ble"),
                 host("sense"),
                 host("zigbee-sense"),
                 host("outglow-image"),
                 host("outglow"),
                 host("xtask"),
+                tc32(""),
+                tc32("--no-default-features --features zigbee/profile-router-light "),
+                tc32("--features trace "),
+                format!("BULB_BOARD=LILYGO_T_ZigBee-1.00 {}", tc32("--no-default-features --features sensor,zigbee/profile-sleepy-sensor ")),
                 "cargo clippy --manifest-path /r/emulator/rs/Cargo.toml --workspace --all-targets --no-deps -- -D warnings".to_string(),
                 "cargo clippy --manifest-path /r/emulator/rs/web/Cargo.toml --all-targets --no-deps -- -D warnings".to_string(),
             ]
@@ -136,7 +156,7 @@ mod tests {
                 "/bin/cargo clippy --manifest-path /r/b/Cargo.toml --all-targets --no-deps -- -D warnings",
                 "/bin/cargo clippy --manifest-path /r/b/Cargo.toml --features x --all-targets --no-deps -- -D warnings",
                 "/bin/cargo clippy --manifest-path /r/b/Cargo.toml --features y --all-targets --no-deps -- -D warnings",
-                "/bin/cargo clippy --manifest-path /r/c/Cargo.toml --workspace --all-targets --no-deps -- -D warnings",
+                "BOARD=k /bin/cargo clippy --manifest-path /r/c/Cargo.toml --workspace --all-targets --no-deps -- -D warnings",
             ]
         );
     }
@@ -181,11 +201,34 @@ mod tests {
         let members: Vec<&str> = members.split(", ").map(|m| m.trim_matches('"').rsplit('/').next().unwrap()).collect();
         let host: Vec<&Unit> = UNITS.iter().filter(|u| u.manifest == HOST).collect();
         assert_eq!(host.iter().map(|u| u.name).collect::<Vec<_>>(), members);
-        assert!(host.iter().all(|u| u.runs.len() == 1 && u.runs[0] == ["-p", u.name]));
+        assert!(host.iter().filter(|u| u.name != "zigbee").all(|u| u.runs.len() == 1 && u.runs[0] == ["-p", u.name] && u.env.is_empty()));
         let other: Vec<(&str, &str)> = UNITS.iter().filter(|u| u.manifest != HOST).map(|u| (u.name, u.manifest)).collect();
-        assert_eq!(other, [("bulb-tc32", "crates/bulb-tc32/Cargo.toml"), ("emulator", "emulator/rs/Cargo.toml"), ("webemu", "emulator/rs/web/Cargo.toml")]);
+        assert_eq!(other, [("bulb-tc32", TC32), ("sensor", TC32), ("emulator", "emulator/rs/Cargo.toml"), ("webemu", "emulator/rs/web/Cargo.toml")]);
         assert!(UNITS.iter().all(|u| root.join(u.manifest).is_file() && !u.runs.is_empty()));
-        assert!(NOT_YET.iter().all(|(n, why)| UNITS.iter().filter(|u| u.name == *n).count() == 1 && !why.is_empty()));
-        assert_eq!(NOT_YET.iter().map(|(n, _)| *n).collect::<Vec<_>>(), ["zigbee", "bulb-tc32"]);
+        assert!(NOT_YET.is_empty(), "every crate is checked");
+    }
+
+    #[test]
+    fn the_stack_is_checked_bare_with_every_feature_and_with_each_profile() {
+        let mut want: Vec<Vec<String>> = vec![vec!["-p".into(), "zigbee".into()], vec!["-p".into(), "zigbee".into(), "--all-features".into()]];
+        want.extend(crate::profiles::PROFILES.iter().map(|p| ["-p", "zigbee", "--features", &p.zigbee.join(",")].map(String::from).to_vec()));
+        let zigbee = UNITS.iter().find(|u| u.name == "zigbee").unwrap();
+        let have: Vec<Vec<String>> = zigbee.runs.iter().map(|r| r.iter().map(|a| a.to_string()).collect()).collect();
+        assert_eq!(have, want);
+        assert!(zigbee.env.is_empty());
+    }
+
+    #[test]
+    fn the_firmware_is_checked_with_each_feature_set_its_tests_run_with_in_ci() {
+        let ci = std::fs::read_to_string(crate::root().join(".github/workflows/ci.yml")).unwrap();
+        let tc32: Vec<&Unit> = UNITS.iter().filter(|u| u.manifest == TC32).collect();
+        for run in tc32.iter().flat_map(|u| u.runs) {
+            let line = format!("cargo test --manifest-path {TC32} {}", run.join(" "));
+            assert!(ci.lines().any(|l| l.trim() == line.trim()), "{line}");
+        }
+        assert_eq!(tc32.iter().map(|u| u.runs.len()).sum::<usize>(), ci.matches("cargo test --manifest-path crates/bulb-tc32/Cargo.toml").count());
+        let sensor = crate::profiles::PROFILES.iter().find(|p| p.name == "sleepy-sensor").unwrap();
+        assert_eq!(SENSOR[2], format!("{},zigbee/{}", sensor.firmware.join(","), sensor.zigbee.join(",")));
+        assert_eq!(tc32[1].env, [("BULB_BOARD", "LILYGO_T_ZigBee-1.00")], "the sensor image is built for the battery board only");
     }
 }
