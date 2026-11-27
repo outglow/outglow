@@ -49,6 +49,17 @@ checkout of the private repository outglow/original-firmware named by
 `SCENARIOS_IMAGE_DIRS` (separated as `PATH`) lists more directories where
 default images are looked for.
 
+The firmware log of the trace build (`cargo xtask build --profile bulb-trace`,
+also with `--board`): `SCENARIOS_TRACE=1` puts its image,
+`target/<dir>-trace/`, wherever a scenario of `cargo sims` or `cargo spec`
+would take the bulb of `target/<dir>/` and the trace image is there, and
+`OUTGLOW_FWLOG_DIR=<dir>` writes what each emulated bulb with a ring
+`ZB_TRACE` logged, in the words of the firmware's table
+(`crates/zigbee/src/fwlog.rs`, as the website prints it), to
+`<dir>/<scenario>/<node>.txt`: `cargo sims` names the scenario, `cargo spec`
+the image and the session. Bulbs a scenario builds from flash bytes of its
+own rather than an image (the power cycles of `rust_fw`) keep no log.
+
 ### The emulator against independent ground truth (`cargo test -p tc32emu`)
 
 Unit tests in `tc32emu/src/tests/` drive the chip model directly (hand-encoded

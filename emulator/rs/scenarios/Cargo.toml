@@ -13,6 +13,8 @@ workspace = true
 tc32emu = { path = "../tc32emu" }
 zbnode = { path = "../zbnode" }
 ble = { path = "../ble" }
+# the firmware log's ring layout and its table of events, for OUTGLOW_FWLOG_DIR (src/fwlog.rs)
+zigbee = { path = "../../../crates/zigbee", default-features = false, features = ["fwlog"] }
 
 # The image x scenario matrix; its own runner (harness = false), no external crates.
 [[test]]

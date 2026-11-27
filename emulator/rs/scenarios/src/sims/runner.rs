@@ -176,6 +176,7 @@ pub fn main_with_extra(argv: &[String], extra: Vec<SimDef>) -> i32 {
                 let Some(i) = q.lock().unwrap().pop_front() else { break };
                 running.lock().unwrap().push((i, Instant::now()));
                 let mut cx = SimCtx::new(cpi, verbose, images.clone(), firmware[i]);
+                crate::fwlog::set_case(all[i].name.trim_start_matches("sims::"));
                 let r = (all[i].run)(&mut cx);
                 if let Some(line) = cx.firmware_line() {
                     cx.say(&line);
@@ -345,6 +346,15 @@ mod tests {
         let c = Choice { firmware: Some(Firmware::Rust), ..c };
         assert_eq!(c.firmware_of(true, false), Firmware::Stock);
         assert_eq!(c.firmware_of(false, true), Firmware::Rust);
+    }
+
+    #[test]
+    fn a_trace_image_lies_beside_the_plain_one() {
+        use crate::sims::trace_of;
+        assert_eq!(trace_of("target/tc32/bulb-tc32.bin").as_deref(), Some("target/tc32-trace/bulb-tc32.bin"));
+        assert_eq!(trace_of("target/tc32-tw/bulb-tc32.bin").as_deref(), Some("target/tc32-tw-trace/bulb-tc32.bin"));
+        assert_eq!(trace_of("target/tc32-trace/bulb-tc32.bin"), None);
+        assert_eq!(trace_of("stock/stock-dimm.bin"), None);
     }
 
     #[test]

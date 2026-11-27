@@ -20,6 +20,7 @@ dependencies = [
  "ble",
  "tc32emu",
  "zbnode",
+ "zigbee",
 ]
 
 [[package]]

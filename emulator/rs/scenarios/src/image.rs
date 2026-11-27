@@ -50,6 +50,9 @@ impl Image {
                 node.idle = vec![tc32emu::Range { lo: at & !1, hi: (at & !1) + size }];
             }
         }
+        if crate::fwlog::enabled() {
+            node.trace_ring = self.symbol("ZB_TRACE");
+        }
         Ok(node)
     }
 

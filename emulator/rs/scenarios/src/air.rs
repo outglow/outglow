@@ -422,6 +422,7 @@ pub struct World {
     pub ble_retry: bool,
     pub busy_retry: bool,
     again: HashMap<Vec<u8>, u8>,
+    fwlog: Option<crate::fwlog::Dump>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -532,6 +533,27 @@ impl World {
             ble_retry: false,
             busy_retry: false,
             again: HashMap::new(),
+            fwlog: crate::fwlog::Dump::from_env(),
+        }
+    }
+
+    fn read_fwlog(&mut self, id: NodeId) {
+        let Some(d) = &mut self.fwlog else { return };
+        match id {
+            NodeId::Dut => d.poll(0, &self.air.dut_name, &self.air.dut, self.air.t_off),
+            NodeId::Bulb(i) => {
+                if let Some(b) = self.air.bulbs.get(i as usize) {
+                    d.poll(i as usize + 1, &b.name, &b.node, b.t_off);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn read_fwlog_of(&mut self, bulbs: &[Bulb]) {
+        let Some(d) = &mut self.fwlog else { return };
+        for (i, b) in bulbs.iter().enumerate() {
+            d.poll(i + 1, &b.name, &b.node, b.t_off);
         }
     }
 
@@ -609,13 +631,16 @@ impl World {
     }
 
     pub fn run_ms(&mut self, target: f64) -> Result<(), String> {
-        self.run_ms_inner(target, false)
+        let r = self.run_ms_inner(target, false);
+        self.read_fwlog(NodeId::Dut);
+        r
     }
 
     fn run_ms_commit(&mut self, target: f64) -> Result<(), String> {
         self.air.dut.set_stop_uncommitted(true);
         let r = self.run_ms_inner(target, true);
         self.air.dut.set_stop_uncommitted(false);
+        self.read_fwlog(NodeId::Dut);
         r
     }
 
@@ -789,6 +814,7 @@ impl World {
         while let Some(o) = bulb_next(&mut self.air.bulbs[i], target, powered, false)? {
             self.air.put_out(NodeId::Bulb(i as u8), o);
         }
+        self.read_fwlog(NodeId::Bulb(i as u8));
         Ok(())
     }
 
@@ -913,6 +939,7 @@ impl World {
             main?;
             self.drain_lent(bulbs);
             self.par_stats.frames_late_bulb += self.collect_outs(bulbs, pool)?;
+            self.read_fwlog_of(bulbs);
         }
     }
 
@@ -1035,6 +1062,10 @@ impl World {
 
 impl Drop for World {
     fn drop(&mut self) {
+        self.read_fwlog(NodeId::Dut);
+        for i in 0..self.air.bulbs.len() {
+            self.read_fwlog(NodeId::Bulb(i as u8));
+        }
         let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
         if set("ZB_PARALLEL_STATS") && self.par_stats.quanta > 0 {
             let busy: Vec<String> = self.pool.as_ref().map_or(Vec::new(), |p| p.busy()).iter().map(|d| format!("{:.1}", d.as_secs_f64())).collect();

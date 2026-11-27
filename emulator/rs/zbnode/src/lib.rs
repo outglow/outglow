@@ -110,6 +110,7 @@ pub struct Node {
     pub crc_errs: Rc<Cell<i64>>,
     pub presses: Presses,
     read_hook_traces: bool,
+    pub trace_ring: Option<u32>,
 }
 
 impl Node {
@@ -408,6 +409,7 @@ impl Node {
             crc_errs,
             presses,
             read_hook_traces: tr_t1 > 0.0,
+            trace_ring: None,
         };
         node.sync_read_hook_bound();
         Ok(node)

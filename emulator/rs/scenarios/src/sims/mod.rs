@@ -176,7 +176,23 @@ pub fn is_bulb_image(path: &std::path::Path) -> bool {
     p.ends_with(".bin") && !p.ends_with("-ota.bin")
 }
 
+pub const TRACE_VAR: &str = "SCENARIOS_TRACE";
+
+pub fn trace_images() -> bool {
+    std::env::var_os(TRACE_VAR).is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+pub fn trace_of(rel: &str) -> Option<String> {
+    let (dir, file) = rel.strip_prefix("target/")?.split_once('/')?;
+    (!dir.ends_with("-trace")).then(|| format!("target/{dir}-trace/{file}"))
+}
+
 pub fn image_path(rel: &str) -> std::path::PathBuf {
+    if let Some(t) = trace_images().then(|| trace_of(rel)).flatten().map(|t| crate::runner::repo_root().join(t)) {
+        if t.exists() {
+            return t;
+        }
+    }
     let here = crate::runner::repo_root().join(rel);
     if here.exists() {
         return here;
