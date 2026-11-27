@@ -158,38 +158,27 @@ HAL is the minimal one of the [`hal`](crate::hal) guide, hidden here):
 #     fn tx_attempts(&mut self) -> u8 { 1 }
 #     fn energy_detect(&mut self, _: u8) -> u8 { 0 }
 # }
-# impl ParentRadio for Host {
-#     fn indirect_pending(&mut self, _: &[u16], _: &[u64]) {}
-#     fn poll_children(&mut self, _: &[u16]) {}
+# impl zigbee::hal::Hal for Host {
+#     type ParentRadio = zigbee::hal::Absent;
+#     type TimedRadio = zigbee::hal::Absent;
+#     type NoiseRadio = zigbee::hal::Absent;
+#     type SleepyRadio = zigbee::hal::Absent;
+#     type ExtraPanRadio = zigbee::hal::Absent;
+#     type OtaStorage = zigbee::hal::Absent;
+#     type Retain = zigbee::hal::Absent;
+#     type BlackBoxStore = zigbee::hal::Absent;
+#     type ZclObserver = zigbee::hal::Absent;
 # }
-# impl TimedRadio for Host { fn transmit_at(&mut self, _: &[u8], _: u32) {} }
-# impl NoiseRadio for Host { fn noise_dbm(&mut self) -> Option<i8> { None } }
-# impl ExtraPanRadio for Host { fn extra_pan(&mut self, _: u16) {} }
 # impl Nv for Host {
 #     fn nv_load(&mut self, _: NvId, _: &mut [u8]) -> Option<usize> { None }
 #     fn nv_store(&mut self, _: NvId, _: &[u8]) {}
 #     fn nv_store_pair(&mut self, _: NvId, _: &[u8], _: NvId, _: &[u8]) {}
 #     fn nv_erase(&mut self) {}
 # }
-# impl OtaStorage for Host {
-#     fn ota_begin(&mut self, _: u32) -> bool { false }
-#     fn ota_resume(&mut self, _: u32) -> bool { false }
-#     fn ota_write(&mut self, _: u32, _: &[u8]) {}
-#     fn ota_activate(&mut self) {}
-# }
 # impl Platform for Host {
 #     fn reset_cause(&mut self) -> ResetCause { ResetCause::PowerOn }
 #     fn counters(&mut self) -> HalCounters { HalCounters::default() }
 # }
-# impl Retain for Host {
-#     fn retain(&mut self, _: &[u8]) {}
-#     fn retained(&mut self, _: &mut [u8]) -> Option<usize> { None }
-# }
-# impl BlackBoxStore for Host {
-#     fn black_box(&mut self) -> Option<&mut BlackBox> { None }
-#     fn black_box_ref(&self) -> Option<&BlackBox> { None }
-# }
-# impl ZclObserver for Host { fn zcl_received(&mut self, _: u16, _: u16, _: u8, _: u8, _: u8, _: i8) {} }
 use bulb_core::colour::ColorMode;
 use bulb_core::command::{Command, PowerOnBehavior, Shown, StateReport};
 use zigbee::mac::Role;

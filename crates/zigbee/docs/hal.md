@@ -20,7 +20,7 @@ as a requirement.
 | [`ParentRadio`](hal::ParentRadio) | the frame-pending bit of the ACKs sent to children | a router that accepts end-device children |
 | [`TimedRadio`](hal::TimedRadio) | a transmission at a given microsecond | a Green Power proxy |
 | [`NoiseRadio`](hal::NoiseRadio) | the noise floor | diagnostics |
-| [`SleepyRadio`](hal::SleepyRadio) | the receiver switched on and off | a sleepy end device (not used by the stack yet) |
+| [`SleepyRadio`](hal::SleepyRadio) | the receiver switched on and off | a sleepy end device |
 | [`ExtraPanRadio`](hal::ExtraPanRadio) | broadcasts of one more PAN past the receive filter | an application that listens to another network ([`Application::raw_frame`](crate::stack::Application::raw_frame)) |
 | [`Nv`](hal::Nv) | non-volatile records | every device |
 | [`OtaStorage`](hal::OtaStorage) | where a downloaded image goes | the OTA client |
@@ -29,12 +29,15 @@ as a requirement.
 | [`BlackBoxStore`](hal::BlackBoxStore) | the memory of the frame recorder | the black box |
 | [`ZclObserver`](hal::ZclObserver) | a tap on received ZCL frames | optional observer |
 
-[`Hal`](hal::Hal) is the sum of the parts and is implemented automatically for any type
-that implements all of them. **Today [`Stack`](crate::Stack) is bound by the
-whole of `Hal`**, whatever the device's role: every part has to be implemented,
-even where the implementation is "nothing" (see the minimal example at the
-end). Narrower bounds per role are in progress. `SleepyRadio` is the one part
-outside the sum: the stack does not call it on this branch.
+[`Hal`](hal::Hal) is the sum of the parts. A device implements the five that
+every device needs (`Clock`, `Entropy`, `Radio`, `Nv`, `Platform`) and says of
+each of the others, in its `impl Hal`, whether it has it:
+[`Present`](hal::Present) when it implements the part's trait,
+[`Absent`](hal::Absent) when it does not. A part it lacks is then visible in its
+type and needs no empty bodies; what the stack does without it is in
+[`part`](hal::part). An end device has none of the router's parts
+(`ParentRadio`, `TimedRadio`); the minimal example at the end has none of the
+optional parts at all.
 
 All methods take `&mut self` and are called from the context that calls
 [`Stack::step`](crate::Stack::step) or [`Stack::poll`](crate::Stack::poll) (or the constructor). The stack is not
@@ -223,8 +226,8 @@ implement it and the stack expects:
 - source is an EUI-64: pending if it is in the EUI-64 list.
 - every other acknowledged frame: not pending.
 
-A device that never accepts children can implement both methods as empty and
-always acknowledge without the pending bit.
+A device that never accepts children declares the part
+[`Absent`](hal::Absent) and always acknowledges without the pending bit.
 
 ## TimedRadio: Green Power
 
@@ -235,7 +238,7 @@ no CSMA-CA, no acknowledgement and no retry; the stack asks for 20 ms after
 the end of the frame it answers. If the time has already passed the frame is
 dropped silently (the method returns nothing). The stack may have tuned to
 another channel first and sets its own again after the call. A device that is
-not a Green Power proxy can leave the body empty.
+not a Green Power proxy declares the part absent.
 
 ## NoiseRadio
 
@@ -259,13 +262,12 @@ its own: only an application does, through
 [`Cx::extra_pan`](crate::stack::Cx::extra_pan), for the frames it takes in
 [`Application::raw_frame`](crate::stack::Application::raw_frame) before the MAC
 (the motion sensing of the Outglow bulb puts its probes on PAN 0x5E55). A
-device without such an application can leave the body empty.
+device without such an application declares the part absent.
 
 ## SleepyRadio
 
 [`SleepyRadio::receiver`](hal::SleepyRadio::receiver) switches the receiver on and off. It exists for the
-end-device role and is **not called by the stack on this branch**; it is not
-part of [`Hal`](hal::Hal).
+end-device role; without the part the receiver stays on.
 
 # Nv: non-volatile records
 
@@ -379,15 +381,16 @@ Memory that keeps its contents over a reset that is not a power cut (a
   from the garbage of a cold start (the firmware keeps a magic word, the
   length and a checksum next to the data).
 
-A HAL without such memory implements `retain` as empty and `retained` as
-`None`; the diagnostics counters then restart from the hourly snapshot in NV.
+A HAL without such memory declares the part absent; the diagnostics counters
+then restart from the hourly snapshot in NV.
 
 # BlackBoxStore and ZclObserver
 
 [`BlackBoxStore::black_box`](hal::BlackBoxStore::black_box) lends the stack a
 [`BlackBox`](crate::BlackBox): about 6 kB in which the stack records recent
 frames and link statistics. The HAL owns it so that it can be placed where
-the device has room. Returning `None` switches the recorder off.
+the device has room. Returning `None` switches the recorder off, and so does
+a HAL that declares the part absent.
 [`BlackBoxStore::black_box_ref`](hal::BlackBoxStore::black_box_ref) hands out
 the same box for reading: the stack asks it when the next row is due, so it
 can tell when it next needs a poll without a mutable HAL.
@@ -396,23 +399,21 @@ It returns `Some` exactly when `black_box` does.
 [`ZclObserver::zcl_received`](hal::ZclObserver::zcl_received) is called for every ZCL frame received for
 the application's first endpoint (the lamp's endpoint 1), before the stack
 handles it; frames to other endpoints do not reach it. The firmware feeds its BLE
-diagnostics from it. An empty body is valid.
+diagnostics from it. A HAL without an observer declares the part absent.
 
 # A minimal HAL
 
-A complete HAL for a host: the radio drops what is sent and receives nothing,
-the records live in a map. It is enough to construct the stack and watch it
+A complete HAL for a host, of a sleepy end device without any of the optional
+parts: the radio drops what is sent and receives nothing, the records live in a
+map. It is enough to construct the stack and watch it
 look for a network, and it is compiled and run by `cargo test --doc`.
 
 ```
 use std::collections::HashMap;
-use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, ExtraPanRadio, HalCounters, NoiseRadio, Nv, NvId, NvItem, OtaStorage,
-    ParentRadio, Platform, Radio, ResetCause, Retain, TimedRadio, ZclObserver,
-};
+use zigbee::hal::{Absent, Clock, Entropy, Hal, HalCounters, Nv, NvId, NvItem, Platform, Radio, ResetCause};
 use zigbee::mac::{self, Role};
 use zigbee::stack::{Identity, State};
-use zigbee::{BlackBox, RxMeta, Stack, TxStatus};
+use zigbee::{RxMeta, Stack, TxStatus};
 
 #[derive(Default)]
 struct Host {
@@ -464,24 +465,6 @@ impl Radio for Host {
     }
 }
 
-impl ParentRadio for Host {
-    fn indirect_pending(&mut self, _short: &[u16], _ext: &[u64]) {}
-    fn poll_children(&mut self, _short: &[u16]) {}
-}
-
-impl TimedRadio for Host {
-    fn transmit_at(&mut self, _mpdu: &[u8], _at_us: u32) {}
-}
-
-impl NoiseRadio for Host {
-    fn noise_dbm(&mut self) -> Option<i8> {
-        None
-    }
-}
-impl ExtraPanRadio for Host {
-    fn extra_pan(&mut self, _pan: u16) {}
-}
-
 impl Nv for Host {
     fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
         let data = self.records.get(&item.get())?;
@@ -502,17 +485,6 @@ impl Nv for Host {
     }
 }
 
-impl OtaStorage for Host {
-    fn ota_begin(&mut self, _size: u32) -> bool {
-        false
-    }
-    fn ota_resume(&mut self, _image_len: u32) -> bool {
-        false
-    }
-    fn ota_write(&mut self, _offset: u32, _data: &[u8]) {}
-    fn ota_activate(&mut self) {}
-}
-
 impl Platform for Host {
     fn reset_cause(&mut self) -> ResetCause {
         ResetCause::PowerOn
@@ -522,24 +494,16 @@ impl Platform for Host {
     }
 }
 
-impl Retain for Host {
-    fn retain(&mut self, _data: &[u8]) {}
-    fn retained(&mut self, _buf: &mut [u8]) -> Option<usize> {
-        None
-    }
-}
-
-impl BlackBoxStore for Host {
-    fn black_box(&mut self) -> Option<&mut BlackBox> {
-        None
-    }
-    fn black_box_ref(&self) -> Option<&BlackBox> {
-        None
-    }
-}
-
-impl ZclObserver for Host {
-    fn zcl_received(&mut self, _src: u16, _cluster: u16, _cmd: u8, _frame_control: u8, _lqi: u8, _rssi: i8) {}
+impl Hal for Host {
+    type ParentRadio = Absent;
+    type TimedRadio = Absent;
+    type NoiseRadio = Absent;
+    type SleepyRadio = Absent;
+    type ExtraPanRadio = Absent;
+    type OtaStorage = Absent;
+    type Retain = Absent;
+    type BlackBoxStore = Absent;
+    type ZclObserver = Absent;
 }
 
 const IDENTITY: Identity = Identity {
@@ -557,8 +521,8 @@ const IDENTITY: Identity = Identity {
     file_version: 0x0000_0001,
     touchlink_master_key: None,
     install_code: None,
-    role: Role::Router,
-    mains_powered: true,
+    role: Role::EndDevice { rx_on_when_idle: false },
+    mains_powered: false,
     ble: false,
 };
 

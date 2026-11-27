@@ -1585,6 +1585,7 @@ version = "0.1.0"
 dependencies = [
  "bulb-core",
  "memcap",
+ "static_assertions",
  "zb-crypto",
 ]
 

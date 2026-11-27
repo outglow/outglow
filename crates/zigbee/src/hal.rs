@@ -297,6 +297,357 @@ pub trait ZclObserver {
 }
 
 #[doc = include_str!("../docs/hal-sum.md")]
-pub trait Hal: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + ExtraPanRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver {}
+pub trait Hal: Clock + Entropy + Radio + Nv + Platform + parts::Parts {
+    type ParentRadio: part::ParentRadio<Self>;
+    type TimedRadio: part::TimedRadio<Self>;
+    type NoiseRadio: part::NoiseRadio<Self>;
+    type SleepyRadio: part::SleepyRadio<Self>;
+    type ExtraPanRadio: part::ExtraPanRadio<Self>;
+    type OtaStorage: part::OtaStorage<Self>;
+    type Retain: part::Retain<Self>;
+    type BlackBoxStore: part::BlackBoxStore<Self>;
+    type ZclObserver: part::ZclObserver<Self>;
+}
+#[doc = include_str!("../docs/hal-present.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Present;
+#[doc = include_str!("../docs/hal-absent.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Absent;
 
-impl<T: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + ExtraPanRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver> Hal for T {}
+#[doc = include_str!("../docs/hal-part.md")]
+pub mod part {
+    use super::{Absent, Present};
+
+    mod sealed {
+        pub trait Sealed {}
+        impl Sealed for super::Present {}
+        impl Sealed for super::Absent {}
+    }
+
+    pub trait ParentRadio<H: ?Sized>: sealed::Sealed {
+        fn indirect_pending(hal: &mut H, short: &[u16], ext: &[u64]);
+        fn poll_children(hal: &mut H, short: &[u16]);
+    }
+
+    impl<H: super::ParentRadio + ?Sized> ParentRadio<H> for Present {
+        #[inline(always)]
+        fn indirect_pending(hal: &mut H, short: &[u16], ext: &[u64]) {
+            hal.indirect_pending(short, ext)
+        }
+        #[inline(always)]
+        fn poll_children(hal: &mut H, short: &[u16]) {
+            hal.poll_children(short)
+        }
+    }
+
+    impl<H: ?Sized> ParentRadio<H> for Absent {
+        #[inline(always)]
+        fn indirect_pending(_: &mut H, _: &[u16], _: &[u64]) {}
+        #[inline(always)]
+        fn poll_children(_: &mut H, _: &[u16]) {}
+    }
+
+    pub trait TimedRadio<H: ?Sized>: sealed::Sealed {
+        fn transmit_at(hal: &mut H, mpdu: &[u8], at_us: u32);
+    }
+
+    impl<H: super::TimedRadio + ?Sized> TimedRadio<H> for Present {
+        #[inline(always)]
+        fn transmit_at(hal: &mut H, mpdu: &[u8], at_us: u32) {
+            hal.transmit_at(mpdu, at_us)
+        }
+    }
+
+    impl<H: ?Sized> TimedRadio<H> for Absent {
+        #[inline(always)]
+        fn transmit_at(_: &mut H, _: &[u8], _: u32) {}
+    }
+
+    pub trait NoiseRadio<H: ?Sized>: sealed::Sealed {
+        fn noise_dbm(hal: &mut H) -> Option<i8>;
+        fn measures_noise(hal: &H) -> bool;
+    }
+
+    impl<H: super::NoiseRadio + ?Sized> NoiseRadio<H> for Present {
+        #[inline(always)]
+        fn noise_dbm(hal: &mut H) -> Option<i8> {
+            hal.noise_dbm()
+        }
+        #[inline(always)]
+        fn measures_noise(hal: &H) -> bool {
+            hal.measures_noise()
+        }
+    }
+
+    impl<H: ?Sized> NoiseRadio<H> for Absent {
+        #[inline(always)]
+        fn noise_dbm(_: &mut H) -> Option<i8> {
+            None
+        }
+        #[inline(always)]
+        fn measures_noise(_: &H) -> bool {
+            false
+        }
+    }
+
+    pub trait SleepyRadio<H: ?Sized>: sealed::Sealed {
+        fn receiver(hal: &mut H, on: bool);
+    }
+
+    impl<H: super::SleepyRadio + ?Sized> SleepyRadio<H> for Present {
+        #[inline(always)]
+        fn receiver(hal: &mut H, on: bool) {
+            hal.receiver(on)
+        }
+    }
+
+    impl<H: ?Sized> SleepyRadio<H> for Absent {
+        #[inline(always)]
+        fn receiver(_: &mut H, _: bool) {}
+    }
+
+    pub trait ExtraPanRadio<H: ?Sized>: sealed::Sealed {
+        fn extra_pan(hal: &mut H, pan: u16);
+    }
+
+    impl<H: super::ExtraPanRadio + ?Sized> ExtraPanRadio<H> for Present {
+        #[inline(always)]
+        fn extra_pan(hal: &mut H, pan: u16) {
+            hal.extra_pan(pan)
+        }
+    }
+
+    impl<H: ?Sized> ExtraPanRadio<H> for Absent {
+        #[inline(always)]
+        fn extra_pan(_: &mut H, _: u16) {}
+    }
+
+    pub trait OtaStorage<H: ?Sized>: sealed::Sealed {
+        fn ota_begin(hal: &mut H, size: u32) -> bool;
+        fn ota_busy(hal: &H) -> bool;
+        fn ota_resume(hal: &mut H, image_len: u32) -> bool;
+        fn ota_write(hal: &mut H, offset: u32, data: &[u8]);
+        fn ota_activate(hal: &mut H);
+    }
+
+    impl<H: super::OtaStorage + ?Sized> OtaStorage<H> for Present {
+        #[inline(always)]
+        fn ota_begin(hal: &mut H, size: u32) -> bool {
+            hal.ota_begin(size)
+        }
+        #[inline(always)]
+        fn ota_busy(hal: &H) -> bool {
+            hal.ota_busy()
+        }
+        #[inline(always)]
+        fn ota_resume(hal: &mut H, image_len: u32) -> bool {
+            hal.ota_resume(image_len)
+        }
+        #[inline(always)]
+        fn ota_write(hal: &mut H, offset: u32, data: &[u8]) {
+            hal.ota_write(offset, data)
+        }
+        #[inline(always)]
+        fn ota_activate(hal: &mut H) {
+            hal.ota_activate()
+        }
+    }
+
+    impl<H: ?Sized> OtaStorage<H> for Absent {
+        #[inline(always)]
+        fn ota_begin(_: &mut H, _: u32) -> bool {
+            false
+        }
+        #[inline(always)]
+        fn ota_busy(_: &H) -> bool {
+            false
+        }
+        #[inline(always)]
+        fn ota_resume(_: &mut H, _: u32) -> bool {
+            false
+        }
+        #[inline(always)]
+        fn ota_write(_: &mut H, _: u32, _: &[u8]) {}
+        #[inline(always)]
+        fn ota_activate(_: &mut H) {}
+    }
+
+    pub trait Retain<H: ?Sized>: sealed::Sealed {
+        fn retain(hal: &mut H, data: &[u8]);
+        fn retained(hal: &mut H, buf: &mut [u8]) -> Option<usize>;
+        fn retain_every_ms(hal: &H) -> Option<u32>;
+    }
+
+    impl<H: super::Retain + ?Sized> Retain<H> for Present {
+        #[inline(always)]
+        fn retain(hal: &mut H, data: &[u8]) {
+            hal.retain(data)
+        }
+        #[inline(always)]
+        fn retained(hal: &mut H, buf: &mut [u8]) -> Option<usize> {
+            hal.retained(buf)
+        }
+        #[inline(always)]
+        fn retain_every_ms(hal: &H) -> Option<u32> {
+            hal.retain_every_ms()
+        }
+    }
+
+    impl<H: ?Sized> Retain<H> for Absent {
+        #[inline(always)]
+        fn retain(_: &mut H, _: &[u8]) {}
+        #[inline(always)]
+        fn retained(_: &mut H, _: &mut [u8]) -> Option<usize> {
+            None
+        }
+        #[inline(always)]
+        fn retain_every_ms(_: &H) -> Option<u32> {
+            None
+        }
+    }
+
+    pub trait BlackBoxStore<H: ?Sized>: sealed::Sealed {
+        fn black_box(hal: &mut H) -> Option<&mut crate::BlackBox>;
+        fn black_box_ref(hal: &H) -> Option<&crate::BlackBox>;
+    }
+
+    impl<H: super::BlackBoxStore + ?Sized> BlackBoxStore<H> for Present {
+        #[inline(always)]
+        fn black_box(hal: &mut H) -> Option<&mut crate::BlackBox> {
+            hal.black_box()
+        }
+        #[inline(always)]
+        fn black_box_ref(hal: &H) -> Option<&crate::BlackBox> {
+            hal.black_box_ref()
+        }
+    }
+
+    impl<H: ?Sized> BlackBoxStore<H> for Absent {
+        #[inline(always)]
+        fn black_box(_: &mut H) -> Option<&mut crate::BlackBox> {
+            None
+        }
+        #[inline(always)]
+        fn black_box_ref(_: &H) -> Option<&crate::BlackBox> {
+            None
+        }
+    }
+
+    pub trait ZclObserver<H: ?Sized>: sealed::Sealed {
+        fn zcl_received(hal: &mut H, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8);
+    }
+
+    impl<H: super::ZclObserver + ?Sized> ZclObserver<H> for Present {
+        #[inline(always)]
+        fn zcl_received(hal: &mut H, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8) {
+            hal.zcl_received(src, cluster, cmd, frame_control, lqi, rssi)
+        }
+    }
+
+    impl<H: ?Sized> ZclObserver<H> for Absent {
+        #[inline(always)]
+        fn zcl_received(_: &mut H, _: u16, _: u16, _: u8, _: u8, _: u8, _: i8) {}
+    }
+}
+
+mod parts {
+    use super::part;
+    use super::Hal;
+
+    pub trait Parts {
+        fn indirect_pending(&mut self, short: &[u16], ext: &[u64]);
+        fn poll_children(&mut self, short: &[u16]);
+        fn transmit_at(&mut self, mpdu: &[u8], at_us: u32);
+        fn noise_dbm(&mut self) -> Option<i8>;
+        fn measures_noise(&self) -> bool;
+        fn receiver(&mut self, on: bool);
+        fn extra_pan(&mut self, pan: u16);
+        fn ota_begin(&mut self, size: u32) -> bool;
+        fn ota_busy(&self) -> bool;
+        fn ota_resume(&mut self, image_len: u32) -> bool;
+        fn ota_write(&mut self, offset: u32, data: &[u8]);
+        fn ota_activate(&mut self);
+        fn retain(&mut self, data: &[u8]);
+        fn retained(&mut self, buf: &mut [u8]) -> Option<usize>;
+        fn retain_every_ms(&self) -> Option<u32>;
+        fn black_box(&mut self) -> Option<&mut crate::BlackBox>;
+        fn black_box_ref(&self) -> Option<&crate::BlackBox>;
+        fn zcl_received(&mut self, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8);
+    }
+
+    impl<H: Hal + ?Sized> Parts for H {
+        #[inline(always)]
+        fn indirect_pending(&mut self, short: &[u16], ext: &[u64]) {
+            <H::ParentRadio as part::ParentRadio<H>>::indirect_pending(self, short, ext)
+        }
+        #[inline(always)]
+        fn poll_children(&mut self, short: &[u16]) {
+            <H::ParentRadio as part::ParentRadio<H>>::poll_children(self, short)
+        }
+        #[inline(always)]
+        fn transmit_at(&mut self, mpdu: &[u8], at_us: u32) {
+            <H::TimedRadio as part::TimedRadio<H>>::transmit_at(self, mpdu, at_us)
+        }
+        #[inline(always)]
+        fn noise_dbm(&mut self) -> Option<i8> {
+            <H::NoiseRadio as part::NoiseRadio<H>>::noise_dbm(self)
+        }
+        #[inline(always)]
+        fn measures_noise(&self) -> bool {
+            <H::NoiseRadio as part::NoiseRadio<H>>::measures_noise(self)
+        }
+        #[inline(always)]
+        fn receiver(&mut self, on: bool) {
+            <H::SleepyRadio as part::SleepyRadio<H>>::receiver(self, on)
+        }
+        #[inline(always)]
+        fn extra_pan(&mut self, pan: u16) {
+            <H::ExtraPanRadio as part::ExtraPanRadio<H>>::extra_pan(self, pan)
+        }
+        #[inline(always)]
+        fn ota_begin(&mut self, size: u32) -> bool {
+            <H::OtaStorage as part::OtaStorage<H>>::ota_begin(self, size)
+        }
+        #[inline(always)]
+        fn ota_busy(&self) -> bool {
+            <H::OtaStorage as part::OtaStorage<H>>::ota_busy(self)
+        }
+        #[inline(always)]
+        fn ota_resume(&mut self, image_len: u32) -> bool {
+            <H::OtaStorage as part::OtaStorage<H>>::ota_resume(self, image_len)
+        }
+        #[inline(always)]
+        fn ota_write(&mut self, offset: u32, data: &[u8]) {
+            <H::OtaStorage as part::OtaStorage<H>>::ota_write(self, offset, data)
+        }
+        #[inline(always)]
+        fn ota_activate(&mut self) {
+            <H::OtaStorage as part::OtaStorage<H>>::ota_activate(self)
+        }
+        #[inline(always)]
+        fn retain(&mut self, data: &[u8]) {
+            <H::Retain as part::Retain<H>>::retain(self, data)
+        }
+        #[inline(always)]
+        fn retained(&mut self, buf: &mut [u8]) -> Option<usize> {
+            <H::Retain as part::Retain<H>>::retained(self, buf)
+        }
+        #[inline(always)]
+        fn retain_every_ms(&self) -> Option<u32> {
+            <H::Retain as part::Retain<H>>::retain_every_ms(self)
+        }
+        #[inline(always)]
+        fn black_box(&mut self) -> Option<&mut crate::BlackBox> {
+            <H::BlackBoxStore as part::BlackBoxStore<H>>::black_box(self)
+        }
+        #[inline(always)]
+        fn black_box_ref(&self) -> Option<&crate::BlackBox> {
+            <H::BlackBoxStore as part::BlackBoxStore<H>>::black_box_ref(self)
+        }
+        #[inline(always)]
+        fn zcl_received(&mut self, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8) {
+            <H::ZclObserver as part::ZclObserver<H>>::zcl_received(self, src, cluster, cmd, frame_control, lqi, rssi)
+        }
+    }
+}

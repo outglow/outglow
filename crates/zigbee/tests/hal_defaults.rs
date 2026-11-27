@@ -1,111 +1,80 @@
+use static_assertions::{assert_impl_all, assert_not_impl_any};
 use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, ExtraPanRadio, Hal, HalCounters, NoiseRadio, Nv, NvId, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, Trace,
-    TxStatus, ZclObserver,
+    part, Absent, BlackBoxStore, Clock, Entropy, ExtraPanRadio, Hal, HalCounters, NoiseRadio, Nv, NvId, OtaStorage, ParentRadio, Platform, Present, Radio, ResetCause, Retain, RxMeta,
+    SleepyRadio, TimedRadio, TxStatus, ZclObserver,
 };
+use zigbee::mac::Role;
+use zigbee::stack::State;
 use zigbee::Stack;
 
-#[derive(Default)]
-struct Bare {
-    now: u32,
-    calls: Vec<&'static str>,
+use crate::sim::{Air, Coord, SimHal, IDENTITY};
+
+const SLEEPY: Role = Role::EndDevice { rx_on_when_idle: false };
+
+struct EndDevice {
+    sim: SimHal,
+    receiver: Vec<bool>,
 }
 
-impl Clock for Bare {
+impl Clock for EndDevice {
     fn now_ms(&mut self) -> u32 {
-        self.now += 1;
-        self.now
+        self.sim.now_ms()
     }
 }
 
-impl Entropy for Bare {
+impl Entropy for EndDevice {
     fn random(&mut self) -> u32 {
-        4
+        self.sim.random()
     }
 }
 
-impl Radio for Bare {
+impl Radio for EndDevice {
     fn ieee(&mut self) -> u64 {
-        1
+        self.sim.ieee()
     }
-    fn set_channel(&mut self, _channel: u8) {
-        self.calls.push("set_channel");
+    fn set_channel(&mut self, channel: u8) {
+        self.sim.set_channel(channel)
     }
-    fn set_filter(&mut self, _pan: u16, _short: u16) {
-        self.calls.push("set_filter");
+    fn set_filter(&mut self, pan: u16, short: u16) {
+        self.sim.set_filter(pan, short)
     }
-    fn transmit(&mut self, _mpdu: &[u8]) -> TxStatus {
-        self.calls.push("transmit");
-        TxStatus::Sent
+    fn transmit(&mut self, mpdu: &[u8]) -> TxStatus {
+        self.sim.transmit(mpdu)
     }
-    fn receive(&mut self, _buf: &mut [u8; 127]) -> Option<RxMeta> {
-        None
+    fn receive(&mut self, buf: &mut [u8; 127]) -> Option<RxMeta> {
+        self.sim.receive(buf)
     }
     fn tx_attempts(&mut self) -> u8 {
-        1
+        self.sim.tx_attempts()
     }
-    fn energy_detect(&mut self, _channel: u8) -> u8 {
-        0
-    }
-}
-
-impl ParentRadio for Bare {
-    fn indirect_pending(&mut self, _short: &[u16], _ext: &[u64]) {
-        self.calls.push("indirect_pending");
-    }
-    fn poll_children(&mut self, _short: &[u16]) {
-        self.calls.push("poll_children");
+    fn energy_detect(&mut self, channel: u8) -> u8 {
+        self.sim.energy_detect(channel)
     }
 }
 
-impl TimedRadio for Bare {
-    fn transmit_at(&mut self, _mpdu: &[u8], _at_us: u32) {
-        self.calls.push("transmit_at");
+impl SleepyRadio for EndDevice {
+    fn receiver(&mut self, on: bool) {
+        self.receiver.push(on);
+        self.sim.receiver(on)
     }
 }
 
-impl NoiseRadio for Bare {
-    fn noise_dbm(&mut self) -> Option<i8> {
-        None
+impl Nv for EndDevice {
+    fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
+        self.sim.nv_load(item, buf)
     }
-}
-
-impl ExtraPanRadio for Bare {
-    fn extra_pan(&mut self, _pan: u16) {
-        self.calls.push("extra_pan");
+    fn nv_store(&mut self, item: NvId, data: &[u8]) {
+        self.sim.nv_store(item, data)
     }
-}
-
-impl Nv for Bare {
-    fn nv_load(&mut self, _item: NvId, _buf: &mut [u8]) -> Option<usize> {
-        None
-    }
-    fn nv_store(&mut self, _item: NvId, _data: &[u8]) {
-        self.calls.push("nv_store");
-    }
-    fn nv_store_pair(&mut self, _a: NvId, _a_data: &[u8], _b: NvId, _b_data: &[u8]) {
-        self.calls.push("nv_store_pair");
+    fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]) {
+        self.sim.nv_store_pair(a, a_data, b, b_data)
     }
     fn nv_erase(&mut self) {
-        self.calls.push("nv_erase");
+        self.sim.nv_erase()
     }
 }
 
-impl OtaStorage for Bare {
-    fn ota_begin(&mut self, _size: u32) -> bool {
-        false
-    }
-    fn ota_resume(&mut self, _image_len: u32) -> bool {
-        false
-    }
-    fn ota_write(&mut self, _offset: u32, _data: &[u8]) {
-        self.calls.push("ota_write");
-    }
-    fn ota_activate(&mut self) {
-        self.calls.push("ota_activate");
-    }
-}
-
-impl Platform for Bare {
+impl Platform for EndDevice {
     fn reset_cause(&mut self) -> ResetCause {
         ResetCause::PowerOn
     }
@@ -114,84 +83,96 @@ impl Platform for Bare {
     }
 }
 
-impl Retain for Bare {
-    fn retain(&mut self, _data: &[u8]) {
-        self.calls.push("retain");
-    }
-    fn retained(&mut self, _buf: &mut [u8]) -> Option<usize> {
-        None
-    }
+impl Hal for EndDevice {
+    type ParentRadio = Absent;
+    type TimedRadio = Absent;
+    type NoiseRadio = Absent;
+    type SleepyRadio = Present;
+    type ExtraPanRadio = Absent;
+    type OtaStorage = Absent;
+    type Retain = Absent;
+    type BlackBoxStore = Absent;
+    type ZclObserver = Absent;
 }
 
-impl BlackBoxStore for Bare {
-    fn black_box(&mut self) -> Option<&mut zigbee::BlackBox> {
-        None
-    }
+assert_not_impl_any!(EndDevice: ParentRadio, TimedRadio, NoiseRadio, ExtraPanRadio, OtaStorage, Retain, BlackBoxStore, ZclObserver);
+assert_not_impl_any!(Present: part::ParentRadio<EndDevice>, part::TimedRadio<EndDevice>, part::NoiseRadio<EndDevice>, part::OtaStorage<EndDevice>);
+assert_not_impl_any!(Present: part::ExtraPanRadio<EndDevice>, part::Retain<EndDevice>, part::BlackBoxStore<EndDevice>, part::ZclObserver<EndDevice>);
+assert_impl_all!(Present: part::SleepyRadio<EndDevice>, part::ParentRadio<SimHal>, part::TimedRadio<SimHal>, part::OtaStorage<SimHal>, part::NoiseRadio<SimHal>);
+assert_impl_all!(Absent: part::ParentRadio<EndDevice>, part::TimedRadio<EndDevice>, part::NoiseRadio<EndDevice>, part::OtaStorage<EndDevice>, part::SleepyRadio<SimHal>);
 
-    fn black_box_ref(&self) -> Option<&zigbee::BlackBox> {
-        None
-    }
+fn end_device(air: &crate::sim::Shared) -> Stack<EndDevice> {
+    let id = air.borrow_mut().add_port(0x00124B00_0000_0E01);
+    let sim = SimHal { air: air.clone(), id, bx: Box::new(zigbee::BlackBox::EMPTY) };
+    Stack::new(EndDevice { sim, receiver: vec![] }, zigbee::stack::Identity { role: SLEEPY, mains_powered: false, ..IDENTITY })
 }
 
-impl ZclObserver for Bare {
-    fn zcl_received(&mut self, _src: u16, _cluster: u16, _cmd: u8, _frame_control: u8, _lqi: u8, _rssi: i8) {
-        self.calls.push("zcl_received");
-    }
-}
-
-fn engine<H: Hal>(_hal: &H) -> Option<zigbee::aes::Engine> {
-    H::AES
-}
-
-#[test]
-fn a_platform_that_names_no_aes_engine_gets_the_one_in_software() {
-    assert!(engine(&Bare::default()).is_none());
-}
-
-#[test]
-fn a_platform_without_a_trace_sink_drops_what_the_stack_traces() {
-    let mut h = Bare::default();
-    h.trace(Trace::default());
-    assert!(h.calls.is_empty());
-    assert_eq!(h.now, 0);
-}
-
-#[test]
-fn a_hal_made_of_every_part_is_one_the_stack_runs_on() {
-    let mut stack = Stack::new(Bare::default(), crate::sim::IDENTITY);
-    for _ in 0..1000 {
+fn run(air: &crate::sim::Shared, coord: &mut Coord, stack: &mut Stack<EndDevice>, ms: u32) {
+    for _ in 0..ms {
+        air.borrow_mut().now += 1;
+        coord.poll();
         stack.poll();
     }
-    assert!(!stack.is_joined(), "nobody answered");
-    assert!(stack.hal.now >= 1000, "the stack read the clock on every turn");
-    assert!(stack.hal.calls.contains(&"set_channel"), "{:?}", stack.hal.calls);
-    assert!(stack.hal.calls.contains(&"transmit"), "it looked for a network: {:?}", stack.hal.calls);
 }
 
 #[test]
-fn the_parts_a_bare_hal_lacks_say_so() {
-    let mut h = Bare::default();
-    assert_eq!(h.noise_dbm(), None);
-    assert_eq!(h.energy_detect(15), 0);
-    assert!(!h.ota_begin(1000));
-    assert!(!h.ota_busy());
-    assert!(!h.ota_resume(1000));
-    assert!(h.black_box().is_none());
-    assert!(h.black_box_ref().is_none());
-    assert_eq!(h.retained(&mut [0u8; 8]), None);
+fn an_end_device_joins_on_a_hal_without_the_parts_of_a_router() {
+    let air = Air::new();
+    air.borrow_mut().now = 1_000;
+    let mut coord = Coord::new(&air);
+    let mut stack = end_device(&air);
+    air.borrow_mut().link(stack.hal.sim.id, coord.id, 255);
+    let ext = stack.hal.sim.ieee();
+    for _ in 0..20 {
+        run(&air, &mut coord, &mut stack, 1_000);
+        if stack.state() == State::Up && coord.devices.iter().any(|d| d.ext == ext && d.announced) {
+            break;
+        }
+    }
+    assert_eq!(stack.state(), State::Up);
+    let d = coord.devices.iter().find(|d| d.ext == ext).unwrap();
+    assert_eq!((d.short, d.announced), (stack.short_address(), true));
+    assert!(stack.hal.receiver.is_empty(), "the stack does not switch the receiver: {:?}", stack.hal.receiver);
+}
+
+fn parts<H: Hal>(h: &mut H) -> (bool, bool, Option<i8>, bool, Option<usize>, Option<u32>, bool, bool) {
+    assert!(!h.ota_busy(), "no transfer of another kind holds the storage");
+    let (begun, resumed) = (h.ota_begin(1000), h.ota_resume(1000));
     h.indirect_pending(&[1], &[2]);
     h.poll_children(&[1]);
     h.transmit_at(&[1], 10);
     h.extra_pan(0x5E55);
-    h.nv_store(NvItem::Network.into(), &[1]);
-    h.nv_store_pair(NvItem::Network.into(), &[1, 2], NvItem::Counters.into(), &[3]);
-    h.nv_erase();
     h.ota_write(0, &[1, 2]);
     h.ota_activate();
     h.retain(&[1]);
     h.zcl_received(1, 6, 0, 0x11, 255, -40);
-    assert_eq!(h.calls, ["indirect_pending", "poll_children", "transmit_at", "extra_pan", "nv_store", "nv_store_pair", "nv_erase", "ota_write", "ota_activate", "retain", "zcl_received"]);
-    assert_eq!((h.ieee(), h.random(), h.tx_attempts(), h.reset_cause(), h.counters()), (1, 4, 1, ResetCause::PowerOn, HalCounters::default()));
-    h.set_filter(0xFFFF, 0xFFFE);
-    assert_eq!(h.calls.last(), Some(&"set_filter"));
+    let mut buf = [0u8; 8];
+    (begun, resumed, h.noise_dbm(), h.measures_noise(), h.retained(&mut buf), h.retain_every_ms(), h.black_box().is_none(), h.black_box_ref().is_none())
+}
+
+#[test]
+fn what_the_stack_gets_from_a_part_that_is_absent() {
+    let air = Air::new();
+    let mut stack = end_device(&air);
+    let sent = air.borrow().log.len();
+    assert_eq!(parts(&mut stack.hal), (false, false, None, false, None, None, true, true));
+    let air = air.borrow();
+    let port = &air.ports[stack.hal.sim.id];
+    assert_eq!((air.log.len(), &port.pending, &port.poll_children, port.probe_pan), (sent, &(vec![], vec![]), &None, 0xFFFF));
+    assert_eq!((port.staging.len(), port.activated, port.retained.as_ref(), port.zcl_received.len()), (0, false, None, 0));
+}
+
+#[test]
+fn a_part_that_is_present_is_called() {
+    let air = Air::new();
+    let mut stack = end_device(&air);
+    stack.hal.receiver(false);
+    assert!(!air.borrow().ports[stack.hal.sim.id].rx_on);
+    let mut sim = SimHal { air: air.clone(), id: stack.hal.sim.id, bx: Box::new(zigbee::BlackBox::EMPTY) };
+    air.borrow_mut().ports[sim.id].noise = Some(-90);
+    assert_eq!(parts(&mut sim), (true, true, Some(-90), true, Some(1), Some(1_000), false, false));
+    let air = air.borrow();
+    let port = &air.ports[sim.id];
+    assert_eq!((&port.pending, &port.poll_children, port.probe_pan, port.activated), (&(vec![1], vec![2]), &Some(vec![1]), 0x5E55, true));
+    assert_eq!(port.zcl_received, [(1, 6, 0, 0x11, 255, -40)]);
 }

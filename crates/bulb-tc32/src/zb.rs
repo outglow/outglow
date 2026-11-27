@@ -625,3 +625,15 @@ impl Radio for Link {
 #[cfg(test)]
 #[path = "tests/zb.rs"]
 mod tests;
+
+impl zigbee::hal::Hal for Tc32Hal {
+    type ParentRadio = zigbee::hal::Present;
+    type TimedRadio = zigbee::hal::Present;
+    type NoiseRadio = zigbee::hal::Present;
+    type SleepyRadio = zigbee::hal::Present;
+    type ExtraPanRadio = zigbee::hal::Present;
+    type OtaStorage = zigbee::hal::Present;
+    type Retain = zigbee::hal::Present;
+    type BlackBoxStore = zigbee::hal::Present;
+    type ZclObserver = zigbee::hal::Present;
+}

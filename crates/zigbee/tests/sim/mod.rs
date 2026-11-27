@@ -685,6 +685,18 @@ impl ZclObserver for SimHal {
     }
 }
 
+impl zigbee::hal::Hal for SimHal {
+    type ParentRadio = zigbee::hal::Present;
+    type TimedRadio = zigbee::hal::Present;
+    type NoiseRadio = zigbee::hal::Present;
+    type SleepyRadio = zigbee::hal::Present;
+    type ExtraPanRadio = zigbee::hal::Present;
+    type OtaStorage = zigbee::hal::Present;
+    type Retain = zigbee::hal::Present;
+    type BlackBoxStore = zigbee::hal::Present;
+    type ZclObserver = zigbee::hal::Present;
+}
+
 pub struct Node<A: SimApp = LightApp> {
     pub id: usize,
     pub stack: Stack<SimHal, A>,

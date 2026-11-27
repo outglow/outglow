@@ -125,6 +125,18 @@ impl ZclObserver for Scripted {
     fn zcl_received(&mut self, _src: u16, _cluster: u16, _cmd: u8, _frame_control: u8, _lqi: u8, _rssi: i8) {}
 }
 
+impl zigbee::hal::Hal for Scripted {
+    type ParentRadio = zigbee::hal::Present;
+    type TimedRadio = zigbee::hal::Present;
+    type NoiseRadio = zigbee::hal::Present;
+    type SleepyRadio = zigbee::hal::Absent;
+    type ExtraPanRadio = zigbee::hal::Present;
+    type OtaStorage = zigbee::hal::Present;
+    type Retain = zigbee::hal::Present;
+    type BlackBoxStore = zigbee::hal::Present;
+    type ZclObserver = zigbee::hal::Present;
+}
+
 const IDENTITY: Identity = Identity {
     manufacturer: "t",
     model: "t",

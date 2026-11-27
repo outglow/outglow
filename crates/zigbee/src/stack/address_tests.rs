@@ -127,6 +127,18 @@ impl ZclObserver for Scripted {
     fn zcl_received(&mut self, _src: u16, _cluster: u16, _cmd: u8, _frame_control: u8, _lqi: u8, _rssi: i8) {}
 }
 
+impl crate::hal::Hal for Scripted {
+    type ParentRadio = crate::hal::Present;
+    type TimedRadio = crate::hal::Present;
+    type NoiseRadio = crate::hal::Present;
+    type SleepyRadio = crate::hal::Absent;
+    type ExtraPanRadio = crate::hal::Present;
+    type OtaStorage = crate::hal::Present;
+    type Retain = crate::hal::Present;
+    type BlackBoxStore = crate::hal::Present;
+    type ZclObserver = crate::hal::Present;
+}
+
 pub(crate) const IDENTITY: Identity = Identity {
     manufacturer: "t",
     model: "t",

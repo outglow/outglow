@@ -70,6 +70,7 @@ zb-crypto = { path = "../zb-crypto" }
 # simulator (tests/sim).
 [dev-dependencies]
 memcap = { path = "../memcap" }
+static_assertions = "1.1.0"
 
 # One test binary for every file of tests/ (autotests is off): the stack is
 # generic over its HAL, so each binary compiles all of it again for the
