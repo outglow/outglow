@@ -74,8 +74,7 @@ impl Child {
     fn timeout_ms(&self) -> u32 {
         match (self.capability & CAP_FFD, self.timeout) {
             (CAP_FFD, _) => ROUTER_CHILD_MS,
-            (_, 0) => 10_000,
-            (_, n) => (1u32 << n.min(14)) * 60_000,
+            (_, n) => super::timeout::timeout_ms(n),
         }
     }
 

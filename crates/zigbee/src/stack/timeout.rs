@@ -30,6 +30,17 @@ pub enum EndDeviceTimeout {
 
 impl EndDeviceTimeout {
     pub const DEFAULT: EndDeviceTimeout = EndDeviceTimeout::Minutes256;
+
+    pub const fn ms(self) -> u32 {
+        timeout_ms(self as u8)
+    }
+}
+
+pub(crate) const fn timeout_ms(value: u8) -> u32 {
+    match value {
+        0 => 10_000,
+        n => (1u32 << if n < 14 { n } else { 14 }) * 60_000,
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
