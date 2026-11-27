@@ -20,12 +20,15 @@ const REPORT: u8 = 0x0A;
 const SAMPLE_MS: f64 = 30_000.0;
 const CONVERSION_MS: f64 = 20.0;
 const PRESS_STEP: i16 = 100;
-const SETTLE_MS: f64 = 10_000.0;
+const SETTLE_MS: f64 = 190_000.0;
+const POLL_MS: f64 = 5_000.0;
+const POLL_LATE_MS: f64 = 10.0;
 const PRESS_AFTER_MS: f64 = 47_000.0;
 const PRESS_MS: f64 = 20.0;
 const RUN_MS: f64 = 100_000.0;
 const CLOCK_ERROR_PPM: f64 = 128.0;
-const SLEEP_SHARE_MIN: f64 = 0.999;
+const SLEEP_SHARE_MIN: f64 = 0.998;
+const BLACK_BOX_ROW_MS: f64 = 120_000.0;
 const K32_TICK_MS: f64 = 1.0 / 32.768;
 
 fn value(f: &CapFrame) -> Option<i16> {
@@ -39,7 +42,7 @@ fn near(a: f64, b: f64, tolerance: f64) -> bool {
 
 fn run(cx: &mut SimCtx) -> R<()> {
     let img = cx.image("sensor", IMAGE);
-    let mut s = Session::new(&img, SessionOpts { cpi: cx.cpi, ..Default::default() })?;
+    let mut s = Session::new(&img, SessionOpts { cpi: cx.cpi, tc: Some(|c| c.holds_for_sleepy = true), ..Default::default() })?;
     let joined = s.now();
     let announced = s.frames(0, Some(NodeId::Dut), is_zdo(0x0013, None)).len();
     let verified = s.w.coord.has_event("verify-key");
@@ -74,14 +77,21 @@ fn run(cx: &mut SimCtx) -> R<()> {
              ok, &format!("{} sample reports, gaps {gaps:.3?} ms (30000 +- {tolerance:.2})", sampled.len()));
 
     let timer: Vec<f64> = wakes.iter().filter(|w| w.1 == by_timer).map(|w| w.0).collect();
+    let polls: Vec<f64> = mine.iter().filter(|f| is_mac_cmd(0x04)(f)).map(|f| f.t0).collect();
     let paired = sampled.iter().all(|r| {
         let conv = timer.iter().filter(|t| **t < r.0 && r.0 - **t < 10.0).count();
         let sample = timer.iter().filter(|t| near(r.0 - **t, CONVERSION_MS, 5.0)).count();
         conv == 1 && sample == 1
     });
-    let only = wakes.iter().all(|w| w.1 == by_timer || w.1 == by_pin) && timer.len() == 2 * sampled.len();
-    cx.check(t1, "woken only by its 32 k timer, at the start of each sample and 20 ms later when the conversion is ready, and by the pin",
-             paired && only, &format!("{} timer wakes for {} samples, pin wakes {}", timer.len(), sampled.len(), pressed.len()));
+    let for_a_poll = |t: &f64| polls.iter().any(|p| *p >= *t && *p - *t < 10.0);
+    let poll_wakes = timer.iter().filter(|t| for_a_poll(t) && !sampled.iter().any(|r| r.0 > **t && r.0 - **t < CONVERSION_MS + 10.0)).count();
+    let gaps: Vec<f64> = polls.windows(2).map(|w| w[1] - w[0]).collect();
+    let other: Vec<&f64> = timer.iter().filter(|t| !for_a_poll(t) && !sampled.iter().any(|r| r.0 > **t && r.0 - **t < CONVERSION_MS + 10.0)).collect();
+    let polled = polls.len() as f64 >= RUN_MS / POLL_MS - 1.0 && gaps.iter().all(|g| near(*g, POLL_MS, POLL_LATE_MS));
+    let rows = (RUN_MS / BLACK_BOX_ROW_MS).ceil() as usize;
+    let only = wakes.iter().all(|w| w.1 == by_timer || w.1 == by_pin) && timer.len() == 2 * sampled.len() + poll_wakes + other.len() && other.len() <= rows && poll_wakes + 1 >= polls.len();
+    cx.check(t1, "woken only by its 32 k timer, at the start of each sample, 20 ms later when the conversion is ready, for each poll of its parent every 5 s and for the black box's row every 2 minutes, and by the pin",
+             paired && only && polled, &format!("{} timer wakes for {} samples, {} polls ({poll_wakes} wakes of their own, gaps {gaps:.1?} ms) and {} others at {other:.1?}, pin wakes {}", timer.len(), sampled.len(), polls.len(), other.len(), pressed.len()));
 
     let a = s.w.activity(NodeId::Dut).chip;
     let suspend = a.slept_in(Sleep::Suspend).k32_ms;

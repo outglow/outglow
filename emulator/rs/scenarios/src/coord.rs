@@ -10,6 +10,7 @@ pub const TCLK_DEFAULT: Key = *b"ZigBeeAlliance09";
 pub const NWK_KEY: Key = [0x01, 0x03, 0x05, 0x07, 0x09, 0x0b, 0x0d, 0x0f, 0x00, 0x02, 0x04, 0x06, 0x08, 0x0a, 0x0c, 0x0d];
 const UPPER_RETRIES: u32 = 2;
 const APS_ACK_WAIT_MS: f64 = 1600.0;
+const PERSISTENCE_MS: f64 = 7500.0;
 const APS_MAX_FRAME_RETRIES: u32 = 3;
 
 pub enum CoordEv {
@@ -88,6 +89,8 @@ pub struct Coord {
     pub ota_images: Vec<((u16, u16), (u32, Vec<u8>))>,
     pub ota_log: Vec<(f64, String, String)>,
     pub nwk_discover: u8,
+    pub holds_for_sleepy: bool,
+    indirect: Vec<(f64, u16, Vec<u8>)>,
 }
 
 fn u16_at(p: &[u8], i: usize) -> Option<u16> {
@@ -158,6 +161,8 @@ impl Coord {
             ota_images: Vec::new(),
             ota_log: Vec::new(),
             nwk_discover: 0,
+            holds_for_sleepy: false,
+            indirect: Vec::new(),
         }
     }
 
@@ -330,6 +335,20 @@ impl Coord {
             self.fc_in_ext.remove(&ext);
             self.pending.insert(ext);
             self.ev(air, "association-request", format!("ext={}, cap={cap:#04x}", fmt_ext(ext)));
+        } else if cmd == 0x04 && to_us && f.smode == 2 {
+            let now = air.now();
+            self.indirect.retain(|h| now - h.0 < PERSISTENCE_MS);
+            let short = f.src.map(|s| s as u16);
+            let held = self.indirect.iter().position(|h| Some(h.1) == short);
+            if f.ar {
+                self.mac_ack(air, f.seq, t_end, held.is_some());
+            }
+            if let Some(i) = held {
+                let (_, dst, mut mpdu) = self.indirect.remove(i);
+                mpdu[0] |= if self.indirect.iter().any(|h| h.1 == dst) { 0x10 } else { 0 };
+                self.ev(air, "indirect-handed", format!("dst={dst:#06x}, pending={}", mpdu[0] & 0x10 != 0));
+                self.send_psdu(air, mpdu, 1.0, Some(3), None);
+            }
         } else if cmd == 0x04 && to_us {
             let ext = if f.smode == 3 { f.src } else { None };
             let pend = ext.is_some_and(|e| self.pending.contains(&e));
@@ -372,6 +391,11 @@ impl Coord {
         let ar = ar && dst < 0xFFF8;
         let seq = nx(&mut self.st.mac_seq);
         let mpdu = mac_build(1, seq, &nwk_frame, self.st.pan, dst as u64, 2, self.short as u64, 2, Some(self.st.pan), ar, false);
+        let sleeps = self.dev_by_short(dst).is_some_and(|d| d.cap & 0x08 == 0 && d.parent.is_none());
+        if self.holds_for_sleepy && sleeps {
+            self.indirect.push((air.now(), dst, mpdu));
+            return;
+        }
         self.send_psdu(air, mpdu, 0.4, if ar { Some(3) } else { None }, None);
     }
 

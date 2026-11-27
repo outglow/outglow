@@ -520,11 +520,16 @@ writes in the library's order, the system timer set again after the wake, the
 radio set up again), and a node that wakes from a deep sleep with retention
 into its reset vector.
 `sleepy_sensor` runs the sensor image, our firmware, through the same: it
-joins the scenario's coordinator, then sleeps deep with 32 KB of retention
+joins the scenario's coordinator, which holds every frame for it until it
+polls (`Coord::holds_for_sleepy`: a MAC Data Request from its short address
+takes one, with the frame pending bit in the acknowledgement and in the frame
+while more wait, for 7.5 s), then sleeps deep with 32 KB of retention
 between the deadlines of its stack and suspends through the 20 ms of each
-conversion, wakes on PD7 and reports in that wake, and goes on from its reset
-vector after every deep sleep with its stack in SRAM (no new association or
-Device_annce, one NWK frame counter after another).
+conversion, polls its parent every 5 s once the three minutes of fast polling
+after the join are over (`ED-08`), wakes on PD7 and reports in that wake, and
+goes on from its reset vector after every deep sleep with its stack in SRAM
+(no new association or Device_annce, one NWK frame counter after another).
+Asleep 0.9986 of the time with its polls (0.9997 without them).
 
 Not modelled: the time a wake takes (the delays of analog 0x1f and 0x20, the
 crystal start), what a suspend does to the DFIFO and PWM registers, the flash
