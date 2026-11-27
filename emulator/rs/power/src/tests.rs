@@ -16,7 +16,7 @@ fn the_file_parses_and_every_number_in_it_has_its_source() {
     let all = parse(CURRENTS).unwrap();
     assert_eq!(currents(), all);
     let states: Vec<&str> = all.iter().map(|e| e.state.as_str()).collect();
-    for want in ["rx", "tx", "mcu", "stall", "suspend", "deep", "deep_8k", "deep_16k", "deep_32k", "flash_program", "flash_erase", "led", "board"] {
+    for want in ["rx", "tx", "mcu", "stall", "suspend", "deep", "deep_8k", "deep_16k", "deep_32k", "flash_program", "flash_erase", "led", "ldo", "board"] {
         assert!(states.contains(&want), "{want} in {states:?}");
     }
     for e in &all {
@@ -34,6 +34,8 @@ fn the_file_parses_and_every_number_in_it_has_its_source() {
     }
     let board = all.iter().find(|e| e.state == "board").unwrap();
     assert_eq!((board.part, board.known()), (Part::Board, false));
+    let ldo = all.iter().find(|e| e.state == "ldo").unwrap();
+    assert_eq!((ldo.part, ldo.low(), ldo.high()), (Part::Board, Some(0.002), Some(0.002)));
 }
 
 #[test]

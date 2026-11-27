@@ -11,6 +11,7 @@
 #   DS: Telink datasheet DS-TLSR8258-E18, version 1.0.1
 #   HB: Telink B85m BLE Single Connection SDK Developer Handbook, AN-21112300-E2, version 1.0.1
 #   LILYGO T-Zigbee V1.0 schematic, read in the board reference of the Outglow lab (sections 2.3, 2.4)
+#   Richtek RT9080 product page, read in the same board reference (sections 2.2, 2.4)
 
 [[chip]]
 state = "rx"
@@ -126,6 +127,13 @@ max = 2
 unit = "mA"
 condition = "the red (PD4) or green (PA0) LED driven high through its 1 k resistor, \"about 1-2 mA each\"; inferred from the schematic"
 source = "LILYGO T-Zigbee V1.0 schematic (R5, R6), Outglow lab board reference 2.4"
+
+[[board]]
+state = "ldo"
+typ = 2
+unit = "uA"
+condition = "ground current of one RT9080-33 regulator at no load; the board has two, U4 for the TLSR8258 and U6 for the ESP32-C3, both on while the sensor runs (one part of the board's own current below, the rest of which no source gives)"
+source = "Richtek RT9080 product page, read in the Outglow lab board reference 2.2 and 2.4"
 
 [[board]]
 state = "led_drop"
