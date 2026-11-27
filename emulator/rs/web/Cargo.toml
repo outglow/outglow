@@ -17,6 +17,14 @@ tc32emu = { path = "../tc32emu" }
 zbnode = { path = "../zbnode" }
 scenarios = { path = "../scenarios" }
 
+# The emulator core is far too slow unoptimised, also in `cargo test`.
+[profile.dev.package.tc32emu]
+opt-level = 3
+[profile.dev.package.ble]
+opt-level = 3
+[profile.dev.package.zbnode]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = "fat"
