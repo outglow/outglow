@@ -31,7 +31,7 @@ pub(crate) fn quiet_as(now: u32, identity: Identity, black_box: bool) -> Bulb {
     let far = now.wrapping_add(FAR);
     s.state = State::Up;
     s.timer = now;
-    (s.routing.link_status_at, s.routing.age_at, s.parent.children_checked_at, s.report_at, s.ota.at, s.app.on_tick_at) = (far, far, far, far, far, far);
+    (s.routing.link_status_at, s.routing.age_at, s.parent.children_checked_at, s.report_at, s.ota.at) = (far, far, far, far, far);
     s.reports[LEVEL].last = s.app.light.level as u32;
     s.reports[COLOR_TEMP].last = s.app.light.color_temp as u32;
     if let Some(b) = s.hal.bx.as_mut() {
@@ -108,7 +108,7 @@ const TIMERS: [(&str, Set); 20] = [
     ("periodic report", |s, at| s.reports[LEVEL].last_sent = at.wrapping_sub(3_600_000)),
     ("report of a change", |s, at| (s.reports[ON_OFF].last, s.reports[ON_OFF].min_s, s.reports[ON_OFF].last_sent) = (1, 2, at.wrapping_sub(2_000))),
     ("configured report tick", |s, at| s.report_at = at),
-    ("on/off tick", |s, at| s.app.on_tick_at = at),
+    ("timed off", |s, at| (s.app.light.on, s.reports[ON_OFF].last, s.app.on_time, s.app.tenths_since) = (true, 1, 7, at.wrapping_sub(700))),
     ("touchlink transaction", |s, at| s.touchlink = Some(Transaction { id: 1, initiator: 2, until: at, response: 3, pan: 4 })),
 ];
 
@@ -179,7 +179,8 @@ fn a_stack_not_joined_waits_for_its_one_timer_whatever_the_timers_of_a_joined_on
                 let mut s = quiet(now);
                 s.state = State::Down;
                 s.timer = now.wrapping_add(900);
-                (s.routing.link_status_at, s.leave_at, s.app.on_tick_at, s.app.identify_until) = (now, Some(now), now, Some(now));
+                (s.routing.link_status_at, s.leave_at, s.app.identify_until) = (now, Some(now), Some(now));
+                (s.app.light.on, s.app.on_time, s.app.tenths_since) = (true, 1, now.wrapping_sub(100));
                 s
             },
             *set,
@@ -223,14 +224,15 @@ fn the_deadlines_of_a_module_with_nothing_waiting_are_none() {
     assert_eq!(s.routing_deadline(1_000), Some(101_000));
     assert_eq!(s.parent_deadline(1_000), Some(101_000));
     assert_eq!(s.ota_deadline(1_000), Some(101_000));
-    assert_eq!(s.app.light_deadline(1_000), Some(101_000));
+    assert_eq!(s.app.light_deadline(1_000), None);
     assert_eq!(s.report_deadline(&s.app, 1_000), Some(101_000));
 }
 
 #[test]
 fn the_application_tells_its_transitions_always_and_its_ticks_only_while_joined() {
     let mut s = quiet(1_000);
-    (s.app.on_tick_at, s.app.identify_until, s.app.level_until) = (1_300, Some(1_200), Some(1_700));
+    (s.app.light.on, s.app.on_time, s.app.tenths_since) = (true, 3, 1_000);
+    (s.app.identify_until, s.app.level_until) = (Some(1_200), Some(1_700));
     assert_eq!(s.app.next_deadline(1_000, true), Some(1_200));
     assert_eq!(s.app.next_deadline(1_000, false), Some(1_700));
     s.app.level_until = None;

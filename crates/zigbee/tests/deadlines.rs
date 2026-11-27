@@ -674,3 +674,61 @@ fn a_deadline_told_too_late_is_caught_by_the_watch_and_moves_frames_on_the_air()
     assert!(skipped > 0);
     assert!(difference(&polled, &leaping).is_some_and(|d| d.starts_with("frame ")), "frames leave late when the deadline is late");
 }
+
+fn commanded(net: &mut Net, n: usize, c: Command) -> u32 {
+    let before = net.nodes[n].commands.len();
+    for _ in 0..10_000 {
+        net.run(1);
+        if net.nodes[n].commands[before..].contains(&c) {
+            return net.now();
+        }
+    }
+    panic!("no {c:?} within ten seconds");
+}
+
+fn counts(net: &mut Net, n: usize) -> (u16, u16) {
+    let s = net.nodes[n].stack.light_settings();
+    (s.on_time, s.off_wait_time)
+}
+
+fn a_timed_off_and_its_guard() -> Net {
+    let (mut net, n, short) = joined();
+    net.coord.zcl(short, ON_OFF, 0x01, 0x42, &[0x00, 50, 0, 40, 0]);
+    let on = commanded(&mut net, n, Command::On);
+    net.run(1_050);
+    net.coord.zcl(short, IDENTIFY, 0x01, 0x01, &[]);
+    net.run(1_450);
+    assert_eq!(counts(&mut net, n), (25, 40), "half the on time is left, a command in between keeps its tenths, and the off wait waits for the light to go off");
+    net.run(2_499);
+    assert_eq!(counts(&mut net, n), (1, 40));
+    let off = commanded(&mut net, n, Command::Off);
+    assert_eq!(off.wrapping_sub(on), 5_000, "off after 50 tenths to the millisecond");
+    assert_eq!(counts(&mut net, n), (0, 0), "the end of the on time ends the off wait");
+    net.coord.zcl(short, ON_OFF, 0x01, 0x42, &[0x00, 50, 0, 40, 0]);
+    let on = commanded(&mut net, n, Command::On);
+    net.run(1_234);
+    net.coord.zcl(short, ON_OFF, 0x01, 0x00, &[]);
+    let off = commanded(&mut net, n, Command::Off);
+    assert_eq!(counts(&mut net, n), (0, 40));
+    net.run(2_000);
+    assert_eq!(counts(&mut net, n).1, 40 - (off.wrapping_sub(on) % 100 + 2_000) as u16 / 100, "the off wait counts in the tenths of the command");
+    net.nodes[n].on = true;
+    net.nodes[n].report();
+    assert_eq!(counts(&mut net, n).1, 40 - (off.wrapping_sub(on) % 100 + 2_000) as u16 / 100, "a light switched on by itself stops the off wait where it was");
+    net.nodes[n].on = false;
+    net.nodes[n].report();
+    let before = net.nodes[n].commands.len();
+    net.coord.zcl(short, ON_OFF, 0x01, 0x42, &[0x00, 50, 0, 40, 0]);
+    net.run(500);
+    assert!(!net.nodes[n].commands[before..].contains(&Command::On), "the guard holds the light off");
+    net.run(2_000);
+    assert_eq!(counts(&mut net, n), (0, 0));
+    net.coord.zcl(short, ON_OFF, 0x01, 0x42, &[0x00, 50, 0, 40, 0]);
+    commanded(&mut net, n, Command::On);
+    net
+}
+
+#[test]
+fn a_timed_off_turns_off_on_the_tenth_and_its_guard_ends_the_same_however_the_stack_is_polled() {
+    every_way(a_timed_off_and_its_guard);
+}

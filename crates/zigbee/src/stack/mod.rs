@@ -688,7 +688,7 @@ pub struct LightApp {
     pub(crate) global_scene_control: bool,
     pub(crate) on_time: u16,
     pub(crate) off_wait: u16,
-    pub(crate) on_tick_at: u32,
+    pub(crate) tenths_since: u32,
     pub(crate) level_until: Option<u32>,
     pub(crate) level_off_until: Option<u32>,
     pub(crate) color_until: Option<u32>,
@@ -1010,7 +1010,7 @@ impl LightApp {
             global_scene_control: true,
             on_time: 0,
             off_wait: 0,
-            on_tick_at: now,
+            tenths_since: now,
             level_until: None,
             level_off_until: None,
             color_until: None,
@@ -1061,9 +1061,10 @@ impl LightApp {
             x: s.x,
             y: s.y,
         };
+        let now = cx.now();
+        self.settle_counts(now);
         let was_on = self.light.on;
         let queued = |f: fn(&Command) -> bool| self.cmds.iter().flatten().any(f);
-        let now = cx.now();
         let level = s.level_fade.filter(|_| s.on);
         let settled = !queued(|c| matches!(c, Command::MoveToLevel { .. } | Command::On | Command::Off | Command::FadeOff { .. } | Command::Toggle | Command::StopTransition));
         if settled && level.map(|f| f.to) != self.level_until.map(|_| self.level_to) {

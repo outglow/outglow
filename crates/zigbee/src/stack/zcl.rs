@@ -951,6 +951,7 @@ impl Application for LightApp {
     }
 
     fn write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
+        self.settle_counts(cx.now());
         match objects::object(at.ep) {
             Some(o) => self.object_write(cx, o, value),
             None => self.attribute_write(cx, at.cluster, at.id, value),
@@ -969,6 +970,7 @@ impl Application for LightApp {
         if c.ep != ENDPOINT {
             return Some(Status::UNSUP_COMMAND);
         }
+        self.settle_counts(cx.now());
         let queued = self.cmds.iter().filter(|c| c.is_some()).count();
         let status = self.zcl_cluster(cx, c.cluster, c.id, Reader::new(c.payload), c.seq, c.unicast, rsp);
         if self.cmds.iter().filter(|c| c.is_some()).count() > queued {
@@ -1117,6 +1119,7 @@ impl LightApp {
 
     pub(crate) fn light_settings<H: Hal>(&mut self, cx: &mut Cx<'_, H>) -> LightSettings {
         let tw = self.config.color_temperature;
+        let (on_time, off_wait_time) = self.counts_at(cx.now());
         LightSettings {
             start_up_on_off: self.light.power_on,
             start_up_level: self.light.startup_level,
@@ -1126,8 +1129,8 @@ impl LightApp {
             ct_min: if tw { self.config.ct_min } else { 0 },
             ct_max: if tw { self.config.ct_max } else { 0 },
             global_scene_control: self.global_scene_control,
-            on_time: self.on_time,
-            off_wait_time: self.off_wait,
+            on_time,
+            off_wait_time,
             remaining_tenths: remaining_tenths(cx.now(), self.level_until),
             min_level: MIN_LEVEL,
             max_level: 254,
@@ -1166,8 +1169,10 @@ impl LightApp {
             (GROUPS_CLUSTER, 0x0000) => out.u8(0),
             (ON_OFF, 0x0000) => out.u8(self.light.on as u8),
             (ON_OFF, 0x4000) => out.u8(self.global_scene_control as u8),
-            (ON_OFF, 0x4001) => out.u16(self.on_time),
-            (ON_OFF, 0x4002) => out.u16(self.off_wait),
+            (ON_OFF, 0x4001 | 0x4002) => {
+                let (on_time, off_wait) = self.counts_at(cx.now());
+                out.u16(if id == 0x4001 { on_time } else { off_wait });
+            }
             (ON_OFF, 0x4003) => out.u8(self.light.power_on),
             (LEVEL, 0x0000) => out.u8(self.light.level),
             (LEVEL, 0x0001) => out.u16(remaining_tenths(cx.now(), self.level_until)),
@@ -1226,7 +1231,7 @@ impl LightApp {
                 } else {
                     self.off_wait = v;
                 }
-                self.on_tick_at = cx.now().wrapping_add(100);
+                self.tenths_since = cx.now();
             }
             (LEVEL, 0x4000) => {
                 self.push_command(cx, Command::SetStartupLevel(v as u8));
@@ -1442,7 +1447,7 @@ impl LightApp {
                     self.global_scene_control = true;
                     self.push_command(cx, Command::On);
                 }
-                self.on_tick_at = cx.now().wrapping_add(100);
+                self.tenths_since = cx.now();
                 SUCCESS
             }
             (LEVEL, 0x00..=0x07) => {
@@ -1605,22 +1610,35 @@ impl LightApp {
     }
 
     pub(crate) fn on_off_timers<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
-        if !due(now, self.on_tick_at) {
-            return;
+        if self.timed_off_at().is_some_and(|at| due(now, at)) {
+            self.settle_counts(now);
+            self.off_wait = 0;
+            self.scene_valid = false;
+            self.push_command(cx, Command::Off);
         }
-        self.on_tick_at = now.wrapping_add(100);
-        if self.light.on {
-            if self.on_time != 0 && self.on_time != 0xFFFF {
-                self.on_time -= 1;
-                if self.on_time == 0 {
-                    self.off_wait = 0;
-                    self.scene_valid = false;
-                    self.push_command(cx, Command::Off);
-                }
-            }
-        } else if self.off_wait != 0 && self.off_wait != 0xFFFF {
-            self.off_wait -= 1;
+    }
+
+    fn timed_off_at(&self) -> Option<u32> {
+        let counting = self.light.on && !matches!(self.on_time, 0 | 0xFFFF);
+        counting.then(|| self.tenths_since.wrapping_add(self.on_time as u32 * 100))
+    }
+
+    pub(crate) fn counts_at(&self, now: u32) -> (u16, u16) {
+        let tenths = now.wrapping_sub(self.tenths_since) / 100;
+        let left = |count: u16| match count {
+            0xFFFF => count,
+            _ => count.saturating_sub(tenths.min(0xFFFF) as u16),
+        };
+        match self.light.on {
+            true => (left(self.on_time), self.off_wait),
+            false => (self.on_time, left(self.off_wait)),
         }
+    }
+
+    pub(crate) fn settle_counts(&mut self, now: u32) {
+        let tenths = now.wrapping_sub(self.tenths_since) / 100;
+        (self.on_time, self.off_wait) = self.counts_at(now);
+        self.tenths_since = self.tenths_since.wrapping_add(tenths * 100);
     }
 
     pub(crate) fn transition_timers(&mut self, now: u32) {
@@ -2024,7 +2042,7 @@ impl LightApp {
     }
 
     pub(crate) fn light_deadline(&self, now: u32) -> Option<u32> {
-        super::deadline::soonest(now, [Some(self.on_tick_at), self.identify_until].into_iter().flatten())
+        super::deadline::soonest(now, [self.timed_off_at(), self.identify_until].into_iter().flatten())
     }
 
     fn reported_value(&self, at: Attr) -> Option<u16> {
@@ -2048,7 +2066,7 @@ impl LightApp {
             global_scene_control,
             on_time,
             off_wait,
-            on_tick_at,
+            tenths_since,
             level_until,
             level_off_until,
             color_until,
@@ -2072,7 +2090,7 @@ impl LightApp {
             ble_counters,
             light_known,
         } = self;
-        super::deadline::dump!(w: scenes scene_current scene_valid level_options color_options on_level global_scene_control on_time off_wait on_tick_at level_until);
+        super::deadline::dump!(w: scenes scene_current scene_valid level_options color_options on_level global_scene_control on_time off_wait tenths_since level_until);
         super::deadline::dump!(w: level_off_until color_until level_from level_to stopped_level colour_target stopped_colour level_since ct_from sat_from color_since);
         super::deadline::dump!(w: hue_move scenes_dirty light cmds identify_until ble_mode ble_window ble_active ble_counters light_known);
         Ok(())

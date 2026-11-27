@@ -324,7 +324,7 @@ fn a_write_with_a_type_of_unknown_length_stops_at_that_record() {
         global(&mut net, short, ON_OFF, 0x02, &[0x01, 0x40, 0x22, 1, 2, 3, 0x01, 0x40, 0x21, 30, 0]),
         Some(vec![0x04, 0x8D, 0x01, 0x40])
     );
-    assert_eq!(read(&mut net, short, ON_OFF, &[0x4001]), vec![ok(0x4001, &[0x21, 30, 0])], "a three-byte value is skipped as one");
+    assert_eq!(read(&mut net, short, ON_OFF, &[0x4001]), vec![ok(0x4001, &[0x21, 29, 0])], "a three-byte value is skipped as one, and the 30 written a tenth before counts down");
     assert_eq!(global(&mut net, short, BASIC, 0x02, &[0x06, 0x00, 0x42, 3, b'a', b'b', b'c']), Some(vec![0x04, 0x88, 0x06, 0x00]));
     assert_eq!(global(&mut net, short, BASIC, 0x02, &[0x0A, 0x00, 0x41, 0xFF]), Some(vec![0x04, 0x88, 0x0A, 0x00]), "an invalid string is no length");
 }

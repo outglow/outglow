@@ -490,8 +490,38 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: timed off never turns off",
         file: "stack/zcl.rs",
-        old: "                if self.on_time == 0 {\n                    self.off_wait = 0;\n                    self.scene_valid = false;\n                    self.push_command(cx, Command::Off);\n                }",
-        new: "",
+        old: "            self.scene_valid = false;\n            self.push_command(cx, Command::Off);\n        }\n    }",
+        new: "            self.scene_valid = false;\n        }\n    }",
+    },
+    Mutation {
+        name: "ZCL: timed off a tenth late",
+        file: "stack/zcl.rs",
+        old: "        counting.then(|| self.tenths_since.wrapping_add(self.on_time as u32 * 100))",
+        new: "        counting.then(|| self.tenths_since.wrapping_add(self.on_time as u32 * 100 + 100))",
+    },
+    Mutation {
+        name: "ZCL: OnTime and OffWaitTime read as written, not as counted down",
+        file: "stack/zcl.rs",
+        old: "            _ => count.saturating_sub(tenths.min(0xFFFF) as u16),",
+        new: "            _ => count,",
+    },
+    Mutation {
+        name: "ZCL: OffWaitTime counts down while the light is on",
+        file: "stack/zcl.rs",
+        old: "            true => (left(self.on_time), self.off_wait),",
+        new: "            true => (left(self.on_time), left(self.off_wait)),",
+    },
+    Mutation {
+        name: "ZCL: the tenths of OnTime counted again from every command",
+        file: "stack/zcl.rs",
+        old: "        self.tenths_since = self.tenths_since.wrapping_add(tenths * 100);",
+        new: "        self.tenths_since = now;",
+    },
+    Mutation {
+        name: "ZCL: a change of the light does not settle OnTime first",
+        file: "stack/mod.rs",
+        old: "        let now = cx.now();\n        self.settle_counts(now);\n        let was_on = self.light.on;",
+        new: "        let now = cx.now();\n        let was_on = self.light.on;",
     },
     Mutation {
         name: "ZCL: no guard time after a timed on",
