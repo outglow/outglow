@@ -70,14 +70,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "link: a passed instant accepted",
         file: "ll.rs",
-        old: "if ahead >= 32767 || !(6..=3200).contains(&u.interval) {",
-        new: "if !(6..=3200).contains(&u.interval) {",
+        old: "if ahead >= 32767 || !pdu::timing_valid(",
+        new: "if !pdu::timing_valid(",
     },
     Mutation {
         name: "link: a change heard on its instant ends the connection",
         file: "ll.rs",
-        old: "if ahead >= 32767 || !(6..=3200).contains(&u.interval) {",
-        new: "if ahead == 0 || ahead >= 32767 || !(6..=3200).contains(&u.interval) {",
+        old: "if ahead >= 32767 || !pdu::timing_valid(",
+        new: "if ahead == 0 || ahead >= 32767 || !pdu::timing_valid(",
     },
     Mutation {
         name: "link: a connection update heard one event before its instant is never applied",
@@ -388,7 +388,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "command: brightness turns the light on",
         file: "mesh.rs",
-        old: "self.push_command(if self.light.on { Command::MoveToLevel { level, transition_ms } } else { Command::SetLevelWhileOff(level) });",
+        old: "self.push_command(crate::level_as(Command::MoveToLevel { level, transition_ms }, self.will_be_on()));",
         new: "self.push_command(Command::MoveToLevel { level, transition_ms });",
     },
     Mutation {
