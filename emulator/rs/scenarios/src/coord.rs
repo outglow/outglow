@@ -91,6 +91,8 @@ pub struct Coord {
     pub nwk_discover: u8,
     pub holds_for_sleepy: bool,
     pub answers_rejoin: bool,
+    pub binds: Vec<(u8, u16)>,
+    bound: HashSet<u64>,
     indirect: Vec<(f64, u16, Vec<u8>)>,
 }
 
@@ -164,6 +166,8 @@ impl Coord {
             nwk_discover: 0,
             holds_for_sleepy: false,
             answers_rejoin: false,
+            binds: Vec::new(),
+            bound: HashSet::new(),
             indirect: Vec::new(),
         }
     }
@@ -953,6 +957,9 @@ impl Coord {
                     d.cap = cap;
                 }
                 self.ev(air, "device-announce", format!("short={short:#06x}, ext={}, cap={cap:#04x}", fmt_ext(ext)));
+                if !self.binds.is_empty() && cap & 0x02 == 0 && self.bound.insert(ext) {
+                    self.bind(air, short, ext);
+                }
             }
             0x0002 => {
                 let server_mask: u16 = 0x0001 | (self.stack_revision << 9);
@@ -1078,6 +1085,19 @@ impl Coord {
     pub fn read_attrs(&mut self, air: &mut Air, dst: u16, ep: u8, cluster: u16, attrs: &[u16]) -> u8 {
         let pl: Vec<u8> = attrs.iter().flat_map(|a| a.to_le_bytes()).collect();
         self.zcl_send_with(air, dst, ep, cluster, 0x00, &pl, HA, false, false, None, false)
+    }
+
+    fn bind(&mut self, air: &mut Air, short: u16, ext: u64) {
+        for (ep, cluster) in self.binds.clone() {
+            let mut p = ext_bytes(ext).to_vec();
+            p.push(ep);
+            p.extend_from_slice(&cluster.to_le_bytes());
+            p.push(0x03);
+            p.extend_from_slice(&ext_bytes(self.ext));
+            p.push(0x01);
+            self.ev(air, "bind-request", format!("dst={short:#06x}, ep={ep}, cluster={cluster:#06x}"));
+            self.zdo_send(air, short, 0x0021, &p);
+        }
     }
 
     pub fn zdo_send(&mut self, air: &mut Air, dst: u16, cluster: u16, payload: &[u8]) -> u8 {

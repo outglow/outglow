@@ -3,20 +3,29 @@ use zbnode::{Pin, Port};
 
 use super::{SimCtx, SimDef};
 use crate::air::NodeId;
+use crate::frames::{read_attr_records, ZclValue};
 use crate::session::{is_mac_cmd, is_nwk_cmd, is_zcl, is_zdo, CapFrame, Session, SessionOpts, R};
 
 pub fn def() -> SimDef {
     SimDef {
         name: "sleepy_sensor",
-        doc: "the Rust firmware as a sleepy end device on the TLSR8258 (the sensor image): suspend and deep sleep with retention between the deadlines of its stack, a pin that wakes it, the network kept through the deep sleeps",
+        doc: "the Rust firmware as a sleepy end device on the TLSR8258 (the sensor image): suspend and deep sleep with retention between the deadlines of its stack, a pin that wakes it, the network kept through the deep sleeps, its temperature reported by the stack to the bindings the coordinator makes, its battery read through Power Configuration",
         run,
     }
 }
 
 pub const IMAGE: &str = "target/tc32-lilygo_t_zigbee-1.00-sensor/bulb-tc32.bin";
 const BUTTON: Pin = Pin { port: Port::D, bit: 7 };
+const BASIC: u16 = 0x0000;
+const POWER: u16 = 0x0001;
 const TEMPERATURE: u16 = 0x0402;
+const BINDS: [(u8, u16); 2] = [(1, TEMPERATURE), (1, POWER)];
+const READ_RSP: u8 = 0x01;
 const REPORT: u8 = 0x0A;
+const STAND_IN_DV: i64 = 28;
+const STAND_IN_PERCENT_X2: i64 = 160;
+const AA: i64 = 0x03;
+const ON_BATTERY: i64 = 0x03;
 const SAMPLE_MS: f64 = 30_000.0;
 const CONVERSION_MS: f64 = 20.0;
 const PRESS_STEP: i16 = 100;
@@ -40,13 +49,28 @@ fn value(f: &CapFrame) -> Option<i16> {
     (z.payload.len() >= 5 && z.payload[..3] == [0x00, 0x00, 0x29]).then(|| i16::from_le_bytes([z.payload[3], z.payload[4]]))
 }
 
+fn coordinator(c: &mut crate::coord::Coord) {
+    c.holds_for_sleepy = true;
+    c.binds = BINDS.to_vec();
+}
+
+fn read(s: &mut Session, cluster: u16, attrs: &[u16]) -> R<Vec<(u16, u8, Option<i64>)>> {
+    let mark = s.mark();
+    let dst = s.dut_short;
+    let w = &mut s.w;
+    let seq = w.coord.read_attrs(&mut w.air, dst, 1, cluster, attrs);
+    let f = s.wait(is_zcl(Some(cluster), Some(READ_RSP), Some(seq), Some(false), Some(true)), POLL_MS + 2_000.0, Some(mark), Some(NodeId::Dut), 5.0)?;
+    let records = f.and_then(|f| read_attr_records(&f.zcl()?.payload).ok()).unwrap_or_default();
+    Ok(records.into_iter().map(|(id, status, _, v)| (id, status, match v { Some(ZclValue::Int(i)) => Some(i), _ => None })).collect())
+}
+
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
     (a - b).abs() <= tolerance
 }
 
 fn run(cx: &mut SimCtx) -> R<()> {
     let img = cx.image("sensor", IMAGE);
-    let mut s = Session::new(&img, SessionOpts { cpi: cx.cpi, tc: Some(|c| c.holds_for_sleepy = true), ..Default::default() })?;
+    let mut s = Session::new(&img, SessionOpts { cpi: cx.cpi, tc: Some(coordinator), ..Default::default() })?;
     let joined = s.now();
     let announced = s.frames(0, Some(NodeId::Dut), is_zdo(0x0013, None)).len();
     let verified = s.w.coord.has_event("verify-key");
@@ -54,6 +78,11 @@ fn run(cx: &mut SimCtx) -> R<()> {
              &format!("Device_annce {announced}, verify-key {verified}"));
 
     s.run(SETTLE_MS)?;
+    let bound: Vec<u8> = s.frames(0, Some(NodeId::Dut), is_zdo(0x8021, None)).iter().filter_map(|f| f.zdo()?.payload.first().copied()).collect();
+    let asked = s.w.coord.events.iter().filter(|e| e.kind == "bind-request").count();
+    cx.check(s.now(), "on its Device_annce the coordinator binds Temperature Measurement and Power Configuration of endpoint 1 to itself, and the sensor takes both bindings",
+             asked == BINDS.len() && bound == [0x00; BINDS.len()], &format!("Bind_req {asked}, Bind_rsp statuses {bound:?}"));
+
     let t0 = s.now();
     let mark = s.mark();
     let woke_before = s.w.wakes(NodeId::Dut).len();
@@ -77,7 +106,7 @@ fn run(cx: &mut SimCtx) -> R<()> {
     let gaps: Vec<f64> = sampled.windows(2).map(|w| w[1].0 - w[0].0).collect();
     let tolerance = SAMPLE_MS * CLOCK_ERROR_PPM / 1e6 + 1.0;
     let ok = sampled.len() == 3 && gaps.iter().all(|g| near(*g, SAMPLE_MS, tolerance));
-    cx.check(t1, "a report of the sampled value every 30 s, as the application's deadline gives it, within the calibration's error of the 32 k clock",
+    cx.check(t1, "a report of the sampled value every 30 s, made by the stack from the change the application announces at the end of each conversion and sent to the binding, within the calibration's error of the 32 k clock",
              ok, &format!("{} sample reports, gaps {gaps:.3?} ms (30000 +- {tolerance:.2})", sampled.len()));
 
     let timer: Vec<f64> = wakes.iter().filter(|w| w.1 == by_timer).map(|w| w.0).collect();
@@ -122,6 +151,16 @@ fn run(cx: &mut SimCtx) -> R<()> {
     let ok = deep_wakes as usize >= timer.len() / 2 && rejoined == 0 && steps && unique.len() >= reports.len();
     cx.check(t1, "after each deep sleep with retention it goes on from the reset vector with its stack in SRAM: no new association or Device_annce, its NWK frame counter one apart",
              ok, &format!("{deep_wakes} deep wakes, {rejoined} association, beacon request or Device_annce, frame counters {unique:?}"));
+
+    let power = read(&mut s, POWER, &[0x0020, 0x0021, 0x0031, 0x0033])?;
+    let basic = read(&mut s, BASIC, &[0x0007])?;
+    let temperature = read(&mut s, TEMPERATURE, &[0x0000])?;
+    let last = reports.last().map(|r| r.1 as i64);
+    let ok = power == [(0x0020, 0, Some(STAND_IN_DV)), (0x0021, 0, Some(STAND_IN_PERCENT_X2)), (0x0031, 0, Some(AA)), (0x0033, 0, Some(2))]
+        && basic == [(0x0007, 0, Some(ON_BATTERY))]
+        && temperature.len() == 1 && temperature[0].2.is_some() && temperature[0].2 >= last;
+    cx.check(s.now(), "Read Attributes, held by the coordinator until the sensor polls, gives its battery: 2.8 V and 80 % of the board's stand-in reading, two AA cells, Basic's power source battery, and the temperature last reported or later",
+             ok, &format!("Power Configuration {power:?}, Basic {basic:?}, Temperature Measurement {temperature:?}, last report {last:?}"));
 
     s.w.coord.answers_rejoin = true;
     s.w.air.block(NodeId::Dut, NodeId::Coord, true);

@@ -529,6 +529,15 @@ conversion, polls its parent every 5 s once the three minutes of fast polling
 after the join are over (`ED-08`), wakes on PD7 and reports in that wake, and
 goes on from its reset vector after every deep sleep with its stack in SRAM
 (no new association or Device_annce, one NWK frame counter after another).
+Its reports are the stack's, made from the changes its application
+announces and sent to its bindings: on the Device_annce of an end device the
+coordinator of this scenario (and of the website's emulator) binds what
+`Coord::binds` names to its own endpoint 1, Temperature Measurement and Power
+Configuration of endpoint 1 here, once per device, as a coordinator binds
+what it configures when it interviews a device; every other scenario's
+coordinator binds nothing. Read Attributes, held until the sensor polls,
+gives its battery (the board's stand-in reading of 2.8 V, 80 % of two AA
+cells) and Basic's power source, battery.
 Asleep 0.9986 of the time with its polls (0.9997 without them). Then the
 scenario puts the coordinator out of its reach (`Air::block`): the third
 frame in a row that is not acknowledged (two polls and a report in the run)
