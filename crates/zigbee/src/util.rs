@@ -103,6 +103,10 @@ impl<const N: usize> Buffer<N> {
         self.n = 0;
         self.overflow = false;
     }
+    pub fn truncate(&mut self, len: usize) {
+        self.n = self.n.min(len as u16);
+        self.overflow = false;
+    }
     pub fn bytes(&mut self, s: &[u8]) {
         let n = self.n as usize;
         match self.d.get_mut(n..n + s.len()) {

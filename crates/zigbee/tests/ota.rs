@@ -726,6 +726,7 @@ fn a_power_cut_after_a_bad_marker_still_ends_in_an_invalid_image() {
     assert!(!activated(&net, n));
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn blocks_larger_than_the_bulb_asked_for_arriving_in_fragments_go_into_the_image_whole() {
     let mut net = Net::new();

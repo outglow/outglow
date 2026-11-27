@@ -4,8 +4,9 @@ Nothing here allocates. [`Reader`](util::Reader) takes little-endian values off 
 returns `None` when the slice is too short. [`Buffer`](util::Buffer) is an array with a
 length that values are appended to; writing past its capacity does not panic
 but marks the buffer ([`Buffer::ok`](util::Buffer::ok) turns `false`), and the stack does not
-send such a frame. [`Buf`](util::Buf) holds one MAC frame, [`Long`](util::Long) one fragmented
-transfer.
+send such a frame. [`Buf`](util::Buf) holds one MAC frame, [`Long`](util::Long) the largest APS payload the
+stack sends: a fragmented transfer of 250 octets with the feature
+`fragmentation`, one APS frame (80 octets) without it.
 
 ```
 use zigbee::util::{Buf, Reader};

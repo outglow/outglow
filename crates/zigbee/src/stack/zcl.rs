@@ -3,7 +3,7 @@ use bulb_core::command::{Command, HueDirection, PowerOnBehavior};
 use super::aps::{ENDPOINT, PROFILE_HA};
 use super::app::endpoints;
 use super::basic::{self, BasicInfo, PowerSource};
-use super::{diag, objects};
+use super::{diag, frag, objects};
 use super::{
     Application, Attr, AttrInfo, BleMode, Core, Cx, Endpoint, LightApp, LightConfig, NodeInfo, ReportDefault, Scene, Status, ZclCommand, BLE_WINDOW_DEFAULT_MIN,
     BLE_WINDOW_MAX_MIN,
@@ -604,9 +604,10 @@ impl<H: Hal> Core<H> {
                 while let Some(id) = r.u16() {
                     let ty = self.type_of(app, c, cluster, id);
                     let table = ty == Some(diag::T_OCTETS) && cluster != BASIC;
-                    if rsp.room() < if table { 70 } else { 40 } {
+                    if rsp.room() < frag::read_reserve(table) {
                         break;
                     }
+                    let at = rsp.len();
                     rsp.u16(id);
                     match ty {
                         Some(ty) => {
@@ -615,6 +616,10 @@ impl<H: Hal> Core<H> {
                             self.value_of(app, c, cluster, id, rsp);
                         }
                         None => rsp.u8(UNSUPPORTED_ATTRIBUTE),
+                    }
+                    if frag::cut(rsp) {
+                        rsp.truncate(at);
+                        break;
                     }
                 }
                 None
@@ -765,6 +770,10 @@ impl<H: Hal> Core<H> {
                     n += 1;
                 });
                 for (id, ty) in found[..n].iter().copied() {
+                    if !frag::fits(rsp, if extended { 4 } else { 3 }) {
+                        more = true;
+                        break;
+                    }
                     rsp.u16(id);
                     rsp.u8(ty);
                     if extended {
@@ -790,7 +799,7 @@ impl<H: Hal> Core<H> {
                     (None, false) => app.commands(c.ep, cluster, cmd == DISCOVER_COMMANDS_GENERATED),
                 };
                 for id in list.iter().filter(|id| **id >= start) {
-                    if left == 0 {
+                    if left == 0 || !frag::fits(rsp, 1) {
                         rsp.set(complete_at, 0);
                         break;
                     }

@@ -5,7 +5,7 @@ pub mod bdb;
 #[cfg_attr(not(feature = "blackbox"), path = "blackbox_off.rs")] pub mod blackbox;
 mod ble_diag;
 mod diag;
-mod frag;
+#[cfg_attr(not(feature = "fragmentation"), path = "frag_off.rs")] mod frag;
 #[cfg_attr(not(feature = "green-power-proxy"), path = "gp_off.rs")] mod gp;
 mod join;
 #[cfg(all(test, feature = "router"))]

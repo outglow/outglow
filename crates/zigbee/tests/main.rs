@@ -21,6 +21,7 @@ mod deadlines;
 mod diagnostics;
 mod end_device;
 mod end_device_sleepy;
+#[cfg(feature = "fragmentation")]
 mod fragments;
 mod fuzz;
 mod frames;

@@ -420,7 +420,8 @@ is called for Read Attributes and for reporting: for a report of an
 attribute the application [announces](Application::announces), after each
 [`Cx::changed`] and when its maximum interval is up, and once a second for
 the reports of the others. Keep values short: Read Attributes adds a record only while 40
-octets are left in its 250-octet response, so one record (identifier,
+octets are left in its response ([`Long`](crate::util::Long): 250 octets
+with the feature `fragmentation`, 80 without), so one record (identifier,
 status, type and value) should not be longer than that.
 
 **[`check(at, value)`](Application::check)** (default: accept) decides

@@ -453,6 +453,7 @@ fn diagnostic_attributes_are_reported_and_the_configuration_is_kept() {
     assert_eq!(net.coord.last_zcl(short, DIAG, 0x09).unwrap(), vec![0x18, seq, 0x09, 0x00, 0x00, 0x02, 0x01, 0x23, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0]);
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn the_object_endpoints_describe_themselves() {
     let mut net = Net::new();
@@ -911,6 +912,7 @@ fn read_all(net: &mut Net, short: u16, ids: &[u16]) -> HashMap<u16, (u8, Vec<u8>
     out
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn the_counters_snapshot_holds_what_the_cluster_answers() {
     let mut net = Net::new();
@@ -983,6 +985,7 @@ fn identify_on_request_is_logged_and_frames_to_the_light_are_handed_out() {
     assert_eq!(net.air.borrow().ports[id].zcl_received.iter().map(|f| (f.1, f.2)).collect::<Vec<_>>(), [(DIAG, 0x00)]);
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn the_network_and_platform_attributes_have_the_values_they_stand_for() {
     let mut net = Net::new();
@@ -1478,6 +1481,7 @@ fn the_black_box_tells_the_cluster_of_a_groupcast_and_of_an_ack_with_its_fields_
     assert!(relayed.contains(&(0x04 | 0x10, 0)), "and one without fields: {relayed:02x?}");
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn a_read_of_every_standard_counter_is_answered_in_one_frame_as_far_as_numbers_fit() {
     let mut net = Net::new();

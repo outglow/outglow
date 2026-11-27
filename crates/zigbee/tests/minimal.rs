@@ -15,6 +15,9 @@ const NOT_SUPPORTED: u8 = 0x84;
 const DIAGNOSTICS: u16 = 0x0B05;
 const MFR: u16 = 0x1141;
 const UNSUPPORTED_ATTRIBUTE: u8 = 0x86;
+const BASIC: u16 = 0x0000;
+const READ_ATTRIBUTES: u8 = 0x00;
+const READ_ATTRIBUTES_RSP: u8 = 0x01;
 
 fn end_device_of_the_coordinator(net: &mut Net) -> usize {
     let n = net.add_end_device(AWAKE);
@@ -123,6 +126,8 @@ fn the_node_descriptor_of_an_end_device_is_no_router_s_and_its_routing_table_is_
     let a = se.to_le_bytes();
     let desc = ask(&mut net, se, NODE_DESC_REQ, &a);
     assert_eq!((desc[0], desc[3] & 0x07, desc[5] & mac::CAP_FFD), (SUCCESS, 0x02, 0), "logical type end device, no FFD bit");
+    let transfer = if cfg!(feature = "fragmentation") { 250 } else { 80 };
+    assert_eq!((u16::from_le_bytes([desc[9], desc[10]]), u16::from_le_bytes([desc[13], desc[14]])), (transfer, transfer), "the largest ASDU in and out");
     let rtg = ask(&mut net, se, MGMT_RTG_REQ, &[0]);
     match cfg!(feature = "router") {
         true => assert_eq!(rtg, [SUCCESS, 0, 0, 0]),
@@ -175,5 +180,42 @@ fn the_pages_of_the_black_box_are_attributes_of_the_diagnostics_exactly_with_the
     match cfg!(feature = "blackbox") {
         true => assert_eq!((rsp[7], rsp[8]), (SUCCESS, 0x41), "the first page, an octet string"),
         false => assert_eq!(&rsp[7..], [UNSUPPORTED_ATTRIBUTE], "no page without the feature"),
+    }
+}
+
+fn zcl_versions(n: usize) -> Vec<u8> {
+    std::iter::repeat_n(0x0000u16.to_le_bytes(), n).flatten().collect()
+}
+
+#[test]
+fn a_fragmented_request_is_neither_delivered_nor_acknowledged_without_the_feature() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let short = net.nodes[n].short();
+    let acks = net.coord.fragment_acks;
+    net.coord.zcl_rx.clear();
+    net.coord.zcl_fragmented(short, BASIC, 0x00, READ_ATTRIBUTES, &zcl_versions(60), 50);
+    net.run(5_000);
+    let answered = net.coord.last_zcl(short, BASIC, READ_ATTRIBUTES_RSP).is_some();
+    match cfg!(feature = "fragmentation") {
+        true => assert_eq!((net.coord.fragment_acks - acks, answered), (3, true), "every block acknowledged and the request answered"),
+        false => assert_eq!((net.coord.fragment_acks - acks, answered), (0, false), "no block acknowledged, nothing delivered"),
+    }
+}
+
+#[test]
+fn a_read_of_thirty_attributes_is_answered_in_full_with_fragments_and_in_one_frame_as_far_as_it_fits_without() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let short = net.nodes[n].short();
+    let seq = net.coord.zcl(short, BASIC, 0x00, READ_ATTRIBUTES, &zcl_versions(30));
+    net.run(1_000);
+    let rsp = net.coord.last_zcl(short, BASIC, READ_ATTRIBUTES_RSP).expect("a Read Attributes Response");
+    assert_eq!(&rsp[..3], &[0x18, seq, READ_ATTRIBUTES_RSP]);
+    let records: Vec<&[u8]> = rsp[3..].chunks(5).collect();
+    assert!(records.iter().all(|r| r[..4] == [0x00, 0x00, SUCCESS, 0x20]), "whole records of ZCLVersion: {rsp:02x?}");
+    match cfg!(feature = "fragmentation") {
+        true => assert_eq!(records.len(), 30),
+        false => assert_eq!((records.len(), rsp.len()), (15, 78), "as many whole records as the 80 octets of one frame hold"),
     }
 }

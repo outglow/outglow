@@ -1,8 +1,24 @@
 use super::{Application, Core};
 use crate::hal::Hal;
-use crate::util::{due, Buf, MAX_TRANSFER};
+use crate::util::{due, Buf, Buffer, MAX_TRANSFER};
 
 pub(crate) const MAX_ASDU: usize = MAX_TRANSFER;
+
+pub(crate) fn read_reserve(table: bool) -> usize {
+    if table {
+        70
+    } else {
+        40
+    }
+}
+
+pub(crate) fn cut<const N: usize>(_rsp: &Buffer<N>) -> bool {
+    false
+}
+
+pub(crate) fn fits<const N: usize>(_rsp: &Buffer<N>, _octets: usize) -> bool {
+    true
+}
 const BLOCK: usize = 64;
 const BLOCK_SECURED: usize = 60;
 const ACK_WAIT_MS: u32 = 1_600;

@@ -80,6 +80,7 @@ fn missing(id: u16) -> (u16, u8, Vec<u8>) {
     (id, 0x86, vec![])
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn every_basic_attribute_has_its_type_and_value() {
     let (mut net, n, short) = bulb_with(Identity { app_version: 7, hw_version: 3, sw_build: "1.2.3", ble: true, ..IDENTITY });
@@ -148,6 +149,7 @@ fn every_attribute_of_the_light_clusters_has_its_type_and_value() {
     assert_eq!(read(&mut net, short, DIAG, &[0xFFFD]), vec![ok(0xFFFD, &[0x21, 3, 0])]);
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn the_colour_attributes_of_a_tunable_white_and_a_colour_light() {
     let (mut net, n, short) = bulb_with(Identity { ble: true, ..IDENTITY_TW });
@@ -1114,6 +1116,7 @@ fn a_step_25_days_after_an_off_counts_from_the_level() {
     assert_eq!(last_command(&mut net, n, short, LEVEL, 0x02, &[0x00, 20, 0, 0]), Some(MoveToLevel { level: 220, transition_ms: 0 }));
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn a_long_read_reporting_configuration_answers_whole_records_only() {
     let (mut net, _, short) = bulb_with(IDENTITY);
@@ -1129,6 +1132,7 @@ fn a_long_read_reporting_configuration_answers_whole_records_only() {
     assert_eq!(records.len() % 9, 0, "every record whole: {} bytes, tail {:02x?}", records.len(), &records[records.len() - 4..]);
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn a_read_reporting_configuration_fills_the_frame_and_stops_at_the_first_record_that_does_not_fit() {
     let on_off = [0x00, 0x00, 0x00];

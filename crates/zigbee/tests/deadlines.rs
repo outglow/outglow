@@ -282,6 +282,7 @@ fn long_frames_in_fragments() -> Net {
     net
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn fragments_are_sent_again_and_given_up_at_the_same_times_however_the_stack_is_polled() {
     every_way(long_frames_in_fragments);

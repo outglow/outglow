@@ -266,7 +266,8 @@ their dependency would switch code on in a device that did not ask for it.
 code so that consumers can name what they use. `router` holds routing
 (below) and sizes the tables, `parent` holds the role of a parent of end
 devices (below), `green-power-proxy` holds the Green Power proxy (below),
-`blackbox` holds the frame recorder (below), `sleepy` holds
+`blackbox` holds the frame recorder (below), `fragmentation` the APS
+fragmentation (below), `sleepy` holds
 the configuration window and the fast polling, `power-config` adds the
 module [`power_config`](crate::stack::power_config) and `poll-control` the
 module [`poll_control`](crate::stack::poll_control); for the rest a build
@@ -281,7 +282,7 @@ gate" is the plan.
 | `touchlink-target` | | the touchlink target (inter-PAN commissioning) |
 | `touchlink-initiator` | | nothing: a reserved name, the stack has no touchlink initiator |
 | `ota-client` | | the client of the OTA Upgrade cluster 0x0019 |
-| `fragmentation` | | APS fragmentation, both directions |
+| `fragmentation` | | gates (CFG-11): APS fragmentation in both directions, its three buffers of 250 octets, and with it the size of the largest ASDU (250 octets, one frame of 80 without) |
 | `groups` | | the group table, the APS group filter, the Groups cluster |
 | `diagnostics` | | counters, the event log, the snapshot in NV |
 | `blackbox` | `diagnostics` | gates (CFG-10): the frame recorder, its seven calls from the core and the manufacturer-specific attributes of its pages in the Diagnostics cluster |
@@ -357,6 +358,40 @@ image with the feature reads them again with the frame counters of the
 devices. A counter only grows, so a stale entry can at most refuse frames
 whose counter is not above the one it kept, and a pairing that no longer
 holds is removed by its sink with a GP Pairing.
+
+## Without `fragmentation`
+
+BDB 3.0.1 clause 6.6 does not ask for fragmentation, and R22 2.2.4.1.1
+allows it only when the other side is known to take it; the profiles of a
+router have the feature, those of an end device do not. Without it
+`frag_off.rs` takes the place of `frag.rs`:
+
+- the largest ASDU the stack takes and sends is one APS frame,
+  `SINGLE_MAX` of 80 octets, and the node descriptor says
+  so in its Maximum Incoming and Outgoing Transfer Size (R22 2.3.2.3);
+- a block of a fragmented transmission is neither delivered nor
+  acknowledged, so its sender gives up after its retries (2.2.8.4.5 applies
+  only where fragmentation is in use);
+- a ZCL response, a report and an attribute value are built in a buffer
+  of 80 octets ([`Long`](crate::util::Long)), so a response is cut to what
+  one frame holds while it is built: Read Attributes takes whole records
+  as long as they fit (a record that would overflow is taken back), and
+  Discover Attributes and Discover Commands stop at the room left and say
+  the discovery is not complete. A payload that still does not fit one
+  frame (an APS-secured answer to the Trust Center longer than 63 octets)
+  is dropped and counted as a failed APS unicast;
+- the three buffers of 250 octets (the transfer coming in, the one going
+  out and the next one) are not in RAM: `Frag` has no size (820 octets on
+  the chip with the feature).
+
+On the sleepy sensor (`cargo xtask build --profile sensor`): flash
+93 004 -> 89 892 B, static RAM 6 596 -> 5 780 B, the stack's static
+3 608 -> 2 792 B. The bulb keeps the feature and its image is the same.
+
+A coordinator that read the node descriptor of an image with the feature
+and then meets one without it may still send fragments that are never
+answered; changing the feature in a product needs a new interview, as a
+new model does.
 
 ## Without `blackbox`
 

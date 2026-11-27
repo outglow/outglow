@@ -221,6 +221,7 @@ fn a_holder_makes_the_polls_fast_until_its_time_runs_out() {
     assert_eq!(polled[fast_gaps.len() + 1], end + SLOW_MS, "then back to the slow rate: {polled:?}");
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn fragments_are_polled_for_within_the_persistence_time() {
     let mut net = Net::new();

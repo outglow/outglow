@@ -283,6 +283,7 @@ fn an_aps_command_secured_without_the_extended_nonce_is_taken_as_from_the_trust_
     assert_ne!(net.nodes[n].stack.state(), State::Up, "removed");
 }
 
+#[cfg(feature = "fragmentation")]
 #[test]
 fn an_answer_of_eighty_bytes_goes_in_one_frame_and_one_of_eighty_three_in_fragments() {
     let (mut net, n, short) = bulb();
