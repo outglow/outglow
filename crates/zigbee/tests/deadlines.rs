@@ -142,7 +142,7 @@ fn joining_reporting_and_leaving() -> Net {
 #[test]
 fn joining_a_report_and_leaving_are_the_same_frames_at_the_same_times_however_the_stack_is_polled() {
     let (polled, skipped) = every_way(joining_reporting_and_leaving);
-    assert!(skipped > 25_000, "a joined bulb is polled for its 100 ms tick and little else: {skipped} polls left out of 32 300");
+    assert!(skipped > 32_000, "a joined bulb is polled for its frames and its deadlines alone: {skipped} polls left out of 32 300");
     assert!(polled.log.len() > 40);
 }
 
@@ -634,9 +634,9 @@ fn half_an_hour_of_nothing() -> Net {
 }
 
 #[test]
-fn half_an_hour_of_an_idle_bulb_is_the_same_however_it_is_polled_and_nine_polls_in_ten_are_left_out() {
+fn half_an_hour_of_an_idle_bulb_is_the_same_however_it_is_polled_and_all_but_one_poll_in_eight_hundred_is_left_out() {
     let (_, skipped) = every_way(half_an_hour_of_nothing);
-    assert!(skipped > 1_719_000 && skipped < 1_910_000, "{skipped} polls left out of 1 910 000");
+    assert!(skipped > 1_907_000 && skipped < 1_910_000, "{skipped} polls left out of 1 910 000");
 }
 
 #[cfg(feature = "sense")]
@@ -832,3 +832,32 @@ fn a_hal_that_cannot_measure_the_noise_is_not_woken_to_try_again_every_second() 
     let (busy, none) = (idle_with_noise(true), idle_with_noise(false));
     assert!(none > busy + 60, "{busy} polls left out with a measurement that fails, {none} without any");
 }
+
+fn wakes_in(net: &mut Net, n: usize, ms: u32) -> Vec<u32> {
+    let end = net.now().wrapping_add(ms);
+    let mut wakes = vec![];
+    while (end.wrapping_sub(net.now()) as i32) > 0 {
+        let now = net.now();
+        let gap = net.nodes[n].stack.next_deadline(now).map_or(ms, |at| at.wrapping_sub(now));
+        wakes.push(gap);
+        net.run(gap.max(1));
+    }
+    wakes
+}
+
+#[test]
+fn an_idle_joined_bulb_without_a_copy_in_ram_or_a_noise_floor_wakes_only_for_its_link_status_and_the_ageing_of_its_neighbours() {
+    let mut net = Net::new();
+    let n = net.add_node();
+    let id = net.nodes[n].id;
+    let mut air = net.air.borrow_mut();
+    (air.ports[id].retain_every, air.ports[id].measures_noise) = (None, false);
+    drop(air);
+    net.run(10_000);
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+    net.run(30_000);
+    let wakes = wakes_in(&mut net, n, 600_000);
+    assert!(wakes.len() <= 2 * 600 / 14 + 4, "{} wakes in ten minutes, two timers of 14 to 15 s: {wakes:?}", wakes.len());
+    assert!(wakes.iter().filter(|gap| **gap >= 5_000).count() * 2 >= wakes.len(), "most of them seconds apart: {wakes:?}");
+}
+
