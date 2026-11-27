@@ -118,3 +118,82 @@ fn sim_new_takes_the_offset_and_idle_loop_of_a_manifest_in_place_of_the_elf() {
     let line = String::from_utf8(unsafe { std::slice::from_raw_parts(exports::out_ptr(), n) }.to_vec()).unwrap();
     assert!(line.contains(&format!("link offset 0x0, cpi 3, idle loop Some(({lo}, {size}))")), "{line}");
 }
+
+fn pin_field(p: &[f64; PINS_LEN], pin: usize, f: usize) -> f64 {
+    p[pin * PIN_STRIDE + PIN[f].index]
+}
+
+fn joined_sim() -> Option<Sim> {
+    let mut s = sim()?;
+    while s.now() < 5000.0 && s.joined.is_none() {
+        s.run(50.0).unwrap();
+    }
+    assert!(s.joined.is_some());
+    Some(s)
+}
+
+#[test]
+fn pa0_is_pwm0_inverted_and_pd4_never_changes_through_on_and_off() {
+    let Some(mut s) = joined_sim() else { return };
+    let mut p = [0.0; PINS_LEN];
+    let (pa0, pd4) = (0, 3 * 8 + 4);
+    let mut pd4_seen = Vec::new();
+    let t0 = s.now();
+    let mut k = 0;
+    while s.now() < t0 + 60_000.0 {
+        if k % 40 == 0 {
+            assert!(s.zcl(6, if (k / 40) % 2 == 0 { 0 } else { 1 }, &[]));
+        }
+        k += 1;
+        s.run(250.0).unwrap();
+        s.pins(&mut p);
+        assert_eq!(pin_field(&p, pa0, 0), F_PWM as f64);
+        assert_eq!(pin_field(&p, pa0, 6), 0.0);
+        assert_eq!(pin_field(&p, pa0, 7), 1.0);
+        pd4_seen.push((pin_field(&p, pd4, 0), pin_field(&p, pd4, 3), s.observe()[O_PINS + pd4]));
+    }
+    assert!(pd4_seen.windows(2).all(|w| w[0] == w[1]), "PD4 changed: {:?}", pd4_seen.first());
+    assert!(matches!(pd4_seen[0].0 as u8, F_GPIO_IN | F_GPIO_OUT | F_OTHER), "{:?}", pd4_seen[0]);
+    assert_eq!(pd4_seen[0].2, 0.0);
+}
+
+#[test]
+fn the_pwm_channel_keeps_its_period_and_pa0_falls_with_the_level() {
+    let Some(mut s) = joined_sim() else { return };
+    let mut p = [0.0; PINS_LEN];
+    let pwm = |p: &[f64; PINS_LEN], f: usize| p[PINS_PWM_AT + PWM[f].index];
+    assert!(s.zcl(8, 4, &[254, 0, 0]));
+    s.run(1500.0).unwrap();
+    s.pins(&mut p);
+    let (max, duty, hz) = (pwm(&p, 2), pwm(&p, 5), pwm(&p, 4));
+    assert_eq!(pwm(&p, 0), 1.0);
+    assert!(max > 0.0 && hz > 100.0, "max {max}, {hz} Hz");
+    assert!(s.zcl(8, 4, &[64, 0, 0]));
+    s.run(1500.0).unwrap();
+    s.pins(&mut p);
+    assert_eq!(pwm(&p, 2), max);
+    let on_pa0 = |d: f64| 1.0 - d;
+    assert!(on_pa0(pwm(&p, 5)) < on_pa0(duty) / 2.0, "PWM0 {duty} then {}, PWM0_N on PA0 the opposite", pwm(&p, 5));
+    assert!((s.observe()[O_PINS] - on_pa0(pwm(&p, 5))).abs() < 1e-9);
+    assert_eq!(pwm(&p, 6) / max, hz);
+}
+
+#[test]
+fn a_pin_held_from_outside_reads_its_level_until_let_go() {
+    let Some(mut s) = joined_sim() else { return };
+    let mut p = [0.0; PINS_LEN];
+    let pd7 = 3 * 8 + 7;
+    s.pins(&mut p);
+    let free = (pin_field(&p, pd7, 3), pin_field(&p, pd7, 4));
+    for level in [false, true] {
+        s.hold_pin(pd7, Some(level)).unwrap();
+        s.run(20.0).unwrap();
+        s.pins(&mut p);
+        assert_eq!((pin_field(&p, pd7, 3), pin_field(&p, pd7, 4)), (level as u8 as f64, 0.0));
+    }
+    s.hold_pin(pd7, None).unwrap();
+    s.run(20.0).unwrap();
+    s.pins(&mut p);
+    assert_eq!((pin_field(&p, pd7, 3), pin_field(&p, pd7, 4)), free);
+    assert!(s.hold_pin(32, None).is_err());
+}

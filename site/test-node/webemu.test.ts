@@ -5,7 +5,8 @@ import { test } from "node:test";
 
 import { API_VERSION, E, KIND, O, type Exports } from "../src/emulator/protocol.ts";
 import { lines } from "../src/emulator/records.ts";
-import { ApiError, check, instantiate, observe, put, takeLog, takeRecords } from "../src/emulator/webemu.ts";
+import { ApiError, check, instantiate, observe, pins, put, takeLog, takeRecords } from "../src/emulator/webemu.ts";
+import { functionName, readPins, readPwm } from "../src/emulator/pins/model.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const wasmPath = process.env.WEBEMU_WASM ?? resolve(root, "emulator/rs/web/pkg/webemu.wasm");
@@ -127,4 +128,44 @@ test("30 min of emulation with frames logged: the memory does not grow after the
   );
   assert.equal(o[O.joined], 1);
   assert.equal(at(30), at(5), "memory.buffer after 5 min and after 30 min");
+});
+
+async function joined(): Promise<Exports> {
+  const x = await start(false);
+  while (x.sim_now() < 5000 && observe(x)[O.joined] !== 1) check(x, x.sim_run(50), "sim_run");
+  assert.equal(observe(x)[O.joined], 1);
+  return x;
+}
+
+test("the pins panel's table: PA0 is PWM0_N, PB1 and PB7 in words, and it costs less than 5 µs a frame", { skip }, async () => {
+  const x = await joined();
+  const p = readPins(pins(x));
+  assert.equal(functionName(p[0]!), "PWM0_N");
+  const words = [p[9]!, p[15]!].map(functionName);
+  console.log(`PB1: ${words[0]}, PB7: ${words[1]}, PD4: ${functionName(p[28]!)}`);
+  for (const w of words) assert.match(w, /^(GPIO input|GPIO output|UART TX|UART RX|SPI DO|PWM\d(_N)?)$/);
+  const n = 20000;
+  for (let i = 0; i < 1000; i++) pins(x);
+  const t0 = performance.now();
+  for (let i = 0; i < n; i++) pins(x);
+  const us = ((performance.now() - t0) * 1000) / n;
+  console.log(`sim_pins and its copy: ${us.toFixed(2)} µs a frame`);
+  assert.ok(us < 5, `${us} µs`);
+});
+
+test("from level 254 to 64 the duty of PWM0 moves, its period stays and PA0 dims", { skip }, async () => {
+  const x = await joined();
+  const zcl = (level: number) => {
+    put(x, x.arg_buf, new Uint8Array([level, 0, 0]));
+    check(x, x.sim_zcl(8, 4), "sim_zcl");
+    check(x, x.sim_run(1500), "sim_run");
+    return { pwm0: readPwm(pins(x))[0]!, pa0: observe(x)[O.pins] ?? NaN };
+  };
+  const hi = zcl(254);
+  const lo = zcl(64);
+  console.log(`PWM0 at 254: duty ${hi.pwm0.duty.toFixed(4)}, ${hi.pwm0.hz.toFixed(0)} Hz, period ${hi.pwm0.max}; at 64: duty ${lo.pwm0.duty.toFixed(4)}; PA0 ${hi.pa0.toFixed(3)} then ${lo.pa0.toFixed(3)}`);
+  assert.ok(hi.pwm0.enabled && lo.pwm0.enabled);
+  assert.equal(lo.pwm0.max, hi.pwm0.max);
+  assert.notEqual(lo.pwm0.duty, hi.pwm0.duty);
+  assert.ok(lo.pa0 < hi.pa0 / 4, `PA0 ${hi.pa0} then ${lo.pa0}`);
 });

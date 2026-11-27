@@ -66,6 +66,12 @@ impl Presses {
         self.0.borrow_mut().push(Press { pin, level, from: at_ms, to: at_ms + for_ms });
     }
 
+    pub fn release(&self, pin: Pin, at_ms: f64) {
+        for p in self.0.borrow_mut().iter_mut().filter(|p| p.pin == pin && p.to > at_ms) {
+            p.to = at_ms.max(p.from);
+        }
+    }
+
     pub fn levels(&self, ms: f64, port: usize, lvl: u8, flt: u8) -> (u8, u8) {
         self.0.borrow().iter().filter(|p| p.pin.port as usize == port && p.held(ms)).fold((lvl, flt), |(lvl, flt), p| {
             let mask = p.pin.mask();
@@ -107,6 +113,17 @@ mod tests {
             assert_eq!(p.levels(ms, 0, 0x0F, 0x28), want, "at {} ms", ms);
         }
         assert_eq!(p.levels(12.0, 1, 0x0F, 0x28), (0x0F, 0x28), "another port");
+    }
+
+    #[test]
+    fn a_released_pin_floats_again_from_then_on() {
+        let p = presses();
+        p.add(PA3, true, 30.0, f64::MAX);
+        p.release(PA3, 40.0);
+        assert_eq!(p.levels(35.0, 0, 0x00, 0x08), (0x08, 0x00));
+        assert_eq!(p.levels(40.0, 0, 0x00, 0x08), (0x00, 0x08));
+        assert_eq!(p.levels(12.0, 0, 0x0F, 0x28), (0x27, 0x00), "the presses before stay");
+        assert_eq!(p.next_edge(36.0), Some(40.0));
     }
 
     #[test]

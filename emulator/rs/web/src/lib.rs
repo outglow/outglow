@@ -7,8 +7,8 @@ use scenarios::coord::{Coord, NWK_KEY, TCLK_DEFAULT};
 use scenarios::frames::{aps_parse, mac_parse, nwk_parse, Keys, APS_CMD, APS_DATA, NWK_CMD, NWK_DATA};
 use scenarios::session::CapFrame;
 use scenarios::station::Tx;
-use tc32emu::Range;
-use zbnode::Node;
+use tc32emu::{PinFunction, Range};
+use zbnode::{Node, Pin, Port};
 
 pub mod exports;
 pub mod layout;
@@ -443,6 +443,57 @@ impl Sim {
         o[O_LOG_DROPPED] = self.text_dropped as f64;
         self.obs = o;
         &self.obs
+    }
+
+    pub fn pins(&mut self, out: &mut [f64; PINS_LEN]) {
+        let m = &mut self.w.air.dut.m;
+        let pads: [(u8, u8); 4] = std::array::from_fn(|p| m.pad_levels(p));
+        for i in 0..OBS_PINS {
+            let (port, pin) = (i / 8, i % 8);
+            let o = &mut out[i * PIN_STRIDE..(i + 1) * PIN_STRIDE];
+            let (func, ch, inv) = match m.pin_function(port, pin) {
+                PinFunction::Gpio { output: false } => (F_GPIO_IN, -1.0, false),
+                PinFunction::Gpio { output: true } => (F_GPIO_OUT, -1.0, false),
+                PinFunction::Pwm(p) => (F_PWM, p.channel as f64, p.inverted),
+                PinFunction::Other(_) => (F_OTHER, -1.0, false),
+            };
+            o[0] = func as f64;
+            o[1] = m.pin_mux(port, pin) as f64;
+            o[2] = m.pin_output_level(port, pin) as u8 as f64;
+            o[3] = (pads[port].0 >> pin & 1) as f64;
+            o[4] = (pads[port].1 >> pin & 1) as f64;
+            o[5] = m.pin_pull(port, pin) as f64;
+            o[6] = ch;
+            o[7] = inv as u8 as f64;
+        }
+        let clock = m.sysclk() as f64;
+        for ch in 0..PWM_CHANNELS {
+            let p = m.pwm_state(ch);
+            let o = &mut out[PINS_PWM_AT + ch * PWM_STRIDE..PINS_PWM_AT + (ch + 1) * PWM_STRIDE];
+            let pwm_clock = clock / (p.div as f64 + 1.0);
+            o[0] = p.enabled as u8 as f64;
+            o[1] = p.inverted as u8 as f64;
+            o[2] = p.max as f64;
+            o[3] = p.cmp as f64;
+            o[4] = if p.max > 0 { pwm_clock / p.max as f64 } else { 0.0 };
+            o[5] = m.pwm_duty(ch);
+            o[6] = pwm_clock;
+            o[7] = 0.0;
+        }
+    }
+
+    pub fn hold_pin(&mut self, index: usize, level: Option<bool>) -> Result<(), String> {
+        if index >= OBS_PINS {
+            return Err(format!("pin {index}: 0..31"));
+        }
+        let port = [Port::A, Port::B, Port::C, Port::D][index / 8];
+        let pin = Pin { port, bit: (index % 8) as u8 };
+        let now = self.w.air.dut.m.ms();
+        self.w.air.dut.release(pin, now);
+        if let Some(l) = level {
+            self.w.air.dut.press(pin, l, now, f64::MAX / 4.0);
+        }
+        Ok(())
     }
 
     pub fn summary(&mut self) -> String {

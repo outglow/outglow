@@ -634,5 +634,23 @@
    "info": "USB-C socket without USB: its data pins carry a UART (for the T-U2T adapter), SBU the reset, CC the ESP32-C3's boot pin. Power: VBUS charges the battery.",
    "mark": "E"
   }
- ]
+ ],
+ "nets": {
+  "PB1": {
+   "name": "UART TX",
+   "info": "PB1, the UART's TX, straight to ESP32-C3 GPIO19.",
+   "mark": "E"
+  },
+  "PB7": {
+   "name": "UART RX",
+   "info": "PB7, the UART's RX, straight from ESP32-C3 GPIO18 (the vendor's tables say the opposite pairing).",
+   "mark": "E"
+  },
+  "PB6": {
+   "name": "not connected",
+   "info": "PB6 reaches nothing on the board.",
+   "mark": "E",
+   "part": false
+  }
+ }
 }

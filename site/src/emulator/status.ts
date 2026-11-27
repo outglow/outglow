@@ -3,6 +3,7 @@ import { O } from "./protocol.ts";
 
 export interface Frame {
   obs: Float64Array;
+  pins: Float64Array;
   rate: number;
   capacity: number;
   paused: boolean;

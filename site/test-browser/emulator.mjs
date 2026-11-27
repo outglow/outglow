@@ -146,9 +146,11 @@ async function screenshot(p, file, { width, height, scale, dark }) {
   const overflow = await p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth");
   const { data } = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: h, scale: 1 } });
   writeFileSync(file, Buffer.from(data, "base64"));
-  const r = await p.evaluate("(() => { const b = document.querySelector('.emu-view').getBoundingClientRect(); return [b.x, b.y + scrollY, b.width, b.height]; })()");
-  const zoom = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: r[0], y: r[1], width: r[2], height: r[3], scale: width < 600 ? 1 : 2 } });
-  writeFileSync(file.replace(/\.png$/, "-board.png"), Buffer.from(zoom.data, "base64"));
+  for (const [sel, part] of [[".emu-view", "board"], [".emu-pins", "pins"]]) {
+    const r = await p.evaluate(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return [b.x, b.y + scrollY, b.width, b.height]; })()`);
+    const zoom = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: r[0], y: r[1], width: r[2], height: r[3], scale: width < 600 ? 1 : 2 } });
+    writeFileSync(file.replace(/\.png$/, `-${part}.png`), Buffer.from(zoom.data, "base64"));
+  }
   return overflow;
 }
 
@@ -184,6 +186,14 @@ try {
   const tipText = await p.evaluate("document.querySelector('.board-tip').hidden ? '' : document.querySelector('.board-tip').textContent");
   check("a tap on the green LED tells its pin, net and source", /PA0 \(PWM0_N\) through 1 k/.test(tipText) && /\[E\]/.test(tipText), tipText);
   await p.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), true");
+  await p.evaluate("document.querySelector('.pin-row[data-pin=\"PA0\"]').dispatchEvent(new PointerEvent('pointerenter')), true");
+  const lit = await p.evaluate("document.querySelector('[data-tip=\"led-green\"]').classList.contains('hl')");
+  await p.evaluate("document.querySelector('.pin-row[data-pin=\"PA0\"]').dispatchEvent(new PointerEvent('pointerleave')), true");
+  await p.evaluate("document.querySelector('[data-tip=\"led-red\"]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })), true");
+  const row = await p.evaluate("document.querySelector('.pin-row[data-pin=\"PD4\"]').classList.contains('hl')");
+  await p.evaluate("document.querySelector('.board-stage').dispatchEvent(new PointerEvent('pointerleave')), true");
+  const words = await p.evaluate("['PA0','PD4','PB1','PB7'].map((n) => document.querySelector(`.pin-row[data-pin=\"${n}\"] .pin-func`).textContent)");
+  check("pointing at the PA0 row lights the green LED, at the red LED its PD4 row", lit && row, `LED ${lit}, row ${row}; functions ${words.join(", ")}`);
   await cmd("On");
   await p.evaluate("(() => { const l = document.getElementById('level'); l.value = '254'; l.dispatchEvent(new Event('change')); return true; })()");
   await wait(1500);

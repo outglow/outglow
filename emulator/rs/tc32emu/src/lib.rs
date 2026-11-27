@@ -31,7 +31,7 @@ pub use error::{emu_err, other_err, stop_err, Error};
 pub use flash::{Flash, FlashOp, FlashTally, OnWriteFn, ProtectedAddrs};
 pub use i2c::I2cDevice;
 pub use machine::*;
-pub use pins::{PinFunction, PwmPin, PWM_PINS};
+pub use pins::{PinFunction, PwmPin, PwmState, PWM_PINS};
 pub use pm::{AnalogKept, Chip, KeptOver, RegBlock, Retention, RETENTION_16K, RETENTION_32K, RETENTION_8K};
 pub use rbg::RBG_MODES;
 pub use run::Range;

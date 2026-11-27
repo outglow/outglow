@@ -1,4 +1,4 @@
-import { API_VERSION, E, OBS_LEN, type Exports } from "./protocol.ts";
+import { API_VERSION, E, OBS_LEN, PINS_LEN, type Exports } from "./protocol.ts";
 import { parseBatch, type Batch } from "./records.ts";
 
 export class ApiError extends Error {}
@@ -56,4 +56,8 @@ export function takeRecords(x: Exports): Batch {
 
 export function observe(x: Exports): Float64Array {
   return new Float64Array(x.memory.buffer, x.sim_observe(), OBS_LEN).slice();
+}
+
+export function pins(x: Exports): Float64Array {
+  return new Float64Array(x.memory.buffer, x.sim_pins(), PINS_LEN).slice();
 }

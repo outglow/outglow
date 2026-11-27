@@ -52,7 +52,7 @@ body.dragging .emu-setup { outline: 2px dashed var(--accent); outline-offset: 4p
 
 .emu-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 64rem) {
-  .emu-grid { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; }
+  .emu-grid { grid-template-columns: minmax(0, 1.8fr) minmax(22rem, 1fr); align-items: start; }
   .emu-log { grid-column: 1 / -1; }
 }
 
@@ -80,13 +80,50 @@ svg.lamp { display: block; width: 100%; max-width: 22rem; height: auto; margin: 
 .lamp-cap { fill: var(--muted); }
 .lamp-level { fill: var(--muted); font: 600 13px var(--emu-mono); }
 
-/* the first pins panel: 32 cells and six bars */
-.pin-grid { display: grid; grid-template-columns: auto repeat(8, 1fr); gap: 4px; font: .72rem var(--emu-mono); align-items: center; }
-.pin-cell { height: 1rem; border-radius: 3px; border: 1px solid var(--line); background: color-mix(in srgb, var(--accent) calc(var(--v, 0) * 100%), transparent); }
-.pwm-bars { display: grid; grid-template-columns: auto 1fr 4.2rem; gap: .35rem .6rem; align-items: center; margin-top: 1rem; font: .78rem var(--emu-mono); }
-.pwm-bars > span:nth-child(3n) { text-align: right; color: var(--muted); }
+/* the pins panel: six PWM channels, then a row per pin */
+.pins-sub { margin: .2rem 0 .5rem; font-size: .78rem; font-weight: 600; color: var(--muted); }
+.pins-sub + .pin-list { margin-bottom: 0; }
+.pwm-list { display: grid; gap: .35rem; margin-bottom: 1rem; }
+.pwm-row { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr) 4.2rem; grid-template-areas: "name bar duty" ". meta meta"; gap: .1rem .6rem; align-items: center; font: .78rem var(--emu-mono); }
+.pwm-row .pwm-name { grid-area: name; font-weight: 700; }
+.pwm-row .meter { grid-area: bar; }
+.pwm-row .pwm-duty { grid-area: duty; text-align: right; font-variant-numeric: tabular-nums; }
+.pwm-row .pwm-meta { grid-area: meta; color: var(--muted); font: .74rem/1.35 system-ui, sans-serif; }
+.pwm-row .pwm-meta:empty { display: none; }
+.pwm-row.off { color: var(--muted); }
+.pwm-row.off .pwm-name { font-weight: 500; }
 .meter { height: .45rem; border-radius: 999px; background: var(--line); overflow: hidden; }
-.meter > i { display: block; height: 100%; width: 0; background: var(--accent); }
+.meter > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px; }
+.pin-list { --hist-bg: color-mix(in srgb, var(--line) 55%, transparent); --hist-fg: var(--accent); display: grid; font-size: .8rem; max-height: 34rem; overflow-y: auto; border-top: 1px solid var(--line); }
+.pin-row { display: grid; grid-template-columns: 2.7rem minmax(0, 1fr) 6.4rem 6rem; grid-template-areas: "pin func level hist" "pin role pull hist"; gap: 0 .6rem; align-items: center; padding: .35rem .4rem; border-bottom: 1px solid var(--line); border-radius: .3rem; }
+.pin-row[hidden] { display: none; }
+.pin-row.hl, .pin-row:hover { background: var(--accent-soft); }
+.pin-row.pin-head { position: sticky; top: 0; z-index: 1; background: var(--surface); color: var(--muted); font-size: .72rem; font-weight: 600; padding-top: .45rem; }
+.pin-head > :nth-child(2) { grid-area: role; }
+.pin-head > :nth-child(3) { grid-area: func; }
+.pin-head > :nth-child(4) { grid-area: level; }
+.pin-head > :nth-child(5) { grid-area: pull; }
+.pin-head > :nth-child(6) { grid-area: hist; }
+.pin-head > :first-child { grid-area: pin; }
+.pin-name { grid-area: pin; font: 700 .8rem var(--emu-mono); }
+.pin-func { grid-area: func; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-func[data-func="2"] { color: var(--accent); }
+.pin-func[data-func="0"] { color: var(--muted); font-weight: 500; }
+.pin-role { grid-area: role; color: var(--muted); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-level { grid-area: level; display: flex; align-items: center; gap: .3rem; font: .76rem var(--emu-mono); font-variant-numeric: tabular-nums; }
+.pin-level-text[data-state="1"] { color: var(--ok); font-weight: 700; }
+.pin-level-text[data-state="z"] { color: var(--muted); font-style: italic; }
+.pin-pull { grid-area: pull; color: var(--muted); font-size: .72rem; white-space: nowrap; display: flex; align-items: center; gap: .3rem; min-width: 0; }
+.pin-hist { grid-area: hist; display: flex; }
+.pin-hist canvas { width: 100%; height: 18px; border-radius: 3px; image-rendering: pixelated; }
+.pin-hold { display: inline-flex; margin-left: auto; }
+.pin-hold[hidden] { display: none; }
+.pin-hold button { padding: 0 .35rem; min-width: 1.35rem; font: 600 .7rem var(--emu-mono); line-height: 1.35rem; border-radius: 0; margin-left: -1px; }
+.pin-hold button:first-child { border-radius: .3rem 0 0 .3rem; margin-left: 0; }
+.pin-hold button:last-child { border-radius: 0 .3rem .3rem 0; }
+.pin-hold button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pin-row:not(:hover):not(.hl):not(:focus-within) .pin-hold button[aria-pressed="false"] { opacity: .55; }
+@media (max-width: 40rem) { .pin-list { max-height: none; } }
 
 /* the drawing of a development board */
 .board { position: relative; }
@@ -149,3 +186,10 @@ svg.board-svg.portrait { max-width: 26rem; }
 .board-tip em { color: var(--accent); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
 .board-tip small { color: var(--muted); font-size: .75rem; }
 .board-note { margin: .6rem 0 0; color: var(--muted); font-size: .8rem; max-width: 52rem; }
+.emu-pins { container-type: inline-size; }
+@container (max-width: 27rem) {
+  .pin-row { grid-template-columns: 2.5rem minmax(0, 1fr) 7.6rem; grid-template-areas: "pin func level" "pin role pull" "pin hist hist"; row-gap: .15rem; }
+  .pin-level, .pin-pull, .pin-head > :nth-child(4), .pin-head > :nth-child(5) { justify-self: end; }
+  .pin-hist canvas { height: 14px; }
+  .pin-head > :nth-child(6) { display: none; }
+}

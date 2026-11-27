@@ -504,6 +504,10 @@ impl Node {
         self.presses.add(pin, level, at_ms, for_ms);
     }
 
+    pub fn release(&self, pin: Pin, at_ms: f64) {
+        self.presses.release(pin, at_ms);
+    }
+
     pub fn inject_rx(&self, f: Frame, rssi: i64) {
         self.radio.inject(f, rssi);
     }

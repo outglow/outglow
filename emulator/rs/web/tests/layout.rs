@@ -23,6 +23,18 @@ fn every_observation_field_has_its_own_indices_below_the_length() {
 }
 
 #[test]
+fn every_pin_and_pwm_field_has_its_own_index_inside_its_stride() {
+    for (table, stride) in [(&PIN, PIN_STRIDE), (&PWM, PWM_STRIDE)] {
+        let mut seen = HashSet::new();
+        for f in table.iter() {
+            assert!(f.index < stride && f.len == 1, "{}", f.name);
+            assert!(seen.insert(f.index), "{} shares its index", f.name);
+        }
+    }
+    assert_eq!(PINS_LEN, OBS_PINS * PIN_STRIDE + PWM_CHANNELS * PWM_STRIDE);
+}
+
+#[test]
 fn every_record_slot_lies_apart_and_inside_its_fixed_part() {
     let fixed = [
         ("BUF_HEAD", BUF_HEAD_LEN),

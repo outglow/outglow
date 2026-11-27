@@ -9,7 +9,7 @@ import { PinsPanel } from "./pins/panel.ts";
 import type { FromWorker, ToWorker } from "./protocol.ts";
 import { Status, type Frame } from "./status.ts";
 import { makeView, type ImageInfo, type View } from "./view.ts";
-import "./board/lilygo.ts";
+import { LILYGO } from "./board/lilygo.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -34,7 +34,9 @@ const viewNote = $("view-note");
 
 const log = new LogPanel($("emu-log"), $<HTMLInputElement>("log-follow"), $<HTMLInputElement>("log-frames"), $<HTMLButtonElement>("log-clear"));
 const status = new Status();
-const pins = new PinsPanel($("pins"));
+const pins = new PinsPanel($("pins"), $("pins-head"));
+pins.onHover((pin) => view?.highlight?.(pin));
+pins.onHold((pin, level) => send({ type: "hold", pin, level }));
 
 interface Own {
   bin: File;
@@ -145,6 +147,8 @@ async function start(): Promise<void> {
   viewTitle.textContent = p.info.devboard ? "Board" : "Light";
   viewNote.textContent = p.info.devboard ? "" : p.info.board ?? "";
   view = makeView(viewHost, p.info);
+  view.onPin?.((pin) => pins.highlight(pin));
+  pins.reset(p.info.devboard === LILYGO.id ? LILYGO : null);
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   worker = w;
   w.onmessage = (e: MessageEvent<FromWorker>) => {

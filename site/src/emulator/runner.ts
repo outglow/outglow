@@ -6,7 +6,7 @@
 // from where it is, without catching up.
 import { E, type Exports, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
 import { lines } from "./records.ts";
-import { errorName, observe, outText, put, takeRecords } from "./webemu.ts";
+import { errorName, observe, outText, pins, put, takeRecords } from "./webemu.ts";
 
 export interface Clock {
   now(): number;
@@ -71,10 +71,11 @@ export class Runner {
 
   postState(): void {
     const obs = observe(this.x);
+    const p = pins(this.x);
     this.drain();
     const out = this.pending;
     this.pending = [];
-    this.post({ type: "state", obs, lines: out, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden }, [obs.buffer]);
+    this.post({ type: "state", obs, pins: p, lines: out, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden }, [obs.buffer, p.buffer]);
   }
 
   step(): Step {
@@ -139,6 +140,11 @@ export class Runner {
       case "permit":
         this.x.sim_permit(m.seconds);
         break;
+      case "hold": {
+        const code = this.x.sim_pin_hold(m.pin, m.level);
+        if (code !== E.ok) this.pending.push({ t: this.x.sim_now(), kind: 0, text: outText(this.x) });
+        break;
+      }
       case "zcl": {
         put(this.x, this.x.arg_buf, new Uint8Array(m.payload));
         const code = this.x.sim_zcl(m.cluster, m.cmd);

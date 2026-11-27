@@ -7,10 +7,11 @@ export type ToWorker =
   | { type: "hidden"; hidden: boolean }
   | { type: "coordinator"; present: boolean }
   | { type: "permit"; seconds: number }
-  | { type: "zcl"; cluster: number; cmd: number; payload: number[] };
+  | { type: "zcl"; cluster: number; cmd: number; payload: number[] }
+  | { type: "hold"; pin: number; level: -1 | 0 | 1 };
 
 export type FromWorker =
-  | { type: "state"; obs: Float64Array; lines: LogLine[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
+  | { type: "state"; obs: Float64Array; pins: Float64Array; lines: LogLine[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
   | { type: "error"; text: string };
 
 export interface LogLine {
@@ -35,6 +36,8 @@ export interface Exports {
   sim_records(): number;
   sim_observe(): number;
   sim_log(): number;
+  sim_pins(): number;
+  sim_pin_hold(pin: number, level: number): number;
   out_ptr(): number;
   out_len(): number;
   out_clear(): void;

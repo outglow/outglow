@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-pub const API_VERSION: u32 = 2;
+pub const API_VERSION: u32 = 3;
 
 pub const OBS_LEN: usize = 64;
 pub const OBS_PINS: usize = 32;
@@ -64,6 +64,42 @@ pub const OBS: [Field; 23] = [
     f("ringBytes", O_RING_BYTES, 1, "bytes"),
     f("logDropped", O_LOG_DROPPED, 1, "bytes"),
     f("pins", O_PINS, OBS_PINS, "drive of PA0..PD7, 0..1"),
+];
+
+pub const PIN_STRIDE: usize = 8;
+pub const PWM_STRIDE: usize = 8;
+pub const PWM_CHANNELS: usize = 6;
+pub const PINS_PWM_AT: usize = OBS_PINS * PIN_STRIDE;
+pub const PINS_LEN: usize = PINS_PWM_AT + PWM_CHANNELS * PWM_STRIDE;
+
+pub const F_GPIO_IN: u8 = 0;
+pub const F_GPIO_OUT: u8 = 1;
+pub const F_PWM: u8 = 2;
+pub const F_OTHER: u8 = 3;
+
+pub const FUNCS: [(&str, u8); 4] = [("gpioIn", F_GPIO_IN), ("gpioOut", F_GPIO_OUT), ("pwm", F_PWM), ("other", F_OTHER)];
+pub const PULLS: [(&str, u8); 4] = [("none", 0), ("up1M", 1), ("down100k", 2), ("up10k", 3)];
+
+pub const PIN: [Field; 8] = [
+    f("func", 0, 1, "gpioIn, gpioOut, pwm or other (FUNC)"),
+    f("mux", 1, 1, "the pin's mux value 0..3"),
+    f("outLevel", 2, 1, "the GPIO output register, 0 or 1"),
+    f("level", 3, 1, "the pad's level as the chip reads it, 0 or 1"),
+    f("floating", 4, 1, "bool: nothing drives or pulls the pad"),
+    f("pull", 5, 1, "the analog pull setting (PULL)"),
+    f("pwm", 6, 1, "the PWM channel of the pin, -1 when none"),
+    f("inverted", 7, 1, "bool: the PWM output is the inverted one (_N)"),
+];
+
+pub const PWM: [Field; 8] = [
+    f("enabled", 0, 1, "bool"),
+    f("inverted", 1, 1, "bool: the channel's polarity bit (0x784)"),
+    f("max", 2, 1, "period in PWM clock ticks"),
+    f("cmp", 3, 1, "compare value in PWM clock ticks"),
+    f("hz", 4, 1, "frequency of the period, Hz"),
+    f("duty", 5, 1, "fraction of the period the channel is high, after its polarity"),
+    f("clockHz", 6, 1, "the PWM clock, Hz"),
+    f("held", 7, 1, "unused, 0"),
 ];
 
 pub const E_OK: i32 = 0;
@@ -267,6 +303,16 @@ pub fn protocol_ts() -> String {
     let units: Vec<(&str, String)> = OBS.iter().map(|x| (x.name, format!("{:?}", x.unit))).collect();
     consts(&mut o, "O_UNIT", &units);
     consts(&mut o, "E", &ERRORS);
+    let _ = writeln!(o, "\nexport const PIN_STRIDE = {PIN_STRIDE};");
+    let _ = writeln!(o, "export const PWM_STRIDE = {PWM_STRIDE};");
+    let _ = writeln!(o, "export const PINS_PWM_AT = {PINS_PWM_AT};");
+    let _ = writeln!(o, "export const PINS_LEN = {PINS_LEN};");
+    let pin: Vec<(&str, usize)> = PIN.iter().map(|x| (x.name, x.index)).collect();
+    consts(&mut o, "PIN", &pin);
+    let pwm: Vec<(&str, usize)> = PWM.iter().map(|x| (x.name, x.index)).collect();
+    consts(&mut o, "PWM", &pwm);
+    consts(&mut o, "FUNC", &FUNCS);
+    consts(&mut o, "PULL", &PULLS);
     consts(&mut o, "KIND", &KINDS);
     consts(&mut o, "WHO", &WHO);
     consts(&mut o, "LAYER", &LAYER_BITS);

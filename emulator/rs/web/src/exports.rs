@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 use crate::layout::{API_VERSION, E_ARG, E_IMAGE, E_NOT_JOINED, E_NO_SIM, E_OK, E_STOPPED};
-use crate::{elf_idle, elf_shift, Options, Sim, OBS_LEN};
+use crate::{elf_idle, elf_shift, Options, Sim, OBS_LEN, PINS_LEN};
 
 struct State {
     sim: Option<Sim>,
@@ -10,11 +10,12 @@ struct State {
     arg: Vec<u8>,
     out: Vec<u8>,
     obs: [f64; OBS_LEN],
+    pins: [f64; PINS_LEN],
 }
 
 thread_local! {
     static ST: RefCell<State> = const {
-        RefCell::new(State { sim: None, image: Vec::new(), elf: Vec::new(), arg: Vec::new(), out: Vec::new(), obs: [0.0; OBS_LEN] })
+        RefCell::new(State { sim: None, image: Vec::new(), elf: Vec::new(), arg: Vec::new(), out: Vec::new(), obs: [0.0; OBS_LEN], pins: [0.0; PINS_LEN] })
     };
 }
 
@@ -165,6 +166,29 @@ pub extern "C" fn sim_observe() -> *const f64 {
             s.obs = *sim.observe();
         }
         s.obs.as_ptr()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_pins() -> *const f64 {
+    with(|s| {
+        if let Some(sim) = s.sim.as_mut() {
+            sim.pins(&mut s.pins);
+        }
+        s.pins.as_ptr()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_pin_hold(index: i32, level: i32) -> i32 {
+    with_sim(|sim, _, _| {
+        let level = match level {
+            -1 => None,
+            0 => Some(false),
+            1 => Some(true),
+            _ => return Err((E_ARG, format!("level {level}: -1 (let go), 0 or 1"))),
+        };
+        sim.hold_pin(usize::try_from(index).unwrap_or(usize::MAX), level).map_err(|e| (E_ARG, e))
     })
 }
 

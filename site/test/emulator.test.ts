@@ -93,7 +93,7 @@ class FakeClock implements Clock {
 
 // A module that emulates time by the clock: each sim_run of ms costs ms/cap
 // of wall time.
-function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; zcl: [number, number, number[]][]; fail: boolean } {
+function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; zcl: [number, number, number[]][]; holds: [number, number][]; fail: boolean } {
   const memory = new WebAssembly.Memory({ initial: 1 });
   const obsAt = 1024;
   const outAt = 4096;
@@ -105,6 +105,7 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
     memory,
     runs,
     zcl,
+    holds: [] as [number, number][],
     fail: false,
     api_version: () => API_VERSION,
     image_buf: () => 8192,
@@ -145,6 +146,11 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
       return obsAt;
     },
     sim_log: () => 0,
+    sim_pins: () => 16384,
+    sim_pin_hold: (pin: number, level: number) => {
+      x.holds.push([pin, level]);
+      return pin < 32 ? E.ok : E.arg;
+    },
     out_ptr: () => outAt,
     out_len: () => outLen,
     out_clear: () => {
@@ -212,6 +218,9 @@ describe("the worker's loop", () => {
     const { clock, x, r, posted } = rig(8);
     r.handle({ type: "zcl", cluster: 8, cmd: 4, payload: [64, 5, 0] });
     expect(x.zcl).toEqual([[8, 4, [64, 5, 0]]]);
+    r.handle({ type: "hold", pin: 31, level: 0 });
+    r.handle({ type: "hold", pin: 31, level: -1 });
+    expect(x.holds).toEqual([[31, 0], [31, -1]]);
     r.handle({ type: "speed", value: 0 });
     expect(r.step()).toBe("behind");
     clock.t += 1;

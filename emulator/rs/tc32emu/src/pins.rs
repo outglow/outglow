@@ -22,6 +22,15 @@ pub const PWM_PINS: [PwmPin; 9] = [
     PwmPin { port: 1, pin: 5, mux: 1, channel: 5, inverted: false },
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PwmState {
+    pub enabled: bool,
+    pub inverted: bool,
+    pub max: u16,
+    pub cmp: u16,
+    pub div: u8,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PinFunction {
     Gpio { output: bool },
@@ -44,6 +53,25 @@ impl Machine {
             .iter()
             .find(|p| p.port == port && p.pin == pin && p.mux == mux)
             .map_or(PinFunction::Other(mux), |p| PinFunction::Pwm(*p))
+    }
+
+    pub fn pin_output_level(&self, port: usize, pin: usize) -> bool {
+        self.regs[0x583 + 8 * port] >> pin & 1 != 0
+    }
+
+    pub fn pin_pull(&self, port: usize, pin: usize) -> u8 {
+        let pulls = self.analog[0x0E + 2 * port] as u16 | (self.analog[0x0F + 2 * port] as u16) << 8;
+        (pulls >> (2 * pin) & 3) as u8
+    }
+
+    pub fn pwm_state(&self, ch: usize) -> PwmState {
+        PwmState {
+            enabled: self.pwm_enabled(ch),
+            inverted: self.regs[0x784] & (1 << ch) != 0,
+            max: le16(&self.regs, 0x796 + 4 * ch),
+            cmp: le16(&self.regs, 0x794 + 4 * ch),
+            div: self.regs[0x782],
+        }
     }
 
     pub fn pwm_duty(&self, ch: usize) -> f64 {

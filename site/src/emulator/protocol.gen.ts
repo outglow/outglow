@@ -1,7 +1,7 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 2;
+export const API_VERSION = 3;
 export const OBS_LEN = 64;
 export const OBS_PINS = 32;
 
@@ -90,6 +90,47 @@ export const E = {
   stopped: 3,
   notJoined: 4,
   arg: 5,
+} as const;
+
+export const PIN_STRIDE = 8;
+export const PWM_STRIDE = 8;
+export const PINS_PWM_AT = 256;
+export const PINS_LEN = 304;
+
+export const PIN = {
+  func: 0,
+  mux: 1,
+  outLevel: 2,
+  level: 3,
+  floating: 4,
+  pull: 5,
+  pwm: 6,
+  inverted: 7,
+} as const;
+
+export const PWM = {
+  enabled: 0,
+  inverted: 1,
+  max: 2,
+  cmp: 3,
+  hz: 4,
+  duty: 5,
+  clockHz: 6,
+  held: 7,
+} as const;
+
+export const FUNC = {
+  gpioIn: 0,
+  gpioOut: 1,
+  pwm: 2,
+  other: 3,
+} as const;
+
+export const PULL = {
+  none: 0,
+  up1M: 1,
+  down100k: 2,
+  up10k: 3,
 } as const;
 
 export const KIND = {

@@ -68,6 +68,7 @@ export interface BoardData {
   pads: { x0: number; y: number; pitch: number; w: number; h: number; pins: Pad[] };
   regions: { id: string; x: number; y: number; w: number; h: number; label: string }[];
   parts: Part[];
+  nets?: Record<string, { name: string; info: string; mark: Mark; part?: boolean }>;
 }
 
 export interface BoardView extends View {
