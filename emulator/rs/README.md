@@ -569,7 +569,11 @@ makes the sensor take its parent for lost and scan the channels (`ED-09`); with 
 secured Rejoin Request of a device it knows only in this scenario
 (`Coord::answers_rejoin`, held for the sleepy child like any frame), its
 next session after the 30 s back-off rejoins it, polls for the Rejoin
-Response, announces itself and goes on polling every 5 s.
+Response, announces itself and goes on polling every 5 s. Last, an hour of
+its steady state, past the half hour after the start at which a device that
+listens stores its first diagnostics snapshot, programs and erases nothing in
+its flash (`PWR-08`: a sleepy end device writes NV on events and for the
+bounds of its frame counters only, the flash tally of `Machine::activity`).
 
 Not modelled: the time a wake takes (the delays of analog 0x1f and 0x20, the
 crystal start), what a suspend does to the DFIFO and PWM registers, the flash

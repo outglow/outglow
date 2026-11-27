@@ -65,6 +65,7 @@ const PARENT_RETRIES: usize = 3;
 const GONE_MS: f64 = 25_000.0;
 const REJOIN_INTERVAL_MS: f64 = 30_000.0;
 const BACK_MS: f64 = 40_000.0;
+const QUIET_MS: f64 = 3_600_000.0;
 
 fn value(f: &CapFrame) -> Option<i16> {
     let z = f.zcl()?;
@@ -306,5 +307,16 @@ fn run(cx: &mut SimCtx) -> R<()> {
     let ok = asked.len() == 1 && secured && asked[0].t0 >= next && answered == 1 && announce.is_some_and(|a| a > asked[0].t0) && after.len() >= 3;
     cx.check(s.now(), "with the coordinator in reach again, its next session after the back-off (30 s) rejoins it: one secured Rejoin Request, polled for, a Device_annce, and its polls go on",
              ok, &format!("back at {back:.1}, Rejoin Requests at {:?} (not before {next:.1}), answers {answered}, Device_annce {announce:?}, polls after it {}", asked.iter().map(|f| f.t0).collect::<Vec<_>>(), after.len()));
+
+    let from = s.now();
+    let mark = s.mark();
+    s.w.node_mut(NodeId::Dut).reset_activity();
+    s.run(QUIET_MS)?;
+    let flash = s.w.activity(NodeId::Dut).chip.flash;
+    let sent = s.frames(mark, Some(NodeId::Dut), |f| f.nwk.as_ref().is_some_and(|n| n.fc.is_some())).len();
+    let polls = s.frames(mark, Some(NodeId::Dut), is_mac_cmd(0x04)).len();
+    let ok = flash.programs == 0 && flash.erases == 0 && polls as f64 >= QUIET_MS / POLL_MS - 1.0 && sent >= (QUIET_MS / SAMPLE_MS) as usize;
+    cx.check(s.now(), "an hour in its steady state, which takes it past the half hour after its start at which a device that listens stores its first diagnostics snapshot, writes and erases nothing in its flash: NV writes on events and the bounds of its frame counters only (PWR-08)",
+             ok, &format!("from {from:.1}: {} programs ({} octets) and {} erases of the flash in {:.0} s, {sent} secured frames, {polls} polls", flash.programs, flash.program_bytes, flash.erases, QUIET_MS / 1_000.0));
     Ok(())
 }
