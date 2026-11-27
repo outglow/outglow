@@ -6964,8 +6964,32 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "ED-12: the parent and the routers heard not counted among the neighbours",
-        file: "stack/diag.rs",
+        file: "stack/net.rs",
         old: "count() + self.upstream.routers().count()",
         new: "count()",
+    },
+    Mutation {
+        name: "BLACKBOX: a frame sent is not recorded once the box is there",
+        file: "stack/blackbox.rs",
+        old: "            b.frame(now, mac_dst, h.dst, h.src, h.seq, kind, id, attempts, status);\n",
+        new: "",
+    },
+    Mutation {
+        name: "BLACKBOX: the outcome of a unicast is not recorded for its neighbour",
+        file: "stack/net.rs",
+        old: "                    self.box_link(now, i, attempts, status.delivered());\n",
+        new: "",
+    },
+    Mutation {
+        name: "BLACKBOX: the row clock is not set again after a jump of time",
+        file: "stack/deadline.rs",
+        old: "        self.box_fresh(now);\n",
+        new: "",
+    },
+    Mutation {
+        name: "DIAG: a start writes the counters without the Boot record",
+        file: "stack/diag.rs",
+        old: "        self.hal.nv_store_pair(NvItem::Counters.into(), counters, NvItem::Boot.into(), &boot);\n",
+        new: "        self.hal.nv_store(NvItem::Counters.into(), counters);\n",
     },
 ];
