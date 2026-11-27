@@ -1820,7 +1820,7 @@ fn the_end_devices_record_is_written_when_it_changes_and_waits_while_the_supply_
     net.run_until(5_000, "the new timeout agreed", |net| net.nodes[n].stack.end_device_timeout() == Some(zigbee::stack::EndDeviceTimeout::Minutes2));
     net.run(10);
     assert_eq!((writes(&net), record_of(&net, n, END_DEVICE_RECORD)), (once, Some(stored)), "not written while the supply is low");
-    net.air.borrow_mut().ports[ed].nv_log.ready = true;
+    net.air.borrow_mut().ports[ed].nv_log.supply_back();
     net.run(10);
     assert_eq!(writes(&net), once + 1, "written when it is back");
     assert_eq!(record_of(&net, n, END_DEVICE_RECORD).map(|r| (r[12], r[13])), Some((1, 1)));

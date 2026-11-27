@@ -238,11 +238,12 @@ pub struct NvCounters {
     pub erases: u32,
     pub erases_in_store: u32,
     pub refused: u32,
+    pub back: bool,
 }
 
 impl Default for NvCounters {
     fn default() -> Self {
-        NvCounters { ready: true, sector: None, used: NV_HEADER, compacted: false, bytes: 0, erases: 0, erases_in_store: 0, refused: 0 }
+        NvCounters { ready: true, sector: None, used: NV_HEADER, compacted: false, bytes: 0, erases: 0, erases_in_store: 0, refused: 0, back: false }
     }
 }
 
@@ -252,6 +253,10 @@ pub const NV_RECORD: usize = 3;
 impl NvCounters {
     pub fn battery(sector: usize) -> NvCounters {
         NvCounters { sector: Some(sector), ..NvCounters::default() }
+    }
+
+    pub fn supply_back(&mut self) {
+        (self.ready, self.back) = (true, true);
     }
 
     fn fits(&self, records: usize, octets: usize) -> bool {

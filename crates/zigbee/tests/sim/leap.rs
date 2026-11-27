@@ -108,8 +108,11 @@ impl<A: SimApp> Node<A> {
     }
 
     fn woken(&self, now: u32) -> bool {
-        let queued = !self.stack.hal.air.borrow().ports[self.id].queue.is_empty();
-        queued || self.stack.wants_poll() || self.waits_for_harness(now)
+        let air = self.stack.hal.air.borrow();
+        let port = &air.ports[self.id];
+        let (queued, supply) = (!port.queue.is_empty(), port.nv_log.back);
+        drop(air);
+        queued || supply || self.stack.wants_poll() || self.waits_for_harness(now)
     }
 
     fn deadline(&self, now: u32) -> Option<u32> {
@@ -155,6 +158,7 @@ impl<A: SimApp> Node<A> {
         while let Some(c) = self.stack.poll() {
             self.apply(c);
         }
+        self.stack.hal.air.borrow_mut().ports[self.id].nv_log.back = false;
         self.tick();
     }
 
