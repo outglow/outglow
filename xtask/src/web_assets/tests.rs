@@ -40,7 +40,7 @@ fn good(name: &str) -> Tmp {
     t
 }
 
-fn known() -> Vec<Forbidden> {
+fn known_hashes() -> Vec<Forbidden> {
     forbidden(Path::new("/nonexistent"), &[]).unwrap()
 }
 
@@ -51,7 +51,7 @@ fn err(t: &Tmp, commit: &str, allow_dirty: bool, f: &[Forbidden]) -> String {
 #[test]
 fn a_set_of_our_images_of_this_commit_passes() {
     let t = good("assets-good");
-    let r = check(&t.path("a"), COMMIT, false, &known()).unwrap();
+    let r = check(&t.path("a"), COMMIT, false, &known_hashes()).unwrap();
     assert_eq!(
         r,
         format!(
@@ -90,7 +90,7 @@ fn the_lilygo_factory_image_when_at_hand_is_refused_under_any_name() {
     };
     let t = good("assets-samplegw");
     t.put("a/images/ESMLFzm_w6_Dimm-4.63-1234.bin", std::fs::read(p).unwrap());
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: the LILYGO T-ZigBee's factory image sampleGW_8258_20220302.bin (SHA-256 6355f9a8a30b…)"), "{e}");
 }
 
@@ -105,7 +105,7 @@ fn the_original_images_of_the_comparison_and_of_a_stock_directory_are_refused() 
     let f = forbidden(&t.path("root"), &[]).unwrap();
     assert_eq!(f.len(), ORIGINAL.len() + 1);
     t.put("root/site/public/compare.json", json!({ "targets": [{ "board": "ESMLFzm_w6_Dimm-4.63", "stock": { "sha256": ORIGINAL[3].0 } }] }).to_string());
-    assert_eq!(forbidden(&t.path("root"), &[]).unwrap(), known(), "an image known twice is counted once, by its first name");
+    assert_eq!(forbidden(&t.path("root"), &[]).unwrap(), known_hashes(), "an image known twice is counted once, by its first name");
     t.put(
         "root/site/public/compare.json",
         json!({ "targets": [{ "board": "ESMLFzm_w6_Dimm-4.63", "stock": { "firmware_version": "3.0.2_1610", "sha256": emu::sha256(&dimm) } }] }).to_string(),
@@ -130,17 +130,17 @@ fn nothing_under_original_or_pointing_to_it() {
     let t = good("assets-original");
     t.put("a/original/manifest.json", "{}");
     t.put("a/images/Original/x.bin", "x");
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\noriginal/manifest.json: under original/, the original firmware's place of the flasher\n"), "{e}");
     assert!(e.contains("\noriginal/manifest.json: not listed in index.json; only what it lists is published"), "{e}");
     assert!(e.contains("\nimages/Original/x.bin: under original/"), "{e}");
     let t = good("assets-points");
     t.put("a/licenses.json", "{\"see\": \"../original/firmware/x.bin\"}");
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert_eq!(e, format!("{}: 1 problem(s) in the emulator's assets\nlicenses.json: points to original/", t.path("a").display()));
     let t = good("assets-link");
     std::os::unix::fs::symlink("/etc/hostname", t.path("a/images/link.bin")).unwrap();
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\nimages/link.bin: a link, the assets are files\n"), "{e}");
 }
 
@@ -148,20 +148,20 @@ fn nothing_under_original_or_pointing_to_it() {
 fn an_image_without_a_manifest_or_not_listed_is_refused() {
     let t = good("assets-unlisted");
     t.put("a/images/extra.bin", ours("ESMLFzm_w6_Dimm-4.63", b"extra"));
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert_eq!(e, format!("{}: 1 problem(s) in the emulator's assets\nimages/extra.bin: not listed in index.json; only what it lists is published", t.path("a").display()));
     let t = good("assets-no-manifest");
     std::fs::remove_file(t.path("a/images/ESMLFzm_w6_Dimm-4.63-1234.emu.json")).unwrap();
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: no manifest images/ESMLFzm_w6_Dimm-4.63-1234.emu.json ("), "{e}");
     let t = good("assets-other-bin");
     t.put("a/images/ESMLFzm_w6_Dimm-4.63-1234.bin", ours("ESMLFzm_w6_Dimm-4.63", b"older"));
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: images/ESMLFzm_w6_Dimm-4.63-1234.emu.json does not describe it"), "{e}");
     let t = good("assets-missing");
     std::fs::remove_file(t.path("a/images/ESMLFzm_w6_Dimm-4.63-1234.bin")).unwrap();
     std::fs::remove_file(t.path("a/webemu-abcd.wasm")).unwrap();
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\nindex.json: the module (module) is not a file of this directory\n"), "{e}");
     assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: No such file"), "{e}");
     let t = good("assets-escape");
@@ -169,21 +169,21 @@ fn an_image_without_a_manifest_or_not_listed_is_refused() {
     i["images"][0]["bin"] = json!("../outside.bin");
     i["module"] = json!("/abs.wasm");
     t.put("a/index.json", i.to_string());
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\nindex.json: the image LILYGO_T_ZigBee-1.00 names no bin and manifest of this directory"), "{e}");
     assert!(e.contains("\nindex.json: the module (module) is not a file of this directory"), "{e}");
     let t = good("assets-not-wasm");
     t.put("a/webemu-abcd.wasm", "PK");
-    assert!(err(&t, COMMIT, false, &known()).ends_with("\nwebemu-abcd.wasm: not a WebAssembly module"));
+    assert!(err(&t, COMMIT, false, &known_hashes()).ends_with("\nwebemu-abcd.wasm: not a WebAssembly module"));
     let t = Tmp::new("assets-no-index");
     t.put("a/x", "");
-    assert!(err(&t, COMMIT, false, &known()).contains(": no index.json ("));
+    assert!(err(&t, COMMIT, false, &known_hashes()).contains(": no index.json ("));
 }
 
 #[test]
 fn a_stale_image_or_one_of_a_tree_with_changes_is_refused() {
     let t = good("assets-stale");
-    let e = err(&t, OTHER, false, &known());
+    let e = err(&t, OTHER, false, &known_hashes());
     assert!(e.contains("\nindex.json: of commit 0123456789ab, not of fedcba987654\n"), "{e}");
     assert!(e.contains("\nimages/LILYGO_T_ZigBee-1.00-1234.bin: built from commit 0123456789ab, not from fedcba987654 (a stale image: build it again)"), "{e}");
     let clean = Source { commit: Some(COMMIT.into()), dirty: Some(false) };
@@ -191,7 +191,7 @@ fn a_stale_image_or_one_of_a_tree_with_changes_is_refused() {
     let lily = add(&t, "LILYGO_T_ZigBee-1.00", "LILYGO_T_ZigBee-1.00", &ours("LILYGO_T_ZigBee-1.00", b"lily"), &clean);
     let dimm = add(&t, "ESMLFzm_w6_Dimm-4.63", "ESMLFzm_w6_Dimm-4.63", &ours("ESMLFzm_w6_Dimm-4.63", b"old dimm"), &old);
     index(&t, &[lily.clone(), dimm], COMMIT);
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert_eq!(
         e,
         format!(
@@ -199,30 +199,55 @@ fn a_stale_image_or_one_of_a_tree_with_changes_is_refused() {
             t.path("a").display()
         )
     );
-    assert!(err(&t, COMMIT, true, &known()).contains("a stale image"));
+    assert!(err(&t, COMMIT, true, &known_hashes()).contains("a stale image"));
     let dirty = Source { commit: Some(COMMIT.into()), dirty: Some(true) };
     let dimm = add(&t, "ESMLFzm_w6_Dimm-4.63", "ESMLFzm_w6_Dimm-4.63", &ours("ESMLFzm_w6_Dimm-4.63", b"dirty dimm"), &dirty);
     index(&t, &[lily.clone(), dimm], COMMIT);
-    let e = err(&t, COMMIT, false, &known());
+    let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.ends_with("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: built from commit 0123456789ab with changes in the tree (--allow-dirty for a local look only)"), "{e}");
-    check(&t.path("a"), COMMIT, true, &known()).unwrap();
+    check(&t.path("a"), COMMIT, true, &known_hashes()).unwrap();
     let unknown = Source { commit: Some(COMMIT.into()), dirty: None };
     let dimm = add(&t, "ESMLFzm_w6_Dimm-4.63", "ESMLFzm_w6_Dimm-4.63", &ours("ESMLFzm_w6_Dimm-4.63", b"dimm"), &unknown);
     index(&t, &[lily.clone(), dimm], COMMIT);
-    assert!(err(&t, COMMIT, false, &known()).ends_with("its manifest does not say whether the tree had changes (source_dirty): build it again"));
+    assert!(err(&t, COMMIT, false, &known_hashes()).ends_with("its manifest does not say whether the tree had changes (source_dirty): build it again"));
     let none = Source { commit: None, dirty: Some(false) };
     let dimm = add(&t, "ESMLFzm_w6_Dimm-4.63", "ESMLFzm_w6_Dimm-4.63", &ours("ESMLFzm_w6_Dimm-4.63", b"dimm"), &none);
     index(&t, &[lily.clone(), dimm], COMMIT);
-    assert!(err(&t, COMMIT, false, &known()).ends_with("its manifest names no commit, it must be 0123456789ab"));
+    assert!(err(&t, COMMIT, false, &known_hashes()).ends_with("its manifest names no commit, it must be 0123456789ab"));
     let mut i: Value = serde_json::from_str(&std::fs::read_to_string(t.path("a/index.json")).unwrap()).unwrap();
     i["images"] = json!([lily]);
     i["source_dirty"] = json!(true);
     std::fs::remove_file(t.path("a/images/ESMLFzm_w6_Dimm-4.63-1234.bin")).unwrap();
     std::fs::remove_file(t.path("a/images/ESMLFzm_w6_Dimm-4.63-1234.emu.json")).unwrap();
     t.put("a/index.json", i.to_string());
-    assert!(err(&t, COMMIT, false, &known()).ends_with("\nindex.json: of commit 0123456789ab with changes in the tree (--allow-dirty for a local look only)"));
-    check(&t.path("a"), COMMIT, true, &known()).unwrap();
+    assert!(err(&t, COMMIT, false, &known_hashes()).ends_with("\nindex.json: of commit 0123456789ab with changes in the tree (--allow-dirty for a local look only)"));
+    check(&t.path("a"), COMMIT, true, &known_hashes()).unwrap();
     i["images"][0]["sha256"] = json!("00");
     t.put("a/index.json", i.to_string());
-    assert!(err(&t, COMMIT, true, &known()).ends_with("index.json says another sha256, board or source_commit than images/LILYGO_T_ZigBee-1.00-1234.emu.json"));
+    assert!(err(&t, COMMIT, true, &known_hashes()).ends_with("index.json says another sha256, board or source_commit than images/LILYGO_T_ZigBee-1.00-1234.emu.json"));
+}
+
+#[test]
+fn a_trace_link_names_a_listed_trace_build_of_the_same_board() {
+    let t = good("assets-trace");
+    let clean = Source { commit: Some(COMMIT.into()), dirty: Some(false) };
+    let known = board::known("LILYGO_T_ZigBee-1.00").unwrap();
+    let elf = tc32_elf_with(&code(), &[("FW_OFFSET", known.fw_offset, 0), ("bulb_idle", 0x101, 4), ("ZB_TRACE", 0x84_1200, 0x2008)]);
+    let bin = ours("LILYGO_T_ZigBee-1.00", b"lilt");
+    let m = emu::manifest(&elf, &bin, known, &["ble", "sense", "trace"], &clean).unwrap();
+    t.put("a/images/LILYGO_T_ZigBee-1.00-trace-1234.bin", &bin);
+    t.put("a/images/LILYGO_T_ZigBee-1.00-trace-1234.emu.json", m.to_string());
+    let trace = json!({ "id": "LILYGO_T_ZigBee-1.00-trace", "board": "LILYGO_T_ZigBee-1.00", "variant": m["variant"], "bin": "images/LILYGO_T_ZigBee-1.00-trace-1234.bin", "manifest": "images/LILYGO_T_ZigBee-1.00-trace-1234.emu.json", "sha256": m["sha256"], "source_commit": COMMIT });
+    let mut i: Value = serde_json::from_str(&std::fs::read_to_string(t.path("a/index.json")).unwrap()).unwrap();
+    i["images"].as_array_mut().unwrap().push(trace);
+    i["images"][0]["trace"] = json!("LILYGO_T_ZigBee-1.00-trace");
+    i["images"][1]["trace"] = Value::Null;
+    t.put("a/index.json", i.to_string());
+    assert!(check(&t.path("a"), COMMIT, false, &known_hashes()).unwrap().contains(": 3 image(s) of commit"));
+    i["images"][1]["trace"] = json!("LILYGO_T_ZigBee-1.00-trace");
+    i["images"][0]["trace"] = json!("ESMLFzm_w6_Dimm-4.63");
+    t.put("a/index.json", i.to_string());
+    let e = err(&t, COMMIT, false, &known_hashes());
+    assert!(e.contains("\nindex.json: the image LILYGO_T_ZigBee-1.00 names \"ESMLFzm_w6_Dimm-4.63\" as its trace build, which is no trace build of its board listed here"), "{e}");
+    assert!(e.contains("\nindex.json: the image ESMLFzm_w6_Dimm-4.63 names \"LILYGO_T_ZigBee-1.00-trace\" as its trace build"), "{e}");
 }

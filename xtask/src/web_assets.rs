@@ -200,6 +200,14 @@ pub fn check(dir: &Path, commit: &str, allow_dirty: bool, forbidden: &[Forbidden
             Err(e) => problems.push(e.to_string()),
         }
     }
+    for entry in &images {
+        let Some(trace) = entry.get("trace").filter(|t| !t.is_null()) else { continue };
+        let target = images.iter().find(|i| i["id"] == *trace);
+        let traced = target.is_some_and(|i| i["board"] == entry["board"] && i["variant"].as_array().is_some_and(|v| v.iter().any(|x| x == "trace")));
+        if !traced {
+            problems.push(format!("index.json: the image {} names {trace} as its trace build, which is no trace build of its board listed here", entry["id"].as_str().unwrap_or("?")));
+        }
+    }
     for f in &all {
         let rel = f.to_string_lossy().replace('\\', "/");
         if !listed.contains(&rel) {
