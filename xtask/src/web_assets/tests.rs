@@ -104,6 +104,12 @@ fn the_original_images_of_the_comparison_and_of_a_stock_directory_are_refused() 
     );
     let f = forbidden(&t.path("root"), &[]).unwrap();
     assert_eq!(f.len(), ORIGINAL.len() + 1);
+    t.put("root/site/public/compare.json", json!({ "targets": [{ "board": "ESMLFzm_w6_Dimm-4.63", "stock": { "sha256": ORIGINAL[3].0 } }] }).to_string());
+    assert_eq!(forbidden(&t.path("root"), &[]).unwrap(), known(), "an image known twice is counted once, by its first name");
+    t.put(
+        "root/site/public/compare.json",
+        json!({ "targets": [{ "board": "ESMLFzm_w6_Dimm-4.63", "stock": { "firmware_version": "3.0.2_1610", "sha256": emu::sha256(&dimm) } }] }).to_string(),
+    );
     let e = err(&t, COMMIT, false, &f);
     assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: the original firmware 3.0.2_1610 of ESMLFzm_w6_Dimm-4.63 (site/public/compare.json) (SHA-256 "), "{e}");
     let lily = std::fs::read(t.path("a/images/LILYGO_T_ZigBee-1.00-1234.bin")).unwrap();

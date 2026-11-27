@@ -70,6 +70,8 @@ pub fn forbidden(root: &Path, stock: &[PathBuf]) -> Result<Vec<Forbidden>> {
             out.push(Forbidden { sha256: emu::sha256(&b), what: format!("{} of the original firmware", at.display()) });
         }
     }
+    let mut seen = std::collections::BTreeSet::new();
+    out.retain(|f| seen.insert(f.sha256.clone()));
     Ok(out)
 }
 
