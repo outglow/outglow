@@ -22,7 +22,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "hibernate: no record before a deep sleep",
         file: "stack/sleep.rs",
-        old: "        if depth == Depth::Deep {\n            self.core.hibernate();\n        }\n",
+        old: "            self.core.hibernate();\n",
         new: "",
     },
     Mutation {
@@ -424,8 +424,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "DIAG: the snapshot never stored",
         file: "stack/diag.rs",
-        old: "            self.diag.snapshot_at = now.wrapping_add(SNAPSHOT_MS);\n            self.store_diagnostics();",
-        new: "            self.diag.snapshot_at = now.wrapping_add(SNAPSHOT_MS);",
+        old: "            self.diag.snapshot_at = now.wrapping_add(every);\n            self.store_diagnostics();",
+        new: "            self.diag.snapshot_at = now.wrapping_add(every);",
     },
     Mutation {
         name: "DIAG: a snapshot every second",
@@ -1179,9 +1179,9 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "security: frame counter stored without a lead",
-        file: "stack/mod.rs",
-        old: "const COUNTER_STEP: u32 = 1024;",
-        new: "const COUNTER_STEP: u32 = 0;",
+        file: "stack/nv.rs",
+        old: "const LISTENING_STEP: u32 = 1024;",
+        new: "const LISTENING_STEP: u32 = 0;",
     },
     Mutation {
         name: "parent: children that stopped polling are kept",
@@ -6613,5 +6613,113 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/events.rs",
         old: "        if on && self.state == State::Up && changed != short {\n",
         new: "        if self.state == State::Up && changed != short {\n            let _ = on;\n",
+    },
+    Mutation {
+        name: "PWR-08: a write made whatever the HAL says",
+        file: "stack/nv.rs",
+        old: "let room = self.hal.nv_fits(records, octets) && self.hal.nv_ready();",
+        new: "let room = true;",
+    },
+    Mutation {
+        name: "PWR-08: a write made whatever the supply",
+        file: "stack/nv.rs",
+        old: "let room = self.hal.nv_fits(records, octets) && self.hal.nv_ready();",
+        new: "let room = self.hal.nv_fits(records, octets);",
+    },
+    Mutation {
+        name: "PWR-08: a refused write does not hold back the steps it asks for",
+        file: "stack/nv.rs",
+        old: "        self.nv_waits |= !room;\n",
+        new: "",
+    },
+    Mutation {
+        name: "PWR-08: an unsaved table asks for steps while the HAL refuses",
+        file: "stack/deadline.rs",
+        old: " || self.nv_owed != 0) && !self.nv_waits;",
+        new: " || self.nv_owed != 0);",
+    },
+    Mutation {
+        name: "PWR-08: a refused Tables forgotten",
+        file: "stack/nv.rs",
+        old: "        if !self.nv_put(NvItem::Tables, b.slice()) {\n            self.tables_dirty = true;\n        }",
+        new: "        self.nv_put(NvItem::Tables, b.slice());",
+    },
+    Mutation {
+        name: "PWR-08: a refused Reports forgotten",
+        file: "stack/reporting.rs",
+        old: "        if !self.nv_put(NvItem::Reports, &b[..n]) {\n            self.reports_dirty = true;\n        }",
+        new: "        self.nv_put(NvItem::Reports, &b[..n]);",
+    },
+    Mutation {
+        name: "PWR-08: a refused Network forgotten",
+        file: "stack/nv.rs",
+        old: "            self.nv_owed |= OWED_NETWORK;\n",
+        new: "",
+    },
+    Mutation {
+        name: "PWR-08: a refused snapshot forgotten",
+        file: "stack/diag.rs",
+        old: "            self.nv_owed |= super::nv::OWED_DIAGNOSTICS;\n",
+        new: "",
+    },
+    Mutation {
+        name: "PWR-08: a bound refused is taken as stored",
+        file: "stack/nv.rs",
+        old: "        if stored {\n            (self.fc_stored, self.aps_fc_stored) = (nwk, aps);",
+        new: "        if true {\n            (self.fc_stored, self.aps_fc_stored) = (nwk, aps);",
+    },
+    Mutation {
+        name: "PWR-08: the bound of a sleepy end device stored without the snapshot",
+        file: "stack/nv.rs",
+        old: "            None => self.store_with_diagnostics(NvItem::Counters, b.slice()),",
+        new: "            None => self.nv_put(NvItem::Counters, b.slice()),",
+    },
+    Mutation {
+        name: "PWR-08: secured frames sent with the bound not stored",
+        file: "stack/net.rs",
+        old: "        if H::NV_GATED && h.security && !self.counters_free() {",
+        new: "        if false {",
+    },
+    Mutation {
+        name: "PWR-08: the last counter of the bound taken as beyond it",
+        file: "stack/nv.rs",
+        old: "H::NV_GATED && (self.fc_out >= self.fc_stored ||",
+        new: "H::NV_GATED && (self.fc_out > self.fc_stored ||",
+    },
+    Mutation {
+        name: "PWR-08: a start whose bound was refused takes it as stored",
+        file: "stack/nv.rs",
+        old: "        (self.fc_stored, self.aps_fc_stored) = (self.fc_out, self.aps_fc_out);\n",
+        new: "        (self.fc_stored, self.aps_fc_stored) = (nwk, aps);\n",
+    },
+    Mutation {
+        name: "PWR-08: a sleepy end device steps its counters as a router",
+        file: "stack/nv.rs",
+        old: "        false => SLEEPY_STEP,",
+        new: "        false => LISTENING_STEP,",
+    },
+    Mutation {
+        name: "PWR-08: a sleepy end device stores its snapshot hourly",
+        file: "stack/nv.rs",
+        old: "        false => None,",
+        new: "        false => Some(SNAPSHOT_MS),",
+    },
+    Mutation {
+        name: "PWR-08: no housekeeping before a deep sleep",
+        file: "stack/sleep.rs",
+        old: "            self.core.hal.nv_housekeep();\n",
+        new: "",
+    },
+    Mutation {
+        name: "PWR-08: the snapshot of a sleepy end device not stored before an OTA image is activated",
+        file: "stack/ota.rs",
+        old: "                if super::snapshot_every_ms(self.node.role).is_none() {\n                    self.store_diagnostics();",
+        new: "                if false {\n                    self.store_diagnostics();",
+    },
+    Mutation {
+        name: "PWR-08: the wake for the hourly snapshot kept on a sleepy end device",
+        file: "stack/diag.rs",
+        old: "let snapshot = super::snapshot_every_ms(self.node.role).map(|_| self.diag.snapshot_at);",
+        new: "let snapshot = Some(self.diag.snapshot_at);",
     },
 ];
