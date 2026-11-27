@@ -67,10 +67,6 @@ jobs:
   host-profiles:
     name: Host tests of the stack (${{ matrix.profile }})
     runs-on: ubuntu-latest
-    # until the tests compile without `sense` (tests/sim/mod.rs and the
-    # stack's address tests implement SenseRadio and set Identity::sense
-    # unconditionally): remove once they do
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
