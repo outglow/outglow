@@ -106,8 +106,8 @@ export const EVENTS: Readonly<Record<number, FwEvent>> = {
 };
 
 export const ENUMS: Readonly<Record<string, Readonly<Record<number, string>>>> = {
-  state: { 0: "down", 1: "scan", 2: "association poll", 3: "association wait", 4: "waiting for the key", 5: "up" },
-  why: { 0: "boot", 1: "no network yet, tries again in a few seconds", 2: "looking for its network", 3: "back on its network", 4: "next channel", 5: "association request sent", 6: "polled for the response", 7: "associated", 8: "rejoined", 9: "network key", 10: "network restored from NV", 11: "looks for a network to join" },
+  state: { 0: "down", 1: "scan", 2: "association poll", 3: "association wait", 4: "waiting for the key", 5: "up", 6: "on its network, rejoining" },
+  why: { 0: "boot", 1: "no network yet, tries again in a few seconds", 2: "looking for its network", 3: "back on its network", 4: "next channel", 5: "association request sent", 6: "polled for the response", 7: "associated", 8: "rejoined", 9: "network key", 10: "network restored from NV", 11: "looks for a network to join", 12: "started on its network, rejoins it first", 13: "no parent answered, rejoins again later" },
   tx: { 0: "ok", 1: "no ACK", 2: "channel busy", 3: "held for a sleepy child", 4: "too long, not sent" },
   drop: { 1: "radius spent", 2: "bad source route index", 3: "route reply not ours", 4: "unauthenticated child", 5: "too long to hold", 6: "towards a concentrator, no other router", 7: "no route", 8: "route record with no way on", 9: "failed, reported to nobody", 10: "channel busy", 11: "not acknowledged by the parent (parent link failure)", 12: "its parent may have forgotten it, rejoins first" },
   held: { 1: "expired", 2: "evicted", 3: "no room" },
