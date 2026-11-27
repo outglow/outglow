@@ -2,6 +2,9 @@
 #![deny(unsafe_code)]
 #![cfg_attr(feature = "sensor", allow(dead_code, unused_imports))]
 
+#[cfg(any(test, feature = "sensor"))]
+#[doc = include_str!("../docs/adc.md")]
+mod adc;
 mod aes;
 mod board;
 mod boards;
