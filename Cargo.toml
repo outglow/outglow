@@ -38,6 +38,8 @@ result_large_err = "allow"
 manual_checked_ops = "allow"
 # `(level + 1) / 2` of the BLE profile is the text a hand-written mutation of `cargo xtask mutants` replaces
 manual_div_ceil = "allow"
+# IEEE addresses are grouped as OUI and serial (0x00124B00_0000_1000), as in the emulator's workspace
+unusual_byte_groupings = "allow"
 # `to_` names where the stack sends a frame (`to_parent`, `to_bindings`, a test's `to_group`), not a conversion of `self`
 wrong_self_convention = "allow"
 
