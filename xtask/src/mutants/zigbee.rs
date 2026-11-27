@@ -4066,7 +4066,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "APS: the link key of networks without a Trust Center opens commands in a network that has one",
         file: "stack/aps.rs",
-        old: "                Some(super::DISTRIBUTED_LINK_KEY).filter(|_| joining),",
+        old: "                joining.then_some(super::DISTRIBUTED_LINK_KEY),",
         new: "                Some(super::DISTRIBUTED_LINK_KEY),",
     },
     Mutation {

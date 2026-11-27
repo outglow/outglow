@@ -319,8 +319,8 @@ impl<H: Hal> Core<H> {
             let installed = self.node.install_code.map(|code| crypto::install_code_key(&code));
             let links = [
                 Some(self.nib.tclk),
-                Some(super::DISTRIBUTED_LINK_KEY).filter(|_| joining),
-                Some(self.nib.tclk_new).filter(|_| self.nib.tclk_state == 1),
+                joining.then_some(super::DISTRIBUTED_LINK_KEY),
+                (self.nib.tclk_state == 1).then_some(self.nib.tclk_new),
                 installed.filter(|_| self.state == State::WaitKey),
             ];
             let mut plain = None;

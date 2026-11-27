@@ -373,7 +373,7 @@ pub(super) fn simulate(algo: Algo, seed: u64, hours: f64, fades: bool) -> Outcom
                     }
                     let mine = h.est[a][b].as_ref().unwrap();
                     let reported = match mine.algo.own {
-                        true => Some(mine.q).filter(|_| b != 0 && mine.heard >= 8),
+                        true => (b != 0 && mine.heard >= 8).then_some(mine.q),
                         false => h.est[b][a].as_ref().filter(|e| e.heard >= 8).map(|e| e.q),
                     };
                     h.est[a][b].as_mut().unwrap().refresh(reported, route[a] == Some(b));

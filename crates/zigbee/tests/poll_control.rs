@@ -561,7 +561,7 @@ fn set_long_poll_interval_below_the_minimum_or_above_the_check_in_interval_is_re
         assert_eq!(set_long(&mut rig, qs), Some(status), "{qs}");
         assert_eq!(rig.stack.app().poll.intervals().long_qs, long_qs, "{qs}: the attribute after it (ZCL8 3.16.5.5)");
         let now = rig.net.now();
-        assert_eq!(rig.stack.poll_interval(now), Some(pc::ms(long_qs)).filter(|_| rig.stack.fast_poll_until(now).is_none()).or(Some(SHORT_MS)), "{qs}: the core's");
+        assert_eq!(rig.stack.poll_interval(now), rig.stack.fast_poll_until(now).is_none().then_some(pc::ms(long_qs)).or(Some(SHORT_MS)), "{qs}: the core's");
     }
     assert_eq!(rig.stack.app().stored, 2, "the two changes stored");
 }
