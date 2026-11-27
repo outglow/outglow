@@ -131,3 +131,268 @@ fn the_parent_information_is_forgotten_with_the_answer_waited_for() {
     s.forget_parent_information();
     assert_eq!((s.parent_information(), s.end_device_timeout(), s.ed_timeout.wait), (0, None, None));
 }
+
+const ALL: [EndDeviceTimeout; 15] = [
+    EndDeviceTimeout::Seconds10,
+    EndDeviceTimeout::Minutes2,
+    EndDeviceTimeout::Minutes4,
+    EndDeviceTimeout::Minutes8,
+    EndDeviceTimeout::Minutes16,
+    EndDeviceTimeout::Minutes32,
+    EndDeviceTimeout::Minutes64,
+    EndDeviceTimeout::Minutes128,
+    EndDeviceTimeout::Minutes256,
+    EndDeviceTimeout::Minutes512,
+    EndDeviceTimeout::Minutes1024,
+    EndDeviceTimeout::Minutes2048,
+    EndDeviceTimeout::Minutes4096,
+    EndDeviceTimeout::Minutes8192,
+    EndDeviceTimeout::Minutes16384,
+];
+const SECONDS10_KEEPALIVE_MS: u32 = 3_333;
+
+fn agreed(info: u8, timeout: EndDeviceTimeout) -> Stack<Scripted> {
+    let mut s = end_device();
+    s.set_end_device_timeout(timeout);
+    s.ask_for_timeout(1_000);
+    answer(&mut s, PARENT, PARENT, &[nwk::CMD_TIMEOUT_RESPONSE, 0x00, info]);
+    s.hal.sent.clear();
+    s
+}
+
+fn mac_sent(s: &Stack<Scripted>, i: usize) -> (crate::mac::Header, Vec<u8>) {
+    let f = &s.hal.sent[i];
+    let (mh, at) = crate::mac::Header::parse(f).unwrap();
+    (mh, f[at..].to_vec())
+}
+
+fn is_data_request(s: &Stack<Scripted>, i: usize) -> bool {
+    let (mh, p) = mac_sent(s, i);
+    mh.frame_type == crate::mac::FRAME_CMD && p == [crate::mac::CMD_DATA_REQ]
+}
+
+fn is_timeout_request(s: &Stack<Scripted>, i: usize) -> bool {
+    mac_sent(s, i).0.frame_type == crate::mac::FRAME_DATA && sent(s, i).2.first() == Some(&nwk::CMD_TIMEOUT_REQUEST)
+}
+
+#[test]
+fn three_keepalives_fit_in_every_timeout() {
+    for (value, timeout) in ALL.into_iter().enumerate() {
+        let table = if value == 0 { 10_000 } else { 60_000u32 << value };
+        assert_eq!((timeout as usize, timeout.ms()), (value, table), "Table 3.52: {timeout:?}");
+        let period = super::keepalive_ms(timeout);
+        assert_eq!(period, table / 3, "{timeout:?}");
+        assert!(3 * period <= table && table < 4 * period, "three keepalives and no more in {table} ms: {period} ms");
+    }
+    assert_eq!(super::keepalive_ms(EndDeviceTimeout::Seconds10), SECONDS10_KEEPALIVE_MS);
+    assert_eq!(super::timeout_ms(15), super::timeout_ms(14), "beyond the range the longest");
+}
+
+#[test]
+fn a_successful_response_arms_the_keepalive_and_the_local_timeout() {
+    for info in 0x00..=0x07u8 {
+        let s = agreed(info, EndDeviceTimeout::Seconds10);
+        let keepalive = (info & 0x03 != 0).then_some(1_000 + SECONDS10_KEEPALIVE_MS);
+        assert_eq!((s.ed_timeout.keepalive_at, s.ed_timeout.kept_until), (keepalive, Some(1_000 + 10_000)), "{info}");
+        assert_eq!(s.timeout_deadline(1_000), Some(keepalive.unwrap_or(11_000)), "{info}");
+    }
+    for status in [0x01, 0xFF] {
+        let mut s = end_device();
+        s.ask_for_timeout(1_000);
+        answer(&mut s, PARENT, PARENT, &[nwk::CMD_TIMEOUT_RESPONSE, status, 0x03]);
+        assert_eq!((s.ed_timeout.keepalive_at, s.ed_timeout.kept_until, s.timeout_deadline(1_000)), (None, None, None), "{status:02X}");
+    }
+    let mut s = end_device();
+    s.ask_for_timeout(1_000);
+    s.timeout_timers(1_000 + RESPONSE_WAIT_MS);
+    assert_eq!((s.ed_timeout.keepalive_at, s.ed_timeout.kept_until), (None, None), "no response, no keepalive");
+}
+
+#[test]
+fn the_keepalive_is_a_data_poll_when_bit_0_is_set_otherwise_a_timeout_request_otherwise_nothing() {
+    for info in 0x00..=0x07u8 {
+        let mut s = agreed(info, EndDeviceTimeout::Seconds10);
+        s.ed_timeout.keepalive_at = Some(2_000);
+        s.hal.now = 2_000;
+        s.timeout_timers(2_000);
+        match (info & 0x01, info & 0x02) {
+            (0x01, _) => {
+                assert_eq!(s.hal.sent.len(), 1, "{info}");
+                assert!(is_data_request(&s, 0), "{info}");
+                let (mh, _) = mac_sent(&s, 0);
+                assert_eq!((mh.dst, mh.src, mh.ack_request, mh.dst_pan), (crate::mac::Addr::Short(PARENT), crate::mac::Addr::Short(0x0042), true, s.nib.pan), "{info}");
+                assert_eq!(s.ed_timeout.wait, None, "nothing to wait for: {info}");
+            }
+            (_, 0x02) => {
+                assert_eq!(s.hal.sent.len(), 1, "{info}");
+                assert!(is_timeout_request(&s, 0), "{info}");
+                assert_eq!(sent(&s, 0).2, [nwk::CMD_TIMEOUT_REQUEST, 0, 0x00], "the timeout asked for again: {info}");
+                assert_eq!((s.ed_timeout.wait, s.ed_timeout.keepalive), (Some(2_000 + RESPONSE_WAIT_MS), true), "{info}");
+            }
+            _ => assert!(s.hal.sent.is_empty(), "{info}"),
+        }
+        let next = (info & 0x03 != 0).then_some(2_000 + SECONDS10_KEEPALIVE_MS);
+        assert_eq!(s.ed_timeout.keepalive_at, next, "{info}");
+    }
+}
+
+#[test]
+fn a_keepalive_armed_for_now_goes_out_before_the_period() {
+    let mut s = agreed(0x01, EndDeviceTimeout::Seconds10);
+    s.arm_keepalive_now(5_000);
+    assert_eq!(s.timeout_deadline(5_000), Some(5_000));
+    s.hal.now = 5_000;
+    s.timeout_timers(5_000);
+    assert_eq!(s.hal.sent.len(), 1, "in the first turn");
+    assert!(is_data_request(&s, 0));
+    for at in [5_001, 5_000 + SECONDS10_KEEPALIVE_MS - 1] {
+        s.timeout_timers(at);
+        assert_eq!(s.hal.sent.len(), 1, "not again before the period: {at}");
+    }
+    assert_eq!(s.timeout_deadline(5_001), Some(5_000 + SECONDS10_KEEPALIVE_MS));
+    s.timeout_timers(5_000 + SECONDS10_KEEPALIVE_MS);
+    assert_eq!(s.hal.sent.len(), 2, "after the full period");
+    let mut r = as_role(Role::Router);
+    r.arm_keepalive_now(5_000);
+    assert_eq!((r.ed_timeout.keepalive_at, r.timeout_deadline(5_000)), (None, None), "a router keeps nobody's place");
+}
+
+#[test]
+fn only_a_keepalive_moves_the_local_timeout() {
+    let mut s = agreed(0x01, EndDeviceTimeout::Seconds10);
+    let h = s.new_header(nwk::FRAME_DATA, 0x0000, 30);
+    s.nwk_send(&h, &[0x00]);
+    assert_eq!(s.ed_timeout.kept_until, Some(11_000), "a frame of its own is no keepalive");
+    s.hal.now = 4_333;
+    s.timeout_timers(4_333);
+    assert_eq!((s.ed_timeout.kept_until, s.ed_timeout.keepalive_at), (Some(14_333), Some(7_666)), "acknowledged: the parent keeps it from now");
+}
+
+#[test]
+fn a_data_poll_not_acknowledged_is_a_parent_link_failure_and_a_busy_channel_is_none() {
+    let mut s = agreed(0x01, EndDeviceTimeout::Seconds10);
+    s.hal.deaf.push(PARENT);
+    for (i, at) in [4_333u32, 7_666].into_iter().enumerate() {
+        s.timeout_timers(at);
+        assert_eq!(s.parent_link_failures(), i as u8 + 1);
+    }
+    assert_eq!(s.ed_timeout.kept_until, Some(11_000), "not kept by a failed keepalive");
+    s.hal.deaf.clear();
+    s.hal.busy = true;
+    s.timeout_timers(10_999);
+    assert_eq!((s.parent_link_failures(), s.ed_timeout.kept_until), (2, Some(11_000)), "busy: neither");
+    s.hal.busy = false;
+    s.timeout_timers(14_332);
+    assert_eq!((s.parent_link_failures(), s.ed_timeout.kept_until, s.ed_timeout.lapsed), (0, Some(24_332), false), "acknowledged: counted again from 0");
+}
+
+#[test]
+fn a_timeout_request_keepalive_without_an_answer_is_a_parent_link_failure() {
+    let mut s = agreed(0x02, EndDeviceTimeout::Seconds10);
+    s.timeout_timers(4_333);
+    assert!(is_timeout_request(&s, 0));
+    s.timeout_timers(4_333 + RESPONSE_WAIT_MS - 1);
+    assert_eq!(s.parent_link_failures(), 0, "not yet");
+    s.timeout_timers(4_333 + RESPONSE_WAIT_MS);
+    assert_eq!(s.parent_link_failures(), 1, "after macResponseWaitTime");
+    assert_eq!((s.parent_information(), s.end_device_timeout(), s.ed_timeout.wait), (0x02, Some(EndDeviceTimeout::Seconds10), None), "still agreed");
+    assert_eq!(s.ed_timeout.keepalive_at, Some(4_333 + SECONDS10_KEEPALIVE_MS), "and kept alive");
+
+    s.hal.now = 7_666;
+    s.timeout_timers(7_666);
+    answer(&mut s, PARENT, PARENT, &[nwk::CMD_TIMEOUT_RESPONSE, 0x01, 0x02]);
+    assert_eq!((s.parent_link_failures(), s.ed_timeout.kept_until), (2, Some(11_000)), "a refusal is a failure too");
+    assert_eq!((s.parent_information(), s.end_device_timeout()), (0x02, Some(EndDeviceTimeout::Seconds10)));
+
+    s.hal.now = 10_999;
+    s.timeout_timers(10_999);
+    answer(&mut s, PARENT, PARENT, &[nwk::CMD_TIMEOUT_RESPONSE, 0x00, 0x03]);
+    assert_eq!((s.parent_link_failures(), s.ed_timeout.kept_until, s.parent_information()), (0, Some(20_999), 0x03), "SUCCESS keeps it and the new information");
+    s.timeout_timers(10_999 + RESPONSE_WAIT_MS);
+    assert_eq!(s.parent_link_failures(), 0, "answered, no failure at the end of the wait");
+
+    let mut s = agreed(0x02, EndDeviceTimeout::Seconds10);
+    s.hal.deaf.push(PARENT);
+    s.timeout_timers(4_333);
+    assert_eq!((s.parent_link_failures(), s.ed_timeout.wait), (1, None), "not acknowledged: a failure at once, no wait");
+    s.timeout_timers(4_333 + RESPONSE_WAIT_MS);
+    assert_eq!(s.parent_link_failures(), 1, "counted once");
+    let mut s = agreed(0x02, EndDeviceTimeout::Seconds10);
+    s.hal.busy = true;
+    s.timeout_timers(4_333);
+    s.timeout_timers(4_333 + RESPONSE_WAIT_MS);
+    assert_eq!((s.parent_link_failures(), s.ed_timeout.wait), (0, None), "busy: no failure and no wait");
+}
+
+#[test]
+fn a_keepalive_timeout_request_takes_a_new_timeout_of_the_application() {
+    let mut s = agreed(0x02, EndDeviceTimeout::Seconds10);
+    s.set_end_device_timeout(EndDeviceTimeout::Minutes2);
+    assert_eq!(s.end_device_timeout(), Some(EndDeviceTimeout::Seconds10), "the parent has the old one yet");
+    s.hal.now = 4_333;
+    s.timeout_timers(4_333);
+    assert_eq!(sent(&s, 0).2, [nwk::CMD_TIMEOUT_REQUEST, 1, 0x00]);
+    answer(&mut s, PARENT, PARENT, &[nwk::CMD_TIMEOUT_RESPONSE, 0x00, 0x02]);
+    assert_eq!((s.end_device_timeout(), s.ed_timeout.kept_until), (Some(EndDeviceTimeout::Minutes2), Some(4_333 + 120_000)));
+    assert_eq!(s.ed_timeout.keepalive_at, Some(4_333 + SECONDS10_KEEPALIVE_MS), "the period of the next one was taken before the answer");
+    s.timeout_timers(4_333 + SECONDS10_KEEPALIVE_MS);
+    assert_eq!(s.ed_timeout.keepalive_at, Some(4_333 + SECONDS10_KEEPALIVE_MS + 40_000), "then of the new timeout");
+}
+
+#[test]
+fn when_the_local_timeout_runs_out_the_parent_may_have_forgotten_it_and_the_next_frame_is_a_rejoin() {
+    let mut s = agreed(0x01, EndDeviceTimeout::Seconds10);
+    s.hal.deaf.push(PARENT);
+    s.timeout_timers(10_999);
+    assert!(!s.parent_may_have_forgotten(), "not yet");
+    s.timeout_timers(11_000);
+    assert!(s.parent_may_have_forgotten());
+    assert_eq!((s.ed_timeout.kept_until, s.timeout_deadline(11_000)), (None, Some(10_999 + SECONDS10_KEEPALIVE_MS)), "keepalives go on");
+    s.hal.deaf.clear();
+    s.hal.sent.clear();
+    let h = s.new_header(nwk::FRAME_DATA, 0x0000, 30);
+    s.nwk_send(&h, &[0x00]);
+    assert_eq!(s.hal.sent.len(), 1, "the frame itself is not sent");
+    let (mh, rh, p) = sent(&s, 0);
+    assert_eq!((mh.dst, rh.dst, rh.src, rh.security), (crate::mac::Addr::Short(PARENT), PARENT, 0x0042, true));
+    assert_eq!(p.first(), Some(&nwk::CMD_REJOIN_REQUEST), "a secured rejoin with its parent, without a scan");
+    assert_eq!(s.rejoin_wait.map(|w| w.2), Some(PARENT));
+    let h = s.new_header(nwk::FRAME_DATA, 0x0000, 30);
+    s.nwk_send(&h, &[0x00]);
+    assert_eq!(s.hal.sent.len(), 1, "one rejoin at a time, the frame dropped");
+    let now = s.hal.now;
+    s.rejoin_next(now, true);
+    assert!(s.parent_may_have_forgotten(), "no answer: still forgotten, so the next frame tries again");
+    s.ask_for_timeout(now);
+    assert!(!s.parent_may_have_forgotten() && s.parent_link_failures() == 0, "a parent found again");
+}
+
+#[test]
+fn a_data_poll_heard_after_the_local_timeout_keeps_the_place_again() {
+    let mut s = agreed(0x01, EndDeviceTimeout::Seconds10);
+    s.ed_timeout.lapsed = true;
+    s.ed_timeout.kept_until = None;
+    s.timeout_timers(4_333);
+    assert_eq!((s.parent_may_have_forgotten(), s.ed_timeout.kept_until), (false, Some(14_333)), "3.6.10.4: the parent knows it after a data poll");
+}
+
+#[test]
+fn a_router_never_waits_for_a_rejoin() {
+    let mut r = as_role(Role::Router);
+    assert!(!r.waits_for_a_rejoin());
+    r.timeout_timers(1_000_000);
+    assert!(r.hal.sent.is_empty());
+}
+
+#[test]
+fn a_restart_arms_the_keepalive_for_at_once() {
+    let mut s = end_device();
+    s.resume(7_000);
+    assert_eq!((s.ed_timeout.keepalive_at, s.timeout_deadline(7_000)), (Some(7_000), Some(7_000)), "3.6.10.8");
+    s.timeout_timers(7_000);
+    assert!(s.hal.sent.iter().all(|f| crate::mac::Header::parse(f).unwrap().0.frame_type != crate::mac::FRAME_CMD), "no Parent Information yet, so no method and nothing sent");
+    assert_eq!(s.ed_timeout.keepalive_at, None);
+    let mut r = as_role(Role::Router);
+    r.resume(7_000);
+    assert_eq!(r.ed_timeout.keepalive_at, None);
+}

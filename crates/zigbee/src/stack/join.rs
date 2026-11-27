@@ -116,6 +116,26 @@ impl<H: Hal> Core<H> {
         self.rejoin_wait = Some((secure, now.wrapping_add(REJOIN_WAIT_MS), parent, c.beacon.depth));
     }
 
+    pub(crate) fn rejoin_parent(&mut self, now: u32) {
+        let beacon = mac::Beacon {
+            pan: self.nib.pan,
+            short: self.nib.parent,
+            permit_join: false,
+            pan_coordinator: self.nib.parent == 0x0000,
+            stack_profile: 2,
+            protocol_version: 2,
+            router_capacity: false,
+            end_device_capacity: true,
+            depth: self.nib.depth.saturating_sub(1),
+            ext_pan: self.nib.ext_pan,
+            update_id: self.nib.update_id,
+        };
+        self.scan_found = [None; CANDIDATES];
+        self.scan_found[0] = Some(Candidate { channel: self.nib.channel, lqi: 0, beacon });
+        self.log_event(super::diag::ev::REJOIN, 1, 0);
+        self.rejoin_next(now, true);
+    }
+
     fn restore_network(&mut self) {
         if self.load_network() {
             self.hal.set_channel(self.nib.channel);
@@ -237,21 +257,7 @@ impl<H: Hal> Core<H> {
                 }
             }
             State::AssocPoll => {
-                let mut f = Buf::new();
-                mac::Header {
-                    frame_type: mac::FRAME_CMD,
-                    security: false,
-                    pending: false,
-                    ack_request: true,
-                    seq: self.next_mac_seq(),
-                    dst_pan: self.nib.pan,
-                    dst: Addr::Short(self.nib.parent),
-                    src_pan: self.nib.pan,
-                    src: Addr::Ext(self.ext),
-                }
-                .write(&mut f);
-                f.u8(mac::CMD_DATA_REQ);
-                if self.mac_transmit(f.as_slice()).delivered() {
+                if self.data_request(Addr::Ext(self.ext)).delivered() {
                     crate::fwlog!(self.hal, state(self.state, State::AssocWait, crate::fwlog::why::POLLED));
                     self.state = State::AssocWait;
                     self.timer = now.wrapping_add(RESPONSE_WAIT_MS);
@@ -263,6 +269,24 @@ impl<H: Hal> Core<H> {
             State::WaitKey if self.steering == STEERING_JOINING => self.join_next(now),
             State::WaitKey => self.back_home(now),
         }
+    }
+
+    pub(crate) fn data_request(&mut self, src: Addr) -> crate::hal::TxStatus {
+        let mut f = Buf::new();
+        mac::Header {
+            frame_type: mac::FRAME_CMD,
+            security: false,
+            pending: false,
+            ack_request: true,
+            seq: self.next_mac_seq(),
+            dst_pan: self.nib.pan,
+            dst: Addr::Short(self.nib.parent),
+            src_pan: self.nib.pan,
+            src,
+        }
+        .write(&mut f);
+        f.u8(mac::CMD_DATA_REQ);
+        self.mac_transmit(f.as_slice())
     }
 
     fn join_next(&mut self, now: u32) {
@@ -576,6 +600,7 @@ impl<H: Hal> Core<H> {
             self.parent_annce_resume(now);
         }
         self.routing_start(now, RESUME_LINK_STATUS_MS);
+        self.arm_keepalive_now(now);
         self.tclk_tries = 0;
         self.tclk_at = now.wrapping_add(1000);
         self.tclk_step = match self.nib.tclk_state {

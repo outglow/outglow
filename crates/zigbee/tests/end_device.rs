@@ -661,3 +661,144 @@ fn our_router_does_not_tell_a_marked_child_to_rejoin() {
     assert_eq!(leaves, 0);
     assert_eq!(net.nodes[n].stack.state(), State::Up);
 }
+
+const TEN_SECONDS: zigbee::stack::EndDeviceTimeout = zigbee::stack::EndDeviceTimeout::Seconds10;
+const KEEPALIVE_MS: u32 = 10_000 / 3;
+
+fn data_polls_by(net: &Net, port: usize, since: u32) -> Vec<(u32, mac::Header)> {
+    let air = net.air.borrow();
+    let polls = air.log.iter().filter(|e| e.1 == port && e.0 >= since).filter_map(|(at, _, f)| mac::Header::parse(f).map(|(h, off)| (*at, h, f.get(off).copied())));
+    polls.filter(|(_, h, cmd)| h.frame_type == mac::FRAME_CMD && *cmd == Some(mac::CMD_DATA_REQ)).map(|(at, h, _)| (at, h)).collect()
+}
+
+fn every_keepalive_period(at: &[u32]) -> bool {
+    at.windows(2).all(|w| (KEEPALIVE_MS - 1..=KEEPALIVE_MS + 1).contains(&(w[1] - w[0])))
+}
+
+fn with_a_timeout_of_ten_seconds_under_the_simulated_parent(info: Option<u8>) -> (Net, usize, usize) {
+    let mut net = Net::new();
+    let p = net.add_parent(0x0000);
+    net.parents[p].parent_info = info;
+    let n = net.add_end_device(AWAKE);
+    net.nodes[n].stack.set_end_device_timeout(TEN_SECONDS);
+    let (id, pid) = (net.nodes[n].id, net.parents[p].id);
+    net.link(id, pid, 255);
+    joined_under(&mut net, n, p);
+    net.run_until(10_000, "the timeout agreed and the link key exchanged", |net| {
+        net.nodes[n].stack.end_device_timeout() == Some(TEN_SECONDS) && net.nodes[n].stack.commissioning_status() == CommissioningStatus::Success
+    });
+    (net, p, n)
+}
+
+#[test]
+fn an_end_device_keeps_its_place_with_data_polls() {
+    let mut net = Net::new();
+    let r = net.join_node();
+    net.coord.permit(120);
+    net.run(600);
+    let n = net.add_end_device(AWAKE);
+    net.nodes[n].stack.set_end_device_timeout(TEN_SECONDS);
+    let (ed, router) = (net.nodes[n].id, net.nodes[r].id);
+    net.link(ed, router, 255);
+    let ext = ext_of(&net, n);
+    net.run_until(30_000, "end device joined through the router", |net| net.nodes[n].stack.state() == State::Up && net.coord.devices.iter().any(|d| d.ext == ext && d.announced));
+    net.run_until(1_000, "the timeout agreed", |net| net.nodes[n].stack.end_device_timeout() == Some(TEN_SECONDS));
+    assert_eq!(net.nodes[n].stack.parent_information(), 0x01);
+    let (t, se, sr) = (net.now(), net.nodes[n].short(), net.nodes[r].short());
+    net.run(60_000);
+    assert_eq!(net.nodes[r].stack.child_count(), 1, "the router still has its child after six of its timeouts");
+    let polls = data_polls_by(&net, ed, t);
+    let at: Vec<u32> = polls.iter().map(|p| p.0).collect();
+    assert!((60_000 / KEEPALIVE_MS - 1..=60_000 / KEEPALIVE_MS).contains(&(at.len() as u32)), "{at:?}");
+    assert!(at[0] - t <= KEEPALIVE_MS + 1 && every_keepalive_period(&at), "one every {KEEPALIVE_MS} ms: {at:?}");
+    assert!(polls.iter().all(|p| (p.1.src, p.1.dst, p.1.ack_request) == (Addr::Short(se), Addr::Short(sr), true)), "from its short address to its parent");
+    let leaves = net.nwk_sent_by(router, t).into_iter().filter(|(_, h, p)| h.dst == se && p.first() == Some(&nwk::CMD_LEAVE)).count();
+    assert_eq!((leaves, net.nodes[n].stack.parent_link_failures(), net.nodes[n].stack.parent_may_have_forgotten()), (0, 0, false));
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+}
+
+#[test]
+fn without_keepalives_the_parent_forgets_the_child() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x01));
+    let (ed, se, t) = (net.nodes[n].id, net.nodes[n].short(), net.now());
+    net.run(60_000);
+    assert!(net.parents[p].child(se).is_some() && net.parents[p].forgotten.is_empty(), "kept with Parent Information 0x01");
+    assert!(every_keepalive_period(&data_polls_by(&net, ed, t).iter().map(|p| p.0).collect::<Vec<_>>()));
+
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x00));
+    let (ed, se, t) = (net.nodes[n].id, net.nodes[n].short(), net.now());
+    net.run_until(60_000, "the parent forgot its child", |net| net.parents[p].child(se).is_none());
+    let last = net.air.borrow().log.iter().filter(|e| e.1 == ed).map(|e| e.0).max().unwrap();
+    assert_eq!(net.parents[p].forgotten.iter().map(|c| c.heard_at).collect::<Vec<_>>(), [last + 1], "its last frame, heard in the next millisecond");
+    assert_eq!(net.now() - (last + 1), 10_001, "forgotten once more than its ten seconds passed since");
+    assert!(data_polls_by(&net, ed, t).is_empty(), "no keepalive for a parent that takes none");
+    assert!(net.nodes[n].stack.parent_may_have_forgotten(), "and it knows its timeout ran out");
+}
+
+#[test]
+fn a_parent_that_only_takes_timeout_requests_gets_timeout_requests() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x02));
+    let (ed, se, t) = (net.nodes[n].id, net.nodes[n].short(), net.now());
+    net.run(30_000);
+    assert!(data_polls_by(&net, ed, 0).iter().all(|p| p.1.src == Addr::Ext(ext_of(&net, n))), "no data poll but the association's");
+    let asked: Vec<u32> = net.timed_nwk_sent_by(ed, t).into_iter().filter(|e| e.2.frame_type == nwk::FRAME_CMD && e.3.first() == Some(&nwk::CMD_TIMEOUT_REQUEST)).map(|e| e.0).collect();
+    assert!((8..=9).contains(&asked.len()) && every_keepalive_period(&asked), "{asked:?}");
+    assert!(net.parents[p].timeout_requests[1..].iter().all(|r| *r == (se, 0, 0)), "{:?}", net.parents[p].timeout_requests);
+    assert!(net.parents[p].child(se).is_some());
+    assert_eq!((net.nodes[n].stack.parent_link_failures(), net.nodes[n].stack.parent_information()), (0, 0x02));
+}
+
+#[test]
+fn a_parent_that_takes_both_gets_data_polls() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x03));
+    let (ed, se, t) = (net.nodes[n].id, net.nodes[n].short(), net.now());
+    net.run(30_000);
+    assert_eq!(net.parents[p].timeout_requests.len(), 1, "the one after joining");
+    let polls = data_polls_by(&net, ed, t);
+    assert!((8..=9).contains(&polls.len()) && polls.iter().all(|p| p.1.src == Addr::Short(se)), "{polls:?}");
+    assert!(net.parents[p].child(se).is_some());
+}
+
+#[test]
+fn a_timeout_request_keepalive_without_an_answer_is_a_parent_link_failure() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x02));
+    let ed = net.nodes[n].id;
+    net.parents[p].parent_info = None;
+    let t = net.now();
+    net.run_until(KEEPALIVE_MS + 2, "a keepalive", |net| net.parents[p].timeout_requests.len() == 2);
+    let sent = net.timed_nwk_sent_by(ed, t).into_iter().find(|e| e.3.first() == Some(&nwk::CMD_TIMEOUT_REQUEST)).unwrap().0;
+    let wait = 500;
+    net.run(sent + wait - 1 - net.now());
+    assert_eq!(net.nodes[n].stack.parent_link_failures(), 0, "not before macResponseWaitTime");
+    net.run(1);
+    assert_eq!(net.nodes[n].stack.parent_link_failures(), 1, "the parent is silent");
+    net.run_until(KEEPALIVE_MS + 2, "the next keepalive", |net| net.parents[p].timeout_requests.len() == 3);
+    net.run(wait + 1);
+    assert_eq!(net.nodes[n].stack.parent_link_failures(), 2, "one more");
+    assert_eq!((net.nodes[n].stack.parent_information(), net.nodes[n].stack.end_device_timeout()), (0x02, Some(TEN_SECONDS)), "it keeps trying the same way");
+}
+
+#[test]
+fn when_the_local_timeout_runs_out_the_next_send_starts_with_a_rejoin() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x01));
+    let (ed, pid, se) = (net.nodes[n].id, net.parents[p].id, net.nodes[n].short());
+    net.lossy(ed, pid, 100);
+    net.run(10_000 + KEEPALIVE_MS);
+    assert!(net.nodes[n].stack.parent_may_have_forgotten(), "no keepalive went through for the whole timeout");
+    assert!(net.nodes[n].stack.parent_link_failures() >= 3);
+    let polls = data_polls_by(&net, ed, 0).len();
+    net.run_until(KEEPALIVE_MS + 2, "a keepalive", |net| data_polls_by(net, ed, 0).len() > polls);
+    net.lossy(ed, pid, 0);
+    let (t, rejoins) = (net.now(), net.parents[p].rejoins.len());
+    net.parents[p].zcl(se, 0x0006, 0x00, 0x00, &[0x00, 0x00]);
+    net.run(2_000);
+    let first = net.nwk_sent_by(ed, t).into_iter().next().unwrap();
+    assert_eq!((first.1.frame_type, first.1.security, first.2.first()), (nwk::FRAME_CMD, true, Some(&nwk::CMD_REJOIN_REQUEST)), "{first:?}");
+    assert_eq!((first.0.dst, first.1.dst), (Addr::Short(0x0000), 0x0000), "to its parent, without a scan");
+    assert!(mac_commands(&net, ed, t, mac::CMD_BEACON_REQ).is_empty());
+    assert_eq!(net.parents[p].rejoins.len(), rejoins + 1);
+    assert!(!net.nodes[n].stack.parent_may_have_forgotten() && net.nodes[n].stack.parent_link_failures() == 0);
+    assert_eq!(net.nodes[n].stack.end_device_timeout(), Some(TEN_SECONDS), "asked again after the rejoin");
+    assert!(net.parents[p].child(se).is_some());
+}
+

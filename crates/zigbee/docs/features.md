@@ -98,13 +98,36 @@ association with the receiver on.** On this branch the role changes:
   ([`parent_information`](crate::stack::Core::parent_information),
   [`end_device_timeout`](crate::stack::Core::end_device_timeout), the same
   on [`Cx`](crate::stack::Cx)), and any other status or no response leaves
-  it 0 and the timeout not set. It asks once per join; asking again is the
-  keep-alive, not done yet. While `nwkParentInformation` is not 0 every
+  it 0 and the timeout not set. It asks once per join. While `nwkParentInformation` is not 0 every
   frame it starts has the End Device Initiator bit set (3.3.1.1.9); the
   value is set to 0 before an association, before a rejoin and on leaving
   (3.6.1.4.1, 3.6.1.4.2, 3.2.2.13, 3.6.1.10.4). It is not kept in NV yet,
   so a restart starts from 0 (3.6.8 says it should be kept), and a sleepy
-  end device would have to poll for the response, which it does not yet.
+  end device would have to poll for the response, which it does not yet;
+- the keep-alive (R22 3.6.10.3, 3.6.10.4, 3.6.10.6, 3.6.10.8). With the
+  timeout agreed, an end device, with its receiver on or not, keeps its
+  place three times a timeout (a third of it, 3 333 ms for 10 s, by
+  [`EndDeviceTimeout::ms`](crate::stack::EndDeviceTimeout::ms)), counted
+  from the last keep-alive only, not from other frames: by a MAC Data
+  Request from its short address while bit 0 of `nwkParentInformation`
+  is set, otherwise by an End Device Timeout Request while bit 1 is,
+  otherwise not at all. An acknowledged data poll or a SUCCESS response
+  keeps its place for a whole timeout from then; a poll not acknowledged,
+  or a request not acknowledged, unanswered within 500 ms or refused, is a
+  parent link failure, counted in a row by
+  [`parent_link_failures`](crate::stack::Core::parent_link_failures) (a busy
+  channel is none; what the count leads to is not done yet). When a whole
+  timeout passes without a keep-alive taken, it takes its parent to have
+  forgotten it
+  ([`parent_may_have_forgotten`](crate::stack::Core::parent_may_have_forgotten)),
+  goes on with its keep-alives, and drops the next frame it would send to
+  start a secured rejoin with the same parent on its channel instead,
+  without a scan; frames during that rejoin are dropped too, and a rejoin
+  without an answer leaves it as it was, so the next frame tries again.
+  After a restart the keep-alive is due at once, though without
+  `nwkParentInformation` in NV it has no method to use yet. A sleepy end
+  device wakes for its keep-alive as for any deadline; it does not yet keep
+  its receiver on for what the parent says it holds (the pending bit).
 
 | Role | Mains powered | Capability information |
 |---|---|---|
@@ -117,8 +140,8 @@ association with the receiver on.** On this branch the role changes:
 
 A stack given a sleepy end-device role does not poll its parent after the
 association, so the network key it is held never reaches it. Do not ship
-that. The rest of the end-device behaviour (polling, keep-alive, parent
-loss, sleep) is in progress.
+that. The rest of the end-device behaviour (polling, parent loss, sleep)
+is in progress.
 
 # Cargo features
 

@@ -636,8 +636,10 @@ fn a_join_a_rejoin_and_leaving_the_network_forget_the_parent_information() {
     for (what, step) in steps {
         let mut s = end_device();
         s.nib.parent_info = 0x03;
-        (s.ed_timeout.agreed, s.ed_timeout.wait) = (true, Some(5_000));
+        (s.ed_timeout.agreed, s.ed_timeout.wait) = (Some(crate::stack::EndDeviceTimeout::DEFAULT), Some(5_000));
+        (s.ed_timeout.keepalive, s.ed_timeout.keepalive_at, s.ed_timeout.kept_until) = (true, Some(6_000), Some(7_000));
         step(&mut s);
-        assert_eq!((s.nib.parent_info, s.ed_timeout.agreed, s.ed_timeout.wait), (0, false, None), "{what}");
+        assert_eq!((s.nib.parent_info, s.ed_timeout.agreed, s.ed_timeout.wait), (0, None, None), "{what}");
+        assert_eq!((s.ed_timeout.keepalive, s.ed_timeout.keepalive_at, s.ed_timeout.kept_until), (false, None, None), "no keepalive and no local timeout: {what}");
     }
 }

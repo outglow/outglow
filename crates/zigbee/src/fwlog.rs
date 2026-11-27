@@ -294,6 +294,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (trace::DROP_UNREPORTED as u32, "failed, reported to nobody"),
             (trace::DROP_CHANNEL_BUSY as u32, "channel busy"),
             (trace::DROP_PARENT_LINK as u32, "not acknowledged by the parent (parent link failure)"),
+            (trace::DROP_PARENT_LAPSED as u32, "its parent may have forgotten it, rejoins first"),
         ],
     ),
     (
@@ -403,6 +404,7 @@ pub const ENUMS: &[(&str, Values)] = &[
     ("childhow", &[(0, "associated"), (1, "rejoined unsecured"), (2, "rejoined secured")]),
     ("device", &[(0, "end device"), (1, "router")]),
     ("keyhow", &[(0, "while joining"), (1, "for a key update")]),
+    ("keepalive", &[(1, "a data poll"), (2, "an end device timeout request")]),
     ("tclk", &[(0, "received"), (1, "refused: the same as the old one"), (2, "verified"), (3, "given up")]),
     (
         "otafail",
@@ -529,6 +531,12 @@ events! {
         "its parent {parent} answers the timeout request with status {status}, parent information {info}";
     TIMEOUT_UNANSWERED = 0x2b, Warn, Net, timeout_unanswered(parent: u16 => Peer(Addr)),
         "its parent {parent} did not answer the timeout request, the timeout is taken as not set";
+    KEEPALIVE = 0x2c, Debug, Net, keepalive(how: u8 => Detail(Enum("keepalive")), parent: u16 => Peer(Addr)),
+        "keeps its place at its parent {parent} by {how}";
+    KEEPALIVE_FAILED = 0x2d, Warn, Net, keepalive_failed(failures: u8 => Detail(Dec), parent: u16 => Peer(Addr)),
+        "its parent {parent} did not take the keepalive: parent link failure, {failures} in a row";
+    PARENT_LAPSED = 0x2e, Warn, Net, parent_lapsed(parent: u16 => Peer(Addr)),
+        "no keepalive taken for its whole timeout: its parent {parent} may have forgotten it, the next frame starts with a rejoin";
     APP_LINK = 0x28, Info, Net, app_link(from: Link => Detail(Enum("link")), to: Link => Seq(Enum("link"))),
         "the application is told the link is {to} (was {from})";
     LINK = 0x30, Debug, Neighbor, link(out: u8 => Detail(Dec), lqi: u8 => Seq(Dec), short: u16 => Src(Addr), measured: u8 => Peer(Dec), incoming: u8 => Aux(Dec)),

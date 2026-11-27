@@ -267,6 +267,10 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn nwk_send(&mut self, h: &Header, payload: &[u8]) {
+        if self.waits_for_a_rejoin() {
+            self.trace(trace::DROP, trace::DROP_PARENT_LAPSED, h, self.nib.parent, 0);
+            return;
+        }
         if nwk::is_broadcast(h.dst) {
             self.originate_broadcast(h, payload);
         } else if h.dst != self.nib.short {
