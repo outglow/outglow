@@ -71,10 +71,10 @@ fn the_tx_level_is_read_back_from_the_three_registers_rf_set_power_level_writes(
 #[test]
 fn the_lilygo_image_listens_all_the_time_never_sleeps_sends_at_its_default_power_and_drives_its_green_led() {
     let Some(mut s) = lilygo() else { return };
-    while s.joined.is_none() && s.now() < 10_000.0 {
+    while s.joined().is_none() && s.now() < 10_000.0 {
         s.run(50.0).unwrap();
     }
-    assert!(s.joined.is_some());
+    assert!(s.joined().is_some());
     let a0 = act(&mut s);
     s.run(60_000.0).unwrap();
     let a = act(&mut s);

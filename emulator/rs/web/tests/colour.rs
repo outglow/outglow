@@ -18,10 +18,10 @@ fn sim() -> Option<Sim> {
         return None;
     };
     let mut s = Sim::new(&bin, Options { shift: elf_shift(&elf), idle: elf_idle(&elf), ..Options::default() }).unwrap();
-    while s.now() < 10_000.0 && s.joined.is_none() {
+    while s.now() < 10_000.0 && s.joined().is_none() {
         s.run(50.0).unwrap();
     }
-    assert!(s.joined.is_some(), "not joined: {}", s.summary());
+    assert!(s.joined().is_some(), "not joined: {}", s.summary());
     Some(s)
 }
 
@@ -112,7 +112,7 @@ fn zcl_records(s: &mut Sim) -> Vec<Vec<u8>> {
 #[test]
 fn read_attributes_and_group_commands_go_out_and_the_replies_come_back_as_records_once() {
     let Some(mut s) = sim() else { return };
-    let (short, _) = s.joined.unwrap();
+    let (short, _) = s.joined().unwrap();
     send(&mut s, 0x0300, 0x0a, &[250, 0, 0, 0]);
     zcl_records(&mut s);
     assert!(s.zcl_to(To::Endpoint(1), 0x0300, 0x00, &[0x07, 0x00], None, true).is_some());

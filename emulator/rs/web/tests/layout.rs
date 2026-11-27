@@ -152,7 +152,7 @@ fn records(buf: &[u8]) -> (u32, u32, Vec<Parsed>) {
 fn a_small_ring_drops_the_oldest_records_and_counts_them() {
     let mut r = Ring::new(5 * (REC_HEAD_LEN + 4));
     for i in 0..12u32 {
-        r.push(K_RESET, i as f64, i.to_le_bytes().to_vec());
+        r.push(0, K_RESET, i as f64, i.to_le_bytes().to_vec());
     }
     let mut out = Vec::new();
     r.take_into(&mut out);

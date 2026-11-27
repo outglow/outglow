@@ -42,7 +42,7 @@ fn main() {
     }
 
     let mut s = Sim::new(&img, o()).expect("sim");
-    phase(&mut s, "join the coordinator", |s| s.joined.is_some(), 60_000.0, chunk);
+    phase(&mut s, "join the coordinator", |s| s.joined().is_some(), 60_000.0, chunk);
     phase(&mut s, "joined, settle 5 s", |_| false, 5_000.0, chunk);
     phase(&mut s, "joined, idle 20 s", |_| false, 20_000.0, chunk);
     let pins = |s: &mut Sim| {

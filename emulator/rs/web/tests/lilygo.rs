@@ -37,7 +37,7 @@ fn the_lilygo_image_joins_and_the_world_keeps_only_the_last_frames() {
     let Some(mut s) = sim() else { return };
     let mut out = Vec::new();
     let mut all = Vec::new();
-    while s.now() < 5000.0 && s.joined.is_none() {
+    while s.now() < 5000.0 && s.joined().is_none() {
         s.run(50.0).unwrap();
         assert!(s.w.air.frames.len() <= AIR_KEEP, "{} frames kept", s.w.air.frames.len());
         s.take_records(&mut out);
@@ -125,10 +125,10 @@ fn pin_field(p: &[f64; PINS_LEN], pin: usize, f: usize) -> f64 {
 
 fn joined_sim() -> Option<Sim> {
     let mut s = sim()?;
-    while s.now() < 5000.0 && s.joined.is_none() {
+    while s.now() < 5000.0 && s.joined().is_none() {
         s.run(50.0).unwrap();
     }
-    assert!(s.joined.is_some());
+    assert!(s.joined().is_some());
     Some(s)
 }
 
@@ -217,7 +217,7 @@ fn the_pcap_holds_every_frame_of_the_records_with_its_fcs_and_the_same_bytes_as_
             at += REC_HEAD_LEN + len;
         }
     }
-    assert!(s.joined.is_some());
+    assert!(s.joined().is_some());
     let mut pcap = Vec::new();
     s.pcap.pcap_into(&mut pcap);
     let path = std::env::temp_dir().join(format!("webemu-{}.pcap", std::process::id()));

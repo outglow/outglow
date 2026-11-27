@@ -50,7 +50,7 @@ fn alone_the_bulb_boots_and_scans_for_a_network() {
     assert!(o[O_DUT_FRAMES] > 0.0, "{}", s.summary());
     assert_eq!(o[O_JOINED], 0.0);
     assert_eq!(o[O_SHORT], -1.0);
-    assert!(s.joined.is_none() && !s.zcl(0x0006, 0x00, &[]));
+    assert!(s.joined().is_none() && !s.zcl(0x0006, 0x00, &[]));
     let log = s.take_log();
     assert!(log.starts_with("image "), "{log}");
     assert!(log.lines().count() > 1);
@@ -61,8 +61,8 @@ fn alone_the_bulb_boots_and_scans_for_a_network() {
 fn the_bulb_joins_the_coordinator_and_follows_on_off_and_level() {
     let (img, elf) = image();
     let mut s = Sim::new(&img, options(&elf)).unwrap();
-    frames(&mut s, 60_000.0, |s| s.joined.is_some());
-    let (short, _) = s.joined.unwrap_or_else(|| panic!("not joined: {}", s.summary()));
+    frames(&mut s, 60_000.0, |s| s.joined().is_some());
+    let (short, _) = s.joined().unwrap_or_else(|| panic!("not joined: {}", s.summary()));
     let o = *s.observe();
     assert_eq!(o[O_JOINED], 1.0);
     assert_eq!(o[O_SHORT], f64::from(short));

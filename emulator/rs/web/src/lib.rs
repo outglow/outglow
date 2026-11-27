@@ -1,14 +1,17 @@
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
 use bulb_core::reset::{WordStore, COMMIT_MS, LONG_MS, SEQUENCE};
 
 use scenarios::air::{AirFrame, Log, NodeId, World};
-use scenarios::coord::{Coord, NWK_KEY, TCLK_DEFAULT};
-use scenarios::frames::{aps_parse, mac_parse, nwk_parse, Keys, APS_CMD, APS_DATA, NWK_CMD, NWK_DATA};
+use scenarios::coord::{Coord, Device, NWK_KEY, TCLK_DEFAULT};
+use scenarios::frames::{aps_parse, mac_build, mac_parse, nwk_parse, Keys, APS_CMD, APS_DATA, NWK_CMD, NWK_DATA};
+use scenarios::peer::Peer;
 use scenarios::session::CapFrame;
-use scenarios::station::Tx;
+use scenarios::sims::mixed::{ieee_of, mac_record, Fw};
+use scenarios::station::{Station, Tx, MAC_RETRIES};
 use tc32emu::{PinFunction, Range, Sleep};
 use zbnode::{Node, Pin, Port};
 
@@ -16,17 +19,28 @@ pub mod exports;
 pub mod fwlog;
 pub mod layout;
 pub mod meter;
+pub mod net;
 pub mod records;
 pub mod zcl;
 
 pub use layout::*;
 use meter::Meter;
+use net::RangeRef;
 use records::{FrameRing, Ring, RING_BYTES};
 
 pub const AIR_KEEP: usize = 8;
 pub const LOG_KEEP: usize = 8;
 pub const TEXT_BYTES: usize = 64 * 1024;
 pub const FWLOG_STEP_MS: f64 = 50.0;
+pub const QUANTUM_MS: f64 = 0.05;
+pub const SCRIPTED_SHORT: u16 = 0x5C01;
+pub const START_STAGGER_MS: f64 = 37.0;
+pub const SLEEPY_POLL_MS: f64 = 7500.0;
+pub const KEEP_ALIVE_MS: f64 = 60_000.0;
+pub const LINK_STATUS_MS: f64 = 15_000.0;
+const RECENT_APS: usize = 32;
+const PERMIT_S: u8 = 254;
+const PERMIT_AGAIN_MS: f64 = 200_000.0;
 
 pub const CUT_MS: f64 = 1000.0;
 pub const SHORT_ON_MS: f64 = LONG_MS as f64 / 6.0;
@@ -61,6 +75,15 @@ impl Default for Options {
     fn default() -> Self {
         Options { shift: None, cpi: 3, idle: None, channel: 11, log_frames: true }
     }
+}
+
+#[derive(Default)]
+pub struct Added {
+    pub shift: Option<i64>,
+    pub idle: Option<(u32, u32)>,
+    pub counter_at: Option<usize>,
+    pub mac_at: Option<usize>,
+    pub fwlog: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,35 +126,89 @@ impl WordStore for Flash<'_> {
     fn erase(&mut self) {}
 }
 
-pub struct Sim {
-    pub w: World,
+struct Dev {
     img: Vec<u8>,
     shift: usize,
-    world_lines: Rc<RefCell<Vec<String>>>,
-    text: String,
-    text_dropped: u64,
-    seen: usize,
-    frames: u64,
-    dut_frames: u64,
+    ext: Option<u64>,
+    joined: Option<(u16, u64)>,
     resets: u64,
+    world_resets: u32,
     powered: bool,
     cause: u8,
     started_at: f64,
     unlogged: Option<(f64, u8)>,
     counter_at: Option<usize>,
     plan: Option<Plan>,
-    ext: Option<u64>,
-    pub ring: Ring,
-    pub pcap: FrameRing,
-    pub joined: Option<(u16, u64)>,
-    last_aps: Option<(u16, u8)>,
-    pub log_frames: bool,
-    pub obs: [f64; OBS_LEN],
-    pub fw: Option<fwlog::Reader>,
+    fw: Option<fwlog::Reader>,
     fw_resets: i64,
     meter: Meter,
     wakes: u64,
     last_wake: Option<(f64, u8)>,
+    poll_dst: Option<u16>,
+}
+
+impl Dev {
+    fn new(img: &[u8], shift: usize, now: f64) -> Dev {
+        Dev {
+            img: img.to_vec(),
+            shift,
+            ext: None,
+            joined: None,
+            resets: 0,
+            world_resets: 0,
+            powered: true,
+            cause: C_POWER_ON,
+            started_at: now,
+            unlogged: Some((now, C_POWER_ON)),
+            counter_at: None,
+            plan: None,
+            fw: None,
+            fw_resets: 0,
+            meter: Meter::new(now),
+            wakes: 0,
+            last_wake: None,
+            poll_dst: None,
+        }
+    }
+}
+
+struct Member {
+    id: NodeId,
+    kind: u8,
+    name: String,
+    present: bool,
+    dev: Option<Box<Dev>>,
+    short: Option<u16>,
+    poll: Option<(f64, f64)>,
+    sent: u64,
+    last_sent: f64,
+}
+
+impl Member {
+    fn new(id: NodeId, kind: u8, name: &str, dev: Option<Dev>) -> Member {
+        Member { id, kind, name: name.to_string(), present: true, dev: dev.map(Box::new), short: None, poll: None, sent: 0, last_sent: -1.0 }
+    }
+}
+
+pub struct Sim {
+    pub w: World,
+    pub range: Rc<RefCell<net::Range>>,
+    nodes: Vec<Member>,
+    sel: usize,
+    cpi: i64,
+    world_lines: Rc<RefCell<Vec<String>>>,
+    text: String,
+    text_dropped: u64,
+    seen: usize,
+    frames: u64,
+    pub ring: Ring,
+    pub pcap: FrameRing,
+    recent_aps: VecDeque<(u16, u8)>,
+    pub log_frames: bool,
+    pub obs: [f64; OBS_LEN],
+    nodes_out: [f64; NODES_LEN],
+    links_out: Vec<f64>,
+    permit_until: f64,
 }
 
 pub fn elf_idle(elf: &[u8]) -> Option<(u32, u32)> {
@@ -284,13 +361,35 @@ pub fn frame_body(f: &AirFrame) -> Vec<u8> {
     b
 }
 
+pub fn mac_of(n: u8) -> ([u8; 8], u64) {
+    let rec = mac_record([n.wrapping_add(1), 0x0E, 0x57, 0x00, 0x00]);
+    (rec, ieee_of(Fw::Rust, &rec))
+}
+
+fn node_of(img: &[u8], cpi: i64, shift: Option<i64>, idle: Option<(u32, u32)>) -> Result<(Node, i64), String> {
+    let shift = shift.unwrap_or_else(|| scenarios::image::link_shift(img, None));
+    let mut node = Node::new(img, cpi, shift)?;
+    if let Some((at, size)) = idle {
+        node.idle = vec![Range { lo: at & !1, hi: (at & !1) + size }];
+    }
+    Ok((node, shift))
+}
+
+fn soft_reset(w: &mut World, id: NodeId) -> Result<(), String> {
+    match id {
+        NodeId::Bulb(i) => {
+            let b = &mut w.air.bulbs[i as usize];
+            b.node.soft_reset(false)?;
+            b.t_off = b.t;
+            Ok(())
+        }
+        _ => w.soft_reset(false),
+    }
+}
+
 impl Sim {
     pub fn new(img: &[u8], o: Options) -> Result<Sim, String> {
-        let shift = o.shift.unwrap_or_else(|| scenarios::image::link_shift(img, None));
-        let mut node = Node::new(img, o.cpi, shift)?;
-        if let Some((at, size)) = o.idle {
-            node.idle = vec![Range { lo: at & !1, hi: (at & !1) + size }];
-        }
+        let (node, shift) = node_of(img, o.cpi, o.shift, o.idle)?;
         let mut keys = Keys::default();
         keys.set_nwk(0, NWK_KEY);
         keys.add_link(TCLK_DEFAULT);
@@ -304,36 +403,37 @@ impl Sim {
         let mut w = World::new(node, coord, keys, Some(log));
         w.air.keys.learn(Some(0x0000), Some(ext));
         w.coord.start(&mut w.air);
+        let range = Rc::new(RefCell::new(net::Range::new(DEFAULT_WALLS, 1)));
+        {
+            let mut r = range.borrow_mut();
+            r.pos.insert(NodeId::Coord, (0.0, 0.0));
+            r.pos.insert(NodeId::Dut, (1.0, 0.0));
+        }
+        w.air.channel = Some(Box::new(RangeRef(range.clone())));
         let mut s = Sim {
             w,
-            img: img.to_vec(),
-            shift: shift.max(0) as usize,
+            range,
+            nodes: vec![
+                Member::new(NodeId::Dut, N_DEVICE, "dut", Some(Dev::new(img, shift.max(0) as usize, 0.0))),
+                Member::new(NodeId::Coord, N_COORD, "coord", None),
+            ],
+            sel: 0,
+            cpi: o.cpi,
             world_lines,
             text: String::new(),
             text_dropped: 0,
             seen: 0,
             frames: 0,
-            dut_frames: 0,
-            resets: 0,
-            powered: true,
-            cause: C_POWER_ON,
-            started_at: 0.0,
-            unlogged: Some((0.0, C_POWER_ON)),
-            counter_at: None,
-            plan: None,
-            ext: None,
             ring: Ring::new(RING_BYTES),
             pcap: FrameRing::new(PCAP_FRAMES),
-            joined: None,
-            last_aps: None,
+            recent_aps: VecDeque::new(),
             log_frames: o.log_frames,
             obs: [0.0; OBS_LEN],
-            fw: None,
-            fw_resets: 0,
-            meter: Meter::new(0.0),
-            wakes: 0,
-            last_wake: None,
+            nodes_out: [0.0; NODES_LEN],
+            links_out: vec![0.0; LINKS_LEN],
+            permit_until: f64::NEG_INFINITY,
         };
+        s.nodes[1].short = Some(0x0000);
         s.world_line(format!("image {} B, link offset {shift:#x}, cpi {}, idle loop {:?}", img.len(), o.cpi, o.idle));
         s.sync();
         Ok(s)
@@ -355,95 +455,393 @@ impl Sim {
     }
 
     pub fn now(&self) -> f64 {
-        self.w.now()
+        self.w.bulbs_now()
+    }
+
+    fn devs(&self) -> Vec<usize> {
+        (0..self.nodes.len()).filter(|i| self.nodes[*i].dev.is_some()).collect()
+    }
+
+    fn dev(&self, i: usize) -> &Dev {
+        self.nodes[i].dev.as_deref().expect("an emulated node")
+    }
+
+    fn dev_mut(&mut self, i: usize) -> &mut Dev {
+        self.nodes[i].dev.as_deref_mut().expect("an emulated node")
+    }
+
+    fn node_index(&self, id: NodeId) -> Option<usize> {
+        self.nodes.iter().position(|m| m.id == id)
+    }
+
+    fn sel_id(&self) -> NodeId {
+        self.nodes[self.sel].id
+    }
+
+    fn node(&self, i: usize) -> &Node {
+        self.w.node(self.nodes[i].id)
+    }
+
+    fn node_mut(&mut self, i: usize) -> &mut Node {
+        let id = self.nodes[i].id;
+        self.w.node_mut(id)
+    }
+
+    fn who(&self, i: usize) -> String {
+        if i == 0 {
+            String::new()
+        } else {
+            format!("{}: ", self.nodes[i].name)
+        }
+    }
+
+    pub fn machine(&self) -> &tc32emu::Machine {
+        &self.node(self.sel).m
+    }
+
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn selected(&self) -> usize {
+        self.sel
+    }
+
+    pub fn select(&mut self, i: usize) -> Result<(), String> {
+        match self.nodes.get(i) {
+            Some(m) if m.dev.is_some() => {
+                self.sel = i;
+                Ok(())
+            }
+            Some(_) => Err(format!("node {i} is not an emulated chip")),
+            None => Err(format!("node {i}: there are {}", self.nodes.len())),
+        }
+    }
+
+    pub fn joined(&self) -> Option<(u16, u64)> {
+        self.dev(self.sel).joined
+    }
+
+    pub fn joined_of(&self, i: usize) -> Option<(u16, u64)> {
+        self.nodes.get(i)?.dev.as_ref()?.joined
     }
 
     pub fn set_coordinator(&mut self, present: bool) {
-        self.w.air.block(NodeId::Dut, NodeId::Coord, !present);
+        let mut r = self.range.borrow_mut();
+        if present {
+            r.off_air.remove(&NodeId::Coord);
+        } else {
+            r.off_air.insert(NodeId::Coord);
+        }
+    }
+
+    pub fn set_walls(&mut self, db_per_m: f64) -> Result<(), String> {
+        if !(0.0..=MAX_WALLS).contains(&db_per_m) {
+            return Err(format!("walls of {db_per_m} dB/m: 0..{MAX_WALLS}"));
+        }
+        self.range.borrow_mut().walls = db_per_m;
+        Ok(())
+    }
+
+    pub fn set_seed(&mut self, seed: u32) {
+        self.range.borrow_mut().reseed(seed);
+    }
+
+    pub fn place(&mut self, i: usize, x: f64, y: f64) -> Result<(), String> {
+        let Some(m) = self.nodes.get(i) else { return Err(format!("node {i}: there are {}", self.nodes.len())) };
+        if !(x.is_finite() && y.is_finite()) {
+            return Err(format!("place ({x}, {y})"));
+        }
+        self.range.borrow_mut().pos.insert(m.id, (x, y));
+        Ok(())
+    }
+
+    pub fn place_of(&self, i: usize) -> (f64, f64) {
+        self.range.borrow().pos.get(&self.nodes[i].id).copied().unwrap_or_default()
+    }
+
+    pub fn set_mac(&mut self, at: usize) -> Result<(), String> {
+        let i = self.sel;
+        let size = self.node(i).m.flash.mem.len();
+        if !at.is_multiple_of(SECTOR) || at + SECTOR > size {
+            return Err(format!("MAC sector {at:#x}: a 4 KiB sector below {size:#x}"));
+        }
+        let (rec, ext) = mac_of(i as u8);
+        self.node_mut(i).write_flash(at, &rec);
+        self.dev_mut(i).ext = Some(ext);
+        Ok(())
+    }
+
+    fn check_room(&self) -> Result<(), String> {
+        if self.nodes.len() >= NODES_MAX {
+            return Err(format!("the world has its {NODES_MAX} nodes"));
+        }
+        Ok(())
+    }
+
+    pub fn add_device(&mut self, img: &[u8], name: &str, a: Added) -> Result<usize, String> {
+        self.check_room()?;
+        let (mut node, shift) = node_of(img, self.cpi, a.shift, a.idle)?;
+        let i = self.nodes.len();
+        let mut ext = None;
+        if let Some(at) = a.mac_at {
+            if !at.is_multiple_of(SECTOR) || at + SECTOR > node.m.flash.mem.len() {
+                return Err(format!("MAC sector {at:#x}: a 4 KiB sector of the flash"));
+            }
+            let (rec, e) = mac_of(i as u8);
+            node.write_flash(at, &rec);
+            ext = Some(e);
+        }
+        let now = self.now();
+        let id = self.w.add_bulb(node, name);
+        let NodeId::Bulb(b) = id else { unreachable!() };
+        let b = &mut self.w.air.bulbs[b as usize];
+        b.t = now;
+        let start = now + START_STAGGER_MS * (i - 1) as f64;
+        b.t_off = start;
+        let mut d = Dev::new(img, shift.max(0) as usize, start);
+        d.ext = ext;
+        self.nodes.push(Member::new(id, N_DEVICE, name, Some(d)));
+        let prev = std::mem::replace(&mut self.sel, i);
+        let r = (|| {
+            if let Some(at) = a.counter_at {
+                self.set_counter_at(Some(at))?;
+            }
+            self.set_fwlog(a.fwlog);
+            Ok::<(), String>(())
+        })();
+        self.sel = prev;
+        r?;
+        let (x, y) = self.place_of(0);
+        self.range.borrow_mut().pos.insert(id, (x, y));
+        self.note(format!("{name}: added, image {} B, link offset {shift:#x}", img.len()));
+        Ok(i)
+    }
+
+    pub fn add_scripted(&mut self, kind: u8, name: &str) -> Result<usize, String> {
+        self.check_room()?;
+        if !matches!(kind, N_ROUTER | N_END_DEVICE | N_SLEEPY) {
+            return Err(format!("node kind {kind}: a router ({N_ROUTER}) or an end device ({N_END_DEVICE}, sleepy {N_SLEEPY})"));
+        }
+        let i = self.nodes.len();
+        let n = self.nodes.iter().filter(|m| m.short.is_some()).count() as u16 - 1;
+        let short = SCRIPTED_SHORT + n;
+        let ext = 0x00124B00_5C000000 | i as u64;
+        let c = &self.w.coord.st;
+        let mut st = Station::new(NodeId::Peer(0), c.channel, c.pan, Some(short), ext, c.nwk_key, (0x80, 0x60, 0x70, 0x90, 0xA0), 0x100, 0);
+        st.key_seq = c.key_seq;
+        st.ed_parent = (kind != N_ROUTER).then_some(0x0000);
+        let id = self.w.add_peer_node(Peer::bare_ack(st, name));
+        self.w.air.keys.learn(Some(short), Some(ext));
+        let cap = match kind {
+            N_ROUTER => 0x8E,
+            N_END_DEVICE => 0x8C,
+            _ => 0x80,
+        };
+        let c = &mut self.w.coord;
+        c.devices.push(Device {
+            ext,
+            short,
+            cap,
+            fc_in: -1,
+            aps_fc_in: -1,
+            joined: true,
+            announced: true,
+            tclk: None,
+            tclk_new: None,
+            link_status: false,
+            parent: None,
+        });
+        c.by_short.insert(short, ext);
+        let mut m = Member::new(id, kind, name, None);
+        m.short = Some(short);
+        let now = self.now();
+        let NodeId::Peer(p) = id else { unreachable!() };
+        match kind {
+            N_ROUTER => self.w.peers[p as usize].start_link_status(&mut self.w.air, LINK_STATUS_MS, Some(Vec::new())),
+            N_SLEEPY => m.poll = Some((now + 100.0, SLEEPY_POLL_MS)),
+            _ => m.poll = Some((now + 100.0, KEEP_ALIVE_MS)),
+        }
+        self.nodes.push(m);
+        let (x, y) = self.place_of(1);
+        self.range.borrow_mut().pos.insert(id, (x, y));
+        self.note(format!("{name}: added, a scripted {} with the address {short:#06x}", ["", "", "router", "end device", "sleepy end device"][kind as usize]));
+        Ok(i)
+    }
+
+    pub fn remove(&mut self, i: usize) -> Result<(), String> {
+        let Some(m) = self.nodes.get(i) else { return Err(format!("node {i}: there are {}", self.nodes.len())) };
+        if m.kind == N_COORD {
+            return Err("the coordinator stays: take it off the air instead".into());
+        }
+        if !m.present {
+            return Ok(());
+        }
+        let (id, has_dev) = (m.id, m.dev.is_some());
+        if has_dev {
+            self.set_power(i, false)?;
+        }
+        if let NodeId::Peer(p) = id {
+            self.w.peers[p as usize].stop_link_status();
+            self.w.peers[p as usize].auto_ack = false;
+        }
+        let m = &mut self.nodes[i];
+        m.present = false;
+        m.poll = None;
+        self.range.borrow_mut().off_air.insert(id);
+        let name = self.nodes[i].name.clone();
+        self.note(format!("{name}: removed"));
+        if self.sel == i {
+            self.sel = self.devs().into_iter().find(|k| self.nodes[*k].present).unwrap_or(0);
+        }
+        Ok(())
     }
 
     pub fn set_fwlog(&mut self, addr: Option<u32>) {
-        self.fw = addr.map(fwlog::Reader::new);
-        self.fw_resets = self.w.air.dut.resets;
-        self.read_fwlog();
+        let i = self.sel;
+        let resets = self.node(i).resets;
+        let d = self.dev_mut(i);
+        d.fw = addr.map(fwlog::Reader::new);
+        d.fw_resets = resets;
+        self.read_fwlog(i);
     }
 
-    fn read_fwlog(&mut self) {
-        let Some(fw) = self.fw.as_mut() else { return };
-        let dut = &self.w.air.dut;
-        if dut.resets != self.fw_resets {
-            self.fw_resets = dut.resets;
+    fn read_fwlog(&mut self, i: usize) {
+        let Sim { w, nodes, ring, .. } = self;
+        let m = &mut nodes[i];
+        let Some(d) = m.dev.as_deref_mut() else { return };
+        let Some(fw) = d.fw.as_mut() else { return };
+        let off = w.t_off(m.id);
+        let node = w.node(m.id);
+        if node.resets != d.fw_resets {
+            d.fw_resets = node.resets;
             fw.restart();
         }
         let mut out = Vec::new();
-        fw.read(&dut.m.sram, dut.m.ms() + self.w.air.t_off, dut.m.stimer_now(), &mut out);
+        fw.read(&node.m.sram, node.m.ms() + off, node.m.stimer_now(), &mut out);
         for e in &out {
-            self.ring.push(K_FIRMWARE, e.t, fwlog::body(e));
+            ring.push(i as u8, K_FIRMWARE, e.t, fwlog::body(e));
         }
     }
 
-    fn read_wakes(&mut self) {
-        let off = self.w.air.t_off;
+    fn read_wakes(&mut self, i: usize) {
+        let id = self.nodes[i].id;
+        let off = self.w.t_off(id);
         let sleeps = Sleep::ALL;
-        for w in std::mem::take(&mut self.w.air.dut.m.wakes) {
+        for w in std::mem::take(&mut self.w.node_mut(id).m.wakes) {
             let t = w.ms + off;
             let kind = sleeps.iter().position(|k| *k == w.sleep).unwrap_or(0) as u8;
             let mut b = vec![0u8; WAKE_LEN];
             b[0] = w.status;
             b[1] = kind;
             b[8..16].copy_from_slice(&(w.from_ms + off).to_le_bytes());
-            self.ring.push(K_WAKE, t, b);
-            self.wakes += 1;
-            self.last_wake = Some((t, w.status));
+            self.ring.push(i as u8, K_WAKE, t, b);
+            let d = self.dev_mut(i);
+            d.wakes += 1;
+            d.last_wake = Some((t, w.status));
         }
     }
 
     pub fn run(&mut self, ms: f64) -> Result<(), String> {
-        let t = self.w.now() + ms;
+        let t = self.now() + ms;
         let r = self.run_to(t);
-        self.read_fwlog();
+        for i in self.devs() {
+            self.read_fwlog(i);
+        }
         self.sync();
         if let Err(e) = &r {
             let now = self.now();
             self.line(&format!("[{now:9.3} ms] stopped: {e}"));
-            self.ring.push(K_STOPPED, now, e.clone().into_bytes());
+            self.ring.push(NODE_NONE, K_STOPPED, now, e.clone().into_bytes());
         }
         r
     }
 
+    fn step_world(&mut self, to: f64) -> Result<(), String> {
+        if self.w.air.bulbs.is_empty() {
+            self.w.run_ms(to)
+        } else {
+            self.w.lockstep(to, QUANTUM_MS)
+        }
+    }
+
     fn run_to(&mut self, t: f64) -> Result<(), String> {
+        let devs = self.devs();
         loop {
-            self.plan_due()?;
-            let to = self.plan_next().map_or(t, |p| p.min(t)).min(self.meter.next());
-            let to = if self.fw.is_some() { to.min(self.now() + FWLOG_STEP_MS) } else { to };
-            self.w.run_ms(to)?;
-            self.read_fwlog();
-            self.read_wakes();
-            self.meter_step();
+            for &i in &devs {
+                self.plan_due(i)?;
+            }
+            let now = self.now();
+            let mut to = t;
+            for &i in &devs {
+                to = to.min(self.plan_next(i).unwrap_or(t)).min(self.dev(i).meter.next());
+                if self.dev(i).fw.is_some() {
+                    to = to.min(now + FWLOG_STEP_MS);
+                }
+            }
+            for m in &self.nodes {
+                if let Some((at, _)) = m.poll {
+                    to = to.min(at.max(now));
+                }
+            }
+            self.step_world(to)?;
+            for &i in &devs {
+                self.read_fwlog(i);
+                self.read_wakes(i);
+                self.meter_step(i);
+            }
+            self.polls_due();
             if self.now() >= t {
-                return self.plan_due();
+                for &i in &devs {
+                    self.plan_due(i)?;
+                }
+                return Ok(());
             }
         }
     }
 
+    fn polls_due(&mut self) {
+        let now = self.now();
+        for k in 0..self.nodes.len() {
+            let m = &mut self.nodes[k];
+            let Some((at, every)) = m.poll else { continue };
+            if at > now {
+                continue;
+            }
+            m.poll = Some((at + every, every));
+            let (Some(short), id) = (m.short, m.id) else { continue };
+            let (st, air) = self.w.st(id);
+            let pan = st.pan;
+            let seq = scenarios::station::nx(&mut st.mac_seq);
+            let parent = st.ed_parent.unwrap_or(0x0000);
+            let mpdu = mac_build(3, seq, &[0x04], pan, parent as u64, 2, short as u64, 2, Some(pan), true, false);
+            st.send_psdu(air, mpdu, 0.4, Some(MAC_RETRIES), None);
+        }
+    }
+
     pub fn powered(&self) -> bool {
-        self.powered
+        self.dev(self.sel).powered
     }
 
     pub fn set_counter_at(&mut self, at: Option<usize>) -> Result<(), String> {
-        let size = self.w.air.dut.m.flash.mem.len();
+        let i = self.sel;
+        let size = self.node(i).m.flash.mem.len();
         match at {
             Some(a) if a % SECTOR != 0 || a + SECTOR > size => Err(format!("counter sector {a:#x}: a 4 KiB sector below {size:#x}")),
             _ => {
-                self.counter_at = at;
+                self.dev_mut(i).counter_at = at;
                 Ok(())
             }
         }
     }
 
+    fn counter_of(&self, i: usize) -> Option<u8> {
+        let at = self.dev(i).counter_at?;
+        bulb_core::reset::count(&Flash(&self.node(i).m.flash.mem, at))
+    }
+
     pub fn counter(&self) -> Option<u8> {
-        let at = self.counter_at?;
-        bulb_core::reset::count(&Flash(&self.w.air.dut.m.flash.mem, at))
+        self.counter_of(self.sel)
     }
 
     fn note(&mut self, text: String) {
@@ -451,116 +849,147 @@ impl Sim {
         self.world_line(format!("[{now:9.3} ms] {text}"));
     }
 
-    fn log_start(&mut self) {
-        let Some((t, cause)) = self.unlogged.take() else { return };
-        let counter = self.counter();
-        let mut b = (self.resets as u32).to_le_bytes().to_vec();
-        b.extend_from_slice(&[cause, counter.unwrap_or(NO_COUNTER)]);
-        self.ring.push(K_RESET, t, b);
-        let why = ["power-on", "RESETB", "watchdog", "software reset"].get(cause as usize).unwrap_or(&"?");
-        let counter = counter.map_or(String::new(), |c| format!(", power-on counter {c}"));
-        let n = self.resets;
-        let start = if n == 0 { "start".to_string() } else { format!("restart #{n}") };
-        self.line(&format!("[{t:9.3} ms] {start}: {why}{counter}"));
+    fn note_of(&mut self, i: usize, text: &str) {
+        let who = self.who(i);
+        self.note(format!("{who}{text}"));
     }
 
-    fn started(&mut self, cause: u8, t: f64) {
-        self.log_start();
-        self.resets += 1;
-        self.cause = cause;
-        self.started_at = t;
-        self.unlogged = Some((t, cause));
+    fn log_start(&mut self, i: usize) {
+        let Some((t, cause)) = self.dev_mut(i).unlogged.take() else { return };
+        let counter = self.counter_of(i);
+        let n = self.dev(i).resets;
+        let mut b = (n as u32).to_le_bytes().to_vec();
+        b.extend_from_slice(&[cause, counter.unwrap_or(NO_COUNTER)]);
+        self.ring.push(i as u8, K_RESET, t, b);
+        let why = ["power-on", "RESETB", "watchdog", "software reset"].get(cause as usize).unwrap_or(&"?");
+        let counter = counter.map_or(String::new(), |c| format!(", power-on counter {c}"));
+        let start = if n == 0 { "start".to_string() } else { format!("restart #{n}") };
+        let who = self.who(i);
+        self.line(&format!("[{t:9.3} ms] {who}{start}: {why}{counter}"));
+    }
+
+    fn started(&mut self, i: usize, cause: u8, t: f64) {
+        self.log_start(i);
+        let d = self.dev_mut(i);
+        d.resets += 1;
+        d.cause = cause;
+        d.started_at = t;
+        d.unlogged = Some((t, cause));
     }
 
     pub fn power(&mut self, on: bool) -> Result<(), String> {
-        if self.plan.take().is_some() {
-            self.note("factory reset: the sequence is broken off".into());
+        let i = self.sel;
+        if self.dev_mut(i).plan.take().is_some() {
+            self.note_of(i, "factory reset: the sequence is broken off");
         }
-        self.set_power(on)
+        self.set_power(i, on)
     }
 
-    fn set_power(&mut self, on: bool) -> Result<(), String> {
-        if on == self.powered {
+    fn set_power(&mut self, i: usize, on: bool) -> Result<(), String> {
+        if on == self.dev(i).powered {
             return Ok(());
         }
+        if on && !self.nodes[i].present {
+            return Err(format!("{} was removed", self.nodes[i].name));
+        }
         let now = self.now();
-        self.meter.integrate(now);
-        self.meter.power(on, now);
-        self.log_start();
+        let id = self.nodes[i].id;
+        {
+            let d = self.dev_mut(i);
+            d.meter.integrate(now);
+            d.meter.power(on, now);
+        }
+        self.log_start(i);
         if !on {
-            self.w.power_off(NodeId::Dut);
-            self.powered = false;
-            self.meter.resample(&mut self.w.air.dut.m, false);
-            self.note("power off".into());
+            self.w.power_off(id);
+            let Sim { w, nodes, .. } = self;
+            let d = nodes[i].dev.as_deref_mut().unwrap();
+            d.powered = false;
+            d.meter.resample(&mut w.node_mut(id).m, false);
+            self.note_of(i, "power off");
             return Ok(());
         }
-        self.w.air.dut.m.sram.fill(0);
-        self.w.power_on(NodeId::Dut)?;
-        self.powered = true;
-        self.meter.resample(&mut self.w.air.dut.m, true);
-        self.note("power on".into());
+        self.w.node_mut(id).m.sram.fill(0);
+        self.w.power_on(id)?;
+        {
+            let Sim { w, nodes, .. } = self;
+            let d = nodes[i].dev.as_deref_mut().unwrap();
+            d.powered = true;
+            d.meter.resample(&mut w.node_mut(id).m, true);
+            d.world_resets = w.bulb_resets(id);
+        }
+        self.note_of(i, "power on");
         let now = self.now();
-        self.started(C_POWER_ON, now);
+        self.started(i, C_POWER_ON, now);
         Ok(())
     }
 
     pub fn reset(&mut self) -> Result<(), String> {
-        if !self.powered {
+        let i = self.sel;
+        if !self.dev(i).powered {
             return Err("the chip has no power: RESETB does nothing".into());
         }
-        if self.plan.take().is_some() {
-            self.note("factory reset: the sequence is broken off".into());
+        if self.dev_mut(i).plan.take().is_some() {
+            self.note_of(i, "factory reset: the sequence is broken off");
         }
-        self.w.soft_reset(false)?;
-        self.note("RESETB pulled low and let go".into());
+        let id = self.nodes[i].id;
+        soft_reset(&mut self.w, id)?;
+        self.note_of(i, "RESETB pulled low and let go");
         let now = self.now();
-        self.started(C_RESETB, now);
+        self.started(i, C_RESETB, now);
         Ok(())
     }
 
     pub fn erase_nv(&mut self) -> Result<(), String> {
-        self.plan = None;
-        self.set_power(false)?;
-        let f = &mut self.w.air.dut.m.flash.mem;
+        let i = self.sel;
+        self.dev_mut(i).plan = None;
+        self.set_power(i, false)?;
+        let (img, shift) = {
+            let d = self.dev(i);
+            (d.img.clone(), d.shift)
+        };
+        let f = &mut self.node_mut(i).m.flash.mem;
         f.fill(0xFF);
-        for at in [0, self.shift] {
-            let n = self.img.len().min(f.len().saturating_sub(at));
-            f[at..at + n].copy_from_slice(&self.img[..n]);
+        for at in [0, shift] {
+            let n = img.len().min(f.len().saturating_sub(at));
+            f[at..at + n].copy_from_slice(&img[..n]);
         }
-        self.note("flash erased but for the image".into());
-        self.set_power(true)
+        self.note_of(i, "flash erased but for the image");
+        self.set_power(i, true)
     }
 
     pub fn factory_reset(&mut self) -> Result<(), String> {
-        self.plan = None;
-        self.note("factory reset: the stock power-on sequence".into());
+        let i = self.sel;
+        self.dev_mut(i).plan = None;
+        self.note_of(i, "factory reset: the stock power-on sequence");
         let now = self.now();
-        let phase = if self.powered && self.counter() != Some(0) && self.cause != C_POWER_ON {
-            self.set_power(false)?;
+        let d = self.dev(i);
+        let phase = if d.powered && self.counter_of(i) != Some(0) && d.cause != C_POWER_ON {
+            self.set_power(i, false)?;
             Phase::Restart(now + CUT_MS)
         } else {
-            self.set_power(true)?;
+            self.set_power(i, true)?;
             Phase::Wait
         };
-        self.plan = Some(Plan { phase, t0: now, steps: Vec::new(), next: 0 });
-        self.plan_due()
+        self.dev_mut(i).plan = Some(Plan { phase, t0: now, steps: Vec::new(), next: 0 });
+        self.plan_due(i)
     }
 
-    fn plan_ready(&self) -> bool {
-        self.counter() == Some(0) || self.now() - self.started_at >= SETTLE_MS
+    fn plan_ready(&self, i: usize) -> bool {
+        self.counter_of(i) == Some(0) || self.now() - self.dev(i).started_at >= SETTLE_MS
     }
 
-    fn plan_due(&mut self) -> Result<(), String> {
+    fn plan_due(&mut self, i: usize) -> Result<(), String> {
         loop {
             let now = self.now();
-            let ready = self.plan.as_ref().is_some_and(|p| p.phase == Phase::Wait) && self.plan_ready();
-            let Some(p) = self.plan.as_mut() else { return Ok(()) };
+            let ready = self.dev(i).plan.as_ref().is_some_and(|p| p.phase == Phase::Wait) && self.plan_ready(i);
+            let Some(p) = self.dev_mut(i).plan.as_mut() else { return Ok(()) };
             if let Phase::Restart(at) = p.phase {
                 if at > now {
                     return Ok(());
                 }
                 p.phase = Phase::Wait;
-                self.set_power(true)?;
+                self.set_power(i, true)?;
                 continue;
             }
             if p.phase == Phase::Wait {
@@ -580,7 +1009,7 @@ impl Sim {
                 p.phase = Phase::Run;
             }
             let Some(&(at, on)) = p.steps.get(p.next) else {
-                self.plan = None;
+                self.dev_mut(i).plan = None;
                 return Ok(());
             };
             if at > now {
@@ -589,17 +1018,17 @@ impl Sim {
             p.next += 1;
             let k = p.ons_done();
             if p.next == p.steps.len() {
-                self.plan = None;
+                self.dev_mut(i).plan = None;
             }
-            self.set_power(on)?;
+            self.set_power(i, on)?;
             if on {
-                self.note(format!("factory reset: power-on {k} of {PLAN_ONS}{}", if k == PLAN_ONS { ", the one that resets" } else { "" }));
+                self.note_of(i, &format!("factory reset: power-on {k} of {PLAN_ONS}{}", if k == PLAN_ONS { ", the one that resets" } else { "" }));
             }
         }
     }
 
-    fn plan_next(&self) -> Option<f64> {
-        let p = self.plan.as_ref()?;
+    fn plan_next(&self, i: usize) -> Option<f64> {
+        let p = self.dev(i).plan.as_ref()?;
         match p.phase {
             Phase::Restart(at) => Some(at),
             Phase::Wait => Some(self.now() + WAIT_POLL_MS),
@@ -608,7 +1037,7 @@ impl Sim {
     }
 
     fn can_forget_frames(&self) -> bool {
-        self.w.air.channel.is_none() && !self.w.ble_retry && !self.w.busy_retry
+        !self.w.ble_retry && !self.w.busy_retry
     }
 
     fn forget_logs(&mut self) {
@@ -620,51 +1049,78 @@ impl Sim {
         keep_last(&mut c.ota_log);
         keep_last(&mut c.st.tx_log);
         keep_last(&mut c.st.no_ack);
-        let mut r = self.w.air.dut.ble_radio.b();
-        keep_last(&mut r.scan_reqs);
-        keep_last(&mut r.adv_tx);
-        keep_last(&mut r.cmds);
-        keep_last(&mut r.misses);
-        keep_last(&mut r.adv_fifo);
-        keep_last(&mut r.fifo_log);
-        keep_last(&mut r.leads);
-        keep_last(&mut r.rx_on);
-        keep_last(&mut r.tpll_tx);
-        keep_last(&mut r.rf_refused);
-        keep_last(&mut r.late_starts);
-        keep_last(&mut r.air_rx_miss);
+        for p in &mut self.w.peers {
+            keep_last(&mut p.st.tx_log);
+            keep_last(&mut p.st.no_ack);
+        }
+        let ids: Vec<NodeId> = self.nodes.iter().filter(|m| m.dev.is_some()).map(|m| m.id).collect();
+        for id in ids {
+            let mut r = self.w.node(id).ble_radio.b();
+            keep_last(&mut r.scan_reqs);
+            keep_last(&mut r.adv_tx);
+            keep_last(&mut r.cmds);
+            keep_last(&mut r.misses);
+            keep_last(&mut r.adv_fifo);
+            keep_last(&mut r.fifo_log);
+            keep_last(&mut r.leads);
+            keep_last(&mut r.rx_on);
+            keep_last(&mut r.tpll_tx);
+            keep_last(&mut r.rf_refused);
+            keep_last(&mut r.late_starts);
+            keep_last(&mut r.air_rx_miss);
+        }
+    }
+
+    fn short_node(&self, short: u16) -> Option<usize> {
+        self.nodes.iter().position(|m| m.dev.as_ref().is_some_and(|d| d.joined.is_some_and(|j| j.0 == short)))
     }
 
     fn sync(&mut self) {
         let lines = std::mem::take(&mut *self.world_lines.borrow_mut());
+        let mut restarts = VecDeque::new();
         for l in lines {
             let now = self.now();
             let (t, text) = split_time(&l).unwrap_or((now, &l));
-            self.ring.push(K_WORLD, t, text.as_bytes().to_vec());
+            self.ring.push(NODE_NONE, K_WORLD, t, text.as_bytes().to_vec());
             self.line(&l);
             if let Some(cause) = text.strip_prefix("RESET firmware: ") {
-                self.started(if cause.starts_with("watchdog") { C_WATCHDOG } else { C_SOFTWARE }, t);
+                restarts.push_back((t, if cause.starts_with("watchdog") { C_WATCHDOG } else { C_SOFTWARE }));
+            }
+        }
+        for i in self.devs() {
+            let id = self.nodes[i].id;
+            let n = self.w.bulb_resets(id);
+            while self.dev(i).world_resets < n {
+                self.dev_mut(i).world_resets += 1;
+                let (t, cause) = restarts.pop_front().unwrap_or((self.now(), C_SOFTWARE));
+                self.started(i, cause, t);
             }
         }
         let n = self.w.air.frames.len();
-        for i in self.seen..n {
-            let f = self.w.air.frames[i].clone();
+        for k in self.seen..n {
+            let f = self.w.air.frames[k].clone();
             self.frames += 1;
-            if f.who == NodeId::Dut {
-                self.dut_frames += 1;
+            let who = self.node_index(f.who);
+            if let Some(m) = who.map(|i| &mut self.nodes[i]) {
+                m.sent += 1;
+                m.last_sent = f.t0;
             }
+            let node = who.map_or(NODE_NONE, |i| i as u8);
             let t0 = f.t0;
             self.pcap.push(t0, &f.psdu);
-            let frame_seq = self.ring.push(K_FRAME, t0, frame_body(&f));
+            let frame_seq = self.ring.push(node, K_FRAME, t0, frame_body(&f));
             let c = self.decode(f);
-            self.ring.push(K_LAYERS, t0, layers_body(frame_seq, &c));
-            if c.who == NodeId::Dut {
-                if let Some(b) = self.zcl_body(&c) {
-                    self.ring.push(K_ZCL, t0, b);
+            self.ring.push(node, K_LAYERS, t0, layers_body(frame_seq, &c));
+            if let Some(i) = who.filter(|i| self.nodes[*i].dev.is_some()) {
+                if let Some(m) = c.mac.as_ref().filter(|m| m.ty == 3 && m.dmode == 2 && m.payload.first() == Some(&0x04)) {
+                    self.dev_mut(i).poll_dst = m.dst.map(|d| d as u16);
                 }
             }
+            if let Some((i, b)) = self.zcl_record(who, &c) {
+                self.ring.push(i as u8, K_ZCL, t0, b);
+            }
             if let Some(b) = c.zcl().and_then(|z| zcl::attrs_body(frame_seq, &z)) {
-                self.ring.push(K_ATTRS, t0, b);
+                self.ring.push(node, K_ATTRS, t0, b);
             }
             if self.log_frames {
                 let line = format!("[{:9.3} ms] ch{} {}", c.t0, c.ch, c.brief());
@@ -677,32 +1133,175 @@ impl Sim {
             self.seen = AIR_KEEP;
         }
         self.forget_logs();
-        if self.unlogged.is_some_and(|(t, _)| !self.powered || self.now() - t >= COUNTED_MS) {
-            self.log_start();
+        for i in self.devs() {
+            let d = self.dev(i);
+            if d.unlogged.is_some_and(|(t, _)| !d.powered || self.now() - t >= COUNTED_MS) {
+                self.log_start(i);
+            }
+            self.sync_joined(i);
         }
-        let ext = self.ext;
-        let mut ours = self.w.coord.devices.iter().filter(|d| ext.is_none_or(|e| e == d.ext));
+        self.open_network();
+        self.link_status_neighbours();
+    }
+
+    fn open_network(&mut self) {
+        let devs = self.devs();
+        if devs.len() < 2 || self.now() < self.permit_until {
+            return;
+        }
+        let some_in = devs.iter().any(|i| self.dev(*i).joined.is_some());
+        let some_out = devs.iter().any(|i| self.nodes[*i].present && self.dev(*i).powered && self.dev(*i).joined.is_none());
+        if some_in && some_out {
+            self.permit_joining(PERMIT_S);
+            self.permit_until = self.now() + PERMIT_AGAIN_MS;
+            self.note(format!("coordinator: permit joining for {PERMIT_S} s, for the chips still out of the network"));
+        }
+    }
+
+    fn sync_joined(&mut self, i: usize) {
+        let ext = self.dev(i).ext;
+        let others: Vec<u64> = (0..self.nodes.len())
+            .filter(|k| *k != i)
+            .filter_map(|k| {
+                let m = &self.nodes[k];
+                m.dev.as_ref().and_then(|d| d.ext.or(d.joined.map(|j| j.1))).or(m.short.and_then(|s| self.w.coord.by_short.get(&s).copied()))
+            })
+            .collect();
+        let mut ours = self.w.coord.devices.iter().filter(|d| ext.map_or(!others.contains(&d.ext), |e| e == d.ext));
         let now_joined = ours.find(|d| d.announced).map(|d| (d.short, d.ext));
-        match (self.joined, now_joined) {
+        let who = self.who(i);
+        match (self.dev(i).joined, now_joined) {
             (None, Some((short, ext))) => {
                 self.w.air.keys.learn(Some(short), Some(ext));
-                self.joined = Some((short, ext));
-                self.ext = Some(ext);
+                let d = self.dev_mut(i);
+                d.joined = Some((short, ext));
+                d.ext = Some(ext);
                 let now = self.now();
-                self.line(&format!("[{now:9.3} ms] joined as {short:#06x} ({ext:016x})"));
+                self.line(&format!("[{now:9.3} ms] {who}joined as {short:#06x} ({ext:016x})"));
                 let mut b = short.to_le_bytes().to_vec();
                 b.extend_from_slice(&ext.to_le_bytes());
-                self.ring.push(K_JOINED, now, b);
+                self.ring.push(i as u8, K_JOINED, now, b);
             }
             (Some((short, _)), None) => {
-                self.joined = None;
+                self.dev_mut(i).joined = None;
                 let now = self.now();
-                let text = format!("left the network: {short:#06x} associates anew");
+                let text = format!("{who}left the network: {short:#06x} associates anew");
                 self.line(&format!("[{now:9.3} ms] {text}"));
-                self.ring.push(K_WORLD, now, text.into_bytes());
+                self.ring.push(i as u8, K_WORLD, now, text.into_bytes());
             }
             _ => {}
         }
+    }
+
+    fn link_status_neighbours(&mut self) {
+        let shorts: Vec<(NodeId, u16, bool)> = (0..self.nodes.len())
+            .filter_map(|k| {
+                let m = &self.nodes[k];
+                let short = m.short.or(m.dev.as_ref().and_then(|d| d.joined.map(|j| j.0)))?;
+                Some((m.id, short, m.present && self.router_of(k) == Some(true)))
+            })
+            .collect();
+        let r = self.range.borrow();
+        for m in self.nodes.iter().filter(|m| m.kind == N_ROUTER && m.present) {
+            let NodeId::Peer(p) = m.id else { continue };
+            let nb: Vec<u16> =
+                shorts.iter().filter(|(id, _, router)| *router && *id != m.id && r.on_air(m.id, *id) && r.rssi(m.id, *id) >= RSSI_FLOOR).map(|x| x.1).collect();
+            self.w.peers[p as usize].ls_neighbours = Some(nb);
+        }
+    }
+
+    fn router_of(&self, i: usize) -> Option<bool> {
+        let m = &self.nodes[i];
+        match m.kind {
+            N_COORD | N_ROUTER => Some(true),
+            N_END_DEVICE | N_SLEEPY => Some(false),
+            _ => {
+                let (short, _) = m.dev.as_ref()?.joined?;
+                self.w.coord.dev_by_short(short).filter(|d| d.cap != 0).map(|d| d.cap & 0x02 != 0)
+            }
+        }
+    }
+
+    pub fn parent(&self, i: usize) -> Option<u16> {
+        let m = &self.nodes[i];
+        match m.kind {
+            N_COORD => None,
+            N_ROUTER | N_END_DEVICE | N_SLEEPY => m.present.then_some(0x0000),
+            _ => {
+                let d = m.dev.as_ref()?;
+                let (short, _) = d.joined?;
+                if self.router_of(i) == Some(false) {
+                    if let Some(p) = d.poll_dst {
+                        return Some(p);
+                    }
+                }
+                Some(self.w.coord.dev_by_short(short).and_then(|d| d.parent).unwrap_or(0x0000))
+            }
+        }
+    }
+
+    pub fn nodes_table(&mut self) -> &[f64; NODES_LEN] {
+        let mut out = [0.0; NODES_LEN];
+        for i in 0..self.nodes.len() {
+            let o = &mut out[i * NODE_STRIDE..(i + 1) * NODE_STRIDE];
+            let m = &self.nodes[i];
+            let (x, y) = self.place_of(i);
+            let joined = match &m.dev {
+                Some(d) => d.joined.map(|j| j.0),
+                None => m.short.filter(|_| m.present),
+            };
+            let powered = m.dev.as_ref().map_or(m.present && (m.kind != N_COORD || !self.range.borrow().off_air.contains(&m.id)), |d| d.powered);
+            o[0] = m.present as u8 as f64;
+            o[1] = f64::from(m.kind);
+            o[2] = x;
+            o[3] = y;
+            o[4] = powered as u8 as f64;
+            o[5] = joined.is_some() as u8 as f64;
+            o[6] = joined.map_or(-1.0, f64::from);
+            o[7] = self.parent(i).map_or(-1.0, f64::from);
+            o[8] = self.router_of(i).map_or(-1.0, |r| r as u8 as f64);
+            o[9] = match &m.dev {
+                Some(d) if d.powered => self.w.node(m.id).m.sleeping().map_or(-1.0, |(k, _)| Sleep::ALL.iter().position(|x| *x == k).unwrap_or(0) as f64),
+                _ => -1.0,
+            };
+            o[10] = m.sent as f64;
+            o[11] = m.last_sent;
+            o[12] = m.dev.as_ref().map_or(0.0, |d| d.resets as f64);
+        }
+        self.nodes_out = out;
+        &self.nodes_out
+    }
+
+    pub fn links_table(&mut self) -> &[f64] {
+        let out = &mut self.links_out;
+        out.fill(0.0);
+        let r = self.range.borrow();
+        let mut n = 0;
+        for a in 0..self.nodes.len() {
+            for b in a + 1..self.nodes.len() {
+                let (ma, mb) = (&self.nodes[a], &self.nodes[b]);
+                if !(ma.present && mb.present) {
+                    continue;
+                }
+                let rssi = r.rssi(ma.id, mb.id);
+                let o = &mut out[1 + n * LINK_STRIDE..1 + (n + 1) * LINK_STRIDE];
+                let (ab, ba) = (r.heard.get(&(ma.id, mb.id)).copied().unwrap_or_default(), r.heard.get(&(mb.id, ma.id)).copied().unwrap_or_default());
+                let on = r.on_air(ma.id, mb.id);
+                o[0] = a as f64;
+                o[1] = b as f64;
+                o[2] = rssi.round();
+                o[3] = f64::from(net::lqi_of(rssi.round() as i64));
+                o[4] = if !on || rssi < RSSI_FLOOR { 0.0 } else if net::loss_at(rssi) > 0.0 { 1.0 } else { 2.0 };
+                o[5] = if rssi < RSSI_FLOOR { 1.0 } else { net::loss_at(rssi) };
+                o[6] = if ab.count > 0 { ab.at } else { -1.0 };
+                o[7] = if ba.count > 0 { ba.at } else { -1.0 };
+                o[8] = ab.count as f64;
+                o[9] = ba.count as f64;
+                n += 1;
+            }
+        }
+        out[0] = n as f64;
+        &self.links_out
     }
 
     fn decode(&mut self, a: AirFrame) -> CapFrame {
@@ -757,16 +1356,24 @@ impl Sim {
         f
     }
 
-    fn zcl_body(&mut self, c: &CapFrame) -> Option<Vec<u8>> {
+    fn zcl_record(&mut self, who: Option<usize>, c: &CapFrame) -> Option<(usize, Vec<u8>)> {
         let a = c.aps.as_ref().filter(|a| a.ty == APS_DATA && a.frag.unwrap_or(0) == 0)?;
         let src = c.nwk.as_ref()?.src;
+        let sender = who.filter(|i| self.nodes[*i].dev.is_some());
+        if src == 0x0000 {
+            return None;
+        }
+        let i = self.short_node(src).or(sender)?;
         let key = (src, a.counter?);
-        if self.last_aps == Some(key) {
+        if self.recent_aps.contains(&key) {
             return None;
         }
         let b = zcl_body(src, a, c)?;
-        self.last_aps = Some(key);
-        Some(b)
+        self.recent_aps.push_back(key);
+        if self.recent_aps.len() > RECENT_APS {
+            self.recent_aps.pop_front();
+        }
+        Some((i, b))
     }
 
     fn sleepy_child(&self, short: u16) -> bool {
@@ -774,7 +1381,7 @@ impl Sim {
     }
 
     pub fn zcl_to(&mut self, to: To, cluster: u16, cmd: u8, payload: &[u8], mfg: Option<u16>, general: bool) -> Option<u8> {
-        let (short, _) = self.joined?;
+        let (short, _) = self.joined()?;
         if let (To::Endpoint(ep), None, true) = (to, mfg, self.sleepy_child(short)) {
             let air = &mut self.w.air;
             return Some(self.w.coord.zcl_send_with(air, short, ep, cluster, cmd, payload, 0x0104, !general, false, None, false));
@@ -799,7 +1406,7 @@ impl Sim {
     }
 
     pub fn zdo(&mut self, cluster: u16, payload: &[u8]) -> Option<u8> {
-        let (short, _) = self.joined?;
+        let (short, _) = self.joined()?;
         if self.sleepy_child(short) {
             let air = &mut self.w.air;
             return Some(self.w.coord.zdo_send(air, short, cluster, payload));
@@ -809,7 +1416,7 @@ impl Sim {
     }
 
     pub fn zcl(&mut self, cluster: u16, cmd: u8, payload: &[u8]) -> bool {
-        let Some((short, _)) = self.joined else { return false };
+        let Some((short, _)) = self.joined() else { return false };
         let (st, air) = self.w.st(NodeId::Coord);
         st.tx_zcl(air, short, cluster, cmd, payload, &Tx::new());
         true
@@ -829,23 +1436,35 @@ impl Sim {
     }
 
     pub fn pin_drive(&mut self, port: usize, pin: usize) -> f64 {
-        self.w.air.dut.m.pin_drive(port, pin)
+        let i = self.sel;
+        self.node_mut(i).m.pin_drive(port, pin)
     }
 
     pub fn observe(&mut self) -> &[f64; OBS_LEN] {
+        let i = self.sel;
+        let id = self.nodes[i].id;
+        let now = self.now();
+        let off = self.w.t_off(id);
         let (rx_on, tx) = {
-            let a = self.w.air.dut.activity();
+            let a = self.w.node(id).activity();
             (a.radio.rx_on_ms, a.radio.tx_ms)
         };
-        let m = &mut self.w.air.dut.m;
+        let counter = self.counter_of(i);
+        let frames = self.frames;
+        let sent = self.nodes[i].sent;
+        let (log_bytes, records, dropped, ring_bytes, log_dropped, pcap_len, pcap_dropped) =
+            (self.text.len(), self.ring.produced(), self.ring.dropped, self.ring.bytes(), self.text_dropped, self.pcap.len(), self.pcap.dropped);
+        let Sim { w, nodes, .. } = self;
+        let d = nodes[i].dev.as_deref().unwrap();
+        let m = &mut w.node_mut(id).m;
         let a = m.activity();
         let mut o = [0.0; OBS_LEN];
-        o[O_NOW] = self.w.air.t;
+        o[O_NOW] = now;
         o[O_CYCLES] = m.cycles as f64;
-        o[O_RESETS] = self.resets as f64;
-        o[O_FRAMES] = self.frames as f64;
-        o[O_JOINED] = self.joined.is_some() as u8 as f64;
-        o[O_SHORT] = self.joined.map(|j| j.0 as f64).unwrap_or(-1.0);
+        o[O_RESETS] = d.resets as f64;
+        o[O_FRAMES] = frames as f64;
+        o[O_JOINED] = d.joined.is_some() as u8 as f64;
+        o[O_SHORT] = d.joined.map(|j| j.0 as f64).unwrap_or(-1.0);
         o[O_AWAKE_MS] = a.awake_ms;
         o[O_SLEEP_MS] = a.sleep_ms();
         o[O_STALL_MS] = a.stall_ms;
@@ -859,63 +1478,72 @@ impl Sim {
         }
         o[O_PWM_EN] = ((m.regs[0x780] & 0x3e) | (m.regs[0x781] & 1)) as f64;
         o[O_PC] = m.r[15] as f64;
-        for i in 0..OBS_PINS {
-            o[O_PINS + i] = m.pin_drive(i / 8, i % 8);
+        for k in 0..OBS_PINS {
+            o[O_PINS + k] = m.pin_drive(k / 8, k % 8);
         }
-        o[O_DUT_FRAMES] = self.dut_frames as f64;
-        o[O_LOG_BYTES] = self.text.len() as f64;
+        o[O_DUT_FRAMES] = sent as f64;
+        o[O_LOG_BYTES] = log_bytes as f64;
         o[O_VERSION] = API_VERSION as f64;
-        o[O_RECORDS] = self.ring.produced() as f64;
-        o[O_RECORDS_DROPPED] = self.ring.dropped as f64;
-        o[O_RING_BYTES] = self.ring.bytes() as f64;
-        o[O_LOG_DROPPED] = self.text_dropped as f64;
-        o[O_PCAP_FRAMES] = self.pcap.len() as f64;
-        o[O_PCAP_DROPPED] = self.pcap.dropped as f64;
-        if !self.powered {
+        o[O_RECORDS] = records as f64;
+        o[O_RECORDS_DROPPED] = dropped as f64;
+        o[O_RING_BYTES] = ring_bytes as f64;
+        o[O_LOG_DROPPED] = log_dropped as f64;
+        o[O_PCAP_FRAMES] = pcap_len as f64;
+        o[O_PCAP_DROPPED] = pcap_dropped as f64;
+        if !d.powered {
             o[O_PADS..O_PADS + 4].fill(0.0);
             o[O_DUTY..O_DUTY + 6].fill(0.0);
             o[O_PINS..].fill(0.0);
             o[O_PWM_EN] = 0.0;
         }
-        let sleeping = self.w.air.dut.m.sleeping().filter(|_| self.powered);
+        let sleeping = m.sleeping().filter(|_| d.powered);
         o[O_SLEEP] = sleeping.map_or(-1.0, |(k, _)| Sleep::ALL.iter().position(|x| *x == k).unwrap_or(0) as f64);
-        o[O_SLEEP_SINCE] = sleeping.map_or(-1.0, |(_, since)| since + self.w.air.t_off);
-        o[O_WAKES] = self.wakes as f64;
-        o[O_WAKE_AT] = self.last_wake.map_or(-1.0, |w| w.0);
-        o[O_WAKE_SOURCE] = self.last_wake.map_or(0.0, |w| w.1 as f64);
-        o[O_POWER] = self.powered as u8 as f64;
-        o[O_CAUSE] = self.cause as f64;
-        o[O_COUNTER] = self.counter().map_or(-1.0, f64::from);
-        o[O_UP_MS] = if self.powered { self.now() - self.started_at } else { 0.0 };
-        if let Some(p) = &self.plan {
+        o[O_SLEEP_SINCE] = sleeping.map_or(-1.0, |(_, since)| since + off);
+        o[O_WAKES] = d.wakes as f64;
+        o[O_WAKE_AT] = d.last_wake.map_or(-1.0, |w| w.0);
+        o[O_WAKE_SOURCE] = d.last_wake.map_or(0.0, |w| w.1 as f64);
+        o[O_POWER] = d.powered as u8 as f64;
+        o[O_CAUSE] = d.cause as f64;
+        o[O_COUNTER] = counter.map_or(-1.0, f64::from);
+        o[O_UP_MS] = if d.powered { now - d.started_at } else { 0.0 };
+        if let Some(p) = &d.plan {
             o[O_PLAN_MS] = PLAN_MS;
-            o[O_PLAN_DONE_MS] = if p.phase == Phase::Run { (self.now() - p.t0).min(PLAN_MS) } else { 0.0 };
+            o[O_PLAN_DONE_MS] = if p.phase == Phase::Run { (now - p.t0).min(PLAN_MS) } else { 0.0 };
             o[O_PLAN_STEP] = p.ons_done() as f64;
             o[O_PLAN_STEPS] = PLAN_ONS as f64;
         }
+        o[O_NODE] = i as f64;
+        o[O_NODES] = nodes.len() as f64;
         self.obs = o;
         &self.obs
     }
 
-    fn meter_step(&mut self) {
+    fn meter_step(&mut self, i: usize) {
         let now = self.now();
-        self.meter.integrate(now);
-        self.meter.resample(&mut self.w.air.dut.m, self.powered);
+        let Sim { w, nodes, .. } = self;
+        let m = &mut nodes[i];
+        let d = m.dev.as_deref_mut().unwrap();
+        d.meter.integrate(now);
+        d.meter.resample(&mut w.node_mut(m.id).m, d.powered);
     }
 
     pub fn activity(&mut self, out: &mut [f64; ACT_LEN]) {
-        self.meter_step();
-        let a = self.w.air.dut.activity();
+        let i = self.sel;
+        self.meter_step(i);
+        let id = self.nodes[i].id;
+        let a = self.w.node(id).activity();
         let now = self.now();
-        self.meter.read(now, &a, &self.w.air.dut.m, out);
+        self.dev(i).meter.read(now, &a, &self.w.node(id).m, out);
     }
 
     pub fn pins(&mut self, out: &mut [f64; PINS_LEN]) {
-        let m = &mut self.w.air.dut.m;
+        let i = self.sel;
+        let powered = self.dev(i).powered;
+        let m = &mut self.node_mut(i).m;
         let pads: [(u8, u8); 4] = std::array::from_fn(|p| m.pad_levels(p));
-        for i in 0..OBS_PINS {
-            let (port, pin) = (i / 8, i % 8);
-            let o = &mut out[i * PIN_STRIDE..(i + 1) * PIN_STRIDE];
+        for k in 0..OBS_PINS {
+            let (port, pin) = (k / 8, k % 8);
+            let o = &mut out[k * PIN_STRIDE..(k + 1) * PIN_STRIDE];
             let (func, ch, inv) = match m.pin_function(port, pin) {
                 PinFunction::Gpio { output: false } => (F_GPIO_IN, -1.0, false),
                 PinFunction::Gpio { output: true } => (F_GPIO_OUT, -1.0, false),
@@ -930,7 +1558,7 @@ impl Sim {
             o[5] = m.pin_pull(port, pin) as f64;
             o[6] = ch;
             o[7] = inv as u8 as f64;
-            if !self.powered {
+            if !powered {
                 o[2..5].fill(0.0);
             }
         }
@@ -947,7 +1575,7 @@ impl Sim {
             o[5] = m.pwm_duty(ch);
             o[6] = pwm_clock;
             o[7] = 0.0;
-            if !self.powered {
+            if !powered {
                 o[0] = 0.0;
                 o[5] = 0.0;
             }
@@ -960,9 +1588,11 @@ impl Sim {
         }
         let port = [Port::A, Port::B, Port::C, Port::D][index / 8];
         let pin = Pin { port, bit: (index % 8) as u8 };
-        self.w.air.dut.release(pin, HELD_FROM);
+        let id = self.sel_id();
+        let node = self.w.node(id);
+        node.release(pin, HELD_FROM);
         if let Some(l) = level {
-            self.w.air.dut.press(pin, l, HELD_FROM, f64::MAX);
+            node.press(pin, l, HELD_FROM, f64::MAX);
         }
         Ok(())
     }

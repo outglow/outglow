@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-pub const API_VERSION: u32 = 9;
+pub const API_VERSION: u32 = 10;
 
 pub const OBS_LEN: usize = 80;
 pub const OBS_PINS: usize = 32;
@@ -42,6 +42,8 @@ pub const O_SLEEP_SINCE: usize = 41;
 pub const O_WAKES: usize = 42;
 pub const O_WAKE_AT: usize = 43;
 pub const O_WAKE_SOURCE: usize = 44;
+pub const O_NODE: usize = 45;
+pub const O_NODES: usize = 46;
 pub const O_PINS: usize = OBS_LEN - OBS_PINS;
 
 pub struct Field {
@@ -55,7 +57,7 @@ const fn f(name: &'static str, index: usize, len: usize, unit: &'static str) -> 
     Field { name, index, len, unit }
 }
 
-pub const OBS: [Field; 38] = [
+pub const OBS: [Field; 40] = [
     f("now", O_NOW, 1, "ms"),
     f("cycles", O_CYCLES, 1, "cycles"),
     f("resets", O_RESETS, 1, "count"),
@@ -93,6 +95,8 @@ pub const OBS: [Field; 38] = [
     f("wakes", O_WAKES, 1, "count of wakes from a sleep since the page started the image"),
     f("wakeAt", O_WAKE_AT, 1, "ms, when it last woke, -1 before the first wake"),
     f("wakeSource", O_WAKE_SOURCE, 1, "the WAKE bits of the last wake (analog 0x44), 0 before the first"),
+    f("node", O_NODE, 1, "the node these numbers are of, the one sim_select chose"),
+    f("nodes", O_NODES, 1, "count of the nodes of the world, the removed ones among them"),
     f("pins", O_PINS, OBS_PINS, "drive of PA0..PD7, 0..1"),
 ];
 
@@ -164,6 +168,62 @@ pub const ACT: [Field; 12] = [
     f("pinDrivenMs", A_PIN_DRIVEN_MS, ACT_PINS, "ms times the level each of PA0..PD7 was driven at, as an output or by PWM"),
 ];
 
+pub const NODES_MAX: usize = 16;
+pub const NODE_FIRST: u8 = 0;
+pub const NODE_COORD: u8 = 1;
+
+pub const N_DEVICE: u8 = 0;
+pub const N_COORD: u8 = 1;
+pub const N_ROUTER: u8 = 2;
+pub const N_END_DEVICE: u8 = 3;
+pub const N_SLEEPY: u8 = 4;
+
+pub const NODE_KINDS: [(&str, u8); 5] =
+    [("device", N_DEVICE), ("coord", N_COORD), ("router", N_ROUTER), ("endDevice", N_END_DEVICE), ("sleepy", N_SLEEPY)];
+
+pub const NODE_STRIDE: usize = 16;
+pub const NODES_LEN: usize = NODES_MAX * NODE_STRIDE;
+
+pub const NODE: [Field; 13] = [
+    f("present", 0, 1, "bool: the node is in the world (a removed one is switched off and off the air)"),
+    f("kind", 1, 1, "NODE_KIND"),
+    f("x", 2, 1, "m"),
+    f("y", 3, 1, "m"),
+    f("power", 4, 1, "bool"),
+    f("joined", 5, 1, "bool: in the coordinator's network"),
+    f("short", 6, 1, "address, -1 when not joined"),
+    f("parent", 7, 1, "the short address of its parent, -1 when none is known"),
+    f("router", 8, 1, "1 a router or the coordinator, 0 an end device, -1 not known yet"),
+    f("sleep", 9, 1, "the SLEEP kind an emulated chip is in now, -1 while it runs"),
+    f("sent", 10, 1, "count of frames it sent"),
+    f("lastSent", 11, 1, "ms, when it last began to send, -1 before"),
+    f("resets", 12, 1, "count of restarts of an emulated chip"),
+];
+
+pub const LINKS_MAX: usize = NODES_MAX * (NODES_MAX - 1) / 2;
+pub const LINK_STRIDE: usize = 10;
+pub const LINKS_LEN: usize = 1 + LINKS_MAX * LINK_STRIDE;
+
+pub const LINK: [Field; 10] = [
+    f("a", 0, 1, "node"),
+    f("b", 1, 1, "node, above a"),
+    f("rssi", 2, 1, "dBm one hears of the other by the model of the places"),
+    f("lqi", 3, 1, "the LQI our firmware makes of that RSSI"),
+    f("reach", 4, 1, "0 out of reach, 1 at the edge (frames lost), 2 in reach"),
+    f("loss", 5, 1, "share of frames lost at that RSSI"),
+    f("heardAb", 6, 1, "ms, when b last heard a frame of a, -1 never"),
+    f("heardBa", 7, 1, "ms, when a last heard a frame of b, -1 never"),
+    f("countAb", 8, 1, "frames of a b heard"),
+    f("countBa", 9, 1, "frames of b a heard"),
+];
+
+pub const RSSI_AT_1M: f64 = -40.0;
+pub const PATH_EXPONENT: f64 = 2.5;
+pub const DEFAULT_WALLS: f64 = 2.0;
+pub const MAX_WALLS: f64 = 6.0;
+pub const RSSI_FLOOR: f64 = -97.0;
+pub const RSSI_EDGE_DB: f64 = 6.0;
+
 pub const SLEEPS: [(&str, u8); SLEEP_KINDS] = [("suspend", 0), ("deep", 1), ("deep8k", 2), ("deep16k", 3), ("deep32k", 4)];
 
 pub const E_OK: i32 = 0;
@@ -175,8 +235,18 @@ pub const E_ARG: i32 = 5;
 
 pub const E_OFF: i32 = 6;
 
-pub const ERRORS: [(&str, i32); 7] =
-    [("ok", E_OK), ("noSim", E_NO_SIM), ("image", E_IMAGE), ("stopped", E_STOPPED), ("notJoined", E_NOT_JOINED), ("arg", E_ARG), ("off", E_OFF)];
+pub const E_FULL: i32 = 7;
+
+pub const ERRORS: [(&str, i32); 8] = [
+    ("ok", E_OK),
+    ("noSim", E_NO_SIM),
+    ("image", E_IMAGE),
+    ("stopped", E_STOPPED),
+    ("notJoined", E_NOT_JOINED),
+    ("arg", E_ARG),
+    ("off", E_OFF),
+    ("full", E_FULL),
+];
 
 pub const C_POWER_ON: u8 = 0;
 pub const C_RESETB: u8 = 1;
@@ -233,7 +303,8 @@ const fn s(name: &'static str, at: usize, ty: Ty) -> Slot {
 pub const BUF_HEAD: [Slot; 4] = [s("count", 0, Ty::U32), s("dropped", 4, Ty::U32), s("firstSeq", 8, Ty::U32), s("bytes", 12, Ty::U32)];
 pub const BUF_HEAD_LEN: usize = 16;
 
-pub const REC_HEAD: [Slot; 4] = [s("kind", 0, Ty::U8), s("len", 2, Ty::U16), s("seq", 4, Ty::U32), s("t", 8, Ty::F64)];
+pub const REC_HEAD: [Slot; 5] = [s("kind", 0, Ty::U8), s("node", 1, Ty::U8), s("len", 2, Ty::U16), s("seq", 4, Ty::U32), s("t", 8, Ty::F64)];
+pub const NODE_NONE: u8 = 0xFF;
 pub const REC_HEAD_LEN: usize = 16;
 
 pub const K_FRAME: u8 = 1;
@@ -464,6 +535,30 @@ pub fn protocol_ts() -> String {
     consts(&mut o, "A_LEN", &lens);
     let units: Vec<(&str, String)> = ACT.iter().map(|x| (x.name, format!("{:?}", x.unit))).collect();
     consts(&mut o, "A_UNIT", &units);
+    let _ = writeln!(o, "\nexport const NODES_MAX = {NODES_MAX};");
+    let _ = writeln!(o, "export const NODE_STRIDE = {NODE_STRIDE};");
+    let _ = writeln!(o, "export const NODES_LEN = {NODES_LEN};");
+    let _ = writeln!(o, "export const NODE_FIRST = {NODE_FIRST};");
+    let _ = writeln!(o, "export const NODE_COORD = {NODE_COORD};");
+    let _ = writeln!(o, "export const NODE_NONE = {NODE_NONE};");
+    let idx: Vec<(&str, usize)> = NODE.iter().map(|x| (x.name, x.index)).collect();
+    consts(&mut o, "NODE", &idx);
+    consts(&mut o, "NODE_KIND", &NODE_KINDS);
+    let _ = writeln!(o, "\nexport const LINKS_MAX = {LINKS_MAX};");
+    let _ = writeln!(o, "export const LINK_STRIDE = {LINK_STRIDE};");
+    let _ = writeln!(o, "export const LINKS_LEN = {LINKS_LEN};");
+    let idx: Vec<(&str, usize)> = LINK.iter().map(|x| (x.name, x.index)).collect();
+    consts(&mut o, "LINK", &idx);
+    let radio = [
+        ("rssiAt1m", RSSI_AT_1M),
+        ("pathExponent", PATH_EXPONENT),
+        ("defaultWalls", DEFAULT_WALLS),
+        ("maxWalls", MAX_WALLS),
+        ("rssiFloor", RSSI_FLOOR),
+        ("rssiEdgeDb", RSSI_EDGE_DB),
+    ];
+    let radio: Vec<(&str, String)> = radio.iter().map(|(k, v)| (*k, format!("{v:?}"))).collect();
+    consts(&mut o, "RADIO", &radio);
     consts(&mut o, "SLEEP", &SLEEPS);
     consts(&mut o, "WAKE_BIT", &WAKE_BITS);
     let _ = writeln!(o, "\nexport const PIN_STRIDE = {PIN_STRIDE};");

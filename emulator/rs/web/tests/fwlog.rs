@@ -117,7 +117,7 @@ fn the_lilygo_trace_image_logs_its_join_its_neighbour_and_a_mac_entry_for_every_
         s.run(250.0).unwrap();
         all.extend(records(&mut s));
     }
-    assert!(s.joined.is_some(), "joined in 10 s");
+    assert!(s.joined().is_some(), "joined in 10 s");
     let fw: Vec<(f64, Trace)> = all.iter().filter(|r| r.0 == K_FIRMWARE).map(|r| (r.1, trace_of(&r.2))).collect();
     assert!(fw.windows(2).all(|w| w[0].0 <= w[1].0 + 1e-6), "in the order of time");
     assert!(fw.iter().all(|(_, t)| zigbee::fwlog::def(t.kind).is_some()), "every event is in the table");
@@ -169,7 +169,7 @@ fn after_a_watchdog_restart_the_firmware_log_goes_on_in_the_time_of_the_world() 
         s.run(250.0).unwrap();
         all.extend(records(&mut s));
     }
-    assert!(s.joined.is_some(), "joined in 10 s");
+    assert!(s.joined().is_some(), "joined in 10 s");
     let t0 = s.now();
     common::restart_by_itself(&mut s, 500.0, true);
     while s.now() < t0 + 3000.0 {

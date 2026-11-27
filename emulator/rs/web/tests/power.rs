@@ -25,7 +25,7 @@ fn settled() -> Option<(Sim, u16)> {
     while s.now() < 10_000.0 {
         s.run(50.0).unwrap();
     }
-    let (short, _) = s.joined.expect("joined in 10 s");
+    let (short, _) = s.joined().expect("joined in 10 s");
     assert_eq!(s.counter(), Some(0));
     Some((s, short))
 }
@@ -59,7 +59,7 @@ fn a_power_cut_keeps_the_network_and_counts_a_power_on() {
     assert!(after.contains(&format!("coord: device-announce short={short:#06x}")), "the bulb announces itself again from NV: {after}");
     assert_eq!(o[O_COUNTER], 1.0);
     assert_eq!(associations(&log), before, "no new association");
-    assert_eq!(s.joined.map(|j| j.0), Some(short));
+    assert_eq!(s.joined().map(|j| j.0), Some(short));
     assert!(log.contains("restart #1: power-on, power-on counter 1"), "{log}");
 }
 
@@ -71,7 +71,7 @@ fn resetb_restarts_the_chip_without_counting_a_power_on() {
     run(&mut s, 3000.0, &mut log);
     let o = *s.observe();
     assert_eq!((o[O_RESETS], o[O_CAUSE], o[O_COUNTER]), (1.0, C_RESETB as f64, 0.0));
-    assert_eq!(s.joined.map(|j| j.0), Some(short));
+    assert_eq!(s.joined().map(|j| j.0), Some(short));
     assert!(log.contains("restart #1: RESETB, power-on counter 0"), "{log}");
     s.power(false).unwrap();
     assert!(s.reset().is_err());
@@ -98,7 +98,7 @@ fn the_factory_reset_sequence_leaves_the_network_and_joins_again() {
     run(&mut s, 15_000.0, &mut log);
     assert_eq!(associations(&log), before + 1, "associates anew");
     assert!(log.contains(&format!("left the network: {short:#06x}")), "{log}");
-    assert_eq!(s.joined.map(|j| j.0), Some(short));
+    assert_eq!(s.joined().map(|j| j.0), Some(short));
     assert_eq!(s.observe()[O_RESETS], 6.0);
 }
 
@@ -120,7 +120,7 @@ fn the_fifth_power_on_of_the_sequence_does_not_reset_the_sixth_does() {
     s.power(true).unwrap();
     run(&mut s, 10_000.0, &mut log);
     assert_eq!(associations(&log), before + 1);
-    assert_eq!(s.joined.map(|j| j.0), Some(short));
+    assert_eq!(s.joined().map(|j| j.0), Some(short));
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn erasing_nv_starts_the_image_as_new() {
     assert_eq!(s.counter(), Some(0));
     run(&mut s, 10_000.0, &mut log);
     assert_eq!(associations(&log), before + 1);
-    assert!(s.joined.is_some());
+    assert!(s.joined().is_some());
 }
 
 #[test]
@@ -223,6 +223,6 @@ fn a_restart_by_the_watchdog_or_by_the_firmware_itself_goes_on_in_the_time_of_th
         let announce = after.lines().find(|l| l.contains(&format!("coord: device-announce short={short:#06x}")));
         let at = announce.map(time_of).unwrap_or_else(|| panic!("{why}: the bulb announces itself again from NV: {after}"));
         assert!(at > t && at < t + 1500.0, "{why}: announced at {at} ms, the restart at {t} ms");
-        assert_eq!(s.joined.map(|j| j.0), Some(short));
+        assert_eq!(s.joined().map(|j| j.0), Some(short));
     }
 }

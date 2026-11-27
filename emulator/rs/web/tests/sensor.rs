@@ -51,10 +51,10 @@ fn reports(recs: &[Rec]) -> Vec<(f64, i16)> {
 }
 
 fn joined(s: &mut Sim) {
-    while s.joined.is_none() && s.now() < 20_000.0 {
+    while s.joined().is_none() && s.now() < 20_000.0 {
         s.run(50.0).unwrap();
     }
-    assert!(s.joined.is_some(), "the sensor joins the coordinator: {}", s.summary());
+    assert!(s.joined().is_some(), "the sensor joins the coordinator: {}", s.summary());
 }
 
 fn act(s: &mut Sim) -> [f64; ACT_LEN] {

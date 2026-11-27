@@ -8,6 +8,7 @@ pub const RING_BYTES: usize = 256 * 1024;
 
 struct Rec {
     kind: u8,
+    node: u8,
     seq: u32,
     t: f64,
     body: Vec<u8>,
@@ -49,11 +50,11 @@ impl Ring {
         self.next
     }
 
-    pub fn push(&mut self, kind: u8, t: f64, body: Vec<u8>) -> u32 {
+    pub fn push(&mut self, node: u8, kind: u8, t: f64, body: Vec<u8>) -> u32 {
         let body = if body.len() > u16::MAX as usize { body[..u16::MAX as usize].to_vec() } else { body };
         let seq = self.next;
         self.next = self.next.wrapping_add(1);
-        let r = Rec { kind, seq, t, body };
+        let r = Rec { kind, node, seq, t, body };
         self.bytes += r.size();
         self.recs.push_back(r);
         self.trim();
@@ -77,7 +78,7 @@ impl Ring {
         out.extend_from_slice(&((BUF_HEAD_LEN + self.bytes) as u32).to_le_bytes());
         for r in self.recs.drain(..) {
             out.push(r.kind);
-            out.push(0);
+            out.push(r.node);
             out.extend_from_slice(&(r.body.len() as u16).to_le_bytes());
             out.extend_from_slice(&r.seq.to_le_bytes());
             out.extend_from_slice(&r.t.to_le_bytes());
