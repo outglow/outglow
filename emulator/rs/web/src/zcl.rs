@@ -165,7 +165,7 @@ const fn a(cluster: u16, attr: u16, name: &'static str) -> (u16, u16, &'static s
     (cluster, attr, name)
 }
 
-pub const ATTR_NAMES: [(u16, u16, &str); 82] = [
+pub const ATTR_NAMES: [(u16, u16, &str); 93] = [
     a(GLOBAL, 0xFFFD, "ClusterRevision"),
     a(GLOBAL, 0xFFFE, "AttributeReportingStatus"),
     a(0x0000, 0x0000, "ZCLVersion"),
@@ -181,6 +181,17 @@ pub const ATTR_NAMES: [(u16, u16, &str); 82] = [
     a(0x0000, 0x000A, "ProductCode"),
     a(0x0000, 0x000B, "ProductURL"),
     a(0x0000, 0x4000, "SWBuildID"),
+    a(0x0001, 0x0020, "BatteryVoltage"),
+    a(0x0001, 0x0021, "BatteryPercentageRemaining"),
+    a(0x0001, 0x0031, "BatterySize"),
+    a(0x0001, 0x0033, "BatteryQuantity"),
+    a(0x0001, 0x0034, "BatteryRatedVoltage"),
+    a(0x0001, 0x0035, "BatteryAlarmMask"),
+    a(0x0001, 0x0036, "BatteryVoltageMinThreshold"),
+    a(0x0001, 0x0037, "BatteryVoltageThreshold1"),
+    a(0x0001, 0x0038, "BatteryVoltageThreshold2"),
+    a(0x0001, 0x0039, "BatteryVoltageThreshold3"),
+    a(0x0001, 0x003E, "BatteryAlarmState"),
     a(0x0003, 0x0000, "IdentifyTime"),
     a(0x0004, 0x0000, "NameSupport"),
     a(0x0005, 0x0000, "SceneCount"),
