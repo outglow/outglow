@@ -360,6 +360,7 @@ fn ack_for(bytes: &[u8]) -> u8 {
 }
 
 #[test]
+#[cfg(not(feature = "sensor"))]
 fn a_data_request_learns_from_the_ack_whether_data_is_pending() {
     let _s = sim::session();
     reset_radio_state();
@@ -1127,6 +1128,7 @@ fn pending_bit(mpdu: &[u8]) -> Option<bool> {
 }
 
 #[test]
+#[cfg(not(feature = "sensor"))]
 fn a_data_request_from_a_long_address_is_told_of_its_pending_data() {
     let _s = sim::session();
     reset_radio_state();
@@ -1148,6 +1150,7 @@ fn a_data_request_from_a_long_address_is_told_of_its_pending_data() {
 }
 
 #[test]
+#[cfg(not(feature = "sensor"))]
 fn the_pending_bit_needs_a_data_request_after_a_source_address() {
     let _s = sim::session();
     reset_radio_state();
@@ -1173,6 +1176,7 @@ fn the_pending_bit_needs_a_data_request_after_a_source_address() {
 }
 
 #[test]
+#[cfg(not(feature = "sensor"))]
 fn the_pending_and_child_tables_keep_what_fits() {
     let _s = sim::session();
     reset_radio_state();

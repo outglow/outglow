@@ -236,9 +236,12 @@ fn the_hal_hands_frames_and_tables_to_the_radio_driver() {
         _ => None,
     });
     assert_eq!(t, Some(at * 16));
-    hal.indirect_pending(&[0x1234], &[0x99]);
-    hal.poll_children(&[0x4321]);
-    assert_eq!(crate::radio::tests::tables(), (vec![0x1234], vec![0x99], vec![0x4321]));
+    #[cfg(not(feature = "sensor"))]
+    {
+        hal.indirect_pending(&[0x1234], &[0x99]);
+        hal.poll_children(&[0x4321]);
+        assert_eq!(crate::radio::tests::tables(), (vec![0x1234], vec![0x99], vec![0x4321]));
+    }
     assert_eq!(hal.transmit(&[0x41, 0x88, 0x01, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00]), TxStatus::Sent);
     assert_eq!(hal.tx_attempts(), 1);
     hal.set_channel(20);
