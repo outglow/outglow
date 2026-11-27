@@ -267,15 +267,15 @@ impl zigbee::hal::Nv for Tc32Hal {
     }
 
     fn nv_store(&mut self, item: NvId, data: &[u8]) {
-        self.nv.store(item.get(), data);
+        self.nv.store(item.get(), data); zigbee::fwlog!(self, nv_store(item.get(), data.len() as u16));
     }
 
     fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]) {
-        self.nv.store_pair((a.get(), a_data), (b.get(), b_data));
+        self.nv.store_pair((a.get(), a_data), (b.get(), b_data)); zigbee::fwlog!(self, nv_pair(a.get(), b.get(), (a_data.len() + b_data.len()) as u16));
     }
 
     fn nv_erase(&mut self) {
-        self.nv.forget_all_but(NvItem::Counters as u8);
+        self.nv.forget_all_but(NvItem::Counters as u8); zigbee::fwlog!(self, nv_erase());
     }
 }
 
@@ -585,6 +585,8 @@ impl Radio for Link {
     }
 
     fn report(&mut self, state: &StateReport) {
+        #[cfg(feature = "trace")]
+        crate::trace::light(state);
         self.light = Some(*state);
         self.debug.report(state);
     }

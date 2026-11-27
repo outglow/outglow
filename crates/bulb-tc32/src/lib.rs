@@ -52,6 +52,8 @@ fn run() -> ! {
         PowerCycles::power_on(board::FlashWords, self::factory_reset)
     };
     link::publish_start(cycles.step(), factory_reset, warm);
+    #[cfg(feature = "trace")]
+    trace::record(zigbee::fwlog::ev::boot(board::reset_cause(), warm, cycles.step(), factory_reset));
     let mut bulb = Bulb::boot(board::LedPwm::new(), board::SystemClock::new(), board::FlashStore::new(), zb::Link::take());
     if factory_reset {
         bulb.handle(Command::Identify { times: 3 });
@@ -67,6 +69,8 @@ fn run() -> ! {
         link::publish_reset_step(cycles.step());
         let end = reg::tick();
         zb::LOOP_MAX_US.update(|m| m.max(end.wrapping_sub(start) / reg::TICKS_PER_US));
+        #[cfg(feature = "trace")]
+        trace::loop_time(end.wrapping_sub(start), WATCHDOG_MS);
         if let Some(until) = idle_until(end, zb::BLE_NEXT.get()) {
             bulb_idle(until);
         }

@@ -22,9 +22,11 @@ default = ["ble", "sense", "zigbee/profile-router-light"]
 # for updates over BLE (the profile bulb-noble leaves it out).
 ble = ["dep:ble"]
 # Diagnostics: a ring in SRAM (ZB_TRACE) with what became of every frame
-# the stack handled and what kept the radio from 802.15.4, for the
-# emulator's test harness (the profile bulb-trace). Not for the bulbs.
-trace = []
+# the stack handled, what kept the radio from 802.15.4 and the events of the
+# firmware log (zigbee/fwlog: states, neighbours, routes, keys, NV, ZCL,
+# light, OTA, boot), for the emulator's test harness and the website's
+# emulator (the profile bulb-trace). Not for the bulbs.
+trace = ["zigbee/fwlog"]
 # Motion sensing from the RSSI of frames between bulbs (docs/rf-sensing.md):
 # probes, Occupancy Sensing and the manufacturer cluster 0xFC5E. In every
 # image, off until switched on from Zigbee; the profile bulb-nosense

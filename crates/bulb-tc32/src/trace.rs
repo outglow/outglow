@@ -1,20 +1,19 @@
 #![cfg_attr(not(feature = "trace"), allow(dead_code))]
 
-pub const FLASH: u8 = 16;
-pub const BLE: u8 = 17;
-pub const MAC: u8 = 18;
+#[cfg(feature = "trace")]
+pub const FLASH: u8 = zigbee::fwlog::id::FLASH;
+#[cfg(feature = "trace")]
+pub const BLE: u8 = zigbee::fwlog::id::BLE;
+#[cfg(feature = "trace")]
+pub const MAC: u8 = zigbee::fwlog::id::MAC;
 
 #[cfg(feature = "trace")]
 mod ring {
+    use zigbee::fwlog::ring::{at, encode, HEAD, LEN, MAGIC};
     use zigbee::hal::Trace;
 
     use crate::cell::SharedBuf;
     use crate::reg;
-
-    pub const ENTRIES: usize = 512;
-
-    const LEN: usize = 8_200;
-    const MAGIC: u32 = 0x5452_4345;
 
     const fn ring() -> [u8; LEN] {
         let mut r = [0; LEN];
@@ -33,14 +32,12 @@ mod ring {
 
     pub fn record(ev: Trace) {
         let s = reg::irq_disable();
-        let head = ZB_TRACE.read32(4);
-        let at = 8 + (head as usize % ENTRIES) * 16;
-        ZB_TRACE.write32(at, reg::tick());
-        ZB_TRACE.write32(at + 4, u32::from_le_bytes([ev.kind, ev.detail, ev.seq, 0]));
-        let ([s0, s1], [p0, p1]) = (ev.src.to_le_bytes(), ev.peer.to_le_bytes());
-        ZB_TRACE.write32(at + 8, u32::from_le_bytes([s0, s1, p0, p1]));
-        ZB_TRACE.write32(at + 12, ev.aux);
-        ZB_TRACE.write32(4, head.wrapping_add(1));
+        let head = ZB_TRACE.read32(HEAD);
+        let first = at(head);
+        for (i, w) in encode(reg::tick(), &ev).into_iter().enumerate() {
+            ZB_TRACE.write32(first + 4 * i, w);
+        }
+        ZB_TRACE.write32(HEAD, head.wrapping_add(1));
         reg::irq_restore(s);
     }
 }
@@ -57,6 +54,28 @@ pub use ring::record;
 #[cfg(feature = "trace")]
 pub fn span(kind: u8, detail: u8, peer: u16, t0: u32) {
     record(zigbee::hal::Trace { kind, detail, seq: 0, src: 0, peer, aux: crate::reg::tick().wrapping_sub(t0) });
+}
+
+#[cfg(feature = "trace")]
+pub fn light(s: &bulb_core::command::StateReport) {
+    let ev = zigbee::fwlog::ev::light(s.on, s.level, s.color_temp, s.color_mode as u8);
+    let w = zigbee::fwlog::ring::encode(0, &ev);
+    let key = (w[1], w[2]);
+    if LIGHT_SEEN.get() != Some(key) {
+        LIGHT_SEEN.set(Some(key));
+        record(ev);
+    }
+}
+
+#[cfg(feature = "trace")]
+static LIGHT_SEEN: crate::cell::Shared<Option<(u32, u32)>> = crate::cell::Shared::new(None);
+
+#[cfg(feature = "trace")]
+pub fn loop_time(ticks: u32, watchdog_ms: u32) {
+    let ms = ticks / (crate::reg::TICKS_PER_US * 1000);
+    if ms >= watchdog_ms / 20 {
+        record(zigbee::fwlog::ev::loop_slow(ms >= watchdog_ms / 2, ms.min(0xffff) as u16, watchdog_ms as u16));
+    }
 }
 
 #[cfg(all(test, feature = "trace"))]
