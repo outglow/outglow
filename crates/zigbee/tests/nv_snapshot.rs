@@ -5,14 +5,16 @@ use crate::sim::*;
 use zigbee::hal::{NvItem, ResetCause};
 use zigbee::mac::{self, Addr};
 use zigbee::nwk;
-use zigbee::stack::{BleMode, Identity, OtaState, State, SENSE_ON_RATE};
+use zigbee::stack::{BleMode, Identity, OtaState, State};
+#[cfg(feature = "sense")]
+use zigbee::stack::SENSE_ON_RATE;
 use zigbee::util::Buf;
 
 type Records = BTreeMap<u8, Vec<u8>>;
 
 const ORIGIN: &str = "e807a0f";
 
-const ITEMS: [(NvItem, &str); 19] = [
+const ITEMS: &[(NvItem, &str)] = &[
     (NvItem::Network, "Network"),
     (NvItem::Counters, "Counters"),
     (NvItem::Tables, "Tables"),
@@ -31,6 +33,7 @@ const ITEMS: [(NvItem, &str); 19] = [
     (NvItem::Boot, "Boot"),
     (NvItem::Reports, "Reports"),
     (NvItem::Settings, "Settings"),
+    #[cfg(feature = "sense")]
     (NvItem::Sense, "Sense"),
 ];
 
@@ -45,6 +48,7 @@ const GP: u16 = 0x0021;
 const COLOR: u16 = 0x0300;
 const OCCUPANCY: u16 = 0x0406;
 const DIAGNOSTICS: u16 = 0x0B05;
+#[cfg(feature = "sense")]
 const SENSE: u16 = 0xFC5E;
 const SETTINGS: u16 = 0xFC5F;
 const CODE: u16 = 0x1141;
@@ -65,7 +69,9 @@ const LEVEL_OPTIONS: u8 = 0x01;
 const COLOR_OPTIONS: u8 = 0x00;
 const ON_LEVEL: u8 = 128;
 const BLE_WINDOW_MIN: u16 = 90;
+#[cfg(feature = "sense")]
 const OCCUPIED_TO_UNOCCUPIED_S: u16 = 7;
+#[cfg(feature = "sense")]
 const CALIBRATION_S: u8 = 30;
 const CHILDREN_JOINED: usize = 27;
 const GPD_KEY: [u8; 16] = [0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF];
@@ -84,11 +90,20 @@ const OTA_BLOCKS_AT_THE_CUT: u32 = 125;
 const OTA_FILE_HEADERS: usize = 62;
 const OTA_STAGED_AT_THE_CUT: usize = OTA_BLOCKS_AT_THE_CUT as usize * OTA_BLOCK - OTA_FILE_HEADERS;
 
+fn product(identity: Identity) -> Identity {
+    Identity {
+        ble: true,
+        #[cfg(feature = "sense")]
+        sense: true,
+        ..identity
+    }
+}
+
 fn bulbs() -> [(&'static str, Identity); 3] {
     [
-        ("dimm", Identity { ble: true, sense: true, ..IDENTITY }),
-        ("tw", Identity { ble: true, sense: true, ..IDENTITY_TW }),
-        ("colour", Identity { ble: true, sense: true, ..IDENTITY_COLOR }),
+        ("dimm", product(IDENTITY)),
+        ("tw", product(IDENTITY_TW)),
+        ("colour", product(IDENTITY_COLOR)),
     ]
 }
 
@@ -394,6 +409,7 @@ fn scene_ids(identity: &Identity) -> Vec<u8> {
     [(1, true), (2, identity.color), (3, identity.color), (4, identity.color_temperature), (5, true), (6, true)].into_iter().filter(|(_, stored)| *stored).map(|(id, _)| id).collect()
 }
 
+#[cfg(feature = "sense")]
 fn jitter(net: &mut Net) {
     let mut x = 0x2545_F491u32;
     net.air.borrow_mut().rssi_model = Some(Box::new(move |_, _, _| {
@@ -402,6 +418,7 @@ fn jitter(net: &mut Net) {
     }));
 }
 
+#[cfg(feature = "sense")]
 fn sense(net: &mut Net, short: u16, other: u16) {
     jitter(net);
     for bulb in [short, other] {
@@ -476,7 +493,9 @@ fn populate(identity: Identity) -> (Net, usize) {
     net.identity = identity;
     let n = net.join_node();
     let m = net.join_node();
-    let (short, other) = (net.nodes[n].short(), net.nodes[m].short());
+    let short = net.nodes[n].short();
+    #[cfg(feature = "sense")]
+    let other = net.nodes[m].short();
     net.run(5_000);
     for node in [n, m] {
         let (s, ext) = (net.nodes[node].short(), ext_of(&net, node));
@@ -531,6 +550,7 @@ fn populate(identity: Identity) -> (Net, usize) {
     net.run(2_000);
     restart(&mut net, n, ResetCause::PowerOn);
     net.run(20_000);
+    #[cfg(feature = "sense")]
     sense(&mut net, short, other);
     let zeds = children(&mut net, short);
     assert_eq!(net.nodes[n].stack.child_count(), zeds.len());
@@ -603,8 +623,11 @@ const DIAGNOSTICS_MAC_RX_UCAST: usize = 11;
 const OTA_PROGRESS_OFFSET: usize = 9;
 const CHILD_RECORD: usize = 12;
 const CHILDREN_IN_A_PART: usize = 13;
+#[cfg(feature = "sense")]
 const SENSE_HEAD: usize = 7;
+#[cfg(feature = "sense")]
 const SENSE_LINE: usize = 6;
+#[cfg(feature = "sense")]
 const NO_LINE: u16 = 0xFFFF;
 
 struct Restored {
@@ -809,13 +832,15 @@ fn a_restart_steps_the_frame_counters_and_counts_itself_and_leaves_every_other_r
         stepped.extend_from_slice(&(aps_stored + 1024).to_le_bytes());
         let (resets, watchdog) = ((RESETS_STORED + 1).to_le_bytes(), WATCHDOG_RESETS_STORED.to_le_bytes());
         for (id, bytes) in &r.records {
-            let item = ITEMS.iter().find(|(item, _)| *item as u8 == *id).expect("a known item").0;
+            let item = ITEMS.iter().find(|(item, _)| *item as u8 == *id).map(|(item, _)| *item);
+            assert!(item.is_some() || *id > NvItem::MAX_ID, "{bulb}: item {id} is a known item");
             let want = match item {
-                NvItem::Counters => stepped.clone(),
-                NvItem::Boot => vec![1, resets[0], resets[1], watchdog[0], watchdog[1]],
+                Some(NvItem::Counters) => stepped.clone(),
+                Some(NvItem::Boot) => vec![1, resets[0], resets[1], watchdog[0], watchdog[1]],
                 _ => bytes.clone(),
             };
-            assert_eq!(r.now_stored(item).map(|b| hex(&b)), Some(hex(&want)), "{bulb}: {} after the restart", name_of(*id));
+            let now = r.net.air.borrow().ports[r.port].nv.get(id).cloned();
+            assert_eq!(now.map(|b| hex(&b)), Some(hex(&want)), "{bulb}: {} after the restart", name_of(*id));
         }
         assert_eq!(stored(&r.net, r.n).len(), r.records.len(), "{bulb}: no record more");
     }
@@ -1082,6 +1107,7 @@ fn the_ble_settings_come_back() {
     }
 }
 
+#[cfg(feature = "sense")]
 #[test]
 fn the_motion_sensing_comes_back_with_its_line() {
     for (bulb, identity) in bulbs() {
@@ -1176,6 +1202,7 @@ fn the_ble_settings_are_written_again_byte_for_byte() {
     write_again(|r, _| write_mfr(&mut r.net, r.short, SETTINGS, 0x0001, T_U16, &BLE_WINDOW_MIN.to_le_bytes()), &[NvItem::Settings]);
 }
 
+#[cfg(feature = "sense")]
 #[test]
 fn the_motion_sensing_record_is_written_again_byte_for_byte() {
     write_again(|r, _| write_mfr(&mut r.net, r.short, SENSE, 0x0004, T_U8, &[1]), &[NvItem::Sense]);
@@ -1241,6 +1268,7 @@ const SET_BY_THE_COMMANDS_ALONE: [NvItem; 12] = [
     NvItem::Boot,
 ];
 
+#[cfg(feature = "sense")]
 const SET_BY_TIMING_AND_RANDOM_NUMBERS_TOO: [NvItem; 7] =
     [NvItem::Network, NvItem::Counters, NvItem::Children, NvItem::Children1, NvItem::Children2, NvItem::Diagnostics, NvItem::Sense];
 
@@ -1260,6 +1288,7 @@ fn the_same_history_stores_the_same_records() {
     assert_the_same_history_stores(&SET_BY_THE_COMMANDS_ALONE, "this record depends on the commands the bulb got and on nothing else, so its format changed");
 }
 
+#[cfg(feature = "sense")]
 #[test]
 fn the_same_history_gives_the_same_link_key_counters_child_addresses_and_calibration() {
     assert_the_same_history_stores(

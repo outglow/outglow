@@ -8,8 +8,10 @@ use bulb_core::command::{Command, PowerOnBehavior, StateReport};
 use zigbee::aes::Aes128;
 use zigbee::crypto;
 use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SenseRadio, SleepyRadio, TimedRadio, TxStatus, ZclObserver,
+    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SleepyRadio, TimedRadio, TxStatus, ZclObserver,
 };
+#[cfg(feature = "sense")]
+use zigbee::hal::SenseRadio;
 use zigbee::mac::{self, Addr};
 use zigbee::nwk;
 use zigbee::stack::{Identity, Stack, State};
@@ -96,6 +98,7 @@ pub const IDENTITY: Identity = Identity {
     role: zigbee::mac::Role::Router,
     mains_powered: true,
     ble: false,
+    #[cfg(feature = "sense")]
     sense: false,
 };
 
@@ -106,6 +109,7 @@ pub const IDENTITY_COLOR: Identity =
 
 pub const IDENTITY_BLE: Identity = Identity { ble: true, ..IDENTITY };
 
+#[cfg(feature = "sense")]
 pub const IDENTITY_SENSE: Identity = Identity { sense: true, ..IDENTITY };
 
 pub type RssiModel = Box<dyn FnMut(usize, &[u8], u32) -> Option<i8>>;
@@ -456,6 +460,7 @@ impl NoiseRadio for SimHal {
     }
 }
 
+#[cfg(feature = "sense")]
 impl SenseRadio for SimHal {
     fn sense_listen(&mut self, pan: u16) {
         self.air.borrow_mut().ports[self.id].probe_pan = pan;

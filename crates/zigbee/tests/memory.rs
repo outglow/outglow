@@ -8,6 +8,11 @@ use zigbee::Stack;
 const HAL_OF_THE_TEST: &str = "stack.core.hal";
 const COUNTED_WITHOUT_THE_HAL: [&str; 2] = ["stack", "stack.core"];
 
+#[cfg(feature = "sense")]
+const SENSE: usize = 892;
+#[cfg(not(feature = "sense"))]
+const SENSE: usize = 0;
+
 const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 31] = [
     ("stack.app", 380, 1),
     ("stack.app.scenes", 20, 8),
@@ -39,12 +44,23 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 31] = [
     ("stack.core.diag.n", 4, 46),
     ("stack.core.diag.events", 12, 30),
     ("stack.core.xreports", 24, 11),
-    ("stack.core.sense", 892, 1),
+    ("stack.core.sense", SENSE, 1),
 ];
 
+#[cfg(feature = "sense")]
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
     ("stack", 15336, 15280),
     ("stack.core", 14952, 14896),
+    ("stack.core.identity", 104, 80),
+    ("stack.core.key", 184, 180),
+    ("stack.core.parent", 5064, 5056),
+    ("stack.core.frag", 840, 820),
+];
+
+#[cfg(not(feature = "sense"))]
+const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
+    ("stack", 14448, 14388),
+    ("stack.core", 14064, 14004),
     ("stack.core.identity", 104, 80),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),

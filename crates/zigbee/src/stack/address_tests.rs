@@ -3,9 +3,10 @@ use std::vec::Vec;
 
 use super::{Identity, Stack, ROUTE_ACTIVE};
 use crate::hal::{
-    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SenseRadio, TimedRadio, TxStatus,
-    ZclObserver,
+    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, TxStatus, ZclObserver,
 };
+#[cfg(feature = "sense")]
+use crate::hal::SenseRadio;
 
 pub(crate) struct Scripted {
     pub random: Vec<u32>,
@@ -74,6 +75,7 @@ impl NoiseRadio for Scripted {
     }
 }
 
+#[cfg(feature = "sense")]
 impl SenseRadio for Scripted {
     fn sense_listen(&mut self, _pan: u16) {}
 }
@@ -146,6 +148,7 @@ pub(crate) const IDENTITY: Identity = Identity {
     role: crate::mac::Role::Router,
     mains_powered: true,
     ble: false,
+    #[cfg(feature = "sense")]
     sense: false,
 };
 
