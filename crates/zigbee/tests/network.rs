@@ -1386,7 +1386,7 @@ fn a_route_request_is_taken_only_over_a_link_known_to_work_both_ways() {
     route_request(&mut x, 0x08, 3, 0xFFFC);
     net.run(1_500);
     assert!(!relayed_requests(&net, n, 3, t).is_empty());
-    assert!(routes(&mut net, n).iter().any(|r| *r == (x.short, 0x30, x.short)), "a route to the concentrator, with a route record due");
+    assert!(routes(&mut net, n).contains(&(x.short, 0x30, x.short)), "a route to the concentrator, with a route record due");
     route_request(&mut x, 0x00, 4, me);
     net.run(500);
     x.drain();

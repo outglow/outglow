@@ -235,7 +235,7 @@ fn the_hue_reached_during_a_move_hue_is_reported() {
     net.run(2_000);
     net.coord.zcl(short, COLOR, 0x11, 0x01, &[1, 10]);
     net.run(5_000);
-    let hue = net.coord.zcl_rx.iter().filter(|e| e.0 == short && e.1 == COLOR && e.2[2] == 0x0A && e.2[3] == 0x00).map(|e| e.2[6]).last();
+    let hue = net.coord.zcl_rx.iter().filter(|e| e.0 == short && e.1 == COLOR && e.2[2] == 0x0A && e.2[3] == 0x00).map(|e| e.2[6]).next_back();
     assert!(matches!(hue, Some(75..=90)), "CurrentHue, 40 + 10/s for 5 s, reported every second or so; got {hue:?}");
 }
 

@@ -218,7 +218,7 @@ fn gen_op(r: &mut Rng, kind: u8) -> Op {
         }
         16 => Op::Zcl(COLOR, 0x4C, vec![1 + 2 * r.below(2) as u8, r.byte(), 0, 0, 0, 0, 0, 0, 0, 0, 0]),
         17 => Op::Write(COLOR, 0x000F, 0x18, vec![r.below(2) as u8]),
-        18 => Op::Write(LEVEL, 0x000F, 0x18, vec![2 * r.below(2) as u8 | r.below(2) as u8]),
+        18 => Op::Write(LEVEL, 0x000F, 0x18, vec![(2 * r.below(2) as u8) | r.below(2) as u8]),
         19 => Op::Zcl(COLOR, 0x06, vec![r.below(255) as u8, r.below(255) as u8, 0, 0, 0, 0]),
         20 => Op::Zcl(COLOR, 0x00, vec![r.below(255) as u8, 0, 0, 0, 0, 0]),
         21 => Op::Zcl(COLOR, 0x03, vec![r.below(255) as u8, 0, 0, 0, 0]),

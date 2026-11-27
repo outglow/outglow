@@ -48,7 +48,7 @@ impl Sleep for SimHal {
             })
         };
         let later = |t: u32| if not_after(t, at) { at } else { t };
-        let (woke_at, why) = match (heard, heard.then_some(None).unwrap_or_else(input), until) {
+        let (woke_at, why) = match (heard, if heard { None } else { input() }, until) {
             (true, _, _) => (at, Wake::Radio),
             (false, Some((when, why)), _) => (later(when), why),
             (false, None, Some(u)) => (later(u), Wake::Timer),

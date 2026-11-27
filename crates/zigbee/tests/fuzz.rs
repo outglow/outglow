@@ -334,7 +334,6 @@ fn step(w: &mut World, rng: &mut Rng) {
             let mut p = vec![cmd];
             let more = rng.bytes(40);
             p.extend_from_slice(&more);
-            let mut p = p;
             let radius = rng.pick(&[0u8, 1, 2, 30, 255]);
             let mut h = w.net.coord.header(nwk::FRAME_CMD, dst, radius);
             if rng.chance(30) {
@@ -1129,7 +1128,7 @@ fn outsider_frame(a: &Arena, rng: &mut Rng) -> Vec<u8> {
                     p.push(rng.pick(&[0u8, 4, 15]));
                     let k = rng.bytes(16);
                     p.extend_from_slice(&k);
-                    p.extend(std::iter::repeat(0).take(16 - k.len()));
+                    p.extend(std::iter::repeat_n(0, 16 - k.len()));
                     p.push(rng.byte());
                     p.push(rng.pick(&[11u8, 15, 20, 0]));
                     p.extend_from_slice(&{ let r_ = rng.next() as u16; rng.pick(&[PAN, 0, r_]) }.to_le_bytes());

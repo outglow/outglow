@@ -262,7 +262,7 @@ fn a_rejoin_response_is_polled_for() {
     net.run_until(SLOW_MS + 5_000, "rejoined", |net| net.parents[p].timeout_requests.len() > requests);
     assert_eq!(net.parents[p].rejoins.len(), rejoins + 1);
     let id = net.nodes[n].id;
-    let asked = net.timed_nwk_sent_by(id, 0).into_iter().filter(|e| e.2.frame_type == nwk::FRAME_CMD && e.3.first() == Some(&nwk::CMD_REJOIN_REQUEST)).map(|e| e.0).last().unwrap();
+    let asked = net.timed_nwk_sent_by(id, 0).into_iter().filter(|e| e.2.frame_type == nwk::FRAME_CMD && e.3.first() == Some(&nwk::CMD_REJOIN_REQUEST)).map(|e| e.0).next_back().unwrap();
     let after = polls(&net, n, asked);
     assert_eq!(after[0], (asked + ANSWER_POLL_MS, Addr::Short(se)), "a poll from its short address for the Rejoin Response the parent holds");
     assert_eq!(net.nodes[n].stack.state(), State::Up);

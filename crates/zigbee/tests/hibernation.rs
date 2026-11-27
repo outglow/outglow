@@ -174,7 +174,7 @@ fn a_frame_of_the_parent_replayed_after_a_wake_without_memory_is_refused() {
             let secured = nwk::Header::parse(&m.2[off..]).is_some_and(|(h, _)| h.security);
             m.1 != rig.port && mh.frame_type == mac::FRAME_DATA && mh.dst == mac::Addr::Short(short) && secured
         };
-        air.log.iter().filter(to_me).last().expect("a secured frame of the parent").2.clone()
+        air.log.iter().rfind(to_me).expect("a secured frame of the parent").2.clone()
     };
     sleep_deep(&mut rig);
     restart(&mut rig, ResetCause::Wake);

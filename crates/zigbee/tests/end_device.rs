@@ -677,7 +677,7 @@ fn the_request_is_sent_again_after_a_rejoin_to_the_same_parent_and_the_rejoin_re
     net.parents[p].nwk_command(se, &[nwk::CMD_LEAVE, 0x60]);
     net.run_until(30_000, "rejoined and asked again", |net| net.parents[p].timeout_requests.len() == 2 && net.parents[p].rejoins.len() == 1);
     net.run(1_000);
-    assert_eq!(net.parents[p].rejoins[0].2, true, "a secured rejoin");
+    assert!(net.parents[p].rejoins[0].2, "a secured rejoin");
     let rejoin = net.parents[p].rx[heard..].iter().find(|(_, h, pl)| h.frame_type == nwk::FRAME_CMD && pl.first() == Some(&nwk::CMD_REJOIN_REQUEST)).unwrap();
     assert!(!rejoin.1.end_device_initiator, "the parent information was forgotten before the rejoin");
     assert_eq!(net.parents[p].timeout_requests[1], (net.nodes[n].short(), 8, 0));
