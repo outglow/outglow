@@ -7,9 +7,33 @@
 // or to a group; the device's replies are listed in words, here and in the log.
 import { whiteLinear, encode, hexOf, type Rgb } from "../bulb/model.ts";
 import { O, type ToWorker } from "../protocol.ts";
-import { activeEndpoints, ATTRS, clusterName, cmds, describeReply, isGeneral, isZdo, readAttributesResponse, simpleDescriptor, type Cmd, type Reply, type SimpleDescriptor } from "./zcl.ts";
+import {
+  activeEndpoints,
+  announceCapability,
+  attrName,
+  ATTRS,
+  clusterName,
+  cmds,
+  describeReply,
+  fmtValue,
+  isGeneral,
+  isZdo,
+  readAttributesResponse,
+  reportAttributes,
+  RX_ON_WHEN_IDLE,
+  simpleDescriptor,
+  type Cmd,
+  type Read,
+  type Reply,
+  type SimpleDescriptor,
+} from "./zcl.ts";
 
 const HA = 0x0104;
+
+export const SLEEPY_NOTE =
+  "A sleepy end device: its receiver is off while it sleeps. The coordinator holds what it sends to it until the device polls (every 5 s, every 0.5 s for 3 minutes after the join), " +
+  "so a command or a read is answered at its next poll.";
+const SLEEPY_RETRY_MS = 12_000;
 const RETRY_MS = 3000;
 const MAX_REPLIES = 6;
 
@@ -90,6 +114,9 @@ export class ZclPanel {
   private readonly readCluster: HTMLSelectElement;
   private readonly readAttr: HTMLSelectElement;
   private readonly replies: HTMLOListElement;
+  private sleepy = false;
+  private readonly values: HTMLDListElement;
+  private readonly reported = new Map<string, { cluster: number; read: Read; t: number }>();
 
   constructor(
     private readonly host: HTMLElement,
@@ -190,12 +217,14 @@ export class ZclPanel {
     );
     this.replies = el("ol", { cls: "zcl-replies", id: "zcl-replies" });
     this.replies.setAttribute("aria-live", "polite");
+    this.values = el("dl", { cls: "zcl-values", id: "zcl-values" });
 
     const sec = (title: string, needs: number | null, ...kids: Node[]): HTMLElement => {
       const s = el("div", { cls: "zcl-sec" }, el("h3", {}, title), el("div", { cls: "zcl-body" }, ...kids));
       if (needs !== null) s.dataset.needs = String(needs);
       if (title === "Colour") s.dataset.caps = String(0x01 | 0x08);
       if (title === "White") s.dataset.caps = String(0x10);
+      if (title === "Reported values") s.dataset.sleepy = "1";
       this.sections.push(s);
       return s;
     };
@@ -210,6 +239,7 @@ export class ZclPanel {
       sec("Scenes", 0x0005, scenes),
       sec("Groups", 0x0004, groups),
       sec("Identify", 0x0003, identify),
+      sec("Reported values", null, this.values, el("p", { cls: "muted small zcl-sleepy-note" }, SLEEPY_NOTE)),
       sec("Read attribute", null, read),
       sec("Replies", null, this.replies),
     );
@@ -226,6 +256,9 @@ export class ZclPanel {
     this.asked = { at: -Infinity, tries: 0, done: false };
     this.caps = null;
     this.replies.replaceChildren();
+    this.sleepy = false;
+    this.reported.clear();
+    this.values.replaceChildren();
     this.status.textContent = "Waiting for the device to join…";
     this.show(null);
   }
@@ -303,9 +336,11 @@ export class ZclPanel {
     for (const s of this.sections) {
       const needs = s.dataset.needs ? Number(s.dataset.needs) : null;
       const caps = s.dataset.caps ? Number(s.dataset.caps) : null;
-      s.hidden = (needs !== null && (have ? !have.has(needs) : needs !== 0x0006 && needs !== 0x0008)) || (caps !== null && this.caps !== null && (this.caps & caps) === 0);
+      s.hidden = (needs !== null && (have ? !have.has(needs) : this.sleepy || (needs !== 0x0006 && needs !== 0x0008))) || (caps !== null && this.caps !== null && (this.caps & caps) === 0);
+      if (s.dataset.sleepy) s.hidden = !this.sleepy;
     }
-    const list = have ? [...have].sort((a, b) => a - b) : [0x0006, 0x0008];
+    this.host.dataset.sleepy = String(this.sleepy);
+    const list = have ? [...have].sort((a, b) => a - b) : this.sleepy ? [] : [0x0006, 0x0008];
     const keep = this.readCluster.value;
     this.readCluster.replaceChildren(...list.map((c) => new Option(clusterName(c), String(c))));
     if (list.includes(Number(keep))) this.readCluster.value = keep;
@@ -346,7 +381,38 @@ export class ZclPanel {
     this.note(`← ${text}`);
   }
 
+  // A sleepy end device, told by its Device_annce: no discovery, no commands,
+  // the values it reports.
+  private announced(r: Reply): void {
+    const cap = announceCapability(r.payload);
+    if (cap === null) return;
+    const sleepy = (cap & RX_ON_WHEN_IDLE) === 0;
+    if (sleepy === this.sleepy) return;
+    this.sleepy = sleepy;
+    if (sleepy && this.short >= 0 && !this.asked.done) this.status.textContent = this.sleepyStatus();
+    this.show(this.asked.done ? this.clusters : null);
+  }
+
+  private sleepyStatus(): string {
+    return `Joined as ${h4(this.short)}: a sleepy end device, its receiver off when idle. Asking for its endpoints and clusters, answered at its polls…`;
+  }
+
+  private keep(r: Reply, reads: Read[]): void {
+    for (const a of reads) if (a.status === 0) this.reported.set(`${r.cluster}/${a.id}`, { cluster: r.cluster, read: a, t: r.t });
+    if (!reads.length) return;
+    const rows = [...this.reported.values()].sort((a, b) => a.cluster - b.cluster || a.read.id - b.read.id);
+    this.values.replaceChildren(
+      ...rows.map((v) => {
+        const d = el("div", { cls: "zcl-value", data: { cluster: h4(v.cluster), attr: h4(v.read.id) } });
+        d.append(el("dt", {}, `${clusterName(v.cluster)} · ${attrName(v.cluster, v.read.id)}`), el("dd", {}, el("strong", {}, fmtValue(v.cluster, v.read)), el("span", { cls: "muted small" }, ` at ${(v.t / 1000).toFixed(1)} s`)));
+        return d;
+      }),
+    );
+  }
+
   private learn(r: Reply): void {
+    if (isGeneral(r) && r.cmd === 0x0a) this.keep(r, reportAttributes(r.payload));
+    if (isGeneral(r) && r.cmd === 0x01) this.keep(r, readAttributesResponse(r.payload));
     if (!isGeneral(r) || r.cmd !== 0x01) return;
     for (const a of readAttributesResponse(r.payload)) {
       if (a.status !== 0 || typeof a.value !== "number") continue;
@@ -380,10 +446,12 @@ export class ZclPanel {
       this.desc.clear();
       this.asked = { at: -Infinity, tries: 0, done: false };
       this.caps = null;
-      this.status.textContent = short < 0 ? "Waiting for the device to join…" : `Joined as ${h4(short)}: asking the device for its endpoints and clusters…`;
+      this.status.textContent = short < 0 ? "Waiting for the device to join…" : this.sleepy ? this.sleepyStatus() : `Joined as ${h4(short)}: asking the device for its endpoints and clusters…`;
       this.show(null);
     }
+    for (const r of replies) if (isZdo(r) && r.cluster === 0x0013) this.announced(r);
     for (const r of replies) {
+      if (isZdo(r) && r.cluster === 0x0013) continue;
       if (isZdo(r) && r.cluster === 0x8005 && !this.eps.length) {
         this.eps = activeEndpoints(r.payload) ?? [];
         this.ask();
@@ -396,8 +464,9 @@ export class ZclPanel {
         this.reply(r);
       }
     }
-    if (this.short >= 0 && !this.asked.done && this.now - this.asked.at > RETRY_MS && this.asked.tries < 4) this.ask();
-    if (this.asked.tries >= 4 && !this.asked.done && this.now - this.asked.at > RETRY_MS) this.status.textContent = "The device did not tell its clusters: the basic commands only.";
+    const retry = this.sleepy ? SLEEPY_RETRY_MS : RETRY_MS;
+    if (this.short >= 0 && !this.asked.done && this.now - this.asked.at > retry && this.asked.tries < 4) this.ask();
+    if (this.asked.tries >= 4 && !this.asked.done && this.now - this.asked.at > retry) this.status.textContent = "The device did not tell its clusters: the basic commands only.";
   }
 }
 

@@ -1,7 +1,7 @@
 // The emulator page: picks an image (ours from emulator/index.json, or the
 // user's own files), places it in flash, runs it in a worker and draws what
 // the worker reports, once per animation frame.
-import { CPIS, SPEEDS, parseCatalog, readState, titleOf, writeState, type Catalog, type CatalogImage, type PageState } from "./catalog.ts";
+import { CPIS, SPEEDS, isSensor, parseCatalog, readState, titleOf, writeState, type Catalog, type CatalogImage, type PageState } from "./catalog.ts";
 import type { FlashLayout } from "./boards.gen.ts";
 import { boardOf, counterSector, describe, LAYOUT_NAMES, parseManifest, place, type Manifest, type Placement } from "./image.ts";
 import { copyText } from "./log/clipboard.ts";
@@ -11,9 +11,9 @@ import { LogPanel } from "./log/panel.ts";
 import { FwPanel } from "./log/fwpanel.ts";
 import { fwEntries, fwTextName } from "./log/firmware.ts";
 import { download, pcapName } from "./log/pcap.ts";
-import { parseBatch } from "./records.ts";
+import { frameOf, layersOf, parseBatch } from "./records.ts";
 import { PinsPanel } from "./pins/panel.ts";
-import { KIND, NWK_KEY, O, PCAP_FRAMES, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
+import { KIND, NWK_KEY, O, PCAP_FRAMES, WHO, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
 import { Status, type Frame } from "./status.ts";
 import { makeView, type ImageInfo, type View } from "./view.ts";
 import { LILYGO } from "./board/lilygo.ts";
@@ -25,6 +25,9 @@ import { About } from "./about.ts";
 import { benchRuns } from "./bench/options.ts";
 import { runBenchPage } from "./bench/page.ts";
 import { SpeedNotice } from "./bench/speed.ts";
+import { SleepPanel } from "./sleep/panel.ts";
+import { wakeOf } from "./sleep/model.ts";
+import { isGeneral, isZdo } from "./controls/zcl.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -111,6 +114,7 @@ pins.onHold((pin, level) => hold(pin, level));
 const zcl = new ZclPanel(controls, (m) => send(m), (text) => log.note(text));
 const power = new PowerPanel(powerBox, (m) => send(m));
 const current = new CurrentPanel($("current"));
+const sleep = new SleepPanel($("sleep"));
 const about = new About();
 const speed = new SpeedNotice($("st-speed"), $("speed-note"), (cpi) => {
   cpiSel.value = String(cpi);
@@ -183,9 +187,13 @@ async function prepareCatalog(item: CatalogImage): Promise<Prepared> {
   return { image, elf: null, placement, info: infoOf(placement.board, manifest, true), title: titleOf(item), ring: manifest.symbols.ZB_TRACE ?? null, trace };
 }
 
+// The sensor image reads PD7 and PA1 as buttons to GND (bulb-tc32's sensor INPUTS).
+const SENSOR_BUTTONS = ["PD7", "PA1"];
+
 function infoOf(board: string | null, manifest: Manifest | null, ours: boolean): ImageInfo {
   const b = boardOf(board);
-  return { board, kind: manifest?.kind ?? b?.kind ?? "", devboard: b?.devboard ?? null, ours };
+  const buttons = manifest && isSensor(manifest.variant) ? SENSOR_BUTTONS : [];
+  return { board, kind: manifest?.kind ?? b?.kind ?? "", devboard: b?.devboard ?? null, ours, buttons };
 }
 
 async function prepareOwn(o: Own): Promise<Prepared | null> {
@@ -220,6 +228,15 @@ function logState(m: Extract<FromWorker, { type: "state" }>): void {
   for (const bytes of m.records) {
     const batch = parseBatch(bytes);
     reorder.push(builder.add(batch));
+    let dutFrame = -1;
+    for (const r of batch.records) {
+      if (r.kind === KIND.wake) sleep.wake(wakeOf(r));
+      else if (r.kind === KIND.frame) dutFrame = frameOf(r).who === WHO.dut ? r.seq : -1;
+      else if (r.kind === KIND.layers && dutFrame >= 0) {
+        const l = layersOf(r);
+        if (l.frame === dutFrame && l.macType === 3 && l.payload[0] === 0x04) sleep.poll(r.t);
+      }
+    }
     const lines = batch.records.filter((r) => r.kind === KIND.firmware).flatMap(fwEntries);
     if (lines.length) {
       fw.add(lines);
@@ -269,6 +286,7 @@ async function start(): Promise<void> {
   view.onAction?.((a) => (a.type === "hold" ? hold(a.pin, a.level) : a.type === "power" ? power.power(a.on) : send(a)));
   power.reset(p.info.devboard !== null);
   current.reset(ledsOf(p.info.devboard === LILYGO.id ? LILYGO : null));
+  sleep.reset();
   const bulb = p.info.devboard ? null : boardOf(p.info.board);
   pins.reset(p.info.devboard === LILYGO.id ? LILYGO : null, bulb ? pinRoles(bulb) : undefined);
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
@@ -280,6 +298,8 @@ async function start(): Promise<void> {
       latest = m;
       current.update(m.act);
       logState(m);
+      for (const r of m.replies) if (!isZdo(r) && isGeneral(r) && r.cmd === 0x0a) sleep.report(r.t);
+      sleep.update(m.obs, m.act);
       zcl.update(m.obs, m.replies);
     } else if (m.type === "pcap") {
       download(m.bytes as Uint8Array<ArrayBuffer>, pcapName(new Date(), latestNow));

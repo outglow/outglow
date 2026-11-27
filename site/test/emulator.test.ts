@@ -70,6 +70,11 @@ describe("the list of images", () => {
     expect(titleOf({ ...image, variant: ["sense", "trace"] })).toBe("LILYGO T-Zigbee development board (no Bluetooth, trace build with the firmware log)");
     expect(titleOf({ board: "ESMLFzm_w6_TW-4.63", kind: "outglow-tw", variant: ["ble", "sense"] })).toBe("ESMLFzm_w6_TW-4.63, tunable white");
   });
+
+  test("names the sensor image a battery sensor, without the bulbs' Bluetooth and sensing", () => {
+    expect(titleOf({ ...image, variant: ["sensor"] })).toBe("LILYGO T-Zigbee: battery sensor");
+    expect(titleOf({ ...image, variant: ["sensor", "trace"] })).toBe("LILYGO T-Zigbee: battery sensor (trace build with the firmware log)");
+  });
 });
 
 describe("the state in the address", () => {
@@ -77,6 +82,8 @@ describe("the state in the address", () => {
     expect(readState("?image=LILYGO_T_ZigBee-1.00&cpi=12&speed=4")).toEqual({ image: "LILYGO_T_ZigBee-1.00", cpi: 12, speed: 4 });
     expect(readState("")).toEqual({ image: null, cpi: 3, speed: 1 });
     expect(readState("?speed=0")).toMatchObject({ speed: 0 });
+    expect(readState("?speed=100")).toMatchObject({ speed: 100 });
+    expect(readState("?speed=10")).toMatchObject({ speed: 10 });
     expect(readState("?image=../x&cpi=7&speed=3")).toEqual({ image: null, cpi: 3, speed: 1 });
     expect(writeState({ image: null, cpi: 3, speed: 1 })).toBe("");
     expect(writeState({ image: "A-1.00", cpi: 24, speed: 0.25 })).toBe("?image=A-1.00&cpi=24&speed=0.25");

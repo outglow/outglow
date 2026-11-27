@@ -67,10 +67,19 @@ const KIND_NAMES: Record<string, string> = {
   "outglow-ebf": "colour beside white",
 };
 
+// A sensor image (the firmware feature sensor) is a battery device, not a
+// bulb: it has neither Bluetooth nor sensing of the bulbs to miss.
+export const isSensor = (variant: readonly string[]): boolean => variant.includes("sensor");
+
 export function titleOf(i: { board: string; kind: string; variant: string[] }): string {
   const dev = boardOf(i.board)?.devboard;
+  const trace = i.variant.includes("trace") && "trace build with the firmware log";
+  if (isSensor(i.variant)) {
+    const name = `${dev === "lilygo-t-zigbee" ? "LILYGO T-Zigbee" : i.board}: battery sensor`;
+    return trace ? `${name} (${trace})` : name;
+  }
   const name = dev === "lilygo-t-zigbee" ? "LILYGO T-Zigbee development board" : `${i.board}, ${KIND_NAMES[i.kind] ?? "bulb"}`;
-  const extra = [!i.variant.includes("ble") && "no Bluetooth", !i.variant.includes("sense") && "no sensing", i.variant.includes("trace") && "trace build with the firmware log"].filter(Boolean);
+  const extra = [!i.variant.includes("ble") && "no Bluetooth", !i.variant.includes("sense") && "no sensing", trace].filter(Boolean);
   return extra.length ? `${name} (${extra.join(", ")})` : name;
 }
 
@@ -79,6 +88,8 @@ export const SPEEDS = [
   { value: 1, label: "real time" },
   { value: 0.25, label: "×0.25" },
   { value: 4, label: "×4" },
+  { value: 10, label: "×10" },
+  { value: 100, label: "×100" },
   { value: 0, label: "as fast as it goes" },
 ] as const;
 

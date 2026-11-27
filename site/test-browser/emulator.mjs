@@ -37,6 +37,12 @@
 //   - the estimated current of the LILYGO image lies between RX and RX with
 //     the CPU and its green LED on top, TX at its +10.46 dBm is left out and
 //     named, the chart is drawn and no battery time is given;
+//   - the sleepy sensor (when built) is listed as the LILYGO T-Zigbee's
+//     battery sensor, joins, is drawn asleep and sleeps over 99 % of the
+//     time with a poll every 5 s and a report every 30 s, its current is in
+//     microamperes with no battery time, the log shows its reports, Read
+//     Attributes of its temperature is answered at its next poll, and the PD7
+//     button by the board wakes it and raises the value it reports;
 //   - ?bench ends and hands over its JSON with every phase of every run
 //     (written to --bench FILE for the speed matrix);
 // with --long, the page then runs as fast as it can to 30 min of emulated
@@ -453,6 +459,61 @@ try {
     await d.until("the panel learns the clusters", clustersKnown, 10_000);
     const shown = await d.evaluate("[...document.querySelectorAll('.zcl-sec')].filter((s) => !s.hidden).map((s) => s.querySelector('h3').textContent).join(', ')");
     check("the panel of the dimmable bulb shows no Color Control", !/Colour|White/.test(shown) && /On\/Off/.test(shown) && /Level/.test(shown), shown);
+  }
+  if (has("LILYGO_T_ZigBee-1.00-sensor")) {
+    // ×100 past the join and its 3 minutes of fast polls, then real time
+    const z = await page(b, `${origin}emulator.html?image=LILYGO_T_ZigBee-1.00-sensor&speed=100`);
+    const title = await z.evaluate("document.getElementById('image-select').selectedOptions[0]?.textContent");
+    check("the sensor is listed as the LILYGO T-Zigbee's battery sensor", title === "LILYGO T-Zigbee: battery sensor", title);
+    await z.until("the sensor joins", joined, 20_000);
+    await z.until("15 min of the sensor", `${now} >= 900000`, 60_000);
+    await z.evaluate("(() => { const s = document.getElementById('speed'); s.value = '1'; s.dispatchEvent(new Event('change')); return true; })()");
+    await wait(1500);
+    const sl = await z.evaluate("(() => { const h = document.getElementById('sleep'); return { hidden: h.hidden, share: Number(h.dataset.share), state: h.dataset.state, reports: Number(h.dataset.reports), polls: Number(h.dataset.polls), facts: h.querySelector('.sleep-facts').textContent, asleep: document.querySelector('.board-stage').classList.contains('asleep'), note: document.querySelector('.sleep-note').textContent }; })()");
+    check(
+      "the sensor sleeps: the chip is drawn asleep, the strip says deep sleep and over 99 % of the time asleep, a poll every 5 s and a report every 30 s in its last minute",
+      !sl.hidden && sl.asleep && sl.share > 0.99 && sl.state === "deep32k" && sl.reports >= 1 && sl.reports <= 3 && sl.polls >= 10 && sl.polls <= 14 && /by the 32 k timer/.test(sl.facts),
+      JSON.stringify(sl),
+    );
+    const cur = await z.evaluate("(() => { const h = document.getElementById('current'); return { stats: Object.fromEntries([...h.querySelectorAll('.current-stats div')].map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent])), battery: document.getElementById('current-battery-out').textContent }; })()");
+    check(
+      "the current of the sensor: microamperes over the last minute, the share asleep, no battery time for want of deep sleep with the 32 k clock",
+      /µA$/.test(cur.stats["Last minute"] ?? "") && /^99\.\d+ %$/.test(cur.stats.Asleep ?? "") && /^No battery time.*deep sleep, 32 kB kept, 32 k clock running/.test(cur.battery),
+      JSON.stringify(cur),
+    );
+    await z.until("the sensor's clusters", "(document.getElementById('controls').dataset.clusters ?? '').includes('0x0402') && document.getElementById('controls').dataset.sleepy === 'true'", 30_000);
+    const logReports = await z.evaluate("[...document.querySelectorAll('#emu-log .log-row .c-text')].filter((e) => /^Temperature Measurement: Report Attributes: MeasuredValue = \\d+ \\(\\d+\\.\\d\\d °C\\)$/.test(e.textContent)).length");
+    check("the log shows the sensor's reports with their degrees", logReports >= 20, `${logReports} reports in the log`);
+    await z.evaluate("document.getElementById('zcl-read-cluster').value = '1026'; document.getElementById('zcl-read-cluster').dispatchEvent(new Event('change')); document.getElementById('zcl-read-attr').value = '0'; document.getElementById('zcl-read').click(); true");
+    const readT = await z.until("the read of MeasuredValue", "[...document.querySelectorAll('#zcl-replies li')].some((l) => /Temperature Measurement: MeasuredValue = \\d+\\.\\d\\d °C$/.test(l.textContent))", 10_000);
+    check("Read Attributes of MeasuredValue reaches the sleeping sensor at its next poll and is answered in degrees", readT <= 7, `${readT.toFixed(1)} s`);
+    const value = "Number((document.querySelector('#zcl-values [data-cluster=\"0x0402\"][data-attr=\"0x0000\"] strong')?.textContent ?? 'NaN').replace(' °C', ''))";
+    const v0 = await z.evaluate(value);
+    const pd7 = "document.querySelector('.ext-btn[data-press=\"PD7\"]')";
+    const t0 = await z.evaluate(now);
+    await z.evaluate(`${pd7}.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 })), true`);
+    await wait(300);
+    const held = await z.evaluate(`${pd7}.classList.contains('held')`);
+    await z.evaluate(`${pd7}.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })), true`);
+    await z.until("the report of the press", `Math.abs(${value} - ${v0} - 1) < 0.005`, 5_000);
+    const pressed = await z.evaluate("[document.getElementById('sleep').querySelector('.sleep-facts').textContent, document.getElementById('zcl-replies').firstElementChild.textContent]");
+    check("holding the PD7 button drawn by the board wakes the sensor by its pin and its report raises the value by 1 °C", held && /\d+ by a pin/.test(pressed[0]) && !/ 0 by a pin/.test(pressed[0]) && /Report Attributes/.test(pressed[1]), `${v0} °C at ${t0} ms; ${pressed.join(" | ")}`);
+    if (shots) {
+      for (const [name, o] of [
+        ["light", { width: 1280, height: 900, scale: 1, dark: false }],
+        ["dark", { width: 1280, height: 900, scale: 1, dark: true }],
+        ["phone", { width: 360, height: 780, scale: 2, dark: false }],
+      ]) {
+        const overflow = await screenshot(z, join(shots, `sensor-${name}.png`), o);
+        check(`no horizontal scroll with the sensor at ${o.width} px (${name})`, overflow <= 0, `${overflow} px`);
+      }
+      await z.s("Emulation.clearDeviceMetricsOverride");
+      await z.s("Emulation.setEmulatedMedia", { features: [] });
+    }
+    check("no error in the console with the sensor", z.errors.length === 0, z.errors.join(" | "));
+    await b.send("Target.closeTarget", { targetId: z.targetId });
+  } else {
+    console.log("skipped - the sensor: no LILYGO_T_ZigBee-1.00-sensor in emulator/index.json (cargo xtask build --profile sensor)");
   }
   {
     // as fast as it goes: the sequence is 24 s of emulated time

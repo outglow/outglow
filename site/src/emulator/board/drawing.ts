@@ -8,6 +8,7 @@ import { FUNC, O } from "../protocol.ts";
 import { readPins } from "../pins/model.ts";
 import type { Frame } from "../status.ts";
 import type { BoardAction, ImageInfo, View } from "../view.ts";
+import { kindOf, SLEEP_LABEL, SLEEP_SHORT, wakeText } from "../sleep/model.ts";
 
 export type Mark = "E" | "I";
 export type PinKind = "tlsr" | "esp" | "power" | "gnd" | "nc";
@@ -231,8 +232,11 @@ function render(d: BoardData, info: ImageInfo, portrait: boolean): { svg: string
         const note = { x: cx, y: p.y + h + 14, pt: { x: p.x + w + 13, y: cy } };
         if (p.sub && p.side !== "tlsr") text({ ...note, s: p.sub, cls: "ghost-note", pt: null });
         if (p.side === "tlsr") {
+          out.push(`<rect class="wake-ring" x="${p.x - 9}" y="${p.y - 9}" width="${w + 18}" height="${h + 18}" rx="10"/>`);
           text({ ...note, s: "emulated", cls: "live-note", pt: { x: p.x - 12, y: cy } });
           text({ ...note, s: "no power", cls: "off-note", pt: { x: p.x - 12, y: cy } });
+          text({ ...note, s: "asleep", cls: "sleep-note", pt: { x: p.x - 12, y: cy } });
+          text({ x: cx, y: p.y - 16, s: "woke", cls: "wake-note", pt: { x: p.x + w + 26, y: cy } });
         }
         break;
       }
@@ -319,15 +323,79 @@ function render(d: BoardData, info: ImageInfo, portrait: boolean): { svg: string
       out.push(`</g>`);
     });
   }
+  const ext = buttons(d, info, tips, text);
+  out.push(ext.svg);
   text({ x: 420, y: 72, s: d.silk, cls: "silk title", anchor: "middle", pt: null });
   const defs = (["red", "green", "blue"] as const)
     .map((c) => `<radialGradient id="glow-${c}"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".18" stop-color="${LED_COLOURS[c]}" stop-opacity=".9"/><stop offset=".5" stop-color="${LED_COLOURS[c]}" stop-opacity=".28"/><stop offset="1" stop-color="${LED_COLOURS[c]}" stop-opacity="0"/></radialGradient>`)
     .join("");
   const pad = 12;
-  const vb = portrait ? `${-pad} ${-pad} ${H + 2 * pad} ${W + 2 * pad}` : `${-pad} ${-pad} ${W + 2 * pad} ${H + 2 * pad}`;
+  const below = ext.below;
+  const vb = portrait ? `${-pad - below} ${-pad} ${H + below + 2 * pad} ${W + 2 * pad}` : `${-pad} ${-pad} ${W + 2 * pad} ${H + below + 2 * pad}`;
   const tr = portrait ? ` transform="translate(${H} 0) rotate(90)"` : "";
   const svg = `<svg class="board-svg ${portrait ? "portrait" : "landscape"}" viewBox="${vb}" role="group" aria-label="${esc(`Drawing of the ${d.title}`)}"><defs>${defs}</defs><g${tr}>${out.join("")}</g></svg>`;
   return { svg, tips };
+}
+
+// Push buttons off the board for the header pins an image reads as buttons
+// (info.buttons): each wired from its header hole down to a tact switch and
+// from there to a GND pin of the same header. Only for a header along the
+// bottom edge; the room they take below the board.
+function buttons(d: BoardData, info: ImageInfo, tips: Map<string, Tip>, text: (t: Text) => void): { svg: string; below: number } {
+  const [, H] = d.size;
+  const out: string[] = [];
+  const at: { x: number; y: number; p: HeaderPin }[] = [];
+  let gnd: { x: number; y: number } | null = null;
+  for (const h of d.headers) {
+    if (h.y < H / 2) continue;
+    h.pins.forEach((p, i) => {
+      const x = h.x0 + i * h.pitch;
+      if (p.pin && info.buttons?.includes(p.pin)) at.push({ x, y: h.y, p });
+    });
+    if (at.length) {
+      const g = h.pins.map((p, i) => ({ p, x: h.x0 + i * h.pitch })).filter((q) => q.p.kind === "gnd");
+      const near = g.sort((a, b) => Math.abs(a.x - at[0]!.x) - Math.abs(b.x - at[0]!.x))[0];
+      if (near) gnd = { x: near.x, y: h.y };
+      break;
+    }
+  }
+  if (!at.length || !gnd) return { svg: "", below: 0 };
+  const g0 = gnd as { x: number; y: number };
+  const size = 22;
+  const gap = 48;
+  const jog = H + 8;
+  const top = H + 20;
+  const rail = top + size + 14;
+  const mid = (at[0]!.x + at.at(-1)!.x) / 2;
+  const bx = at.map((_, i) => mid + (i - (at.length - 1) / 2) * gap);
+  out.push(`<g class="ext">`);
+  out.push(`<path class="ext-wire gnd" d="M${n(g0.x)} ${n(g0.y)} V${n(rail)} H${n(Math.max(...bx))}"/>`);
+  at.forEach((b, i) => {
+    const x = bx[i]!;
+    out.push(`<path class="ext-wire sig" d="M${n(b.x)} ${n(b.y)} V${n(jog)} H${n(x)} V${n(top)}"/><path class="ext-wire gnd" d="M${n(x)} ${n(top + size)} V${n(rail)}"/>`);
+    out.push(`<circle class="ext-dot" cx="${n(x)}" cy="${n(rail)}" r="2.2"/><circle class="ext-dot sig" cx="${n(b.x)}" cy="${n(b.y)}" r="2.6"/>`);
+  });
+  out.push(`<circle class="ext-dot" cx="${n(g0.x)}" cy="${n(g0.y)}" r="2.6"/>`);
+  text({ x: g0.x + 6, y: rail - 6, s: "GND", cls: "ext-label", anchor: "start", pt: { x: g0.x + 10, y: rail - 10, anchor: "middle" } });
+  at.forEach((b, i) => {
+    const x = bx[i]!;
+    const id = `ext-${b.p.pin}`;
+    tips.set(id, {
+      title: `Push button on ${b.p.silk} (${b.p.pin})`,
+      info: `Not on the board: a button from the header pin ${b.p.silk} to GND, which this image reads active low against its 10 k pull-up and wakes on. Press and hold it with the mouse, a finger, Space or Enter.`,
+      mark: "I",
+      pin: b.p.pin!,
+    });
+    out.push(`<g class="ext-btn"${tipAttrs(id, "tlsr", b.p.pin, "button")} data-press="${esc(b.p.pin!)}" aria-label="${esc(`Push button on ${b.p.silk} (${b.p.pin}) to GND: hold to press`)}">`);
+    out.push(`<rect class="hit" x="${n(x - size / 2 - 6)}" y="${n(top - 6)}" width="${size + 12}" height="${size + 12}" rx="5"/>`);
+    out.push(`<rect class="ext-body" x="${n(x - size / 2)}" y="${top}" width="${size}" height="${size}" rx="3"/>`);
+    for (const [dx, dy] of [[1.5, 1.5], [size - 4.5, 1.5], [1.5, size - 4.5], [size - 4.5, size - 4.5]] as const) out.push(`<rect class="ext-corner" x="${n(x - size / 2 + dx)}" y="${n(top + dy)}" width="3" height="3" rx=".6"/>`);
+    out.push(`<circle class="ext-cap" cx="${n(x)}" cy="${n(top + size / 2)}" r="7"/>`);
+    out.push(`</g>`);
+    text({ x: x + size / 2 + 4, y: top + size / 2, s: b.p.pin!, cls: "ext-label pin", anchor: "start", pt: { x: x + size / 2 + 6, y: top + size / 2, anchor: "middle" } });
+  });
+  out.push(`</g>`);
+  return { svg: out.join(""), below: rail + 14 - H };
 }
 
 export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): BoardView {
@@ -358,6 +426,11 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
   const actionListeners: ((a: BoardAction) => void)[] = [];
   const held = new Map<number, 0 | 1>();
   let switches: SVGGElement[] = [];
+  let sleepNote: SVGTextElement | null = null;
+  let wakeNote: SVGTextElement | null = null;
+  let wakes = -1;
+  let woke: ReturnType<typeof setTimeout> | null = null;
+  const pressed = new Set<number>();
   const act = (a: BoardAction): void => {
     for (const f of actionListeners) f(a);
   };
@@ -376,6 +449,8 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
     tips = r.tips;
     stage.innerHTML = r.svg;
     switches = [...stage.querySelectorAll<SVGGElement>("g[data-act='power']")];
+    sleepNote = stage.querySelector<SVGTextElement>(".sleep-note");
+    wakeNote = stage.querySelector<SVGTextElement>(".wake-note");
     leds = [...stage.querySelectorAll<SVGGElement>("g.led")].map((el) => ({
       el,
       glow: el.querySelector<SVGElement>(".led-glow")!,
@@ -466,6 +541,7 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
   // What the element lets one do, for the buttons of its tip and for Enter.
   function actionsOf(el: Element, t: Tip): [string, BoardAction][] {
     if ((el as SVGElement).dataset.act === "power") return [[powered() ? "Switch the supply off" : "Switch the supply on", { type: "power", on: !powered() }]];
+    if ((el as SVGElement).dataset.press) return [];
     if (t.pin === "RESETB") return powered() ? [["Pull RST low and let go", { type: "reset" }]] : [];
     const i = input(t.pin);
     if (i === null || !powered()) return [];
@@ -503,6 +579,7 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
     const t = target(e);
     if (!t) return hide();
     if ((t as SVGElement).dataset.act === "power") act({ type: "power", on: !powered() });
+    if ((t as SVGElement).dataset.press) return show(t);
     if (t === shown && pinned) return hide();
     show(t);
     pinned = true;
@@ -528,6 +605,41 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
     if (shown) place(shown);
   });
   document.addEventListener("keydown", onKey);
+  // A push button off the board: held while the pointer or the key is down.
+  const pressPin = (e: Event): number | null => {
+    const g = (e.target as Element | null)?.closest?.("[data-press]") as SVGElement | null;
+    return g ? pinIndex(g.dataset.press ?? "") : null;
+  };
+  const press = (i: number, down: boolean): void => {
+    if (down === pressed.has(i) || (down && !powered())) return;
+    if (down) pressed.add(i);
+    else pressed.delete(i);
+    act({ type: "hold", pin: i, level: down ? 0 : -1 });
+  };
+  const releaseAll = (): void => {
+    for (const i of [...pressed]) press(i, false);
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    const i = pressPin(e);
+    if (i === null) return;
+    e.preventDefault();
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    press(i, true);
+  });
+  stage.addEventListener("pointerup", releaseAll);
+  stage.addEventListener("pointercancel", releaseAll);
+  stage.addEventListener("lostpointercapture", releaseAll);
+  stage.addEventListener("keydown", (e) => {
+    const i = pressPin(e);
+    if (i === null || (e.key !== " " && e.key !== "Enter")) return;
+    e.preventDefault();
+    if (!e.repeat) press(i, true);
+  });
+  stage.addEventListener("keyup", (e) => {
+    const i = pressPin(e);
+    if (i !== null && (e.key === " " || e.key === "Enter")) press(i, false);
+  });
+  stage.addEventListener("focusout", releaseAll);
   const onOutside = (e: PointerEvent): void => {
     if (!wrap.contains(e.target as Node)) hide();
   };
@@ -554,6 +666,24 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
       l.el.classList.toggle("lit", v > 0.02);
     }
     const on = (f.obs[O.power] ?? 1) === 1;
+    const sleep = on ? kindOf(f.obs[O.sleep] ?? -1) : null;
+    stage.classList.toggle("asleep", sleep !== null);
+    if (sleep) stage.dataset.sleep = sleep;
+    else delete stage.dataset.sleep;
+    if (sleepNote && sleep) sleepNote.textContent = SLEEP_SHORT[sleep];
+    stage.title = sleep ? `The TLSR8258 is asleep: ${SLEEP_LABEL[sleep].toLowerCase()}` : "";
+    const n = f.obs[O.wakes] ?? 0;
+    if (wakes >= 0 && n > wakes) {
+      const by = wakeText(f.obs[O.wakeSource] ?? 0);
+      if (wakeNote) wakeNote.textContent = `woke: ${by}`;
+      stage.dataset.wake = by;
+      stage.classList.remove("woke");
+      void stage.getBoundingClientRect();
+      stage.classList.add("woke");
+      if (woke) clearTimeout(woke);
+      woke = setTimeout(() => stage.classList.remove("woke"), 1100);
+    }
+    wakes = n;
     const flipped = stage.classList.contains("unpowered") === on;
     stage.classList.toggle("running", on && !f.paused && !f.hidden);
     stage.classList.toggle("unpowered", !on);
@@ -584,6 +714,7 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
       if (shown && !tip.hidden) place(shown);
     },
     destroy() {
+      if (woke) clearTimeout(woke);
       ro.disconnect();
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onOutside);

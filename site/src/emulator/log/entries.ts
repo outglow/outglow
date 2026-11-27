@@ -114,7 +114,9 @@ export function attrText(cluster: number, cmd: number, a: ZclAttr): string {
   const v = attrValue(cmd, a);
   if (!v) return attrName(cluster, a.attr);
   const plain = (a.status === ATTR_NONE || a.status === 0) && cmd !== 0x06 && cmd !== 0x0d;
-  return `${attrName(cluster, a.attr)}${plain ? " =" : ":"} ${v}`;
+  // a measured temperature in hundredths of a degree, 0x8000 for none
+  const celsius = plain && cluster === 0x0402 && a.attr <= 0x0002 && a.type === 0x29 && v !== "-32768" ? ` (${(Number(v) / 100).toFixed(2)} °C)` : "";
+  return `${attrName(cluster, a.attr)}${plain ? " =" : ":"} ${v}${celsius}`;
 }
 
 const ARGS: Record<number, (p: Uint8Array) => string> = {
@@ -255,9 +257,10 @@ export class EntryBuilder {
         const l = layersOf(r);
         if (this.frame && l.frame === this.frame.seq) this.layers = l;
         else this.flush(out);
-      } else if (r.kind === KIND.zcl || r.kind === KIND.firmware) {
+      } else if (r.kind === KIND.zcl || r.kind === KIND.firmware || r.kind === KIND.wake) {
         // The device's reply as the ZCL panel reads it (its frame is here already),
-        // and the firmware's own events, which the Firmware tab prints.
+        // the firmware's own events, which the Firmware tab prints, and the
+        // chip's wakes, which the sleep strip under the drawing shows.
         continue;
       } else if (r.kind === KIND.attrs) {
         const z = attrsOf(r);

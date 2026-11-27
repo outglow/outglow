@@ -1,8 +1,10 @@
 /* the emulator page: the image and its run on top, the board and the pins side by side, the log below */
 .emu-page main.emu { max-width: 82rem; }
-.emu-page { --emu-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --emu-pcb: #17201b; --emu-pcb-edge: #0d1410; --emu-silk: #e9efe9; --emu-copper: #c9a24a; --emu-chip: #1c1c1e; --emu-chip-edge: #3a3a3d; --emu-ghost: .42; }
+.emu-page { --emu-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --emu-pcb: #17201b; --emu-pcb-edge: #0d1410; --emu-silk: #e9efe9; --emu-copper: #c9a24a; --emu-chip: #1c1c1e; --emu-chip-edge: #3a3a3d; --emu-ghost: .42;
+  --emu-deep: #4453c4; --emu-suspend: #3f9bd8; --emu-awake: #e07a16; --emu-report: #1f8a4c; --emu-wake: #7c4dd6; --emu-wire-gnd: #3b3e44; --emu-wire-sig: #d89a1c; --emu-btn: #26282c; --emu-btn-edge: #55595f; --emu-btn-cap: #3a3d42; }
 @media (prefers-color-scheme: dark) {
-  .emu-page { --emu-pcb: #16211b; --emu-pcb-edge: #26352c; --emu-ghost: .38; }
+  .emu-page { --emu-pcb: #16211b; --emu-pcb-edge: #26352c; --emu-ghost: .38;
+    --emu-deep: #7d8cff; --emu-suspend: #5fc0f5; --emu-awake: #ff9d45; --emu-report: #4cd08a; --emu-wake: #b493ff; --emu-wire-gnd: #9aa0a8; --emu-wire-sig: #f0b63c; --emu-btn: #1b1c1f; --emu-btn-edge: #7a7f87; --emu-btn-cap: #4a4e55; }
 }
 
 .emu-head { display: flex; flex-wrap: wrap; gap: .75rem 2rem; align-items: flex-end; justify-content: space-between; margin: 1.5rem 0 1rem; }
@@ -90,6 +92,13 @@ body.dragging .emu-setup { outline: 2px dashed var(--accent); outline-offset: 4p
 .swatch { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .6rem .25rem .35rem; font-size: .8rem; border-radius: 999px; }
 .swatch i { width: 1rem; height: 1rem; border-radius: 50%; background: var(--sw); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent), 0 0 6px color-mix(in srgb, var(--sw) 60%, transparent); }
 .zcl-replies { list-style: none; margin: 0; padding: 0; display: grid; gap: .2rem; font: .76rem/1.45 var(--emu-mono); min-height: 1.2rem; overflow-wrap: anywhere; }
+.zcl-values { margin: 0; display: grid; gap: .4rem; }
+.zcl-values:empty::before { content: "nothing reported yet"; color: var(--muted); font-style: italic; font-size: .85rem; }
+.zcl-value { display: grid; gap: .05rem; }
+.zcl-value dt { font-size: .75rem; color: var(--muted); }
+.zcl-value dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; }
+.zcl-value strong { font: 700 1.35rem/1.15 var(--emu-mono); font-variant-numeric: tabular-nums; color: var(--text); }
+.zcl-sleepy-note { margin: .2rem 0 0; }
 .zcl-replies:empty::before { content: "none yet"; color: var(--muted); font-family: system-ui, sans-serif; font-style: italic; }
 .zcl-replies li:first-child { color: var(--text); }
 .zcl-replies li { color: var(--muted); }
@@ -367,6 +376,44 @@ svg.board-svg.portrait { max-width: 26rem; }
 .board-stage.unpowered .board-svg :is(.side-tlsr.chip, .xtal) { opacity: .45; }
 .board-stage.unpowered .board-svg .side-tlsr.chip .chip-glow { stroke: transparent; }
 .board-svg .held :is(.hp-cu, .pad-cu) { stroke: #7fd0ff; stroke-width: 2.4; }
+/* a sleeping chip (sleep/model.ts): dimmed, its outline dashed and slow, a ring when it wakes */
+.board-svg .sleep-note { display: none; fill: #a9b4ff; font-size: 7.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.board-svg .wake-note { opacity: 0; fill: #d9c8ff; font-size: 7.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.board-svg .wake-ring { fill: none; stroke: #b493ff; stroke-width: 2.5; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center; }
+.board-svg .side-tlsr.chip .chip-body { transition: opacity .35s, fill .35s; }
+.board-stage.asleep:not(.unpowered) .board-svg .live-note { display: none; }
+.board-stage.asleep:not(.unpowered) .board-svg .sleep-note { display: inline; }
+.board-stage.asleep .board-svg .side-tlsr.chip .chip-body { opacity: .5; fill: #101114; }
+.board-stage.asleep .board-svg .side-tlsr.chip :is(.chip-label, .chip-sub, .lead, .pin1) { opacity: .45; }
+.board-stage.asleep .board-svg .xtal { opacity: .55; }
+.board-stage.asleep.running .board-svg .side-tlsr.chip .chip-glow { stroke: color-mix(in srgb, #8c9bff 70%, transparent); stroke-dasharray: 2 4; filter: none; animation: emu-breathe 3.2s ease-in-out infinite; }
+.board-stage.woke .board-svg .wake-ring { animation: emu-wake 1s ease-out; }
+.board-stage.woke .board-svg .wake-note { animation: emu-wake-note 1.1s ease-out; }
+.board-stage.woke .board-svg .side-tlsr.chip .chip-body { opacity: 1; fill: var(--emu-chip); transition: none; }
+@keyframes emu-breathe { 50% { opacity: .35; } }
+@keyframes emu-wake { 0% { opacity: 1; transform: scale(.92); } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes emu-wake-note { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .board-stage.asleep.running .board-svg .side-tlsr.chip .chip-glow { animation: none; }
+  .board-stage.woke .board-svg .wake-ring { animation: none; opacity: .8; }
+  .board-stage.woke .board-svg .wake-note { animation: none; opacity: 1; }
+}
+/* push buttons wired to the header off the board, for a sensor image */
+.board-svg .ext-wire { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.board-svg .ext-wire.gnd { stroke: var(--emu-wire-gnd); }
+.board-svg .ext-wire.sig { stroke: var(--emu-wire-sig); }
+.board-svg .ext-dot { fill: var(--emu-wire-gnd); }
+.board-svg .ext-dot.sig { fill: var(--emu-wire-sig); }
+.board-svg .ext-label { fill: var(--muted); font-size: 8px; font-weight: 600; }
+.board-svg .ext-label.pin { fill: var(--text); font-size: 9px; font-weight: 700; }
+.board-svg .ext-btn { cursor: pointer; touch-action: none; }
+.board-svg .ext-body { fill: var(--emu-btn); stroke: var(--emu-btn-edge); stroke-width: 1; }
+.board-svg .ext-corner { fill: #b9bcc1; }
+.board-svg .ext-cap { fill: var(--emu-btn-cap); stroke: #000a; stroke-width: 1; transition: transform .06s; transform-box: fill-box; transform-origin: center; }
+.board-svg .ext-btn:hover .ext-cap { fill: color-mix(in srgb, var(--emu-btn-cap) 80%, #fff); }
+.board-svg .ext-btn.held .ext-cap { fill: var(--accent); transform: scale(.86); }
+.board-svg .ext-btn.held .ext-body { stroke: var(--accent); stroke-width: 2; }
+.board-svg .ext-btn:focus-visible .ext-body { stroke: var(--accent); stroke-width: 2.2; }
 .board-svg .held[data-held="0"] .hp-hole { fill: #7fd0ff; }
 .board-note { margin: .6rem 0 0; color: var(--muted); font-size: .8rem; max-width: 52rem; }
 .emu-pins { container-type: inline-size; }
@@ -429,3 +476,38 @@ body.emu-bench-mode #run-state { display: none; }
 .current-table tr.current-gap td { color: var(--err); }
 .current-table tr.current-board-row td:first-child::after { content: " · board"; color: var(--muted); }
 .current-board { margin: .8rem 0 0; }
+
+/* The sleep of the chip under the drawing (sleep/panel.ts) */
+.emu-sleep { margin: .9rem 0 0; padding: .7rem .8rem .6rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--bg); display: grid; gap: .35rem; }
+.emu-sleep[hidden] { display: none; }
+.sleep-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem 1rem; }
+.sleep-state { display: inline-flex; align-items: center; gap: .45rem; font-weight: 650; font-size: .95rem; }
+.sleep-state::before { content: ""; width: .62rem; height: .62rem; border-radius: 50%; background: var(--emu-awake); box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--emu-awake) 22%, transparent); flex: none; }
+.emu-sleep:is([data-state="deep"], [data-state="deep8k"], [data-state="deep16k"], [data-state="deep32k"]) .sleep-state::before { background: var(--emu-deep); box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--emu-deep) 22%, transparent); }
+.emu-sleep[data-state="suspend"] .sleep-state::before { background: var(--emu-suspend); box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--emu-suspend) 22%, transparent); }
+.emu-sleep[data-state="off"] .sleep-state::before { background: var(--muted); box-shadow: none; }
+.sleep-share { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; }
+svg.sleep-strip { display: block; width: 100%; height: 46px; overflow: visible; }
+.sleep-strip .st-none { fill: color-mix(in srgb, var(--line) 60%, transparent); }
+.sleep-strip .st-awake { fill: var(--emu-awake); }
+.sleep-strip .st-deep { fill: var(--emu-deep); }
+.sleep-strip .st-suspend { fill: var(--emu-suspend); }
+.sleep-strip .wk { stroke-width: 1.6; }
+.sleep-strip .wk-timer { stroke: var(--emu-awake); }
+.sleep-strip .wk-pin { stroke: var(--emu-wake); stroke-width: 2.2; }
+.sleep-strip .wk-pin-dot { fill: var(--emu-wake); }
+.sleep-strip .mk-poll { fill: var(--muted); }
+.sleep-strip .mk-report { fill: var(--emu-report); stroke: var(--bg); stroke-width: 1.5; }
+.sleep-axis { display: flex; justify-content: space-between; font-size: .7rem; color: var(--muted); margin-top: -.15rem; }
+.sleep-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem .9rem; font-size: .75rem; color: var(--muted); }
+.sleep-legend li { display: inline-flex; align-items: center; gap: .35rem; }
+.sleep-legend i { display: inline-block; width: .8rem; height: .55rem; border-radius: 2px; }
+.sleep-legend .lg-deep i { background: var(--emu-deep); }
+.sleep-legend .lg-suspend i { background: var(--emu-suspend); }
+.sleep-legend .lg-awake i { background: var(--emu-awake); }
+.sleep-legend .lg-timer i { width: 2px; height: .8rem; background: var(--emu-awake); border-radius: 0; }
+.sleep-legend .lg-pin i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--emu-wake); }
+.sleep-legend .lg-poll i { width: .2rem; height: .5rem; border-radius: 1px; background: var(--muted); }
+.sleep-legend .lg-report i { width: .55rem; height: .55rem; border-radius: 50%; background: var(--emu-report); }
+.sleep-facts { margin: 0; font-variant-numeric: tabular-nums; }
+.sleep-note { margin: 0; }

@@ -51,6 +51,7 @@ export const CLUSTERS: Record<number, string> = {
   0x0008: "Level Control",
   0x0019: "OTA Upgrade",
   0x0300: "Color Control",
+  0x0402: "Temperature Measurement",
   0x0406: "Occupancy Sensing",
   0x1000: "Touchlink",
 };
@@ -98,6 +99,12 @@ export const ATTRS: Record<number, Attr[]> = {
     { id: 0x400a, name: "ColorCapabilities" },
     { id: 0x400b, name: "ColorTempPhysicalMinMireds" },
     { id: 0x400c, name: "ColorTempPhysicalMaxMireds" },
+  ],
+  0x0402: [
+    { id: 0x0000, name: "MeasuredValue" },
+    { id: 0x0001, name: "MinMeasuredValue" },
+    { id: 0x0002, name: "MaxMeasuredValue" },
+    { id: 0x0003, name: "Tolerance" },
   ],
 };
 
@@ -154,6 +161,28 @@ export function readValue(type: number, b: Uint8Array, at: number): [Value, numb
   if (type >= 0x28 && type <= 0x2b && v >= 2 ** (8 * n - 1)) v -= 2 ** (8 * n);
   return [v, n];
 }
+
+// The records of a Report Attributes command: attribute, type, value.
+export function reportAttributes(p: Uint8Array): Read[] {
+  const out: Read[] = [];
+  let at = 0;
+  while (at + 3 <= p.length) {
+    const id = (p[at] ?? 0) | ((p[at + 1] ?? 0) << 8);
+    const type = p[at + 2] ?? 0;
+    const [value, n] = readValue(type, p, at + 3);
+    at += 3 + n;
+    out.push({ id, status: 0, type, value });
+  }
+  return out;
+}
+
+// The capability octet of a Device_annce (ZDO 0x0013 after its sequence
+// number: address, IEEE address, capability); bit 3 is "receiver on when idle".
+export function announceCapability(p: Uint8Array): number | null {
+  return p.length >= 12 ? (p[11] ?? 0) : null;
+}
+
+export const RX_ON_WHEN_IDLE = 0x08;
 
 // The records of a Read Attributes Response.
 export function readAttributesResponse(p: Uint8Array): Read[] {
@@ -249,9 +278,16 @@ const SPECIFIC: Record<number, Record<number, string>> = {
   0x0005: { 0x00: "Add Scene Response", 0x01: "View Scene Response", 0x02: "Remove Scene Response", 0x03: "Remove All Scenes Response", 0x04: "Store Scene Response", 0x06: "Get Scene Membership Response" },
 };
 
-const fmtValue = (cluster: number, r: Read): string => {
+// A measured temperature in hundredths of a degree, 0x8000 for none (ZCL 4.4.2.2.1).
+export function celsius(v: number): string {
+  return v === -0x8000 ? "unknown" : `${(v / 100).toFixed(2)} °C`;
+}
+
+export const fmtValue = (cluster: number, r: Read): string => {
   if (r.status !== 0) return statusName(r.status);
   const v = r.value;
+  if (typeof v === "number" && cluster === 0x0402 && r.id <= 0x0002) return celsius(v);
+  if (typeof v === "number" && cluster === 0x0402 && r.id === 0x0003) return `±${(v / 100).toFixed(2)} °C`;
   if (typeof v === "number" && cluster === 0x0300 && (r.id === 0x0007 || r.id === 0x400b || r.id === 0x400c) && v > 0) return `${v} (${Math.round(1e6 / v)} K)`;
   if (typeof v === "number" && (r.type === 0x18 || r.type === 0x19)) return `0x${v.toString(16)}`;
   return typeof v === "string" ? JSON.stringify(v) : String(v);
@@ -270,6 +306,7 @@ export function describeReply(r: Reply): string {
   const where = clusterName(r.cluster);
   if (isGeneral(r)) {
     if (r.cmd === 0x01) return `${where}: ${readAttributesResponse(r.payload).map((a) => `${attrName(r.cluster, a.id)} = ${fmtValue(r.cluster, a)}`).join(", ")}`;
+    if (r.cmd === 0x0a) return `${where}: Report Attributes: ${reportAttributes(r.payload).map((a) => `${attrName(r.cluster, a.id)} = ${fmtValue(r.cluster, a)}`).join(", ")}`;
     if (r.cmd === 0x0b) return `${where}: Default Response to command 0x${(r.payload[0] ?? 0).toString(16).padStart(2, "0")}: ${statusName(r.payload[1] ?? 0)}`;
     return `${where}: ${GENERAL[r.cmd] ?? `general command 0x${r.cmd.toString(16)}`}`;
   }

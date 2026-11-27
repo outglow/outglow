@@ -10,6 +10,8 @@ export interface ImageInfo {
   kind: string;
   devboard: string | null;
   ours: boolean;
+  /** Header pins the image reads as push buttons to GND (a sensor's), drawn off the board. */
+  buttons?: string[];
 }
 
 // What a drawing lets one do to the chip, as on the real board.

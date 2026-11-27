@@ -183,4 +183,16 @@ describe("the records the frame log leaves to others", () => {
     });
     expect(out.map((e) => [e.t, e.from, e.text])).toEqual([[36_700, "world", "coordinator started"]]);
   });
+
+  test("the chip's wakes go to the sleep strip, not to the log", async () => {
+    const { EntryBuilder } = await import("../src/emulator/log/entries");
+    const out = new EntryBuilder().add({ count: 1, dropped: 0, firstSeq: 0, records: [{ kind: KIND.wake, seq: 0, t: 30_011, body: new Uint8Array(16).fill(2) }] });
+    expect(out).toEqual([]);
+  });
+
+  test("a temperature in a report says its degrees beside the hundredths", async () => {
+    const { attrText } = await import("../src/emulator/log/entries");
+    const a = { attr: 0, status: 0xff, type: 0x29, dir: 0, value: new Uint8Array([0x35, 0x08]) };
+    expect(attrText(0x0402, 0x0a, a)).toMatch(/= 2101 \(21\.01 °C\)$/);
+  });
 });

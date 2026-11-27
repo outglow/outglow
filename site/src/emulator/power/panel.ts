@@ -7,6 +7,7 @@ import { pinIndex, type BoardData } from "../board/drawing.ts";
 import { A, ACT_LEN } from "../protocol.ts";
 import { fmtTime } from "../status.ts";
 import { CURRENTS } from "./currents.gen.ts";
+import { fmtShare, sleepShare } from "../sleep/model.ts";
 import {
   batteryHours,
   currentText,
@@ -122,6 +123,14 @@ export function missingText(e: Estimate): string {
   return `Left out of the sum, no source gives its current: ${what.join("; ")}. The figures above are lower than the chip's.`;
 }
 
+// Why no battery time is given: the states left out, the longest first, with
+// their share of the time.
+export function batteryGap(e: Estimate): string {
+  const top = [...e.missing].sort((a, b) => b.ms - a.ms);
+  const what = top.map((m) => `${m.label[0]!.toLowerCase()}${m.label.slice(1)} (${shareOf(m, e)} of the time)`);
+  return `No battery time while a state is left out: it needs a sourced current for ${what.join(" and ")}.`;
+}
+
 export function boardText(): string {
   const b = CURRENTS.find((c) => c.state === "board");
   return `Not in the estimate: ${b ? b.condition : "the board"}. Nothing here says how long the board runs from a battery.`;
@@ -138,7 +147,7 @@ function chargeOf(it: Item): string {
 
 export class CurrentPanel {
   private readonly history = new History();
-  private readonly stats: Record<"second" | "minute" | "start" | "hour" | "day", HTMLElement>;
+  private readonly stats: Record<"second" | "minute" | "start" | "hour" | "day" | "asleep", HTMLElement>;
   private readonly missing: HTMLElement;
   private readonly chart: SVGSVGElement;
   private readonly band: SVGPathElement;
@@ -162,7 +171,7 @@ export class CurrentPanel {
       dl.append(d);
       return dd;
     };
-    this.stats = { second: stat("Last second"), minute: stat("Last minute"), start: stat("Since the start"), hour: stat("In an hour"), day: stat("In a day") };
+    this.stats = { second: stat("Last second"), minute: stat("Last minute"), start: stat("Since the start"), hour: stat("In an hour"), day: stat("In a day"), asleep: stat("Asleep") };
     this.missing = el("p", "current-missing small");
     this.missing.setAttribute("role", "status");
     this.missing.hidden = true;
@@ -238,6 +247,9 @@ export class CurrentPanel {
     this.stats.start.textContent = fmtRange(meanMa(all));
     this.stats.hour.textContent = fmtRange(meanMa(all), fmtCharge);
     this.stats.day.textContent = fmtRange(perDay(all), fmtCharge);
+    const share = sleepShare(now);
+    this.stats.asleep.textContent = share === null ? "–" : fmtShare(share);
+    this.stats.asleep.title = "of the powered time since the start, in any sleep";
     const text = missingText(all);
     this.missing.hidden = !text;
     this.missing.textContent = text;
@@ -250,7 +262,7 @@ export class CurrentPanel {
     this.batteryOut.textContent = h
       ? `the TLSR8258${this.leds.length ? " and the LEDs" : ""} alone: ${fmtRange(h, fmtHours)} at the mean since the start`
       : all.missing.length
-        ? "No battery time while a state is left out."
+        ? batteryGap(all)
         : "";
   }
 
