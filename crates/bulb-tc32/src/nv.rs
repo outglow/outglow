@@ -6,7 +6,7 @@ pub const SECTORS: [usize; 2] = [crate::board::BOARD.flash.store + 0x1000, crate
 const SECTOR_SIZE: usize = 0x1000;
 
 #[cfg(feature = "sensor")]
-pub const NV_LAST: u8 = crate::sensor::POLL_RECORD.get();
+pub const NV_LAST: u8 = if crate::sensor::POLL_RECORD.get() > zigbee::hal::NvItem::MAX_ID { crate::sensor::POLL_RECORD.get() } else { zigbee::hal::NvItem::MAX_ID };
 #[cfg(all(feature = "sense", not(feature = "sensor")))]
 pub const NV_LAST: u8 = zigbee_sense::NV_LAST;
 #[cfg(not(any(feature = "sense", feature = "sensor")))]
