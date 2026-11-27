@@ -17,6 +17,10 @@ tc32emu = { path = "../tc32emu" }
 zbnode = { path = "../zbnode" }
 scenarios = { path = "../scenarios" }
 
+[dev-dependencies]
+# what the firmware computes for a colour, held against the PWM of the emulated colour bulb
+bulb-core = { path = "../../../crates/bulb-core" }
+
 # The emulator core is far too slow unoptimised, also in `cargo test`.
 [profile.dev.package.tc32emu]
 opt-level = 3

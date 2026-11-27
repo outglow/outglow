@@ -7,6 +7,8 @@
 //     without a jump, once it is visible again;
 //   - a .bin opened from the disk, with neither manifest nor ELF, starts and
 //     joins;
+//   - the colour bulb EGLO_ZM_RGB_TW-4.60 and the tunable white one (when
+//     built) are drawn as a globe and a filament with their channels, lit;
 // and, with --shots DIR, screenshots in the light and the dark theme and at
 // phone width. CHROME names the browser (default google-chrome, chromium).
 //
@@ -237,6 +239,23 @@ try {
     await p.s("Emulation.setEmulatedMedia", { features: [] });
   }
   check("no error in the console", p.errors.length === 0, p.errors.join(" | "));
+
+  const index = JSON.parse(readFileSync(join(dist, "emulator/index.json"), "utf8"));
+  for (const [id, shape, names] of [
+    ["EGLO_ZM_RGB_TW-4.60", "globe", "warm white, cold white, red, green, blue"],
+    ["EGLO_ZM_TW-4.60", "filament", "warm white, cold white"],
+  ]) {
+    if (!index.images.some((i) => i.id === id)) {
+      console.log(`skipped - the bulb ${id}: not among the images (cargo xtask build --board ${id})`);
+      continue;
+    }
+    const q = await page(b, `${origin}emulator.html?image=${id}`);
+    await q.until(`${id} joins`, joined, 20_000);
+    await q.until(`${id} is lit`, "document.querySelector('svg.bulb-svg')?.classList.contains('lit')", 10_000);
+    const drawn = await q.evaluate(`[document.querySelector('svg.bulb-svg.${shape}') !== null, [...document.querySelectorAll('.bulb-ch .bulb-ch-name')].map((e) => e.textContent).join(', '), document.querySelector('.bulb-label').textContent]`);
+    check(`${id} is drawn as a ${shape} with its channels and lit from them`, drawn[0] && drawn[1] === names, `${drawn[1]}; ${drawn[2]}`);
+    check(`no error in the console with ${id}`, q.errors.length === 0, q.errors.join(" | "));
+  }
 
   if (existsSync(ownBin)) {
     const q = await page(b, `${origin}emulator.html`);

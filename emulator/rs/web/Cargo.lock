@@ -10,6 +10,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bulb-core"
+version = "0.1.0"
+
+[[package]]
 name = "scenarios"
 version = "0.1.0"
 dependencies = [
@@ -26,6 +30,7 @@ version = "0.1.0"
 name = "webemu"
 version = "0.1.0"
 dependencies = [
+ "bulb-core",
  "scenarios",
  "tc32emu",
  "zbnode",

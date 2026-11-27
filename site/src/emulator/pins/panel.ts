@@ -137,8 +137,9 @@ export class PinsPanel {
   }
 
   // A new image: the board's names of the pins, an empty history.
-  reset(board: BoardData | null): void {
+  reset(board: BoardData | null, extra?: ReadonlyMap<string, PinRole>): void {
     this.roles = roles(board);
+    for (const [pin, r] of extra ?? []) if (!this.roles.has(pin)) this.roles.set(pin, r);
     this.held.clear();
     for (const r of this.rows) {
       const role = this.roles.get(r.el.dataset.pin!);

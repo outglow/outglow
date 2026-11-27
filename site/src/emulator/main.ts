@@ -10,6 +10,7 @@ import type { FromWorker, ToWorker } from "./protocol.ts";
 import { Status, type Frame } from "./status.ts";
 import { makeView, type ImageInfo, type View } from "./view.ts";
 import { LILYGO } from "./board/lilygo.ts";
+import { pinRoles } from "./bulb/model.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -148,7 +149,8 @@ async function start(): Promise<void> {
   viewNote.textContent = p.info.devboard ? "" : p.info.board ?? "";
   view = makeView(viewHost, p.info);
   view.onPin?.((pin) => pins.highlight(pin));
-  pins.reset(p.info.devboard === LILYGO.id ? LILYGO : null);
+  const bulb = p.info.devboard ? null : boardOf(p.info.board);
+  pins.reset(p.info.devboard === LILYGO.id ? LILYGO : null, bulb ? pinRoles(bulb) : undefined);
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   worker = w;
   w.onmessage = (e: MessageEvent<FromWorker>) => {

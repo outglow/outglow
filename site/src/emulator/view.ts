@@ -1,6 +1,8 @@
 // What the page draws for the running image: the drawing of a development
-// board when the image names one, otherwise a lamp lit by the PWM channels.
-import { O } from "./protocol.ts";
+// board when the image names one, a bulb lit by its PWM channels when it names
+// a bulb board, the bare PWM channels otherwise.
+import { drawBars, drawBulb } from "./bulb/view.ts";
+import { boardOf } from "./image.ts";
 import type { Frame } from "./status.ts";
 
 export interface ImageInfo {
@@ -17,39 +19,6 @@ export interface View {
   onPin?(cb: (pin: string | null) => void): void;
 }
 
-const SVG = "http://www.w3.org/2000/svg";
-
-function lamp(host: HTMLElement): View {
-  host.replaceChildren();
-  const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "0 0 300 200");
-  svg.setAttribute("class", "lamp");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "A lamp lit as bright as the image drives its PWM channels");
-  svg.innerHTML = `
-    <defs><radialGradient id="lamp-glow"><stop offset="0" stop-color="#ffd58a"/><stop offset=".55" stop-color="#ffb347" stop-opacity=".55"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient></defs>
-    <circle class="lamp-glow" cx="150" cy="92" r="88" fill="url(#lamp-glow)" opacity="0"/>
-    <path class="lamp-glass" d="M150 30a52 52 0 0 1 30 94c-6 5-9 11-9 18v8h-42v-8c0-7-3-13-9-18a52 52 0 0 1 30-94z"/>
-    <rect class="lamp-cap" x="128" y="152" width="44" height="22" rx="4"/>
-    <text class="lamp-level" x="150" y="194" text-anchor="middle">off</text>`;
-  host.append(svg);
-  const glow = svg.querySelector(".lamp-glow")!;
-  const glass = svg.querySelector<SVGPathElement>(".lamp-glass")!;
-  const label = svg.querySelector(".lamp-level")!;
-  return {
-    update(f) {
-      let v = 0;
-      for (let ch = 0; ch < 6; ch++) v = Math.max(v, f.obs[O.duty + ch] ?? 0);
-      glow.setAttribute("opacity", v.toFixed(3));
-      glass.style.setProperty("--lit", v.toFixed(3));
-      label.textContent = v > 0.001 ? `${(v * 100).toFixed(0)} %` : "off";
-    },
-    destroy() {
-      host.replaceChildren();
-    },
-  };
-}
-
 export type ViewMaker = (host: HTMLElement, info: ImageInfo) => View;
 
 const DRAWINGS: Record<string, ViewMaker> = {};
@@ -58,7 +27,22 @@ export function registerDrawing(name: string, make: ViewMaker): void {
   DRAWINGS[name] = make;
 }
 
+export type ViewKind = "drawing" | "bulb" | "bars";
+
+// Which view a board gets: every board of the table has one of the first two,
+// a board the page does not know the bars.
+export function viewKind(info: Pick<ImageInfo, "board" | "devboard">): ViewKind {
+  if (info.devboard) return DRAWINGS[info.devboard] ? "drawing" : "bars";
+  return boardOf(info.board)?.channels.length ? "bulb" : "bars";
+}
+
 export function makeView(host: HTMLElement, info: ImageInfo): View {
-  const make = info.devboard ? DRAWINGS[info.devboard] : undefined;
-  return make ? make(host, info) : lamp(host);
+  switch (viewKind(info)) {
+    case "drawing":
+      return DRAWINGS[info.devboard!]!(host, info);
+    case "bulb":
+      return drawBulb(host, boardOf(info.board)!, () => {});
+    case "bars":
+      return drawBars(host);
+  }
 }

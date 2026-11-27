@@ -74,11 +74,48 @@ body.dragging .emu-setup { outline: 2px dashed var(--accent); outline-offset: 4p
 .log .k-stopped { color: var(--err); font-weight: 600; }
 @media (max-width: 40rem) { .log { height: 16rem; font-size: .72rem; } }
 
-/* a lamp, for images without a drawing of their own */
-svg.lamp { display: block; width: 100%; max-width: 22rem; height: auto; margin: 0 auto; }
-.lamp-glass { fill: color-mix(in srgb, #ffd58a calc(var(--lit, 0) * 100%), var(--line)); stroke: var(--muted); stroke-width: 1.5; }
-.lamp-cap { fill: var(--muted); }
-.lamp-level { fill: var(--muted); font: 600 13px var(--emu-mono); }
+/* a bulb, for an image of a bulb board: lit from its PWM channels on a dark wall, its channels beside it */
+.emu-view { container-type: inline-size; }
+.bulb { display: grid; gap: .9rem 1.25rem; grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 34rem) {
+  .bulb:not(.bars-only) { grid-template-columns: minmax(0, 1.25fr) minmax(13rem, 1fr); align-items: center; }
+  .bulb .board-note { grid-column: 1 / -1; }
+}
+.bulb-stage { position: relative; border-radius: .7rem; overflow: hidden; background: #0c0b0a; box-shadow: inset 0 0 0 1px #ffffff14; }
+svg.bulb-svg { display: block; width: 100%; height: auto; --glow: #000; --core: #000; --seen: 0; }
+.bulb-room { fill: #0c0b0a; }
+.bulb-wall { opacity: var(--seen); }
+.bulb-halo { opacity: calc(var(--seen) * .9); mix-blend-mode: screen; }
+.bulb-glass { fill: #ffffff0d; }
+.bulb-lit { opacity: var(--seen); }
+.bulb-glass-edge { fill: none; stroke: #ffffff38; stroke-width: 1.4; }
+.bulb-svg.lit .bulb-glass-edge { stroke: color-mix(in srgb, var(--core) 60%, #ffffff38); }
+.bulb-shine { fill: none; stroke: #ffffff30; stroke-width: 4; stroke-linecap: round; }
+.bulb-wire path, .bulb-filament path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.bulb-wire path { stroke: #6a5f55; stroke-width: 1.6; }
+.bulb-filament path { stroke: var(--core); stroke-width: 2.6; opacity: var(--seen); filter: drop-shadow(0 0 3px var(--glow)) drop-shadow(0 0 8px var(--glow)); }
+.bulb-diffuse { fill: #ffffff08; }
+.bulb-svg.lit .bulb-diffuse { fill: var(--core); opacity: calc(var(--seen) * .45); filter: url(#bulb-blur); }
+.bulb-collar { fill: #e8e6e1; opacity: .85; }
+.bulb-thread rect { stroke: #00000055; stroke-width: .6; }
+.bulb-tip { fill: #2b2b2e; }
+.bulb-label { position: absolute; left: .75rem; bottom: .6rem; margin: 0; padding: .2rem .6rem .2rem .5rem; border-radius: 999px; background: #000000a6; color: #f3f1ec; font: 600 .78rem var(--emu-mono); display: inline-flex; align-items: center; gap: .45rem; font-variant-numeric: tabular-nums; }
+.bulb-label::before { content: ""; width: .7rem; height: .7rem; border-radius: 50%; background: var(--glow, transparent); box-shadow: 0 0 0 1px #ffffff40; }
+.bulb-side .pins-sub { margin-top: 0; }
+.bulb-chs { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
+.bulb-ch { display: grid; grid-template-columns: .8rem minmax(0, 1fr) auto; grid-template-areas: "dot name value" "dot bar bar" "dot meta meta"; gap: .15rem .55rem; align-items: center; padding: .3rem .45rem; border-radius: .4rem; font-size: .85rem; }
+.bulb-ch.hl, .bulb-ch:hover { background: var(--accent-soft); }
+.bulb-ch-dot { grid-area: dot; align-self: start; margin-top: .3rem; width: .8rem; height: .8rem; border-radius: 50%; background: var(--ch); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); }
+.bulb-ch-name { grid-area: name; font-weight: 600; text-transform: capitalize; }
+.bulb-ch-value { grid-area: value; font: .8rem var(--emu-mono); font-variant-numeric: tabular-nums; }
+.bulb-ch .meter { grid-area: bar; }
+.bulb-ch .meter > i { background: var(--ch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent); transition: width .12s linear; }
+.bulb-ch-meta { grid-area: meta; color: var(--muted); font-size: .74rem; }
+.bulb-ch-meta:empty { display: none; }
+.bulb-ch.off { color: var(--muted); }
+.bulb-ch.off .bulb-ch-name { font-weight: 500; }
+.bars-only .bulb-chs { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+@media (prefers-reduced-motion: reduce) { .bulb-ch .meter > i { transition: none; } }
 
 /* the pins panel: six PWM channels, then a row per pin */
 .pins-sub { margin: .2rem 0 .5rem; font-size: .78rem; font-weight: 600; color: var(--muted); }
