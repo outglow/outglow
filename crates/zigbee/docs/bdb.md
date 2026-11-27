@@ -161,7 +161,8 @@ network it asks only parents that say they have room for an end device
 type), the shallowest first, then those with a link cost of 3 at most,
 then the best heard; the Rejoin Request carries its own IEEE address and
 the candidate's when it heard that parent before (a beacon does not carry
-it). A Leave with rejoin from the parent (ED-10) starts the same way. When
+it). A Leave with rejoin from the parent, and the parent's own Leave when
+it leaves the network (ED-10), start the same way. When
 the local timeout ran out (3.6.10.6) the end device rejoins only when it has
 a frame to send, and then begins with its parent, as after a cold start.
 Later sessions and the waits between them are those above.

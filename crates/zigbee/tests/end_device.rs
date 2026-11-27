@@ -1172,3 +1172,237 @@ fn a_parent_that_may_have_forgotten_it_and_does_not_answer_is_followed_by_a_scan
     net.set_parent_power(p, true);
     up_again(&mut net, n, REJOIN_INTERVAL_MS + 10_000);
 }
+
+const LEAVE_REQUEST: u8 = 0x40;
+const LEAVE_REJOIN: u8 = 0x20;
+#[cfg(feature = "parent")]
+const DEVICE_LEFT: u8 = 0x02;
+
+fn leaves_by(net: &Net, port: usize, since: u32) -> Vec<(u32, mac::Header, nwk::Header, Vec<u8>)> {
+    net.timed_nwk_sent_by(port, since).into_iter().filter(|e| e.2.frame_type == nwk::FRAME_CMD && e.3.first() == Some(&nwk::CMD_LEAVE)).collect()
+}
+
+fn traced_rx(net: &Net, n: usize, why: u8) -> usize {
+    net.air.borrow().ports[net.nodes[n].id].traces.iter().filter(|e| (e.kind, e.detail) == (trace::RX_DROP, why)).count()
+}
+
+fn left_to_the_parent(net: &Net, n: usize, since: u32, parent: u16, options: u8) {
+    let left = leaves_by(net, net.nodes[n].id, since);
+    assert_eq!(left.len(), 1, "{left:?}");
+    let (_, mh, h, p) = &left[0];
+    assert_eq!((mh.dst, mh.ack_request), (Addr::Short(parent), true), "a MAC unicast to its parent, acknowledged");
+    assert_eq!((h.dst, h.radius, h.src_ext, h.dst_ext), (0xFFFD, 1, Some(ext_of(net, n)), None));
+    assert_eq!(p.as_slice(), [nwk::CMD_LEAVE, options], "request and remove children 0");
+    assert_eq!(h.end_device_initiator, options == 0x00, "unmarked when it leaves to rejoin: its parent information is gone");
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn a_parent_that_forgot_its_child_gets_it_back() {
+    let mut net = Net::new();
+    let (r, n) = end_device_with_a_short_timeout_behind_our_router(&mut net);
+    let (ed, router, sr, se, ext) = (net.nodes[n].id, net.nodes[r].id, net.nodes[r].short(), net.nodes[n].short(), ext_of(&net, n));
+    net.run(5_000);
+    for k in 0..3 {
+        net.air.borrow_mut().ports[router].nv.remove(&(zigbee::hal::NvItem::children(k) as u8));
+    }
+    net.power_cycle(r);
+    assert_eq!(net.nodes[r].stack.child_count(), 0, "the router lost its child");
+    net.coord.updates.clear();
+    let t = net.now();
+    net.run_until(KEEPALIVE_MS * 3, "the child back in the table of its parent", |net| net.nodes[r].stack.child_count() == 1 && net.nodes[n].stack.state() == State::Up);
+    let told: Vec<_> = net.nwk_sent_by(router, t).into_iter().filter(|(_, h, p)| h.dst == se && p.first() == Some(&nwk::CMD_LEAVE)).collect();
+    assert_eq!(told.iter().map(|e| (e.1.dst_ext, e.2.clone())).collect::<Vec<_>>(), [(None, vec![nwk::CMD_LEAVE, 0x60])], "a Leave with request and rejoin at its poll");
+    left_to_the_parent(&net, n, t, sr, LEAVE_REJOIN);
+    let left_at = leaves_by(&net, ed, t)[0].0;
+    let asked = rejoin_requests_by(&net, ed, t);
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].0 > left_at && asked[0].1.dst == Addr::Short(sr) && asked[0].2.security, "then a secured Rejoin Request: {asked:?}");
+    net.run(2_000);
+    let after = timeout_requests_by(&net, ed, asked[0].0);
+    assert_eq!(after.len(), 1, "and its End Device Timeout Request");
+    assert_eq!((net.nodes[n].short(), net.nodes[n].stack.parent_address()), (se, sr));
+    assert!(!net.coord.updates.iter().any(|u| u.1 == ext && u.2 == DEVICE_LEFT), "it means to come back, so no device left: {:?}", net.coord.updates);
+}
+
+#[test]
+fn a_leave_request_from_anyone_but_the_parent_is_ignored() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), None);
+    let q = net.add_parent(0x4D2E);
+    let (ed, qid, se) = (net.nodes[n].id, net.parents[q].id, net.nodes[n].short());
+    net.link(ed, qid, 200);
+    let t = net.now();
+    net.parents[q].nwk_command(se, &[nwk::CMD_LEAVE, LEAVE_REQUEST]);
+    net.run(500);
+    net.parents[q].nwk_command_as(0x0000, se, &[nwk::CMD_LEAVE, LEAVE_REQUEST | LEAVE_REJOIN]);
+    net.run(500);
+    assert_eq!(traced_rx(&net, n, trace::RX_NOT_FROM_PARENT), 2, "its own Leave and its parent's, sent on by a neighbour");
+    assert!(leaves_by(&net, ed, t).is_empty() && rejoin_requests_by(&net, ed, t).is_empty());
+    assert_eq!((net.nodes[n].stack.state(), net.nodes[n].stack.parent_address()), (State::Up, 0x0000));
+    net.parents[p].nwk_command(se, &[nwk::CMD_LEAVE, LEAVE_REQUEST]);
+    net.run(10);
+    left_to_the_parent(&net, n, t, 0x0000, 0x00);
+    assert_eq!(net.nodes[n].stack.state(), State::Down, "its parent's own is taken");
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn a_leave_request_of_the_coordinator_sent_straight_is_ignored() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, coord, se) = (net.nodes[n].id, net.coord.id, net.nodes[n].short());
+    net.link(ed, coord, 200);
+    let t = net.now();
+    let h = net.coord.header(nwk::FRAME_CMD, se, 1);
+    net.coord.nwk_send(h, &[nwk::CMD_LEAVE, LEAVE_REQUEST], Some(se));
+    net.run(1_000);
+    assert_eq!(traced_rx(&net, n, trace::RX_NOT_FROM_PARENT), 1);
+    assert!(leaves_by(&net, ed, t).is_empty());
+    assert_eq!((net.nodes[n].stack.state(), net.nodes[n].stack.parent_address()), (State::Up, net.nodes[r].short()));
+}
+
+#[test]
+fn a_leave_request_sent_as_a_broadcast_is_ignored() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), None);
+    let ed = net.nodes[n].id;
+    let t = net.now();
+    for dst in [0xFFFF, 0xFFFD] {
+        net.parents[p].broadcast_command_as(0x0000, dst, &[nwk::CMD_LEAVE, LEAVE_REQUEST]);
+        net.run(500);
+    }
+    assert!(leaves_by(&net, ed, t).is_empty());
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+}
+
+#[test]
+fn a_leave_request_without_rejoin_makes_the_end_device_forget_the_network() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x01));
+    let (ed, se) = (net.nodes[n].id, net.nodes[n].short());
+    keepalives_failing(&mut net, p, n, 2);
+    net.set_parent_power(p, true);
+    assert_eq!(net.nodes[n].stack.parent_link_failures(), 2);
+    let t = net.now();
+    net.parents[p].nwk_command(se, &[nwk::CMD_LEAVE, LEAVE_REQUEST]);
+    net.run(2);
+    left_to_the_parent(&net, n, t, 0x0000, 0x00);
+    assert_eq!(net.nodes[n].stack.state(), State::Down);
+    assert!(!net.air.borrow().ports[ed].nv.contains_key(&(zigbee::hal::NvItem::Network as u8)), "the network forgotten");
+    assert!(!net.nodes[n].stack.is_on_a_network());
+    assert_eq!((net.nodes[n].stack.parent_information(), net.nodes[n].stack.end_device_timeout()), (0, None));
+    assert_eq!((net.nodes[n].stack.parent_link_failures(), net.nodes[n].stack.parent_may_have_forgotten()), (0, false), "nothing left of its parent");
+    net.run(30_000);
+    assert!(rejoin_requests_by(&net, ed, t).is_empty(), "no rejoin: it may only join again, by association");
+}
+
+#[test]
+fn leaving_for_good_forgets_that_the_parent_may_have_forgotten_it() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x00));
+    let se = net.nodes[n].short();
+    net.run_until(10_002, "the local timeout ran out", |net| net.nodes[n].stack.parent_may_have_forgotten());
+    net.parents[p].nwk_command(se, &[nwk::CMD_LEAVE, LEAVE_REQUEST]);
+    net.run(2);
+    assert_eq!((net.nodes[n].stack.state(), net.nodes[n].stack.parent_may_have_forgotten()), (State::Down, false));
+}
+
+#[test]
+fn mgmt_leave_req_from_the_parent_with_rejoin_ends_in_a_rejoin() {
+    let (mut net, p, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x01));
+    net.parents[p].leave = LeaveForm::Mgmt;
+    let (ed, se) = (net.nodes[n].id, net.nodes[n].short());
+    net.parents[p].children.clear();
+    let t = net.now();
+    net.run_until(KEEPALIVE_MS * 3, "the child back", |net| net.parents[p].child(se).is_some() && net.parents[p].timeout_requests.len() == 2);
+    assert_eq!(net.parents[p].leaves, [(se, LeaveForm::Mgmt)], "told at its poll by a Mgmt_Leave_req with rejoin");
+    left_to_the_parent(&net, n, t, 0x0000, LEAVE_REJOIN);
+    assert_eq!(net.parents[p].rejoins.len(), 1);
+    assert_eq!(rejoin_requests_by(&net, ed, t).len(), 1);
+    assert_eq!((net.nodes[n].stack.state(), net.nodes[n].short()), (State::Up, se));
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn mgmt_leave_req_of_the_coordinator_relayed_by_the_parent_is_obeyed() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, sr, se) = (net.nodes[n].id, net.nodes[r].short(), net.nodes[n].short());
+    let t = net.now();
+    let seq = net.coord.zdo(se, 0x0034, &[0, 0, 0, 0, 0, 0, 0, 0, 0x00]);
+    net.run(1_000);
+    assert_eq!(net.coord.last_zdo(se, 0x8034), Some(vec![seq, 0x00]), "SUCCESS first");
+    left_to_the_parent(&net, n, t, sr, 0x00);
+    assert_eq!(net.nodes[n].stack.state(), State::Down);
+    assert!(!net.air.borrow().ports[ed].nv.contains_key(&(zigbee::hal::NvItem::Network as u8)));
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn mgmt_leave_req_sent_straight_by_a_stranger_is_ignored() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, coord, se) = (net.nodes[n].id, net.coord.id, net.nodes[n].short());
+    net.link(ed, coord, 200);
+    let t = net.now();
+    let aps = net.coord.aps_frame(0x00, 0, 0x0034, 0x0000, 0, &[0x77, 0, 0, 0, 0, 0, 0, 0, 0, 0x00]);
+    let h = net.coord.header(nwk::FRAME_DATA, se, 30);
+    net.coord.nwk_send(h, &aps, Some(se));
+    net.run(1_000);
+    assert_eq!(net.coord.last_zdo(se, 0x8034), Some(vec![0x77, 0x8D]), "NOT_AUTHORIZED");
+    assert!(leaves_by(&net, ed, t).is_empty());
+    assert_eq!((net.nodes[n].stack.state(), net.nodes[n].stack.parent_address()), (State::Up, net.nodes[r].short()));
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn a_parent_that_leaves_is_a_lost_parent() {
+    let mut net = Net::new();
+    let (r, n) = end_device_with_a_short_timeout_behind_our_router(&mut net);
+    let r2 = second_router_in_reach(&mut net);
+    let (ed, se, sr, sr2) = (net.nodes[n].id, net.nodes[n].short(), net.nodes[r].short(), net.nodes[r2].short());
+    let t = net.now();
+    net.nodes[r].stack.leave();
+    net.run_until(10_000, "a parent again", |net| net.nodes[n].stack.state() == State::Up && net.nodes[n].stack.parent_address() == sr2);
+    let gone = leaves_by(&net, net.nodes[r].id, t)[0].0;
+    assert!(beacon_requests_at(&net, ed, t).first().is_some_and(|b| b - gone <= 1), "a scan at once, not three failed keep-alives later");
+    assert_eq!(rejoin_requests_by(&net, ed, t).iter().map(|e| e.2.dst).collect::<Vec<_>>(), [sr2]);
+    assert!(leaves_by(&net, ed, t).is_empty(), "it did not leave itself");
+    assert_eq!(net.nodes[n].short(), se);
+    assert_ne!(sr, sr2);
+}
+
+#[test]
+fn a_neighbour_that_leaves_is_not_its_parent() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), None);
+    let q = net.add_parent(0x4D2E);
+    let (ed, qid) = (net.nodes[n].id, net.parents[q].id);
+    net.link(ed, qid, 200);
+    let t = net.now();
+    net.parents[q].broadcast_command_as(0x4D2E, 0xFFFD, &[nwk::CMD_LEAVE, 0x00]);
+    net.run(500);
+    net.parents[q].broadcast_command_as(0x0000, 0xFFFD, &[nwk::CMD_LEAVE, 0x00]);
+    net.run(500);
+    assert!(beacon_requests_at(&net, ed, t).is_empty() && rejoin_requests_by(&net, ed, t).is_empty());
+    assert_eq!((net.nodes[n].stack.state(), net.nodes[n].stack.parent_address()), (State::Up, 0x0000));
+    let t = net.now();
+    net.parents[p].broadcast_command_as(0x0000, 0xFFFD, &[nwk::CMD_LEAVE, 0x00]);
+    net.run(2);
+    assert!(!beacon_requests_at(&net, ed, t).is_empty(), "but its parent's is");
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn the_application_leaving_tells_the_parent_only() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, sr, ext) = (net.nodes[n].id, net.nodes[r].short(), ext_of(&net, n));
+    net.run(5_000);
+    let t = net.now();
+    net.nodes[n].stack.leave();
+    net.run(2);
+    assert_eq!(net.nwk_sent_by(ed, t).len(), 1, "one frame");
+    left_to_the_parent(&net, n, t, sr, 0x00);
+    assert_eq!(net.nodes[n].stack.state(), State::Down);
+    assert!(!net.air.borrow().ports[ed].nv.contains_key(&(zigbee::hal::NvItem::Network as u8)));
+    net.run(1_000);
+    assert_eq!(net.nodes[r].stack.child_count(), 0);
+    assert!(net.coord.updates.contains(&(sr, ext, DEVICE_LEFT)), "its parent tells the Trust Center: {:?}", net.coord.updates);
+}

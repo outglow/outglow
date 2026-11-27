@@ -105,6 +105,11 @@ impl<H: Hal> Core<H> {
         self.ed_timeout.kept_until = None;
     }
 
+    pub(crate) fn leave_parent(&mut self) {
+        self.forget_parent_information();
+        (self.ed_timeout.lapsed, self.ed_timeout.failures) = (false, 0);
+    }
+
     pub(crate) fn ask_for_timeout(&mut self, now: u32) {
         if self.routes() {
             return;

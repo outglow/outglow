@@ -1148,6 +1148,9 @@ impl<H: Hal> Core<H> {
         if let Some(at) = self.leave_at {
             if due(now, at) {
                 self.leave_at = None;
+                if self.leave_rejoin && !self.routes() {
+                    self.forget_parent_information();
+                }
                 self.send_leave();
                 if core::mem::take(&mut self.leave_rejoin) {
                     match self.routes() {

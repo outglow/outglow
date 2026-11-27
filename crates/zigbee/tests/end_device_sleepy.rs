@@ -383,3 +383,19 @@ fn without_a_parent_a_sleeping_end_device_does_not_poll_until_its_next_session()
     net.run_until(40_000, "a parent again", |net| net.nodes[n].stack.state() == State::Up);
     assert_eq!(net.nodes[n].stack.parent_address(), 0x0000);
 }
+
+#[test]
+fn a_sleeping_end_device_told_to_leave_at_its_poll_leaves_at_once() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let (id, se) = (net.nodes[n].id, net.nodes[n].short());
+    until_the_next_poll(&mut net, n);
+    net.run(5);
+    net.parents[p].children.clear();
+    let polled = until_the_next_poll(&mut net, n);
+    net.run(5);
+    assert_eq!(net.parents[p].leaves.len(), 1, "told to leave and rejoin at that poll");
+    let left: Vec<(u32, Addr, Vec<u8>)> = net.timed_nwk_sent_by(id, polled).into_iter().filter(|e| e.2.frame_type == nwk::FRAME_CMD && e.3.first() == Some(&nwk::CMD_LEAVE)).map(|e| (e.0, e.1.dst, e.3)).collect();
+    assert_eq!(left, [(polled + 1, Addr::Short(0x0000), vec![nwk::CMD_LEAVE, 0x20])], "its Leave in the next step, not a sleep of 100 ms later");
+    assert_eq!(beacon_requests(&net, n, polled), [polled + 1], "and the scan of the rejoin");
+    net.run_until(10_000, "back with its parent", |net| net.nodes[n].stack.state() == State::Up && net.parents[p].child(se).is_some());
+}

@@ -1,6 +1,7 @@
 use super::deadline::soonest;
 use super::{Core, State};
 use crate::hal::{Hal, TxStatus};
+use crate::nwk::Header;
 use crate::util::{due, elapsed};
 
 pub(crate) const PARENT_RETRIES: u8 = 3;
@@ -10,6 +11,7 @@ pub(crate) enum Seek {
     Lapsed,
     Lost,
     Left,
+    Gone,
 }
 
 impl<H: Hal> Core<H> {
@@ -42,6 +44,7 @@ impl<H: Hal> Core<H> {
             Seek::Lapsed => crate::fwlog::why::PARENT_LAPSED,
             Seek::Lost => crate::fwlog::why::PARENT_LOST,
             Seek::Left => crate::fwlog::why::LEFT_TO_REJOIN,
+            Seek::Gone => crate::fwlog::why::PARENT_LEFT,
         }));
         self.state = State::Rejoin;
         self.timer = now;
@@ -49,6 +52,24 @@ impl<H: Hal> Core<H> {
         self.bdb.rejoin_begins();
         if how != Seek::Lapsed {
             self.rejoin_scan(now);
+        }
+    }
+
+    pub(crate) fn obeys_leave_from(&self, mac_src: u16) -> bool {
+        self.routes() || mac_src == self.nib.parent
+    }
+
+    pub(crate) fn leave_after(&mut self, router_ms: u32, rejoin: bool) {
+        let now = self.hal.now_ms();
+        let wait = if self.routes() { router_ms } else { 0 };
+        self.leave_at = Some(now.wrapping_add(wait));
+        self.leave_rejoin = rejoin;
+    }
+
+    pub(crate) fn parent_leaves(&mut self, h: &Header, mac_src: u16) {
+        if !self.routes() && h.src == self.nib.parent && mac_src == h.src {
+            let now = self.hal.now_ms();
+            self.lose_parent(now, Seek::Gone);
         }
     }
 

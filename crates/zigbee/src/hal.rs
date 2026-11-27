@@ -71,6 +71,7 @@ pub mod trace {
     pub const RX_FOR_ANOTHER: u8 = 9;
     pub const RX_FROM_END_DEVICE: u8 = 10;
     pub const RX_ROUTER_COMMAND: u8 = 11;
+    pub const RX_NOT_FROM_PARENT: u8 = 12;
     pub const BROADCAST: u8 = 8;
 }
 

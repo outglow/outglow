@@ -706,7 +706,7 @@ impl<H: Hal> Core<H> {
         self.diag_keep();
         self.reports[super::reporting::DEFAULT_REPORTS..].fill(super::Report::EMPTY);
         self.nib = Nib::empty();
-        self.forget_parent_information();
+        self.leave_parent();
         self.clear_tables();
         self.groups = [0; super::GROUPS];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];

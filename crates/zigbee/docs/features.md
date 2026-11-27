@@ -187,6 +187,31 @@ association with the receiver on.** On this branch the role changes:
   wait for the network key longer than the 5 s of a router. A poll the
   parent does not acknowledge is a parent link failure like a keep-alive
   (ED-09).
+- **Leaving** (ED-10): an end device takes a Leave request (the request
+  bit set), and a `Mgmt_Leave_req` about itself (the zero or its own IEEE
+  address), only from its parent: from a frame addressed to its own
+  network address, not to a broadcast address, that came with the parent's
+  MAC source address (R22 3.6.1.10.3, steps 1 and 3, the same for both; a
+  router does not look at the sender, step 2a). A Leave request of anyone
+  else is dropped and traced (`RX_DROP` with `RX_NOT_FROM_PARENT`), and a
+  `Mgmt_Leave_req` of anyone else, the coordinator's sent to it straight
+  among them, is answered `NOT_AUTHORIZED` (2.4.4.4.5); the coordinator's
+  routed through the parent comes with the parent's MAC address and is
+  taken. It leaves in the next step, not 100 ms or 500 ms later as a router
+  does, so that a sleepy one need not keep the time through a deep sleep:
+  its own Leave (request and remove children 0, rejoin copied) goes as a
+  MAC unicast to its parent (3.6.1.10.1), then with rejoin it forgets
+  `nwkParentInformation` and rejoins through a scan of its network, as
+  after losing its parent (the Leave of 3.6.10.4.1 by which a parent says
+  it has forgotten the child; its own Leave goes out without the End
+  Device Initiator bit, so that our parent does not answer it with
+  another), and without rejoin it leaves the network (3.6.1.10.4: the
+  network in NV, the NIB with `nwkParentInformation`, its keep-alive, the
+  count of parent link failures). A Leave without the request bit from
+  its parent, the parent leaving the network itself, is a lost parent:
+  it rejoins through a scan at once, without waiting for three failures.
+  A sleepy end device does not hear it (it goes to `0xFFFD`) and finds
+  out by its polls (ED-09).
 
 | Role | Mains powered | Capability information |
 |---|---|---|

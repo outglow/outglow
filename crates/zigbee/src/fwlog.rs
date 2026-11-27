@@ -193,6 +193,7 @@ pub mod why {
     pub const PARENT_LOST: u8 = 14;
     pub const PARENT_LAPSED: u8 = 15;
     pub const LEFT_TO_REJOIN: u8 = 16;
+    pub const PARENT_LEFT: u8 = 17;
 }
 
 pub mod ota {
@@ -279,6 +280,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (why::PARENT_LOST as u32, "its parent failed it too often in a row, looks for a parent in a scan of its network"),
             (why::PARENT_LAPSED as u32, "its parent may have forgotten it and it has a frame to send, rejoins it first"),
             (why::LEFT_TO_REJOIN as u32, "told by its parent to leave and rejoin, looks for a parent in a scan of its network"),
+            (why::PARENT_LEFT as u32, "its parent left the network, looks for a parent in a scan of its network"),
         ],
     ),
     (
@@ -327,6 +329,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (trace::RX_FOR_ANOTHER as u32, "for another device, and an end device relays nothing"),
             (trace::RX_FROM_END_DEVICE as u32, "sent by an end device to its parent"),
             (trace::RX_ROUTER_COMMAND as u32, "a command for routers only"),
+            (trace::RX_NOT_FROM_PARENT as u32, "a leave request an end device takes only from its parent"),
         ],
     ),
     ("bcast", &[(1, "dropped, broadcast table full"), (2, "sent at once, broadcast queue full")]),

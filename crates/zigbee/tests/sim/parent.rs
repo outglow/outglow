@@ -260,6 +260,21 @@ impl Parent {
         self.deliver(child, mac::FRAME_DATA, body);
     }
 
+    pub fn nwk_command_as(&mut self, src: u16, child: u16, payload: &[u8]) {
+        let mut h = self.header(nwk::FRAME_CMD, child);
+        h.src = src;
+        let body = self.nwk_frame(h, payload);
+        self.deliver(child, mac::FRAME_DATA, body);
+    }
+
+    pub fn broadcast_command_as(&mut self, src: u16, dst: u16, payload: &[u8]) {
+        let mut h = self.header(nwk::FRAME_CMD, dst);
+        h.src = src;
+        let body = self.nwk_frame(h, payload);
+        let f = self.mac_frame(mac::FRAME_DATA, Addr::Short(0xFFFF), false, &body);
+        self.tx(&f);
+    }
+
     fn aps_frame(&mut self, cluster: u16, profile: u16, endpoint: u8, payload: &[u8]) -> Vec<u8> {
         let mut f = vec![0x00, endpoint];
         f.extend_from_slice(&cluster.to_le_bytes());

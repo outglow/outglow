@@ -41,11 +41,11 @@ pub(crate) fn aps_key(link: &[u8; 16], key_id: u8) -> Option<[u8; 16]> {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn on_aps(&mut self, app: &mut impl Application, h: &nwk::Header, p: &[u8]) {
+    pub(crate) fn on_aps(&mut self, app: &mut impl Application, h: &nwk::Header, mac_src: u16, p: &[u8]) {
         self.diag.add(if nwk::is_broadcast(h.dst) { k::APS_RX_BCAST } else { k::APS_RX_UCAST });
         match (p.first().map(|fc| fc & 3), self.state == State::Up) {
             (Some(0), true) => {
-                let _ = self.on_aps_data(app, h, p);
+                let _ = self.on_aps_data(app, h, mac_src, p);
             }
             (Some(1), _) => {
                 let _ = self.on_aps_command(h, p);
@@ -57,7 +57,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn on_aps_data(&mut self, app: &mut impl Application, h: &nwk::Header, p: &[u8]) -> Option<()> {
+    fn on_aps_data(&mut self, app: &mut impl Application, h: &nwk::Header, mac_src: u16, p: &[u8]) -> Option<()> {
         let mut r = Reader::new(p);
         let fc = r.u8()?;
         let delivery = (fc >> 2) & 3;
@@ -115,7 +115,7 @@ impl<H: Hal> Core<H> {
             return None;
         }
         self.reply_secured = secured;
-        self.aps_deliver(app, h.src, to, src_ep, cluster, profile, payload, unicast);
+        self.aps_deliver(app, h.src, mac_src, to, src_ep, cluster, profile, payload, unicast);
         self.reply_secured = false;
         Some(())
     }
@@ -172,9 +172,9 @@ impl<H: Hal> Core<H> {
         f.set(aux_at, 0x20);
     }
 
-    pub(crate) fn aps_deliver(&mut self, app: &mut impl Application, src: u16, to: Option<u8>, src_ep: u8, cluster: u16, profile: u16, payload: &[u8], unicast: bool) {
+    pub(crate) fn aps_deliver(&mut self, app: &mut impl Application, src: u16, mac_src: u16, to: Option<u8>, src_ep: u8, cluster: u16, profile: u16, payload: &[u8], unicast: bool) {
         match (to, profile) {
-            (Some(0), PROFILE_ZDO) => self.on_zdo(app, src, cluster, payload, unicast),
+            (Some(0), PROFILE_ZDO) => self.on_zdo(app, src, mac_src, cluster, payload, unicast),
             (Some(GP_ENDPOINT), PROFILE_GP) if cluster == CLUSTER_GP => {
                 let _ = self.on_gp(src, src_ep, payload, unicast);
             }

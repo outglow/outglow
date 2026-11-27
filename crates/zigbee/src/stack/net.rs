@@ -453,7 +453,7 @@ impl<H: Hal> Core<H> {
 
     pub(super) fn deliver(&mut self, app: &mut impl Application, h: &Header, mac_src: u16, payload: &[u8]) {
         match h.frame_type {
-            nwk::FRAME_DATA => self.on_aps(app, h, payload),
+            nwk::FRAME_DATA => self.on_aps(app, h, mac_src, payload),
             nwk::FRAME_CMD => self.on_nwk_command(h, mac_src, payload),
             _ => {}
         }
@@ -633,12 +633,15 @@ impl<H: Hal> Core<H> {
                     return;
                 }
                 if p[1] & 0x40 != 0 {
-                    if h.dst == self.nib.short {
-                        let now = self.hal.now_ms();
-                        self.leave_at = Some(now.wrapping_add(100));
-                        self.leave_rejoin = p[1] & 0x20 != 0;
+                    match (h.dst == self.nib.short, self.obeys_leave_from(mac_src)) {
+                        (true, true) => self.leave_after(100, p[1] & 0x20 != 0),
+                        (true, false) => self.trace_rx(trace::RX_NOT_FROM_PARENT, h, mac_src, 0),
+                        (false, _) => {}
                     }
-                } else if let Some(i) = self.neighbor_index(h.src) {
+                    return;
+                }
+                self.parent_leaves(h, mac_src);
+                if let Some(i) = self.neighbor_index(h.src) {
                     self.neighbors[i].used = false;
                     self.diag.add(k::NEIGHBOR_REMOVED);
                     self.drop_routes_via(h.src);

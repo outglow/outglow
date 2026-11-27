@@ -19,6 +19,7 @@ const NOT_ACTIVE: u8 = 0x83;
 pub(crate) const NOT_SUPPORTED: u8 = 0x84;
 const NO_ENTRY: u8 = 0x88;
 const TABLE_FULL: u8 = 0x8C;
+const NOT_AUTHORIZED: u8 = 0x8D;
 const UNKNOWN_DEVICE: u8 = 0xC8;
 
 const NWK_ADDR_REQ: u16 = 0x0000;
@@ -54,7 +55,7 @@ fn logical_type(role: mac::Role) -> u8 {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn on_zdo(&mut self, app: &mut impl Application, src: u16, cluster: u16, p: &[u8], unicast: bool) {
+    pub(crate) fn on_zdo(&mut self, app: &mut impl Application, src: u16, mac_src: u16, cluster: u16, p: &[u8], unicast: bool) {
         let mut r = Reader::new(p);
         let Some(seq) = r.u8() else {
             return;
@@ -80,7 +81,7 @@ impl<H: Hal> Core<H> {
         let mut rsp = Buf::new();
         rsp.u8(seq);
         let before = matches!(cluster, BIND_REQ | UNBIND_REQ).then_some(self.bindings);
-        if self.zdo_request(app, cluster, r, unicast, &mut rsp).is_some() {
+        if self.zdo_request(app, mac_src, cluster, r, unicast, &mut rsp).is_some() {
             self.aps_data(src, 0, pack(&[(cluster, 0), (RESPONSE, 0)]), PROFILE_ZDO, 0, rsp.as_slice());
         }
         let changed = before.and_then(|before| before.into_iter().zip(self.bindings).find(|(was, b)| was != b));
@@ -90,7 +91,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn zdo_request(&mut self, app: &impl Application, cluster: u16, mut r: Reader, unicast: bool, rsp: &mut Buf) -> Option<()> {
+    fn zdo_request(&mut self, app: &impl Application, mac_src: u16, cluster: u16, mut r: Reader, unicast: bool, rsp: &mut Buf) -> Option<()> {
         let me = self.nib.short;
         match cluster {
             NWK_ADDR_REQ | IEEE_ADDR_REQ => {
@@ -334,10 +335,13 @@ impl<H: Hal> Core<H> {
                 let who = r.u64()?;
                 let flags = r.u8().unwrap_or(0);
                 if who == 0 || who == self.ext {
-                    rsp.u8(SUCCESS);
-                    let now = self.hal.now_ms();
-                    self.leave_at = Some(now.wrapping_add(500));
-                    self.leave_rejoin = flags & 0x80 != 0;
+                    match self.obeys_leave_from(mac_src) {
+                        true => {
+                            rsp.u8(SUCCESS);
+                            self.leave_after(500, flags & 0x80 != 0);
+                        }
+                        false => rsp.u8(NOT_AUTHORIZED),
+                    }
                 } else if let Some(i) = self.child_by_ext(who) {
                     self.dismiss_child(i, pack(&[((flags & 0x80 != 0) as u16, 5), ((flags & 0x40 != 0) as u16, 7)]) as u8);
                     rsp.u8(SUCCESS);

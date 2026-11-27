@@ -118,3 +118,27 @@ fn frames_are_held_back_only_while_it_rejoins() {
         assert_eq!(s.core.rejoining(), held, "{state:?}");
     }
 }
+
+#[test]
+fn an_end_device_leaves_only_for_its_parent_and_in_the_next_step() {
+    let mut s = end_device(1_000);
+    s.core.nib.parent = 0x4D2E;
+    assert_eq!([0x4D2E, 0x0000, 0x1234].map(|from| s.core.obeys_leave_from(from)), [true, false, false]);
+    s.core.hal.now = 2_000;
+    s.core.leave_after(500, true);
+    assert_eq!((s.core.leave_at, s.core.leave_rejoin), (Some(2_000), true));
+    s.core.leave_after(100, false);
+    assert_eq!((s.core.leave_at, s.core.leave_rejoin), (Some(2_000), false));
+}
+
+#[cfg(feature = "router")]
+#[test]
+fn a_router_leaves_for_anyone_after_its_delay() {
+    let mut s = end_device(1_000);
+    s.core.node.role = Role::Router;
+    s.core.nib.parent = 0x4D2E;
+    assert_eq!([0x4D2E, 0x0000, 0x1234].map(|from| s.core.obeys_leave_from(from)), [true, true, true]);
+    s.core.hal.now = 2_000;
+    s.core.leave_after(500, true);
+    assert_eq!((s.core.leave_at, s.core.leave_rejoin), (Some(2_500), true));
+}
