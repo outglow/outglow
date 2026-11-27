@@ -92,7 +92,7 @@ pub enum RunEvent {
     At,
     Ran,
     SramBoot { pc: u32, ram_code: usize },
-    Reset { cause: String, pc: u32 },
+    Reset { cause: String, pc: u32, at: f64 },
     Error(String),
     Fatal(String),
 }
@@ -460,11 +460,11 @@ impl Node {
                 self.resets += 1;
                 self.sram_boot.set(0);
                 m.mem_read_hook_below = if self.read_hook_traces { u32::MAX } else { 0 };
-                let pc = m.r[15];
+                let (pc, at) = (m.r[15], m.ms());
                 if let Err(e2) = m.reset(-1, matches!(e, Error::WatchdogReset)) {
                     return RunEvent::Fatal(e2.to_string());
                 }
-                RunEvent::Reset { cause: e.to_string(), pc }
+                RunEvent::Reset { cause: e.to_string(), pc, at }
             }
             Err(e) => RunEvent::Error(e.to_string()),
         }

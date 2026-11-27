@@ -166,6 +166,11 @@ fn inject_154(node: &Node, off: f64, psdu: &[u8], ch: i64, t0: f64, t1: f64, rss
     }
 }
 
+fn restarted(node: &Node, at: f64, off: f64) -> (f64, f64) {
+    let t = r6(at) + off;
+    (t, r6(t - r6(node.ms())))
+}
+
 pub enum BulbOut {
     Tx { t0: f64, t1: f64, ch: i64, psdu: Vec<u8> },
     Ble { t0: f64, t1: f64, ch: u8, aa: u32, pdu: Vec<u8> },
@@ -212,12 +217,14 @@ pub(crate) fn bulb_next(b: &mut Bulb, target: f64, powered: bool, commit: bool) 
                         "[{ms:9.3} ms] bootloader -> application (start from SRAM, ram_code={ram_code:#x})"
                     ))));
                 }
-                RunEvent::Reset { cause, pc } => {
+                RunEvent::Reset { cause, pc, at } => {
                     b.resets += 1;
-                    let ms = r6(b.node.ms());
+                    let (t, t_off) = restarted(&b.node, at, off);
+                    b.t_off = t_off;
+                    b.t = b.t.max(t);
                     let slot = b.node.m.boot_slot;
                     return Ok(Some(BulbOut::Log(format!(
-                        "[{ms:9.3} ms] RESET firmware: {} {pc:#x} @ slot={slot:#x}",
+                        "[{t:9.3} ms] RESET firmware: {} {pc:#x} @ slot={slot:#x}",
                         cause.replace(' ', "_")
                     ))));
                 }
@@ -695,11 +702,14 @@ impl World {
                         let ms = r6(self.air.dut.ms());
                         self.air.log(&format!("[{ms:9.3} ms] bootloader -> application (start from SRAM, ram_code={ram_code:#x})"));
                     }
-                    RunEvent::Reset { cause, pc } => {
+                    RunEvent::Reset { cause, pc, at } => {
                         self.resets += 1;
-                        let ms = r6(self.air.dut.ms());
+                        let (t, t_off) = restarted(&self.air.dut, at, off);
+                        self.air.t_off = t_off;
+                        self.air.t = self.air.t.max(t);
                         let slot = self.air.dut.m.boot_slot;
-                        self.air.log(&format!("[{ms:9.3} ms] RESET firmware: {} {pc:#x} @ slot={slot:#x}", cause.replace(' ', "_")));
+                        self.air.log(&format!("[{t:9.3} ms] RESET firmware: {} {pc:#x} @ slot={slot:#x}", cause.replace(' ', "_")));
+                        break;
                     }
                     RunEvent::Error(e) => return Err(format!("emulation error: {e} pc={:#x}", self.air.dut.m.r[15])),
                     RunEvent::Fatal(e) => return Err(format!("emulator: {e}")),

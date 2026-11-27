@@ -110,7 +110,7 @@ fn main() {
                         RunEvent::SramBoot { pc, ram_code } => {
                             let _ = writeln!(o, "RESET {} sram_boot {:#x} ram_code={:#x}", ff(node.m.ms(), 6), pc, ram_code);
                         }
-                        RunEvent::Reset { cause, pc } => {
+                        RunEvent::Reset { cause, pc, .. } => {
                             let _ = writeln!(o, "RESET {} {} {:#x} slot={:#x}", ff(node.m.ms(), 6), cause.replace(' ', "_"), pc, node.m.boot_slot);
                         }
                         RunEvent::Error(e) => {
