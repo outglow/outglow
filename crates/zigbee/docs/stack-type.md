@@ -7,7 +7,8 @@ dereferences to [`Core`], so the network methods — [`Core::state`],
 [`Core::leave`], the diagnostics — are called on the stack directly, and the
 HAL is reachable as `stack.hal`.
 
-The methods defined on every `Stack` are the constructor [`Stack::with`],
+The methods defined on every `Stack` are the constructors [`Stack::with`]
+and [`Stack::with_in`],
 the main loop [`Stack::step`] with [`Stack::next_deadline`] and
 [`Stack::wants_poll`], which tell when it next needs a call, and
 [`Stack::app`] and [`Stack::app_mut`], which reach the application. `Stack<H, LightApp>` adds the lamp's:

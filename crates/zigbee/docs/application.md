@@ -309,9 +309,9 @@ anything is loaded; then it reads the stored records, calls
 [`tables_bytes_loaded`](Application::tables_bytes_loaded) if a network and
 a readable `Tables` record were stored, then
 [`restore`](Application::restore), and resumes the network. The stack is
-returned by value; the in-place constructor
-[`Stack::new_in`](crate::stack::Stack::new_in) exists only for the lamp
-([`LightStack`](crate::stack::LightStack)).
+returned by value; [`Stack::with_in`](crate::stack::Stack::with_in) builds
+it in place instead, in an `Option` that is normally a field of a `static`,
+with the same closure.
 
 [`Stack::step`](crate::stack::Stack::step) is one turn of the main loop for
 any application: it takes up to four received frames from the HAL and

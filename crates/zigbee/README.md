@@ -102,10 +102,10 @@ next to the radio. The stack builds and parses the frames.
    A lamp can use the crate's own, [`stack::LightApp`].
 4. **Construct the stack once.** [`Stack::with`] takes the HAL, the
    identity and a closure that makes the application, and returns the stack
-   by value. For the lamp, [`Stack::new_in`] builds it in place in a
-   `static` or long-lived slot (the state is about 15 kB, too large for a
-   small stack frame), and [`Stack::new`] returns it by value for hosts and
-   tests. Construction reads the stored network, if any, and resumes it.
+   by value; [`Stack::with_in`] builds it in place in a `static` or
+   long-lived slot (the state is about 15 kB, too large for a small stack
+   frame). For the lamp, [`Stack::new_in`] and [`Stack::new`] do the same
+   from the identity alone. Construction reads the stored network, if any, and resumes it.
 5. **Call [`Stack::step`] in the main loop**, as often as the loop turns.
    Each call takes received frames from the HAL, handles them, runs the
    timers and lets the application [`tick`](stack::Application::tick). The

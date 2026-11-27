@@ -1308,3 +1308,14 @@ fn fade(from: u16, to: u16, since: u32, until: Option<u32>, now: u32) -> u16 {
 
 pub mod memory;
 mod deadline;
+
+impl<H: Hal, A: Application> Stack<H, A> {
+    #[doc = include_str!("../../docs/with-in.md")]
+    #[inline(always)]
+    pub fn with_in(slot: &mut Option<Self>, hal: H, identity: Identity, app: impl FnOnce(u32) -> A) -> &mut Self {
+        let s = slot.get_or_insert_with(|| Self::blank(hal, identity, app));
+        let now = s.core.timer;
+        s.core.restore(&mut s.app, now);
+        s
+    }
+}

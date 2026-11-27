@@ -342,6 +342,21 @@ fn one_attribute_on_endpoint_5_is_read_written_and_discovered_by_the_global_comm
 }
 
 #[test]
+fn an_application_built_in_place_comes_back_up_on_its_network_and_a_stack_in_the_slot_is_kept() {
+    let mut rig = Rig::joined(Minimal { value: 9 });
+    let short = rig.short();
+    rig.net.air.borrow_mut().ports[rig.port].queue.clear();
+    let mut slot = None;
+    let made = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY, |_| Minimal { value: 3 });
+    assert_eq!((made.state(), made.short_address(), made.app().value), (State::Up, short, 3));
+    let again = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY, |_| Minimal { value: 4 });
+    assert_eq!((again.state(), again.app().value), (State::Up, 3), "the stack already in the slot, read again");
+    rig.stack = slot.take().unwrap();
+    rig.run(1_000);
+    assert_eq!(rig.zcl(0x00, 0x00, &[0x10, 0x00]), [[EP, 0x18, 0x01, 0x10, 0x00, 0x00, T_U16, 3, 0]]);
+}
+
+#[test]
 fn a_command_the_application_does_not_know_gets_the_default_response_of_the_core() {
     let mut rig = Rig::joined(Minimal { value: 1 });
     assert_eq!(rig.zcl(0x01, 0x7F, &[]), [[EP, 0x18, 0x0B, 0x7F, 0x81]], "an unknown command of the cluster");

@@ -13,29 +13,29 @@ the [`Application`](stack::Application) trait.
 # Construction
 
 ```text
-Stack::with(hal, identity, |now| app)    -> Stack<H, A>
-Stack::new(hal, identity)                -> Stack<H, LightApp>
-Stack::new_in(&mut slot, hal, identity)  -> &mut Stack<H, LightApp>
+Stack::with(hal, identity, |now| app)                -> Stack<H, A>
+Stack::with_in(&mut slot, hal, identity, |now| app)  -> &mut Stack<H, A>
+Stack::new(hal, identity)                            -> Stack<H, LightApp>
+Stack::new_in(&mut slot, hal, identity)              -> &mut Stack<H, LightApp>
 ```
 
 All take the HAL by value and an [`Identity`](stack::Identity), the constant description of
-the device. [`Stack::with`] takes the application as a closure, called once
-with the clock reading at construction; `new` and `new_in` build the lamp
+the device. [`Stack::with`] and [`Stack::with_in`] take the application as a
+closure, called once with the clock reading at construction; `new` and
+`new_in` build the lamp
 from the identity. All read the persistent records through the HAL and, if a
 network is stored, resume it; the stack that comes back is already in
 [`State::Up`](stack::State::Up) in that case.
 
-[`Stack::new_in`] exists because of size. The state of the stack — neighbour,
+[`Stack::with_in`] and [`Stack::new_in`] exist because of size. The state of the stack — neighbour,
 routing, broadcast and child tables, the queues of held frames, the Green
 Power proxy — is about 15 kB (measured on a 64-bit host with the `sense`
 feature; the layout on a 32-bit chip differs somewhat). A chip with a call
 stack of a few kilobytes cannot build that as a temporary and move it into
-place. `new_in` takes the `Option<LightStack<H>>` the stack is going to live
-in, normally a field of a `static`, and builds the value there. If the slot
-already holds a stack, `new_in` keeps it and only reads the persistent
-records again. It exists for the lamp only: an application of another type
-is constructed with [`Stack::with`], by value; there is no in-place
-constructor for it on this branch.
+place. `with_in` takes the `Option<Stack<H, A>>` the stack is going to live
+in, normally a field of a `static`, and builds the value there; `new_in`
+does the same for the lamp (`Option<LightStack<H>>`). If the slot already
+holds a stack, both keep it and only read the persistent records again.
 
 [`Stack::new`] returns the stack by value and is meant for hosts and tests.
 
