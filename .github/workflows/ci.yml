@@ -130,6 +130,29 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # the website's emulator (emulator/rs/web) for wasm32-unknown-unknown and
+  # through wasm-opt -O3, with the wasm-ld and wasm-opt of the Nix shell: the
+  # same module, SHA-256 for SHA-256, as `cargo xtask web` anywhere else. A
+  # module that imports anything or is larger than xtask/web-size.tsv allows
+  # fails the job (`cargo xtask web --write-budget` declares the growth)
+  web-emulator:
+    name: Website's emulator (WebAssembly)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/nix-shell
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            emulator/rs/web
+      - run: cargo xtask web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webemu-wasm
+          path: emulator/rs/web/pkg/webemu.wasm
+
   firmware-build:
     name: Firmware build
     if: github.event_name != 'schedule'
@@ -205,6 +228,8 @@ jobs:
           # full fidelity (--cpi 24 shifts timings) against the committed
           # verdicts of emulator/rs/scenarios/expect/{zigbee,ble}-dimm.txt
           - { name: Zigbee conformance, run: cargo spec && cargo ble-spec }
+          # the website's emulator natively on the same image: boot, join, On/Off and level
+          - { name: website's emulator, run: cargo test --manifest-path emulator/rs/web/Cargo.toml }
     steps:
       - uses: actions/checkout@v4
       - name: TC32 toolchain (rust_fw disassembles the image with its llvm-objdump)
