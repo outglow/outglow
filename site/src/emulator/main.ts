@@ -12,6 +12,7 @@ import { makeView, type ImageInfo, type View } from "./view.ts";
 import { LILYGO } from "./board/lilygo.ts";
 import { pinRoles } from "./bulb/model.ts";
 import { ZclPanel } from "./controls/panel.ts";
+import { About } from "./about.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -37,6 +38,7 @@ const pins = new PinsPanel($("pins"), $("pins-head"));
 pins.onHover((pin) => view?.highlight?.(pin));
 pins.onHold((pin, level) => send({ type: "hold", pin, level }));
 const zcl = new ZclPanel(controls, (m) => send(m), (text) => log.note(text));
+const about = new About();
 
 interface Own {
   bin: File;
@@ -145,6 +147,7 @@ async function start(): Promise<void> {
     return;
   }
   whereEl.textContent = `${p.title}: ${describe(p.placement)}.`;
+  about.image(own ? null : imageSel.value);
   viewTitle.textContent = p.info.devboard ? "Board" : "Light";
   viewNote.textContent = p.info.devboard ? "" : p.info.board ?? "";
   view = makeView(viewHost, p.info);
@@ -279,8 +282,11 @@ async function init(): Promise<void> {
   try {
     const r = await fetch(new URL("emulator/index.json", location.href));
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    catalog = parseCatalog(await r.json());
+    const raw: unknown = await r.json();
+    about.index(raw);
+    catalog = parseCatalog(raw);
   } catch (e) {
+    about.index(null);
     catalog = null;
     whereEl.textContent = `No images are published with this copy of the site (emulator/index.json: ${e instanceof Error ? e.message : String(e)}). Open your own build.`;
   }

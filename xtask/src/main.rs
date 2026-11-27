@@ -11,6 +11,7 @@ mod coverage;
 mod emu;
 mod image_hash;
 mod index;
+mod licenses;
 mod matrix;
 mod mutants;
 mod mutants_report;

@@ -6,7 +6,10 @@
 //   - a hidden tab stops emulated time, and the speed is back to real time,
 //     without a jump, once it is visible again;
 //   - a .bin opened from the disk, with neither manifest nor ELF, starts and
-//     joins;
+//     joins, and the page makes no request but for the site's own resources
+//     (every request of the browser is seen here, none leaves it);
+//   - the footer names GPL-3.0-or-later and links the source at the commit of
+//     emulator/index.json, the image its own;
 //   - the colour bulb EGLO_ZM_RGB_TW-4.60 (when built) is drawn with its five
 //     channels, its panel shows Color Control, and after Move to Hue red, the
 //     purple swatch, xy blue and the warm end the bulb shows that colour with
@@ -39,7 +42,10 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 
 // Chrome here may refuse connections even to a local port, so the page's
 // requests never reach the network: the browser hands each one over (Fetch
-// domain) and the script answers it from dist/.
+// domain, every URL) and the script answers it from dist/, a 404 for any
+// other site. Every request is kept in `requests` with its method and
+// whether it carries a body.
+const requests = [];
 function answer(url) {
   const u = new URL(url);
   if (u.origin !== ORIGIN || !u.pathname.startsWith(base)) return { status: 404, body: Buffer.alloc(0), type: "text/plain" };
@@ -90,7 +96,9 @@ function chrome() {
   };
   listeners.push((m) => {
     if (m.method !== "Fetch.requestPaused" || m.sessionId) return;
-    const r = answer(m.params.request.url);
+    const q = m.params.request;
+    requests.push({ url: q.url, method: q.method, body: Boolean(q.hasPostData || q.postData || q.postDataEntries?.length) });
+    const r = answer(q.url);
     send("Fetch.fulfillRequest", {
       requestId: m.params.requestId,
       responseCode: r.status,
@@ -98,7 +106,7 @@ function chrome() {
       body: r.body.toString("base64"),
     }).catch(() => {});
   });
-  return { send, on: (f) => listeners.push(f), close, ready: send("Fetch.enable", { patterns: [{ urlPattern: `${ORIGIN}/*` }] }) };
+  return { send, on: (f) => listeners.push(f), close, ready: send("Fetch.enable", { patterns: [{ urlPattern: "*" }] }) };
 }
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -329,10 +337,25 @@ try {
     const shown = await d.evaluate("[...document.querySelectorAll('.zcl-sec')].filter((s) => !s.hidden).map((s) => s.querySelector('h3').textContent).join(', ')");
     check("the panel of the dimmable bulb shows no Color Control", !/Colour|White/.test(shown) && /On\/Off/.test(shown) && /Level/.test(shown), shown);
   }
+  const footer = await p.evaluate("(() => { const s = document.getElementById('emu-source'); const f = document.querySelector('footer.site'); return { text: f.textContent.replace(/\\s+/g, ' '), href: s.href, license: document.getElementById('emu-license-text').href, packages: document.querySelectorAll('#emu-packages li').length, image: document.getElementById('image-source').textContent, imageHref: document.querySelector('#image-source a')?.href ?? '' }; })()");
+  const commit = index.source_commit;
+  check(
+    "the footer names GPL-3.0-or-later and links the source and the license at the commit of index.json",
+    /The emulator and the images: GPL-3\.0-or-later/.test(footer.text) && typeof commit === "string" && footer.href === `https://github.com/outglow/outglow/tree/${commit}` && footer.license === `https://github.com/outglow/outglow/blob/${commit}/LICENSE` && footer.text.includes(`at commit ${commit.slice(0, 12)}`),
+    `${footer.href}, index.json ${commit}`,
+  );
+  const listed = JSON.parse(readFileSync(join(dist, "emulator/licenses.json"), "utf8")).packages.length;
+  const shown = index.images.find((i) => i.id === index.default);
+  check(
+    "the packages of licenses.json are listed, and the image names its own commit",
+    footer.packages === listed && listed > 0 && footer.imageHref === `https://github.com/outglow/outglow/tree/${shown?.source_commit}`,
+    `${footer.packages} of ${listed} packages; ${footer.image}`,
+  );
 
   if (existsSync(ownBin)) {
     const q = await page(b, `${origin}emulator.html`);
     await q.until("the list", "document.getElementById('image-select').options.length > 0 && !document.getElementById('image-select').disabled", 10_000);
+    const before = requests.length;
     const { root } = await q.s("DOM.getDocument");
     const { nodeId } = await q.s("DOM.querySelector", { nodeId: root.nodeId, selector: "#own-files" });
     await q.s("DOM.setFileInputFiles", { nodeId, files: [ownBin] });
@@ -340,9 +363,17 @@ try {
     const t2 = await q.until("the own file joins", joined, 30_000);
     check("a .bin from the disk without manifest or ELF starts at its board's offset and joins", true, `${t2.toFixed(1)} s`);
     check("no error in the console with the own file", q.errors.length === 0, q.errors.join(" | "));
+    await wait(2000);
+    const after = requests.slice(before);
+    const foreign = after.filter((r) => !r.url.startsWith(origin) || r.method !== "GET" || r.body);
+    await b.send("Target.closeTarget", { targetId: q.targetId });
+    check("with the own file running, no request but GETs of the site's resources, none with a body", foreign.length === 0, `${after.length} requests: ${[...new Set(after.map((r) => `${r.method} ${r.url.slice(origin.length)}`))].join(", ")}${foreign.length ? `; foreign: ${foreign.map((r) => `${r.method} ${r.url}`).join(", ")}` : ""}`);
   } else {
     console.log(`skipped - the own file: no ${ownBin}`);
   }
+
+  const away = requests.filter((r) => /^(https?|wss?):/.test(r.url) && !r.url.startsWith(origin));
+  check("the browser asked for nothing outside the site", away.length === 0, away.map((r) => r.url).join(", "));
 } catch (e) {
   check("the page ran", false, e instanceof Error ? e.message : String(e));
 } finally {

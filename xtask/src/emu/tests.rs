@@ -123,6 +123,9 @@ fn our_images_and_the_module_are_published_for_the_page() {
     t.put("target/tc32-cargo/x", "");
     t.put("target/no-manifest/bulb-tc32.bin", "x");
     let module = t.put("pkg/webemu.wasm", "\0asm");
+    t.put("pkg/licenses.json", "{}");
+    let h = "0123456789abcdef0123456789abcdef01234567";
+    t.put(".git/HEAD", format!("{h}\n"));
     t.put("out/stale", "");
     let report = publish(&t.0, &module, &t.path("out")).unwrap();
     assert!(report.ends_with(&format!("3 image(s) and the module in {}", t.path("out").display())), "{report}");
@@ -132,6 +135,8 @@ fn our_images_and_the_module_are_published_for_the_page() {
     let index: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/index.json")).unwrap()).unwrap();
     assert_eq!(index["schema"], 1);
     assert_eq!(index["default"], "LILYGO_T_ZigBee-1.00");
+    assert_eq!((index["source_commit"].as_str(), index["license"].as_str(), index["licenses"].as_str()), (Some(h), Some("GPL-3.0-or-later"), Some("licenses.json")));
+    assert_eq!(std::fs::read_to_string(t.path("out/licenses.json")).unwrap(), "{}");
     let ids: Vec<&str> = index["images"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["ESMLFzm_w6_Dimm-4.63", "LILYGO_T_ZigBee-1.00", "LILYGO_T_ZigBee-1.00-trace"]);
     let lily = &index["images"][1];
@@ -140,6 +145,7 @@ fn our_images_and_the_module_are_published_for_the_page() {
     let bin = std::fs::read(t.path("out/images/LILYGO_T_ZigBee-1.00.bin")).unwrap();
     assert!(bin.starts_with(b"lily"));
     assert_eq!(lily["sha256"], sha256(&bin));
+    assert_eq!(lily["source_commit"], Value::Null);
     let m: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/images/LILYGO_T_ZigBee-1.00.emu.json")).unwrap()).unwrap();
     assert_eq!(m["sha256"], sha256(&bin));
 }
@@ -148,6 +154,7 @@ fn our_images_and_the_module_are_published_for_the_page() {
 fn an_image_without_our_board_tag_or_not_matching_its_manifest_is_never_published() {
     let t = Tmp::new("emu-refuse");
     let module = t.put("pkg/webemu.wasm", "\0asm");
+    t.put("pkg/licenses.json", "{}");
     put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble"], b"dimm");
     t.put("target/tc32/bulb-tc32.bin", "a stock image, no tag");
     let e = publish(&t.0, &module, &t.path("out")).unwrap_err().to_string();

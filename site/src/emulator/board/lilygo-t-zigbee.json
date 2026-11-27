@@ -9,7 +9,7 @@
  ],
  "unit": "0.1 mm",
  "silk": "T-ZIGBEE V1.2",
- "note": "Drawn for this page from the vendor's V1.0 schematic and pin map (reference/boards/lilygo-t-zigbee-v1.2.md); not the manufacturer's artwork. Pin order, nets and labels follow the reference; the placement of the parts is approximate.",
+ "note": "Drawn for this page from the vendor's V1.0 schematic and pin map (reference/boards/lilygo-t-zigbee-v1.2.md); not the manufacturer's artwork. Pin order, nets and labels follow the reference; the placement of the parts is approximate. The name LILYGO T-Zigbee only says which board this is; Outglow has no connection with LILYGO.",
  "headers": [
   {
    "id": "one-side",

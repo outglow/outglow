@@ -58,6 +58,7 @@
       </div>
     </div>
     <p class="emu-where muted small" id="where">&nbsp;</p>
+    <p class="emu-image-source muted small" id="image-source"></p>
     <div class="emu-layout" id="layout-ask" hidden>
       <label class="field" for="layout-select"><span>The file names no board this page knows: where does it lie in flash?</span>
         <select id="layout-select"></select>
@@ -71,7 +72,8 @@
       <label class="check"><input type="checkbox" id="coord" checked> Coordinator on air</label>
     </div>
     <p class="emu-private muted small">A file you open stays in this browser: the page reads it from your disk and sends it nowhere.
-      You can also drop files onto the page.</p>
+      You can also drop files onto the page. This page brings no firmware of a bulb's or a board's maker, and such images
+      are not yours to pass on.</p>
     <p class="emu-error" id="error" role="alert" hidden></p>
   </section>
 
@@ -113,6 +115,11 @@
   </div>
 </main>
 <footer class="site">
+  <p class="emu-license" id="emu-license">The emulator and the images: <strong>GPL-3.0-or-later</strong>
+    (<a id="emu-license-text" href="https://github.com/outglow/outglow">the license</a>), built from
+    <a id="emu-source" href="https://github.com/outglow/outglow">the source</a> <span id="emu-commit"></span>.
+    The Rust packages in the module and their licenses: <a href="emulator/licenses.json">licenses.json</a>.</p>
+  <details class="emu-packages"><summary>Packages in the module</summary><ul id="emu-packages"></ul></details>
   Outglow is free software under the GNU GPL version 3 or later.
   Telink, LILYGO, Espressif and Zigbee are trademarks of their owners; Outglow is not affiliated with or endorsed by them.
 </footer>

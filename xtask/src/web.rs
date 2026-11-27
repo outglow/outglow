@@ -6,7 +6,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use sha2::{Digest, Sha256};
 
 use crate::build::{self, Ctx, WASM_TARGET as TARGET};
-use crate::sh;
+use crate::{licenses, sh};
 
 const MANIFEST: &str = "emulator/rs/web/Cargo.toml";
 const MODULE: &str = "webemu.wasm";
@@ -88,6 +88,9 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<String> {
         judge(sizes, budget)?;
         let _ = write!(report, "\nwithin the budget of {BUDGET}");
     }
+    let listed = out_dir.join(licenses::FILE);
+    let n = licenses::write(c.sh, &cargo, &c.root.join(MANIFEST), &listed)?;
+    let _ = write!(report, "\n{}: {n} packages of Cargo.lock, each under a license compatible with GPL-3.0", listed.display());
     if a.site {
         let _ = write!(report, "\n{}", crate::emu::publish(&c.root, &out, &c.root.join("site/public/emulator"))?);
     }
@@ -300,10 +303,15 @@ mod tests {
         assert_eq!(format_budget(parse_budget(&committed).unwrap()), committed);
     }
 
+    const LOCK: &str = "version = 4\n\n[[package]]\nname = \"tc32emu\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"webemu\"\nversion = \"0.1.0\"\n";
+    const METADATA: &str = r#"{"packages":[{"name":"webemu","version":"0.1.0","license":"GPL-3.0-or-later"},{"name":"tc32emu","version":"0.1.0","license":"Apache-2.0"}]}"#;
+
     fn web(t: &Tmp, a: &Args, linked: &[u8], gzip: &str) -> (Result<String>, Vec<String>) {
+        t.put("emulator/rs/web/Cargo.lock", LOCK);
         let e = env(&[("CARGO", "/bin/cargo")]);
         let root = t.0.clone();
         let mut fake = Fake::new(|c: &Command| match program(c).as_str() {
+            "cargo" if c.get_args().next().is_some_and(|a| a == "metadata") => (0, METADATA.into()),
             "cargo" => {
                 t.put("emulator/rs/web/target/wasm32-unknown-unknown/release/webemu.wasm", linked);
                 (0, String::new())
@@ -333,18 +341,22 @@ mod tests {
         let (rep, log) = web(&t, &a, &linked, "7\n");
         let rep = rep.unwrap();
         assert!(rep.starts_with(&format!("{r}/emulator/rs/web/pkg/webemu.wasm: {} B linked, {n} B after wasm-opt -O3, 7 B gzipped, no imports\nsha256 ", n + 1)), "{rep}");
-        assert!(rep.ends_with(&format!("\nwritten to {r}/xtask/web-size.tsv")));
+        assert!(rep.contains(&format!("\nwritten to {r}/xtask/web-size.tsv\n")), "{rep}");
+        assert!(rep.ends_with(&format!("\n{r}/emulator/rs/web/pkg/licenses.json: 2 packages of Cargo.lock, each under a license compatible with GPL-3.0")), "{rep}");
+        let listed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(t.path("emulator/rs/web/pkg/licenses.json")).unwrap()).unwrap();
+        assert_eq!(listed["packages"][0], serde_json::json!({ "name": "tc32emu", "version": "0.1.0", "license": "Apache-2.0", "source": "this repository" }));
         assert_eq!(
             log,
             [
                 format!("CARGO_ENCODED_RUSTFLAGS=--remap-path-prefix={r}=outglow OUTGLOW_RUSTC_WRAPPER=1 -u RUSTC_WORKSPACE_WRAPPER RUSTC_WRAPPER=/x /bin/cargo build --manifest-path {r}/emulator/rs/web/Cargo.toml --release --target wasm32-unknown-unknown --lib --target-dir {r}/emulator/rs/web/target"),
                 format!("wasm-opt -O3 {r}/emulator/rs/web/target/wasm32-unknown-unknown/release/webemu.wasm -o {r}/emulator/rs/web/pkg/webemu.wasm"),
                 format!("sh -c gzip -9 -n -c \"$0\" | wc -c {r}/emulator/rs/web/pkg/webemu.wasm"),
+                format!("/bin/cargo metadata --format-version 1 --locked --offline --manifest-path {r}/emulator/rs/web/Cargo.toml"),
             ]
         );
         assert_eq!(parse_budget(&std::fs::read_to_string(t.path(BUDGET)).unwrap()).unwrap(), Sizes { wasm_opt: n, gzip: 7 });
         let a = Args { write_budget: false, ..a };
-        assert!(web(&t, &a, &linked, "7").0.unwrap().ends_with("\nwithin the budget of xtask/web-size.tsv"));
+        assert!(web(&t, &a, &linked, "7").0.unwrap().contains("\nwithin the budget of xtask/web-size.tsv\n"));
         let e = web(&t, &a, &linked, "8").0.unwrap_err().to_string();
         assert!(e.starts_with("webemu.wasm gzipped: 8 B, 1 B more than the 7 B of xtask/web-size.tsv\n"), "{e}");
         let e = web(&t, &a, &linked, "many").0.unwrap_err().to_string();
@@ -356,8 +368,9 @@ mod tests {
         let (rep, log) = web(&t, &a, &big, "99");
         let rep = rep.unwrap();
         assert!(rep.contains(&format!("{} B linked, {} B not optimized, 99 B gzipped", n + 64, n + 64)), "{rep}");
-        assert!(rep.ends_with("\nnot held to xtask/web-size.tsv (--no-opt)"));
-        assert_eq!(log.len(), 2);
+        assert!(rep.contains("\nnot held to xtask/web-size.tsv (--no-opt)\n"), "{rep}");
+        assert_eq!(log.len(), 3);
+        assert!(out.join(licenses::FILE).exists());
         assert_eq!(std::fs::read(out.join(MODULE)).unwrap(), big);
     }
 

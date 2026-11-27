@@ -107,6 +107,8 @@ pub fn publish(root: &Path, module: &Path, out: &Path) -> Result<String> {
     let _ = std::fs::remove_dir_all(out);
     std::fs::create_dir_all(out.join("images"))?;
     std::fs::copy(module, out.join("webemu.wasm"))?;
+    let listed = module.with_file_name(crate::licenses::FILE);
+    std::fs::copy(&listed, out.join(crate::licenses::FILE)).map_err(|e| anyhow!("{}: {e} (cargo xtask web writes it beside the module)", listed.display()))?;
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("target")).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     dirs.sort();
     let mut images: Vec<Value> = Vec::new();
@@ -132,6 +134,7 @@ pub fn publish(root: &Path, module: &Path, out: &Path) -> Result<String> {
             "manifest": format!("images/{id}{SUFFIX}"),
             "size": bin.len(),
             "sha256": m["sha256"],
+            "source_commit": m["source_commit"],
         }));
     }
     let default = images
@@ -140,7 +143,15 @@ pub fn publish(root: &Path, module: &Path, out: &Path) -> Result<String> {
         .or(images.first())
         .map(|i| i["id"].clone())
         .unwrap_or(Value::Null);
-    let index = json!({ "schema": INDEX_SCHEMA, "module": "webemu.wasm", "default": default, "images": images });
+    let index = json!({
+        "schema": INDEX_SCHEMA,
+        "module": "webemu.wasm",
+        "licenses": crate::licenses::FILE,
+        "license": "GPL-3.0-or-later",
+        "source_commit": source_commit(root),
+        "default": default,
+        "images": images,
+    });
     std::fs::write(out.join("index.json"), serde_json::to_string_pretty(&index)? + "\n")?;
     report.push(format!("{} image(s) and the module in {}", images.len(), out.display()));
     Ok(report.join("\n"))
