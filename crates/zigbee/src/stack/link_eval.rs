@@ -158,11 +158,7 @@ impl Candidate {
         if self.n >= k.warmup {
             let p = self.p();
             let new = Self::spec(p);
-            self.cost = if self.cost == 0 || k.margin == 0.0 {
-                new
-            } else if new < self.cost && Self::spec(p - k.margin) < self.cost {
-                new
-            } else if new > self.cost && Self::spec(p + k.margin) > self.cost {
+            self.cost = if self.cost == 0 || k.margin == 0.0 || (new < self.cost && Self::spec(p - k.margin) < self.cost) || (new > self.cost && Self::spec(p + k.margin) > self.cost) {
                 new
             } else {
                 self.cost
@@ -240,11 +236,7 @@ impl Estimator for Etx {
         if self.frames >= k.warmup {
             let p = self.p();
             let new = Candidate::spec(p);
-            self.cost = if self.cost == 0 || k.margin == 0.0 {
-                new
-            } else if new < self.cost && Candidate::spec(p - k.margin) < self.cost {
-                new
-            } else if new > self.cost && Candidate::spec(p + k.margin) > self.cost {
+            self.cost = if self.cost == 0 || k.margin == 0.0 || (new < self.cost && Candidate::spec(p - k.margin) < self.cost) || (new > self.cost && Candidate::spec(p + k.margin) > self.cost) {
                 new
             } else {
                 self.cost
