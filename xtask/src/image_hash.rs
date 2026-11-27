@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 
-use crate::build::{self, Ctx, Variant};
+use crate::build::{self, Choice, Ctx, Variant};
 
 pub const FILE_VERSION: &str = "01000000";
 const KEY: &str = "TOUCHLINK_MASTER_KEY";
@@ -15,8 +15,7 @@ const HEADER: &str = "# cargo xtask image-hash --check: the SHA-256 of bulb-tc32
                       # rewrites its line with `cargo xtask image-hash --update` and says why.\n\
                       board\tprofile\tsha256\n";
 
-const LOCKED: [(&str, Variant); 3] =
-    [(build::DEFAULT_BOARD, Variant::BULB), ("ESMLFzm_w6_TW-4.63", Variant::BULB), (build::DEFAULT_BOARD, Variant::TRACE)];
+const LOCKED: [(&str, &str); 3] = [(build::DEFAULT_BOARD, "bulb"), ("ESMLFzm_w6_TW-4.63", "bulb"), (build::DEFAULT_BOARD, "bulb-trace")];
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -24,12 +23,12 @@ pub struct Args {
     #[arg(long)]
     board: Option<String>,
     #[command(flatten)]
-    variant: Variant,
+    choice: Choice,
     #[doc = " build the images of xtask/image.lock and fail when one differs from its line"]
-    #[arg(long, conflicts_with_all = ["update", "board", "no_ble", "trace", "no_sense"])]
+    #[arg(long, conflicts_with_all = ["update", "board", "profile", "no_ble", "trace", "no_sense"])]
     check: bool,
     #[doc = " build the images of xtask/image.lock and write their lines: the commit declares that it changes the image"]
-    #[arg(long, conflicts_with_all = ["board", "no_ble", "trace", "no_sense"])]
+    #[arg(long, conflicts_with_all = ["board", "profile", "no_ble", "trace", "no_sense"])]
     update: bool,
 }
 
@@ -39,8 +38,8 @@ pub fn run(a: Args) -> Result<()> {
     build::with_real(|c| run_in(c, &a))
 }
 
-pub fn out_dir(root: &Path, board: &str, variant: Variant) -> PathBuf {
-    root.join("target/image-hash").join(format!("{}{}", build::dir_name(board), build::features(&variant).1))
+pub fn out_dir(root: &Path, board: &str, variant: &Variant) -> PathBuf {
+    root.join("target/image-hash").join(format!("{}{}", build::dir_name(board), variant.suffix()))
 }
 
 pub fn keyless<T>(c: &mut Ctx, f: impl FnOnce(&mut Ctx) -> Result<T>) -> Result<T> {
@@ -59,16 +58,16 @@ pub fn sha256(data: &[u8]) -> String {
 
 type Image = ((String, String), String);
 
-fn hash(c: &mut Ctx, board: &str, variant: Variant) -> Result<Image> {
+fn hash(c: &mut Ctx, board: &str, variant: &Variant) -> Result<Image> {
     hash_of(c, board, variant, |c, out| build::image(c, board, variant, FILE_VERSION, out))
 }
 
-fn hash_of(c: &mut Ctx, board: &str, variant: Variant, build: impl FnOnce(&mut Ctx, &Path) -> Result<()>) -> Result<Image> {
+fn hash_of(c: &mut Ctx, board: &str, variant: &Variant, build: impl FnOnce(&mut Ctx, &Path) -> Result<()>) -> Result<Image> {
     let out = out_dir(&c.root, board, variant);
     keyless(c, |c| build(c, &out))?;
     let bin = out.join("bulb-tc32.bin");
     let data = std::fs::read(&bin).with_context(|| bin.display().to_string())?;
-    Ok(((board.to_string(), variant.profile()), sha256(&data)))
+    Ok(((board.to_string(), variant.profile.clone()), sha256(&data)))
 }
 
 pub fn parse_lock(s: &str) -> Result<Images> {
@@ -103,13 +102,16 @@ pub fn differences(locked: &Images, built: &Images) -> Vec<String> {
 pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
     let locked_set = a.check || a.update;
     let (wanted, other_rustc): (Vec<(String, Variant)>, Vec<String>) = match locked_set {
-        true => (LOCKED.iter().map(|(b, v)| (b.to_string(), *v)).collect(), build::other_rustc(c)?),
-        false => (vec![(a.board.clone().unwrap_or_else(|| build::DEFAULT_BOARD.into()), a.variant)], Vec::new()),
+        true => (LOCKED.iter().map(|(b, p)| Ok((b.to_string(), Variant::named(p)?))).collect::<Result<_>>()?, build::other_rustc(c)?),
+        false => {
+            a.choice.warn();
+            (vec![(a.board.clone().unwrap_or_else(|| build::DEFAULT_BOARD.into()), a.choice.variant()?)], Vec::new())
+        }
     };
     if a.update && !other_rustc.is_empty() {
         bail!("{LOCK} is written only with the pinned rustc (in `nix develop`); this one: {}", other_rustc.join(", "));
     }
-    let built = wanted.iter().map(|(b, v)| hash(c, b, *v)).collect::<Result<Images>>()?;
+    let built = wanted.iter().map(|(b, v)| hash(c, b, v)).collect::<Result<Images>>()?;
     built.iter().for_each(|line| println!("{}", row(line)));
     let path = c.root.join(LOCK);
     match (a.check, a.update) {

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "../src/profiles.rs"]
 mod profiles;
 
-use profiles::{FEATURES, NONE, PROFILES};
+use profiles::{FEATURES, IMAGES, NONE, PROFILES};
 
 type Features = BTreeMap<String, Vec<String>>;
 
@@ -135,16 +135,17 @@ fn every_feature_is_in_a_profile_or_on_the_list_of_those_outside() {
 }
 
 #[test]
-fn the_bulb_s_crates_name_the_bulb_profile() {
+fn the_crates_on_the_stack_name_its_features_and_none_takes_its_defaults() {
     for (manifest, features) in [
-        ("crates/bulb-tc32/Cargo.toml", "\"profile-router-light\""),
-        ("crates/bulb-sim/Cargo.toml", "\"profile-router-light\", \"sense\""),
-        ("crates/ble/Cargo.toml", "\"diagnostics\""),
-        ("crates/outglow/Cargo.toml", "\"blackbox\""),
+        ("crates/bulb-tc32/Cargo.toml", None),
+        ("crates/bulb-sim/Cargo.toml", Some("\"profile-router-light\", \"sense\"")),
+        ("crates/ble/Cargo.toml", Some("\"diagnostics\"")),
+        ("crates/outglow/Cargo.toml", Some("\"blackbox\"")),
     ] {
         let text = read(manifest);
         let line = text.lines().find(|l| l.starts_with("zigbee = {")).unwrap();
-        assert!(line.ends_with(&format!("features = [{features}] }}")), "{manifest}: {line}");
+        let tail = features.map_or(String::new(), |f| format!(", features = [{f}]"));
+        assert_eq!(line, format!("zigbee = {{ path = \"../zigbee\", default-features = false{tail} }}"), "{manifest}");
     }
 }
 
@@ -175,7 +176,9 @@ fn the_profile_with_an_image_is_the_bulb_s() {
     assert_eq!(with, ["router-light"]);
     let bulb = &PROFILES[0];
     assert!(bulb.tc32, "the bulb's profile comes first: it has the most tests");
-    assert_eq!(bulb.firmware, tc32["default"]);
+    let mut default = bulb.firmware.to_vec();
+    default.push("zigbee/profile-router-light");
+    assert_eq!(default, tc32["default"]);
     assert_eq!(tc32["sense"], ["zigbee/sense"]);
     assert_eq!(bulb.zigbee, ["profile-router-light", "sense"]);
     assert!(PROFILES.iter().filter(|p| !p.tc32).all(|p| p.firmware.is_empty()));
@@ -188,4 +191,30 @@ fn ci_tests_every_other_profile_and_none_side_by_side() {
     let matrix: Vec<&str> = line.trim_end_matches(']').split(", ").collect();
     let want: Vec<&str> = PROFILES[1..].iter().map(|p| p.name).chain([NONE]).collect();
     assert_eq!(matrix, want);
+}
+
+#[test]
+fn every_image_is_built_from_features_of_the_firmware_and_a_profile_of_the_stack_with_an_image() {
+    let tc32 = parse(&read("crates/bulb-tc32/Cargo.toml"));
+    assert_eq!(IMAGES[0].name, "bulb", "the default image comes first");
+    for i in IMAGES {
+        assert!(i.firmware.iter().all(|f| tc32.contains_key(*f) && *f != "default"), "{}", i.name);
+        let stack = PROFILES.iter().find(|p| p.zigbee[0] == i.stack).unwrap_or_else(|| panic!("{}: no profile {}", i.name, i.stack));
+        assert!(stack.tc32, "{}", i.name);
+        assert!(i.lamp, "{}: only lamps so far", i.name);
+    }
+    let names: Vec<&str> = IMAGES.iter().map(|i| i.name).collect();
+    assert_eq!(names, ["bulb", "bulb-noble", "bulb-nosense", "bulb-trace"]);
+    let with: BTreeSet<&str> = IMAGES.iter().map(|i| i.stack).collect();
+    let tc32_profiles: BTreeSet<&str> = PROFILES.iter().filter(|p| p.tc32).map(|p| p.zigbee[0]).collect();
+    assert_eq!(with, tc32_profiles);
+}
+
+#[test]
+fn the_nightly_build_builds_every_image_profile() {
+    let ci = read(".github/workflows/ci.yml");
+    let job = ci.split("\n  nightly-build:\n").nth(1).unwrap().split("\n\n").next().unwrap();
+    let built: Vec<&str> = job.lines().filter_map(|l| l.trim().strip_prefix("cargo xtask build --profile ")).collect();
+    let want: Vec<&str> = IMAGES[1..].iter().map(|i| i.name).collect();
+    assert_eq!(built, want);
 }

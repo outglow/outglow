@@ -281,7 +281,7 @@ fn a_build_runs_the_toolchain_in_order() {
              RUSTFLAGS=-C linker-plugin-lto -C force-frame-pointers=no --emit=llvm-bc --remap-path-prefix=/home/u=~ \
              --remap-path-prefix=/rust/library=rust --remap-path-prefix=ROOT=outglow \
              -u TOUCHLINK_MASTER_KEY __CARGO_TESTS_ONLY_SRC_ROOT=/rust/library /bin/cargo build \
-             --release --target thumbv4t-none-eabi --no-default-features --features=ble,sense -Zbuild-std=core \
+             --release --target thumbv4t-none-eabi --no-default-features --features=ble,sense,zigbee/profile-router-light -Zbuild-std=core \
              -Zbuild-std-features=compiler-builtins-mem"
                 .into(),
             format!("cd {out}/bc && ROOT/llvm/llvm-ar x {rel}/libbulb_tc32.a"),
@@ -367,7 +367,7 @@ fn a_variant_with_a_key_a_version_and_its_own_directory() {
     assert!(cargo.contains(" BULB_BOARD=EGLO_ZM_TW-4.62 BULB_FILE_VERSION=01020003 BULB_VERSION=1.2.3 "), "{cargo}");
     assert!(cargo.contains(&format!("--remap-path-prefix={}=rust ", sysroot.join("lib/rustlib/src/rust/library").display())));
     assert!(cargo.contains(" TOUCHLINK_MASTER_KEY=00112233 "), "{cargo}");
-    assert!(cargo.ends_with(" --features=trace -Zbuild-std=core -Zbuild-std-features=compiler-builtins-mem"), "{cargo}");
+    assert!(cargo.ends_with(" --features=trace,zigbee/profile-router-light -Zbuild-std=core -Zbuild-std-features=compiler-builtins-mem"), "{cargo}");
     assert_eq!(fake.log[0], "/nix/rustc -vV");
     assert!(fake.log.iter().any(|l| l.ends_with("-DIMAGE_TYPE=0x0395 -c ") || l.contains("-DIMAGE_TYPE=0x0395 -c ")));
     let f = ota::File::parse(&std::fs::read(r.t.path("out/bulb-tc32.ota")).unwrap()).unwrap();
@@ -417,7 +417,7 @@ fn every_board_of_the_table() {
         });
         let mut c = Ctx { root: r.t.0.clone(), sh: &mut fake, env: &e, exe: "/bin/xtask".into(), toolchain: r.t.path("cached") };
         let e = run_in(&mut c, &args(&["--all", "--no-ble"])).unwrap_err();
-        assert_eq!(format!("{e:#}"), "board EGLO_ZM_TW-4.62 [sense]: \"/bin/cargo\" failed (exit status: 1)");
+        assert_eq!(format!("{e:#}"), "board EGLO_ZM_TW-4.62 bulb-noble [sense,zigbee/profile-router-light]: \"/bin/cargo\" failed (exit status: 1)");
         assert_eq!(fake.log.iter().filter(|l| l.contains(" build --release")).count(), 2);
         assert!(!fake.log.iter().any(|l| l.contains("llvm-ar x ROOT")));
         let root = r.t.0.display();
@@ -437,13 +437,13 @@ fn every_board_of_the_table() {
         });
         let mut c = Ctx { root: r.t.0.clone(), sh: &mut fake, env: &e, exe: "/bin/xtask".into(), toolchain: r.t.path("cached") };
         let e = run_in(&mut c, &args(&["--all"])).unwrap_err();
-        assert_eq!(format!("{e:#}"), "board EGLO_ZM_TW-4.62 [ble,sense]: \"cp\" failed (exit status: 1)");
+        assert_eq!(format!("{e:#}"), "board EGLO_ZM_TW-4.62 bulb [ble,sense,zigbee/profile-router-light]: \"cp\" failed (exit status: 1)");
         assert_eq!(fake.log.iter().filter(|l| l.contains(" build --release")).count(), 1);
         assert!(!r.t.path("target/tc32-eglo_zm_tw-4.62/cargo").exists());
     }
     let mut r = r;
     r.tools.fail = "cp";
-    assert_eq!(format!("{:#}", r.build(&["--all"]).0.unwrap_err()), "board EGLO_ZM_TW-4.62 [ble,sense]: \"cp\" failed (exit status: 1)");
+    assert_eq!(format!("{:#}", r.build(&["--all"]).0.unwrap_err()), "board EGLO_ZM_TW-4.62 bulb [ble,sense,zigbee/profile-router-light]: \"cp\" failed (exit status: 1)");
     r.t.put("crates/bulb-tc32/boards.tsv", "# name\n");
     let (res, log) = r.build(&["--all"]);
     res.unwrap();
@@ -504,8 +504,8 @@ fn what_stops_a_build() {
 fn machine_code_without_its_bitcode() {
     let mut r = Rig::new("nobc");
     r.tools.deps_bc = false;
-    let e = format!("{:#}", r.build(&["--no-sense"]).0.unwrap_err());
-    assert!(e.starts_with("board ESMLFzm_w6_Dimm-4.63 [ble]: "), "{e}");
+    let e = format!("{:#}", r.build(&["--profile", "bulb-nosense"]).0.unwrap_err());
+    assert!(e.starts_with("board ESMLFzm_w6_Dimm-4.63 bulb-nosense [ble,zigbee/profile-router-light]: "), "{e}");
     assert!(e.contains("/release/deps/compiler_builtins-9.bc does not exist: "), "{e}");
     assert!(e.contains("/bc/compiler_builtins-9.x1.o is machine code and "), "{e}");
     r.tools.machine_code = false;
@@ -516,7 +516,7 @@ fn machine_code_without_its_bitcode() {
 
 #[test]
 fn a_broken_tool_or_image_stops_the_build() {
-    let board = "board ESMLFzm_w6_Dimm-4.63 [ble,sense]: ";
+    let board = "board ESMLFzm_w6_Dimm-4.63 bulb [ble,sense,zigbee/profile-router-light]: ";
     for (tool, of_board) in
         [("cargo", true), ("llvm-ar", true), ("llvm-link", true), ("llvm-dis", true), ("clang", false), ("ld.lld", true), ("llvm-size", false), ("llvm-objdump", true), ("rustc", false)]
     {
@@ -552,8 +552,8 @@ fn a_broken_tool_or_image_stops_the_build() {
     assert!(e.starts_with(board) && e.ends_with("/target/tc32/bulb-tc32.elf: not a 32-bit little-endian ELF"), "{e}");
     let mut r = Rig::new("map");
     r.tools.map = String::new();
-    let e = format!("{:#}", r.build(&["--trace"]).0.unwrap_err());
-    assert!(e.starts_with("board ESMLFzm_w6_Dimm-4.63 [ble,sense,trace]: the sections of the linker map add up to 0 B of flash and 0 B of RAM, the image has 64 B and 8 B"), "{e}");
+    let e = format!("{:#}", r.build(&["--profile", "bulb-trace"]).0.unwrap_err());
+    assert!(e.starts_with("board ESMLFzm_w6_Dimm-4.63 bulb-trace [ble,sense,trace,zigbee/profile-router-light]: the sections of the linker map add up to 0 B of flash and 0 B of RAM, the image has 64 B and 8 B"), "{e}");
     assert!(r.t.path("target/tc32-trace/bulb-tc32.ota").exists() && !r.t.path("target/tc32-trace/size.json").exists());
     let mut r = Rig::new("short");
     r.tools.elf = tc32_elf(&[0; 32]);
@@ -654,10 +654,6 @@ fn names_features_and_versions() {
     assert_eq!(dir_name("ESMLFzm_w6_TW-4.63"), "tc32-tw");
     assert_eq!(dir_name("EGLO_ZM_TW-4.62"), "tc32-eglo_zm_tw-4.62");
     assert_eq!(default_dir(Path::new("/r"), "ESMLFzm_w6_TW-4.63"), PathBuf::from("/r/target/tc32-tw"));
-    assert_eq!(features(&args(&[]).variant), (vec!["ble", "sense"], String::new()));
-    assert_eq!(features(&args(&["--no-ble"]).variant), (vec!["sense"], "-noble".into()));
-    assert_eq!(features(&args(&["--no-sense", "--trace"]).variant), (vec!["ble", "trace"], "-nosense-trace".into()));
-    assert_eq!(features(&args(&["--no-ble", "--no-sense", "--trace"]).variant), (vec!["trace"], "-noble-nosense-trace".into()));
     let none = env(&[]);
     let with = env(&[("BULB_FILE_VERSION", "02000001")]);
     assert_eq!(file_version(&args(&[]), &none).unwrap(), 0x0100_0000);
@@ -724,4 +720,94 @@ fn the_bulb_and_the_build_agree_on_the_staging_area() {
     assert_eq!(usize::from_str_radix(&field, 16).unwrap(), telink::STAGING_SIZE);
     let link = std::fs::read_to_string(root.join("crates/bulb-tc32/boot/link.ld")).unwrap();
     assert!(link.contains("ASSERT(_bin_size_ <= IMAGE_LIMIT,"));
+}
+
+fn chosen(extra: &[&str]) -> (Variant, Option<String>) {
+    let a = args(extra);
+    (a.choice.variant().unwrap(), a.choice.aliased().1)
+}
+
+fn cargo_features(v: &Variant) -> (Vec<String>, String) {
+    (v.features(), v.suffix())
+}
+
+#[test]
+fn a_profile_names_the_features_and_the_directory() {
+    let of = |name: &str| cargo_features(&Variant::named(name).unwrap());
+    let router_light = "zigbee/profile-router-light".to_string();
+    assert_eq!(of("bulb"), (vec!["ble".into(), "sense".into(), router_light.clone()], String::new()));
+    assert_eq!(of("bulb-noble"), (vec!["sense".into(), router_light.clone()], "-noble".into()));
+    assert_eq!(of("bulb-nosense"), (vec!["ble".into(), router_light.clone()], "-nosense".into()));
+    assert_eq!(of("bulb-trace"), (vec!["ble".into(), "sense".into(), "trace".into(), router_light], "-trace".into()));
+    assert_eq!(Variant::bulb(), Variant::named("bulb").unwrap());
+    assert!(Variant::bulb().lamp);
+    let sensor = Variant { profile: "sensor".into(), stack: "profile-sleepy-sensor", firmware: vec![], lamp: false };
+    assert_eq!(cargo_features(&sensor), (vec!["zigbee/profile-sleepy-sensor".into()], "-sensor".into()));
+    assert_eq!(Variant { profile: "bulbous".into(), ..sensor }.suffix(), "-bulbous");
+    let e = Variant::named("sensor").unwrap_err().to_string();
+    assert_eq!(e, "unknown profile sensor; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace");
+    let table = [Image { name: "sensor", stack: "profile-sleepy-sensor", firmware: &[], lamp: false }];
+    assert!(!Variant::of(&table, "sensor").unwrap().lamp);
+    assert_eq!(Variant::of(&table, "bulb").unwrap_err().to_string(), "unknown profile bulb; the profiles: sensor");
+}
+
+#[test]
+fn the_old_flags_are_aliases_of_the_profiles_with_a_warning() {
+    assert_eq!(chosen(&[]), (Variant::bulb(), None));
+    assert_eq!(chosen(&["--profile", "bulb"]), (Variant::bulb(), None));
+    assert_eq!(chosen(&["--profile", "bulb-trace"]).0, Variant::named("bulb-trace").unwrap());
+    for (flag, name) in [("--no-ble", "bulb-noble"), ("--no-sense", "bulb-nosense"), ("--trace", "bulb-trace")] {
+        let (v, w) = chosen(&[flag]);
+        assert_eq!(v, Variant::named(name).unwrap(), "{flag}");
+        assert_eq!(w.unwrap(), format!("WARNING: {flag} stays for one release: say --profile {name}"));
+    }
+    let (v, w) = chosen(&["--no-ble", "--trace"]);
+    assert_eq!((v.profile.as_str(), v.firmware.clone(), v.suffix()), ("bulb-noble-trace", vec!["sense", "trace"], "-noble-trace".into()));
+    assert_eq!(w.unwrap(), "WARNING: --no-ble --trace stay for one release, and no profile is this image (bulb-noble-trace)");
+    let (v, _) = chosen(&["--no-ble", "--no-sense", "--trace"]);
+    assert_eq!(cargo_features(&v), (vec!["trace".into(), "zigbee/profile-router-light".into()], "-noble-nosense-trace".into()));
+    let (v, _) = chosen(&["--no-sense", "--trace"]);
+    assert_eq!(cargo_features(&v).1, "-nosense-trace");
+    let a = args(&["--profile", "nope"]);
+    assert_eq!(a.choice.variant().unwrap_err().to_string(), "unknown profile nope; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace");
+    a.choice.warn();
+    args(&["--no-ble"]).choice.warn();
+    for bad in [&["--profile", "bulb", "--no-ble"][..], &["--profile", "bulb", "--trace"], &["--profile", "bulb", "--no-sense"]] {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Cli {
+            #[command(flatten)]
+            a: Args,
+        }
+        let e = Cli::try_parse_from(std::iter::once(&"build").chain(bad)).err().map(|e| e.kind());
+        assert_eq!(e, Some(clap::error::ErrorKind::ArgumentConflict), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_profile_builds_in_its_directory_and_every_board_only_for_a_lamp() {
+    let r = Rig::new("profile");
+    let (res, log) = r.build(&["--profile", "bulb-trace"]);
+    res.unwrap();
+    let cargo = log.iter().find(|l| l.contains(" build --release")).unwrap();
+    assert!(cargo.contains(&format!(" CARGO_TARGET_DIR=ROOT/target/tc32-cargo/cargo-trace-{} ", cache_id(PINNED_VV))), "{cargo}");
+    assert!(cargo.contains(" --features=ble,sense,trace,zigbee/profile-router-light "), "{cargo}");
+    assert!(r.t.path("target/tc32-trace/bulb-tc32.ota").exists());
+    let report: crate::size::Report = serde_json::from_str(&std::fs::read_to_string(r.t.path("target/tc32-trace/size.json")).unwrap()).unwrap();
+    assert_eq!(report.profile, "bulb-trace");
+    let emu: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r.t.path("target/tc32-trace/bulb-tc32.emu.json")).unwrap()).unwrap();
+    assert_eq!(emu["variant"], serde_json::json!(["ble", "sense", "trace"]));
+    let (res, log) = r.build(&["--no-ble"]);
+    res.unwrap();
+    assert!(log.iter().any(|l| l.contains(" --features=sense,zigbee/profile-router-light ")));
+    assert!(r.t.path("target/tc32-noble/bulb-tc32.bin").exists());
+    let (res, log) = r.build(&["--profile", "sensor"]);
+    assert_eq!(res.unwrap_err().to_string(), "unknown profile sensor; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace");
+    assert!(log.is_empty());
+    let sensor = Variant { profile: "sensor".into(), stack: "profile-sleepy-sensor", firmware: vec![], lamp: false };
+    let (res, log) = r.go(|c| boards(c, &args(&["--all"]), &sensor));
+    assert_eq!(res.unwrap_err().to_string(), "the profile sensor is not a lamp's, and --all builds the lamps of crates/bulb-tc32/boards.tsv");
+    assert!(log.is_empty());
+    assert_eq!(r.go(|c| boards(c, &args(&[]), &sensor)).0.unwrap(), [DEFAULT_BOARD]);
+    assert_eq!(r.go(|c| boards(c, &args(&["--all"]), &Variant::bulb())).0.unwrap(), ["ESMLFzm_w6_Dimm-4.63", "EGLO_ZM_TW-4.62"]);
 }

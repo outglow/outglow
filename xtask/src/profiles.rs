@@ -12,6 +12,20 @@ pub const PROFILES: &[Profile] = &[
     Profile { name: "sleepy-sensor", zigbee: &["profile-sleepy-sensor"], firmware: &[], tc32: false },
 ];
 
+pub struct Image {
+    pub name: &'static str,
+    pub stack: &'static str,
+    pub firmware: &'static [&'static str],
+    pub lamp: bool,
+}
+
+pub const IMAGES: &[Image] = &[
+    Image { name: "bulb", stack: "profile-router-light", firmware: &["ble", "sense"], lamp: true },
+    Image { name: "bulb-noble", stack: "profile-router-light", firmware: &["sense"], lamp: true },
+    Image { name: "bulb-nosense", stack: "profile-router-light", firmware: &["ble"], lamp: true },
+    Image { name: "bulb-trace", stack: "profile-router-light", firmware: &["ble", "sense", "trace"], lamp: true },
+];
+
 pub const NONE: &str = "none";
 
 pub const FEATURES: &[&str] = &[

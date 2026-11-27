@@ -118,7 +118,7 @@ fn the_limits_name_profiles_of_the_stack_and_images_of_the_build() {
     }
     let rows: Vec<_> = LIMITS.iter().map(|l| (l.zigbee, l.image, l.stack)).collect();
     assert_eq!(rows, [("profile-router-light", Some("bulb"), 17232), ("profile-sleepy-sensor", None, 4096)]);
-    assert_eq!(LIMITS[0].image.map(String::from), Some(crate::build::Variant::BULB.profile()));
+    assert_eq!(LIMITS[0].image.map(String::from), Some(crate::build::Variant::bulb().profile));
     let zb = std::fs::read_to_string(crate::root().join("crates/bulb-tc32/src/zb.rs")).unwrap();
     assert!(zb.contains("static LINK: TakeOnce<Link>"));
     assert_eq!(STACK, "bulb_tc32::zb::LINK");

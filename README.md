@@ -77,8 +77,19 @@ cargo xtask toolchain                          # downloads llvm-tc32 (Linux x86-
 cargo xtask build                              # dimmable filament bulb
 cargo xtask build --board EGLO_ZM_TW-4.62      # any board of crates/bulb-tc32/boards.tsv
 cargo xtask build --all                        # every board
-cargo xtask build --no-sense                   # without motion sensing (target/tc32-nosense)
+cargo xtask build --profile bulb-nosense       # without motion sensing (target/tc32-nosense)
 ```
+
+An image is built in a profile of `xtask/src/profiles.rs` (`IMAGES`), which
+names the firmware's features and the profile of the Zigbee stack it is
+built on: `bulb`, the default (`ble`, `sense`, `zigbee/profile-router-light`,
+in `target/tc32`, `target/tc32-tw`, ...), `bulb-noble` (no Bluetooth LE,
+`-noble`), `bulb-nosense` (no motion sensing, `-nosense`) and `bulb-trace`
+(the emulator's diagnostics, `-trace`; not for bulbs); another profile builds
+in `target/<board>-<profile>`. The profile of a build is the product, the
+stack's profile its role in the network. `--no-ble`, `--no-sense` and
+`--trace` stay for one release with a warning, also combined
+(`--no-ble --trace` builds `target/tc32-noble-trace` as before).
 
 Other tasks: `cargo xtask boards` (the board table from the stock profiles),
 `cargo xtask index` (the Zigbee2MQTT OTA index), `cargo xtask coverage`
@@ -114,7 +125,7 @@ set must compile. `cargo xtask mutants` and cargo-mutants
 
 `cargo xtask image-hash` prints the SHA-256 of an image built with a fixed
 file version and no touchlink key. `xtask/image.lock` holds it for the
-dimmable and the tunable white bulb and for the emulator's `--trace` image,
+dimmable and the tunable white bulb and for the emulator's `bulb-trace` image,
 and CI runs `cargo xtask image-hash --check`: a change that only adds a Cargo
 feature or a `#[cfg]` leaves these images byte for byte the same, and a
 change meant to alter them commits the new lines of

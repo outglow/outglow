@@ -13,23 +13,27 @@ description = "Bare-metal bulb firmware for the Telink TLSR8258 (TC32 core): sta
 crate-type = ["staticlib"]
 
 [features]
-default = ["ble", "sense"]
+# What `cargo xtask build` makes of an image comes from its profile
+# (xtask/src/profiles.rs), which names these features and those of the stack
+# (zigbee/profile-router-light for the bulb); the build turns the default
+# off. The default is the bulb's, for the host tests of the drivers.
+default = ["ble", "sense", "zigbee/profile-router-light"]
 # Bluetooth LE next to Zigbee: the stock bulb's profile for the AwoX app and
-# for updates over BLE (`cargo xtask build --no-ble` leaves it out).
+# for updates over BLE (the profile bulb-noble leaves it out).
 ble = ["dep:ble"]
 # Diagnostics: a ring in SRAM (ZB_TRACE) with what became of every frame
 # the stack handled and what kept the radio from 802.15.4, for the
-# emulator's test harness (`cargo xtask build --trace`). Not for the bulbs.
+# emulator's test harness (the profile bulb-trace). Not for the bulbs.
 trace = []
 # Motion sensing from the RSSI of frames between bulbs (docs/rf-sensing.md):
 # probes, Occupancy Sensing and the manufacturer cluster 0xFC5E. In every
-# image, off until switched on from Zigbee; `cargo xtask build --no-sense`
+# image, off until switched on from Zigbee; the profile bulb-nosense
 # leaves it out.
 sense = ["zigbee/sense"]
 
 [dependencies]
 bulb-core = { path = "../bulb-core" }
-zigbee = { path = "../zigbee", features = ["profile-router-light"] }
+zigbee = { path = "../zigbee", default-features = false }
 ble = { path = "../ble", optional = true }
 
 [profile.release]

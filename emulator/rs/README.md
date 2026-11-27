@@ -265,7 +265,7 @@ Seen in the Rust firmware and not yet explained: with the third bulb of
 0.4 ms later its Device_annce; the Rust bulb's radio takes both, but the Rust
 bulb does not pass the announcement on (its receive queue lost nothing). The
 default (20 s) does not hit it. `MIXED_DEBUG=1` prints the frames, the radio's
-fate of every dropped frame and, for a `--trace` image, the firmware's record.
+fate of every dropped frame and, for a `bulb-trace` image, the firmware's record.
 
 These scenarios took over from ones that compared the Rust firmware with a C
 firmware on Telink's SDK, which is not public:
@@ -315,7 +315,7 @@ relayed frame a bulb acknowledged and never passed on, and for each MAC
 retransmission: why the attempt before it got no acknowledgement. Sources:
 every bulb radio's fate log (each frame that reached the radio and what became
 of it: "collision", "off at start: transmitting", "BLE mode", ...) and, for a
-Rust image built with `cargo xtask build --trace` (`target/tc32-trace`,
+Rust image built with `cargo xtask build --profile bulb-trace` (`target/tc32-trace`,
 not for real bulbs), the firmware's own record of every frame, flash write and
 BLE event.
 

@@ -38,7 +38,7 @@ fn one_image_is_built_with_the_fixed_version_and_no_key() {
     assert_eq!(cargo.len(), 1);
     assert!(cargo[0].contains(" BULB_BOARD=ESMLFzm_w6_TW-4.63 BULB_FILE_VERSION=01000000 BULB_VERSION=1.0.0 "), "{}", cargo[0]);
     assert!(cargo[0].contains(" -u TOUCHLINK_MASTER_KEY "), "{}", cargo[0]);
-    assert!(cargo[0].contains(" --features=sense "), "{}", cargo[0]);
+    assert!(cargo[0].contains(" --features=sense,zigbee/profile-router-light "), "{}", cargo[0]);
     assert_eq!(log.iter().filter(|l| l.ends_with("rustc -vV")).count(), 1);
     assert_eq!(std::fs::read(r.t.path("target/image-hash/tc32-tw-noble/bulb-tc32.bin")).unwrap(), code());
     assert!(!r.t.path("target/tc32-tw-noble").exists());
@@ -61,9 +61,9 @@ fn update_writes_the_lock_and_check_compares_with_it() {
     assert_eq!(log[0], "rustc -vV");
     let cargo = builds(&log);
     assert_eq!(cargo.len(), 3);
-    assert!(cargo[0].contains(" BULB_BOARD=ESMLFzm_w6_Dimm-4.63 ") && cargo[0].contains(" --features=ble,sense "), "{}", cargo[0]);
-    assert!(cargo[1].contains(" BULB_BOARD=ESMLFzm_w6_TW-4.63 ") && cargo[1].contains(" --features=ble,sense "), "{}", cargo[1]);
-    assert!(cargo[2].contains(" BULB_BOARD=ESMLFzm_w6_Dimm-4.63 ") && cargo[2].contains(" --features=ble,sense,trace "), "{}", cargo[2]);
+    assert!(cargo[0].contains(" BULB_BOARD=ESMLFzm_w6_Dimm-4.63 ") && cargo[0].contains(" --features=ble,sense,zigbee/profile-router-light "), "{}", cargo[0]);
+    assert!(cargo[1].contains(" BULB_BOARD=ESMLFzm_w6_TW-4.63 ") && cargo[1].contains(" --features=ble,sense,zigbee/profile-router-light "), "{}", cargo[1]);
+    assert!(cargo[2].contains(" BULB_BOARD=ESMLFzm_w6_Dimm-4.63 ") && cargo[2].contains(" --features=ble,sense,trace,zigbee/profile-router-light "), "{}", cargo[2]);
     assert!(log.iter().any(|l| l.contains("-o ROOT/target/image-hash/tc32-trace/bulb-tc32.elf")));
     let sha = sha256(&code());
     let written = std::fs::read_to_string(&lock).unwrap();
@@ -93,9 +93,9 @@ fn a_build_that_fails_or_leaves_no_image() {
     let mut r = Rig::new("hash-fail");
     r.tools.fail = "cargo";
     let e = format!("{:#}", r.go(|c| run_in(c, &args(&[]))).0.unwrap_err());
-    assert!(e.starts_with("board ESMLFzm_w6_Dimm-4.63 [ble,sense]: "), "{e}");
+    assert!(e.starts_with("board ESMLFzm_w6_Dimm-4.63 bulb [ble,sense,zigbee/profile-router-light]: "), "{e}");
     let r = Rig::new("hash-gone");
-    let e = r.go(|c| hash_of(c, DIMM, Variant::BULB, |_, _| Ok(()))).0.unwrap_err();
+    let e = r.go(|c| hash_of(c, DIMM, &Variant::bulb(), |_, _| Ok(()))).0.unwrap_err();
     assert_eq!(e.to_string(), r.t.path("target/image-hash/tc32/bulb-tc32.bin").display().to_string());
 }
 
@@ -140,11 +140,10 @@ fn what_differs_from_the_lock() {
 #[test]
 fn the_digest_and_the_directories() {
     assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    assert_eq!(out_dir(Path::new("/r"), TW, Variant::TRACE), PathBuf::from("/r/target/image-hash/tc32-tw-trace"));
-    assert_eq!(out_dir(Path::new("/r"), DIMM, Variant::BULB), PathBuf::from("/r/target/image-hash/tc32"));
-    assert_eq!(Variant::BULB.profile(), "bulb");
-    assert_eq!(Variant::TRACE.profile(), "bulb-trace");
-    assert_eq!(args(&["--no-ble", "--no-sense"]).variant.profile(), "bulb-noble-nosense");
+    assert_eq!(out_dir(Path::new("/r"), TW, &Variant::named("bulb-trace").unwrap()), PathBuf::from("/r/target/image-hash/tc32-tw-trace"));
+    assert_eq!(out_dir(Path::new("/r"), DIMM, &Variant::bulb()), PathBuf::from("/r/target/image-hash/tc32"));
+    assert_eq!(args(&["--no-ble", "--no-sense"]).choice.variant().unwrap().profile, "bulb-noble-nosense");
+    assert_eq!(args(&["--profile", "bulb-nosense"]).choice.variant().unwrap().profile, "bulb-nosense");
 }
 
 #[test]
@@ -164,7 +163,15 @@ fn the_key_is_hidden_from_the_build() {
 
 #[test]
 fn check_and_update_take_no_board() {
-    for bad in [&["--check", "--update"][..], &["--check", "--board", TW], &["--update", "--trace"], &["--check", "--no-ble"], &["--update", "--no-sense"]] {
+    for bad in [
+        &["--check", "--update"][..],
+        &["--check", "--board", TW],
+        &["--update", "--trace"],
+        &["--check", "--no-ble"],
+        &["--update", "--no-sense"],
+        &["--check", "--profile", "bulb"],
+        &["--update", "--profile", "bulb-trace"],
+    ] {
         assert_eq!(parse(bad).err().map(|e| e.kind()), Some(clap::error::ErrorKind::ArgumentConflict), "{bad:?}");
     }
     assert!(args(&["--check"]).check && args(&["--update"]).update);
@@ -174,7 +181,7 @@ fn check_and_update_take_no_board() {
 fn the_committed_lock_names_the_locked_images() {
     let text = std::fs::read_to_string(crate::root().join(LOCK)).unwrap();
     let locked = parse_lock(&text).unwrap();
-    let keys: Vec<(String, String)> = LOCKED.iter().map(|(b, v)| (b.to_string(), v.profile())).collect();
+    let keys: Vec<(String, String)> = LOCKED.iter().map(|(b, p)| (b.to_string(), Variant::named(p).unwrap().profile)).collect();
     assert_eq!(keys, [(DIMM.to_string(), "bulb".to_string()), (TW.into(), "bulb".into()), (DIMM.into(), "bulb-trace".into())]);
     assert_eq!(locked.keys().cloned().collect::<std::collections::BTreeSet<_>>(), keys.into_iter().collect());
     assert!(locked.values().all(|s| s.len() == 64 && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))));

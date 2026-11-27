@@ -25,7 +25,7 @@ const UNITS: &[Unit] = &[
     Unit { name: "outglow-image", manifest: HOST, runs: &[&["-p", "outglow-image"]] },
     Unit { name: "outglow", manifest: HOST, runs: &[&["-p", "outglow"]] },
     Unit { name: "xtask", manifest: HOST, runs: &[&["-p", "xtask"]] },
-    Unit { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", runs: &[&[], &["--no-default-features"], &["--features", "trace"]] },
+    Unit { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", runs: &[&[], &["--no-default-features", "--features", "zigbee/profile-router-light"], &["--features", "trace"]] },
     Unit { name: "emulator", manifest: "emulator/rs/Cargo.toml", runs: &[&["--workspace"]] },
     Unit { name: "webemu", manifest: "emulator/rs/web/Cargo.toml", runs: &[&[]] },
 ];

@@ -8,7 +8,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use outglow_image::ota;
 use serde::{Deserialize, Serialize};
 
-use crate::build::{self, Ctx, Variant};
+use crate::build::{self, Choice, Ctx};
 use crate::sh::{self, Env};
 
 pub const OTHER: &str = "other";
@@ -37,7 +37,7 @@ pub struct Args {
     #[arg(long)]
     board: Option<String>,
     #[command(flatten)]
-    variant: Variant,
+    choice: Choice,
     #[doc = " the directory of a build (its size.json), instead of the one of the board and the options"]
     #[arg(long)]
     dir: Option<PathBuf>,
@@ -384,7 +384,10 @@ pub fn run(a: Args) -> Result<()> {
 
 pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
     let board = a.board.as_deref().unwrap_or(build::DEFAULT_BOARD);
-    let dir = a.dir.clone().unwrap_or_else(|| c.root.join("target").join(format!("{}{}", build::dir_name(board), build::features(&a.variant).1)));
+    let dir = match &a.dir {
+        Some(d) => d.clone(),
+        None => c.root.join("target").join(format!("{}{}", build::dir_name(board), a.choice.variant()?.suffix())),
+    };
     let r = read(&dir.join("size.json"))?;
     let text = match &a.against {
         Some(other) => render_delta(&r, &read(other)?),
