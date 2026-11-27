@@ -3154,7 +3154,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: a frame its parent did not acknowledge is let go without a trace or a count",
         file: "stack/net.rs",
-        old: "            TxStatus::NoAck => trace::DROP_PARENT_LINK,\n",
+        old: "            TxStatus::NoAck => {\n                self.parent_failed();\n                trace::DROP_PARENT_LINK\n            }\n",
         new: "            TxStatus::NoAck => return,\n",
     },
     Mutation {
@@ -3286,8 +3286,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: a broadcast its parent did not acknowledge is let go without a trace",
         file: "stack/net.rs",
-        old: "        let status = self.transmit_nwk(self.nib.parent, h, payload);\n        self.parent_link(h, status);\n    }\n\n    fn queue_broadcast",
-        new: "        self.transmit_nwk(self.nib.parent, h, payload);\n    }\n\n    fn queue_broadcast",
+        old: "        self.parent_acked(status);\n        self.parent_link(h, status);\n    }\n\n    fn queue_broadcast",
+        new: "        self.parent_acked(status);\n    }\n\n    fn queue_broadcast",
     },
     Mutation {
         name: "ED: an end device notes the neighbour that sent its own broadcast back as relaying",
@@ -3579,15 +3579,15 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "ED: a data poll not acknowledged is no failure",
-        file: "stack/timeout.rs",
-        old: "TxStatus::NoAck => self.keepalive_failed(),\n                    TxStatus::ChannelBusy => {}",
-        new: "TxStatus::NoAck | TxStatus::ChannelBusy => {}",
+        file: "stack/poll.rs",
+        old: "        self.parent_polled(status);\n",
+        new: "",
     },
     Mutation {
         name: "ED: a busy channel is a parent link failure",
-        file: "stack/timeout.rs",
-        old: "TxStatus::NoAck => self.keepalive_failed(),\n                    TxStatus::ChannelBusy => {}",
-        new: "TxStatus::NoAck | TxStatus::ChannelBusy => self.keepalive_failed(),",
+        file: "stack/lost.rs",
+        old: "        if status == TxStatus::NoAck {\n            self.parent_failed();",
+        new: "        if matches!(status, TxStatus::NoAck | TxStatus::ChannelBusy) {\n            self.parent_failed();",
     },
     Mutation {
         name: "ED: the data poll keepalive comes from the extended address",
@@ -3597,9 +3597,9 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "ED: a keepalive timeout request not acknowledged is no failure",
-        file: "stack/timeout.rs",
-        old: "                if status == TxStatus::NoAck {\n                    self.keepalive_failed();\n                }\n",
-        new: "",
+        file: "stack/net.rs",
+        old: "            TxStatus::NoAck => {\n                self.parent_failed();\n",
+        new: "            TxStatus::NoAck => {\n",
     },
     Mutation {
         name: "ED: an undelivered keepalive timeout request is waited for",
@@ -3682,8 +3682,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: a failed keepalive is not counted",
         file: "stack/timeout.rs",
-        old: "        self.ed_timeout.failures = self.ed_timeout.failures.saturating_add(1);\n",
-        new: "",
+        old: "    fn keepalive_failed(&mut self) {\n        self.parent_failed();\n",
+        new: "    fn keepalive_failed(&mut self) {\n",
     },
     Mutation {
         name: "ED: a lapse is never taken",
@@ -3694,8 +3694,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: the frame after a lapse is sent anyway",
         file: "stack/timeout.rs",
-        old: "            self.rejoin_parent(now);\n        }\n        true\n",
-        new: "            self.rejoin_parent(now);\n        }\n        false\n",
+        old: "            self.lose_parent(now, Seek::Lapsed);\n        }\n        true\n",
+        new: "            self.lose_parent(now, Seek::Lapsed);\n        }\n        false\n",
     },
     Mutation {
         name: "ED: a lapse starts a rejoin for every frame",
@@ -3754,8 +3754,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: a frame that waits for a rejoin is sent anyway",
         file: "stack/net.rs",
-        old: "        if self.waits_for_a_rejoin() {\n            self.trace(trace::DROP, trace::DROP_PARENT_LAPSED, h, self.nib.parent, 0);\n            return;\n        }\n",
-        new: "",
+        old: "        if self.waits_for_a_rejoin() {\n            let detail",
+        new: "        if false && self.waits_for_a_rejoin() {\n            let detail",
     },
     Mutation {
         name: "ED: an end device looks for its network after 180 s of silence",
@@ -4210,8 +4210,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "join: an end device takes the beacon of a parent with room for routers only",
         file: "stack/join.rs",
-        old: "!b.room_for(self.node.role)",
-        new: "!b.room_for(crate::mac::Role::Router)",
+        old: "!b.permit_join || !b.room_for(self.node.role)",
+        new: "!b.permit_join || !b.room_for(crate::mac::Role::Router)",
     },
     Mutation {
         name: "MAC: a beacon's room for an end device read from its router capacity",
@@ -5503,5 +5503,173 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/events.rs",
         old: "            State::Rejoin => Link::Searching,\n",
         new: "            State::Rejoin => Link::Down,\n",
+    },
+    Mutation {
+        name: "ED-09: an acknowledgement does not count the failures from 0",
+        file: "stack/lost.rs",
+        old: "        if matches!(status, TxStatus::Acked { .. }) {\n            self.ed_timeout.failures = 0;",
+        new: "        if false {\n            self.ed_timeout.failures = 0;",
+    },
+    Mutation {
+        name: "ED-09: a frame the parent acknowledged does not count the failures from 0",
+        file: "stack/net.rs",
+        old: "        let status = self.transmit_nwk(self.nib.parent, h, payload);\n        self.parent_acked(status);\n        self.parent_link(h, status);\n    }\n\n    pub(crate) fn parent_link",
+        new: "        let status = self.transmit_nwk(self.nib.parent, h, payload);\n        self.parent_link(h, status);\n    }\n\n    pub(crate) fn parent_link",
+    },
+    Mutation {
+        name: "ED-09: a poll is counted while it associates",
+        file: "stack/lost.rs",
+        old: "        if self.state != State::Up {\n            return;\n        }\n        self.parent_acked(status);",
+        new: "        if false {\n            return;\n        }\n        self.parent_acked(status);",
+    },
+    Mutation {
+        name: "ED-09: a poll not acknowledged is not counted",
+        file: "stack/lost.rs",
+        old: "        if status == TxStatus::NoAck {\n            self.parent_failed();\n        }",
+        new: "        if false {\n            self.parent_failed();\n        }",
+    },
+    Mutation {
+        name: "ED-09: the parent is taken for lost after two failures",
+        file: "stack/lost.rs",
+        old: "self.ed_timeout.failures >= PARENT_RETRIES",
+        new: "self.ed_timeout.failures >= PARENT_RETRIES - 1",
+    },
+    Mutation {
+        name: "ED-09: the parent is taken for lost only after four failures",
+        file: "stack/lost.rs",
+        old: "self.ed_timeout.failures >= PARENT_RETRIES",
+        new: "self.ed_timeout.failures > PARENT_RETRIES",
+    },
+    Mutation {
+        name: "ED-09: a router takes its parent for lost",
+        file: "stack/lost.rs",
+        old: "        !self.routes() && self.ed_timeout.failures",
+        new: "        self.ed_timeout.failures",
+    },
+    Mutation {
+        name: "ED-09: the parent is taken for lost again during a rejoin",
+        file: "stack/lost.rs",
+        old: " && self.rejoin_wait.is_none() && self.searching.is_none()\n",
+        new: "\n",
+    },
+    Mutation {
+        name: "ED-09: a lost parent is never acted on",
+        file: "stack/mod.rs",
+        old: "        if self.lost_timers(now) {\n            return;\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED-09: the step goes on after the parent is taken for lost",
+        file: "stack/mod.rs",
+        old: "        if self.lost_timers(now) {\n            return;\n        }\n",
+        new: "        self.lost_timers(now);\n",
+    },
+    Mutation {
+        name: "ED-09: a lost parent is no deadline",
+        file: "stack/deadline.rs",
+        old: "            self.lost_deadline(now),\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED-09: a lost parent starts with a Rejoin Request to it, not with a scan",
+        file: "stack/lost.rs",
+        old: "        if how != Seek::Lapsed {\n            self.rejoin_scan(now);\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED-09: a lapsed parent is not asked first",
+        file: "stack/lost.rs",
+        old: "        if how != Seek::Lapsed {\n            self.rejoin_scan(now);",
+        new: "        if true {\n            self.rejoin_scan(now);",
+    },
+    Mutation {
+        name: "ED-09: a lost parent keeps its parent information and keep-alive",
+        file: "stack/lost.rs",
+        old: "        self.timer = now;\n        self.forget_parent_information();\n",
+        new: "        self.timer = now;\n",
+    },
+    Mutation {
+        name: "ED-09: a lost parent starts no session",
+        file: "stack/lost.rs",
+        old: "        self.forget_parent_information();\n        self.bdb.rejoin_begins();\n",
+        new: "        self.forget_parent_information();\n",
+    },
+    Mutation {
+        name: "ED-09: a lost parent leaves the state Up",
+        file: "stack/lost.rs",
+        old: "        self.state = State::Rejoin;\n        self.timer = now;\n        self.forget_parent_information();",
+        new: "        self.timer = now;\n        self.forget_parent_information();",
+    },
+    Mutation {
+        name: "ED-09: a frame is sent while the end device rejoins",
+        file: "stack/timeout.rs",
+        old: "        if self.rejoining() {\n            self.wants_to_send();\n            return true;\n        }",
+        new: "        if self.rejoining() {\n            self.wants_to_send();\n        }",
+    },
+    Mutation {
+        name: "ED-09: frames are held back by a cold start's rejoin state alone",
+        file: "stack/lost.rs",
+        old: "self.bdb.rejoining.is_some() && matches!(self.state, State::Rejoin | State::Scan)",
+        new: "self.bdb.rejoining.is_some()",
+    },
+    Mutation {
+        name: "ED-09: frames are not held back through the scan of a rejoin",
+        file: "stack/lost.rs",
+        old: "matches!(self.state, State::Rejoin | State::Scan)",
+        new: "self.state == State::Rejoin",
+    },
+    Mutation {
+        name: "ED-09: a frame brings nothing forward",
+        file: "stack/timeout.rs",
+        old: "            self.wants_to_send();\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED-09: a frame brings the next session forward at once",
+        file: "stack/lost.rs",
+        old: "if !due(now, self.timer) && elapsed(now, ended) >= self.bdb.config.rejoin_interval_ms {",
+        new: "if !due(now, self.timer) {",
+    },
+    Mutation {
+        name: "ED-09: a frame brings the next session forward too early",
+        file: "stack/lost.rs",
+        old: "let ended = self.timer.wrapping_sub(r.interval / 2);",
+        new: "let ended = self.timer.wrapping_sub(r.interval);",
+    },
+    Mutation {
+        name: "ED-09: a frame brings a session forward while one waits for an answer",
+        file: "stack/lost.rs",
+        old: "let (Some(r), State::Rejoin, None) = (self.bdb.rejoining, self.state, self.rejoin_wait) else {",
+        new: "let (Some(r), State::Rejoin, _) = (self.bdb.rejoining, self.state, self.rejoin_wait) else {",
+    },
+    Mutation {
+        name: "ED-09: a frame dropped while rejoining is traced as a lapse",
+        file: "stack/net.rs",
+        old: "let detail = if rejoining { trace::DROP_NO_PARENT } else { trace::DROP_PARENT_LAPSED };",
+        new: "let detail = trace::DROP_PARENT_LAPSED;",
+    },
+    Mutation {
+        name: "ED-09: a lapsed parent is rejoined with the frame itself, not in the next step",
+        file: "stack/timeout.rs",
+        old: "            self.lose_parent(now, Seek::Lapsed);\n        }\n        true\n",
+        new: "            self.rejoin_parent(now);\n        }\n        true\n",
+    },
+    Mutation {
+        name: "ED-09: a Leave with rejoin keeps an end device Up",
+        file: "stack/mod.rs",
+        old: "                        false => self.lose_parent(now, lost::Seek::Left),",
+        new: "                        false => self.start_rejoin(now, true),",
+    },
+    Mutation {
+        name: "ED-09: an end device asks a parent without room for end devices to take it back",
+        file: "stack/join.rs",
+        old: "            if !self.routes() && !b.room_for(self.node.role) {\n                return;\n            }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED-09: a router passes over parents without room for end devices in its search",
+        file: "stack/join.rs",
+        old: "            if !self.routes() && !b.room_for(self.node.role) {",
+        new: "            if !b.room_for(crate::mac::Role::EndDevice { rx_on_when_idle: true }) {",
     },
 ];
