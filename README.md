@@ -64,7 +64,12 @@ fork. `cargo xtask toolchain` downloads a build of it from this repository's
 releases; elsewhere, build it yourself and set `TC32_LLVM` to its `bin`.
 Build in the Nix shell of `flake.nix` (`nix develop`), as CI does: rustc's
 LLVM shapes the code, so only that pinned rustc gives the same image byte for
-byte (`cargo xtask build` warns under any other).
+byte (`cargo xtask build` warns under any other). Give the flake as the
+checkout's directory (`nix develop`, or `nix develop /path/to/outglow` from
+elsewhere, a git worktree too), never as `path:/path/to/outglow`: a git flake
+copies only the tracked files into the Nix store, a `path:` flake copies the
+whole directory with `target/` (gigabytes) and keeps a new copy each time
+`target/` has changed, until `nix store gc`.
 
 ```sh
 nix develop                                    # the pinned rustc, cargo and std sources
