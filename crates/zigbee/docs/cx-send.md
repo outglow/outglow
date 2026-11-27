@@ -1,4 +1,6 @@
-Sends a cluster-specific command of the application's client side: from
+Sends a cluster-specific command of the application's client side (or,
+with [`SendOptions::server`](crate::stack::SendOptions), of its server
+side): from
 endpoint `ep`, on `cluster`, command `command` with `payload`, to `to`
 ([`Dest`](crate::stack::Dest)), and returns the [`Handle`] of its
 transaction. The feature `zcl-client` has the table this takes; without it
@@ -9,7 +11,9 @@ direction client to server (bit 3 clear, ZCL8 2.4.1.1.3), the manufacturer
 code of [`SendOptions::manufacturer`](crate::stack::SendOptions) if any
 (bit 2), Disable Default Response from the options (bit 4, ZCL8 2.4.1.1.4),
 the reserved bits zero; so the frame control is 0x01, 0x11 with the Default
-Response disabled, 0x05 or 0x15 with a manufacturer code. The transaction
+Response disabled, 0x05 or 0x15 with a manufacturer code. A command of the
+server side has bit 3 set as well (server to client): 0x09, 0x19, 0x0D,
+0x1D. The transaction
 sequence number is a new one of the core's single counter, which the
 reports, Green Power and the application's [`next_zcl_seq`](Cx::next_zcl_seq)
 also take (ZCL8 2.4.1.3), wrapping from 255 to 0. The frame goes through
@@ -26,7 +30,7 @@ Refused, with nothing sent and no sequence number taken:
 | Error | When |
 |---|---|
 | `NotJoined` | the node is not on its network |
-| `NotOutput` | `ep` is not one of the application's endpoints with `cluster` among its output clusters (only the client side of a cluster sends client commands, ZCL8 3.8.3, 3.10.3) |
+| `NotOutput` | `ep` is not one of the application's endpoints with `cluster` among its output clusters (only the client side of a cluster sends client commands, ZCL8 3.8.3, 3.10.3), or, for a command of the server side, among its input clusters |
 | `TooLong` | the frame would not fit one APS frame with APS security (60 octets of payload, 58 with a manufacturer code) |
 | `NoBinding` | `Bindings`, and `ep` has no binding of `cluster` |
 | `Busy` | every entry of the table of transactions is taken |
@@ -56,7 +60,10 @@ response such as Identify Query Response, ZCL8 3.5.2.4.1, or a global one
 such as Read Attributes Response) as
 [`Event::Response`](crate::stack::Event::Response) with the frame; at the
 end of the time [`Event::Unanswered`](crate::stack::Event::Unanswered).
-A frame of another number, cluster or node ends nothing.
+A frame of another number, cluster or node ends nothing. For a command of
+the server side the answer is a frame of the client side instead (direction
+bit clear), so that a command of a client that happens to carry the same
+number on another direction is not taken for it.
 
 A sleeping end device (the `sleepy` feature) holds
 [`Holder::Transaction`](crate::stack::Holder::Transaction) for the time and

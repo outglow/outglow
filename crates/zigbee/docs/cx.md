@@ -86,6 +86,9 @@ The binding table is the core's (`Bind_req`, `Unbind_req`):
 - [`bound_to(ep, cluster, src)`](Cx::bound_to): whether one of them is to
   the node with the short address `src`, as far as the core knows the
   node's short address (its address map); never for a group.
+- [`bound_nodes(ep, cluster)`](Cx::bound_nodes): one item per binding,
+  the short address of its node, or `None` for a group or a node whose
+  address is not known; who a frame to the bindings can be answered by.
 
 # Storage
 

@@ -62,6 +62,7 @@ pub struct SendOptions {
     pub aps_ack: bool,
     pub await_ms: u16,
     pub manufacturer: Option<u16>,
+    pub server: bool,
 }
 #[doc = include_str!("../../docs/send-error.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -38,6 +38,7 @@ const COLOR_CAPABILITIES_FULL: u16 = 0x0019;
 const COLOR_COMMANDS_FULL: [u8; 14] = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x47, 0x4B, 0x4C];
 
 pub(crate) const SUCCESS: u8 = 0x00;
+pub(crate) const FAILURE: u8 = 0x01;
 pub(crate) const MALFORMED_COMMAND: u8 = 0x80;
 pub(crate) const UNSUP_COMMAND: u8 = 0x81;
 pub(crate) const UNSUPPORTED_ATTRIBUTE: u8 = 0x86;
@@ -353,7 +354,8 @@ impl<H: Hal> Core<H> {
             }
             return;
         }
-        let answered = to_client && fc & 0x02 == 0 && to.out_clusters.contains(&cluster) && {
+        let side = if to_client { to.out_clusters } else { to.in_clusters };
+        let answered = super::client::ANSWERS && fc & 0x02 == 0 && side.contains(&cluster) && {
             let mut payload = r;
             let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, to_client, global: fc & 0x03 == 0, payload: payload.rest() };
             self.client_answer(app, &c)

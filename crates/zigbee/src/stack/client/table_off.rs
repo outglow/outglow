@@ -1,6 +1,8 @@
 use super::super::{Application, Core, Dest, Handle, Outcome, SendError, SendOptions, ZclCommand};
 use crate::hal::Hal;
 
+pub(crate) const ANSWERS: bool = false;
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Client;
 

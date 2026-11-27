@@ -9,14 +9,17 @@ use crate::util::Buf;
 const SECURED_ROOM: usize = SINGLE_MAX - super::super::aps::SECURITY_OVERHEAD;
 const FC_CLUSTER: u8 = 0x01;
 const FC_MANUFACTURER: u8 = 0x04;
+const FC_TO_CLIENT: u8 = 0x08;
 const FC_NO_DEFAULT_RESPONSE: u8 = 0x10;
 const DEFAULT_RSP: u8 = 0x0B;
+pub(crate) const ANSWERS: bool = true;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Transaction {
     seq: u8,
     ep: u8,
     cluster: u16,
+    server: bool,
     peer: Option<u16>,
     until: Option<u32>,
     sent: Option<Outcome>,
@@ -26,6 +29,7 @@ pub(crate) struct Transaction {
 pub(crate) struct ClientEndpoint {
     id: u8,
     profile: u16,
+    inputs: &'static [u16],
     out: &'static [u16],
 }
 
@@ -51,9 +55,10 @@ fn worse(kept: Option<Outcome>, next: Option<Outcome>) -> Option<Outcome> {
 
 impl<H: Hal> Core<H> {
     pub(crate) fn client_endpoints(&mut self, app: &impl Application) {
-        let mut found = app::endpoints(app).filter(|e| !e.out_clusters.is_empty());
+        let clients = app::endpoints(app).filter(|e| !e.out_clusters.is_empty());
+        let mut found = clients.chain(app::endpoints(app).filter(|e| e.out_clusters.is_empty() && !e.in_clusters.is_empty()));
         for slot in self.client.endpoints.iter_mut() {
-            *slot = found.next().map(|e| ClientEndpoint { id: e.id, profile: e.profile, out: e.out_clusters });
+            *slot = found.next().map(|e| ClientEndpoint { id: e.id, profile: e.profile, inputs: e.in_clusters, out: e.out_clusters });
         }
     }
 
@@ -71,7 +76,8 @@ impl<H: Hal> Core<H> {
         if self.state != State::Up {
             return Err(SendError::NotJoined);
         }
-        let Some(e) = self.client.endpoints.iter().flatten().find(|e| e.id == ep && e.out.contains(&cluster)).copied() else {
+        let side = |e: &ClientEndpoint| if options.server { e.inputs } else { e.out };
+        let Some(e) = self.client.endpoints.iter().flatten().find(|e| e.id == ep && side(e).contains(&cluster)).copied() else {
             return Err(SendError::NotOutput);
         };
         let header = if options.manufacturer.is_some() { 5 } else { 3 };
@@ -88,12 +94,13 @@ impl<H: Hal> Core<H> {
         let seq = self.zcl_seq;
         let mut f = Buf::new();
         let ddr = if options.disable_default_response { FC_NO_DEFAULT_RESPONSE } else { 0 };
+        let direction = if options.server { FC_TO_CLIENT } else { 0 };
         match options.manufacturer {
             Some(code) => {
-                f.u8(FC_CLUSTER | FC_MANUFACTURER | ddr);
+                f.u8(FC_CLUSTER | FC_MANUFACTURER | direction | ddr);
                 f.u16(code);
             }
-            None => f.u8(FC_CLUSTER | ddr),
+            None => f.u8(FC_CLUSTER | direction | ddr),
         }
         f.bytes(&[seq, command]);
         f.bytes(payload);
@@ -124,7 +131,7 @@ impl<H: Hal> Core<H> {
             self.expect_answer(now);
         }
         if sent.is_some() || until.is_some() {
-            self.client.open[slot] = Some(Transaction { seq, ep, cluster, peer, until, sent });
+            self.client.open[slot] = Some(Transaction { seq, ep, cluster, server: options.server, peer, until, sent });
         }
         Ok(Handle(seq))
     }
@@ -182,7 +189,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn client_answer(&mut self, app: &mut impl Application, c: &ZclCommand<'_>) -> bool {
-        let matches = |t: &Transaction| t.until.is_some() && (t.seq, t.cluster, t.ep) == (c.seq, c.cluster, c.ep) && t.peer.is_none_or(|p| p == c.src);
+        let matches = |t: &Transaction| t.until.is_some() && t.server != c.to_client && (t.seq, t.cluster, t.ep) == (c.seq, c.cluster, c.ep) && t.peer.is_none_or(|p| p == c.src);
         let Some(i) = self.client.open.iter().position(|t| t.as_ref().is_some_and(matches)) else {
             return false;
         };

@@ -9,6 +9,7 @@ pub struct Status(pub u8);
 
 impl Status {
     pub const SUCCESS: Status = Status(zcl::SUCCESS);
+    pub const FAILURE: Status = Status(zcl::FAILURE);
     pub const MALFORMED_COMMAND: Status = Status(zcl::MALFORMED_COMMAND);
     pub const UNSUP_COMMAND: Status = Status(zcl::UNSUP_COMMAND);
     pub const INVALID_FIELD: Status = Status(zcl::INVALID_FIELD);
@@ -227,6 +228,11 @@ impl<'a, H: Hal> Cx<'a, H> {
 
     pub fn bound_to(&self, ep: u8, cluster: u16, src: u16) -> bool {
         self.bindings_of(ep, cluster).any(|b| self.core.resolve(b.dst) == Some(src))
+    }
+
+    #[doc = include_str!("../../docs/cx-bound-nodes.md")]
+    pub fn bound_nodes(&self, ep: u8, cluster: u16) -> impl Iterator<Item = Option<u16>> + '_ {
+        self.bindings_of(ep, cluster).map(|b| if b.group { None } else { self.core.resolve(b.dst) })
     }
 
     fn bindings_of(&self, ep: u8, cluster: u16) -> impl Iterator<Item = &super::Binding> + '_ {

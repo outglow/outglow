@@ -74,7 +74,7 @@ const WITHOUT_THE_PARENT: usize = 0;
 #[cfg(not(feature = "parent"))]
 const WITHOUT_THE_PARENT: usize = 5056;
 #[cfg(feature = "zcl-client")]
-const CLIENT: (usize, usize) = (184, 132);
+const CLIENT: (usize, usize) = (248, 164);
 #[cfg(not(feature = "zcl-client"))]
 const CLIENT: (usize, usize) = (0, 0);
 

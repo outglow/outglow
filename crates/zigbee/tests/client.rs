@@ -396,6 +396,31 @@ fn a_server_to_client_frame_for_a_cluster_not_listed_as_output_gets_unsupported_
 }
 
 #[test]
+fn a_command_of_the_server_side_says_server_to_client_and_takes_an_input_cluster() {
+    const BASIC: u16 = 0x0000;
+    let mut rig = Rig::joined(Switch::default());
+    let server = SendOptions { server: true, disable_default_response: true, ..SendOptions::default() };
+    assert_eq!(send(&mut rig, COORDINATOR, ON_OFF, 0x00, &[], server), Err(SendError::NotOutput), "On/Off is no input cluster of the switch");
+    assert_eq!(send(&mut rig, COORDINATOR, BASIC, 0x00, &[], SendOptions::default()), Err(SendError::NotOutput), "nor Basic an output cluster");
+    let since = rig.net.now();
+    let handle = send(&mut rig, COORDINATOR, BASIC, 0x42, &[0x07], server).expect("sent");
+    rig.run(100);
+    let frames: Vec<Vec<u8>> = sent_frames(&rig, since).into_iter().filter(|f| f.cluster == BASIC).map(|f| f.zcl).collect();
+    assert_eq!(frames, [vec![0x19, handle.seq(), 0x42, 0x07]], "cluster-specific, server to client, Disable Default Response (ZCL8 2.4.1.1.3)");
+    let mfr = send(&mut rig, COORDINATOR, BASIC, 0x42, &[], SendOptions { server: true, manufacturer: Some(0x1234), ..SendOptions::default() }).expect("sent");
+    rig.run(100);
+    assert!(sent_frames(&rig, since).iter().any(|f| f.zcl == [0x0D, 0x34, 0x12, mfr.seq(), 0x42]), "with a manufacturer code");
+    rig.stack.app_mut().heard.clear();
+    let waiting = send(&mut rig, COORDINATOR, BASIC, 0x42, &[], SendOptions { server: true, await_ms: 2_000, ..SendOptions::default() }).expect("sent");
+    rig.run(50);
+    answered(&mut rig, BASIC, &[0x09, waiting.seq(), 0x05]);
+    assert_eq!(rig.stack.app().heard, [Heard::Sent(waiting, Outcome::Delivered)], "a frame of a server is no answer to a server");
+    answered(&mut rig, BASIC, &[0x11, waiting.seq(), 0x05, 0xAA]);
+    assert_eq!(rig.stack.app().heard.last(), Some(&Heard::Response(waiting, BASIC, 0x05, false, vec![0xAA])), "a command of the client with its number is");
+    assert_eq!(rig.stack.app().commands, [], "and reaches no command");
+}
+
+#[test]
 fn no_default_response_answers_a_default_response() {
     let mut rig = Rig::joined(Switch::default());
     let since = rig.net.now();

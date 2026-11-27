@@ -5723,14 +5723,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-04: a cluster that is not an output cluster is sent",
         file: "stack/client/table.rs",
-        old: "e.id == ep && e.out.contains(&cluster)",
+        old: "e.id == ep && side(e).contains(&cluster)",
         new: "e.id == ep",
     },
     Mutation {
         name: "ZCL-04: a send from any endpoint with the cluster",
         file: "stack/client/table.rs",
-        old: "e.id == ep && e.out.contains(&cluster)",
-        new: "e.out.contains(&cluster)",
+        old: "e.id == ep && side(e).contains(&cluster)",
+        new: "side(e).contains(&cluster)",
     },
     Mutation {
         name: "ZCL-04: a payload too long for one secured frame is sent",
@@ -5783,13 +5783,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-04: the manufacturer bit not set",
         file: "stack/client/table.rs",
-        old: "f.u8(FC_CLUSTER | FC_MANUFACTURER | ddr);",
-        new: "f.u8(FC_CLUSTER | ddr);",
+        old: "f.u8(FC_CLUSTER | FC_MANUFACTURER | direction | ddr);",
+        new: "f.u8(FC_CLUSTER | direction | ddr);",
     },
     Mutation {
         name: "ZCL-04: a client command sent as from the server",
         file: "stack/client/table.rs",
-        old: "            None => f.u8(FC_CLUSTER | ddr),",
+        old: "            None => f.u8(FC_CLUSTER | direction | ddr),",
         new: "            None => f.u8(FC_CLUSTER | 0x08 | ddr),",
     },
     Mutation {
@@ -5813,7 +5813,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-04: a send is never told",
         file: "stack/client/table.rs",
-        old: "        if sent.is_some() || until.is_some() {\n            self.client.open[slot] = Some(Transaction { seq, ep, cluster, peer, until, sent });\n        }\n",
+        old: "        if sent.is_some() || until.is_some() {\n            self.client.open[slot] = Some(Transaction { seq, ep, cluster, server: options.server, peer, until, sent });\n        }\n",
         new: "",
     },
     Mutation {
@@ -5909,14 +5909,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: an answer for a cluster the endpoint has no client of ends a transaction",
         file: "stack/zcl.rs",
-        old: "to_client && fc & 0x02 == 0 && to.out_clusters.contains(&cluster) && {",
-        new: "to_client && fc & 0x02 == 0 && {",
+        old: "let answered = super::client::ANSWERS && fc & 0x02 == 0 && side.contains(&cluster) && {",
+        new: "let answered = super::client::ANSWERS && fc & 0x02 == 0 && {",
     },
     Mutation {
         name: "ZCL-05: a frame of a reserved type ends a transaction",
         file: "stack/zcl.rs",
-        old: "to_client && fc & 0x02 == 0 && to.out_clusters",
-        new: "to_client && to.out_clusters",
+        old: "ANSWERS && fc & 0x02 == 0 && side",
+        new: "ANSWERS && side",
     },
     Mutation {
         name: "ZCL-05: an answer is told without its payload",
@@ -5963,8 +5963,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: a transaction that waits for nothing is answered",
         file: "stack/client/table.rs",
-        old: "let matches = |t: &Transaction| t.until.is_some() && (t.seq",
-        new: "let matches = |t: &Transaction| (t.seq",
+        old: "let matches = |t: &Transaction| t.until.is_some() && t.server",
+        new: "let matches = |t: &Transaction| t.server",
     },
     Mutation {
         name: "ZCL-05: a Default Response is told as a response",
@@ -6067,5 +6067,41 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/client/table.rs",
         old: "cluster, e.profile, ep, frame), Some(short)),",
         new: "cluster, e.profile, ep, frame), None),",
+    },
+    Mutation {
+        name: "ZCL-08: a command of the server side sent as from the client",
+        file: "stack/client/table.rs",
+        old: "        let direction = if options.server { FC_TO_CLIENT } else { 0 };",
+        new: "        let direction = 0;",
+    },
+    Mutation {
+        name: "ZCL-08: a command of the server side takes an output cluster",
+        file: "stack/client/table.rs",
+        old: "        let side = |e: &ClientEndpoint| if options.server { e.inputs } else { e.out };",
+        new: "        let side = |e: &ClientEndpoint| e.out;",
+    },
+    Mutation {
+        name: "ZCL-08: an endpoint without output clusters takes no slot",
+        file: "stack/client/table.rs",
+        old: ".chain(app::endpoints(app).filter(|e| e.out_clusters.is_empty() && !e.in_clusters.is_empty()));",
+        new: ";",
+    },
+    Mutation {
+        name: "ZCL-08: a frame of the same direction answers a send",
+        file: "stack/client/table.rs",
+        old: " && t.server != c.to_client && ",
+        new: " && ",
+    },
+    Mutation {
+        name: "ZCL-08: a frame of a client is never an answer",
+        file: "stack/zcl.rs",
+        old: "        let side = if to_client { to.out_clusters } else { to.in_clusters };",
+        new: "        let side: &[u16] = if to_client { to.out_clusters } else { &[] };",
+    },
+    Mutation {
+        name: "ZCL-08: a group binding counts as a node",
+        file: "stack/app.rs",
+        old: "self.bindings_of(ep, cluster).map(|b| if b.group { None } else { self.core.resolve(b.dst) })",
+        new: "self.bindings_of(ep, cluster).map(|b| self.core.resolve(b.dst).or(Some(0)))",
     },
 ];

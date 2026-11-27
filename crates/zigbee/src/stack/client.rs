@@ -4,7 +4,7 @@ mod table;
 #[path = "client/table_off.rs"]
 mod table;
 
-pub(crate) use table::Client;
+pub(crate) use table::{Client, ANSWERS};
 
 pub const ON_OFF: u16 = 0x0006;
 pub const LEVEL: u16 = 0x0008;
