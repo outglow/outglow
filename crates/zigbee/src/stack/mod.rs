@@ -820,6 +820,9 @@ impl<H: Hal> Core<H> {
             self.load_tables(app);
             self.load_reports(now);
         }
+        if joined && !self.routes() {
+            self.load_end_device();
+        }
         app.restore(&mut Cx::new(self), joined);
         self.reports_restarted(app, now, joined);
         if joined {

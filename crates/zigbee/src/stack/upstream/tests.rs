@@ -1,6 +1,7 @@
 use super::super::address_tests::{Scripted, IDENTITY};
+use super::super::timeout::EndDeviceTimeout;
 use super::super::{Identity, Stack, State};
-use super::{Heard, ParentLink, Upstream, HEARD};
+use super::{Heard, ParentLink, Record, Upstream, HEARD, RECORD_LEN};
 use crate::mac::Role;
 extern crate std;
 use std::vec::Vec;
@@ -24,6 +25,39 @@ fn router(i: u16) -> (u16, u64) {
 
 fn heard_shorts(s: &Stack<Scripted>) -> Vec<u16> {
     s.upstream.heard.iter().flatten().map(|h| h.short).collect()
+}
+
+#[test]
+fn the_record_holds_the_parent_its_address_its_information_and_both_timeouts_behind_a_version() {
+    let r = Record { parent: 0x1234, ext: 0x0102_0304_0506_0708, parent_info: 0x03, wanted: EndDeviceTimeout::Minutes32, agreed: Some(EndDeviceTimeout::Seconds10) };
+    let b = r.encode();
+    assert_eq!(b.slice(), [1, 0x34, 0x12, 8, 7, 6, 5, 4, 3, 2, 1, 0x03, 5, 0]);
+    assert_eq!(b.slice().len(), RECORD_LEN);
+    assert_eq!(Record::decode(b.slice()), Some(r));
+    let none = Record { agreed: None, ..r };
+    assert_eq!(none.encode().slice()[13], 0xFF, "no timeout agreed");
+    assert_eq!(Record::decode(none.encode().slice()), Some(none));
+    let mut longer = b.slice().to_vec();
+    longer.push(0xEE);
+    assert_eq!(Record::decode(&longer), Some(r), "what follows the fields is not read");
+}
+
+#[test]
+fn a_record_of_another_version_too_short_or_with_a_timeout_out_of_the_enumeration_is_none() {
+    let good = Record { parent: 1, ext: 2, parent_info: 1, wanted: EndDeviceTimeout::DEFAULT, agreed: Some(EndDeviceTimeout::Minutes16384) }.encode();
+    assert!(Record::decode(good.slice()).is_some());
+    for version in [0, 2, 0xFF] {
+        let mut b = good.slice().to_vec();
+        b[0] = version;
+        assert_eq!(Record::decode(&b), None, "version {version}");
+    }
+    assert_eq!(Record::decode(&good.slice()[..RECORD_LEN - 1]), None, "a field missing");
+    assert_eq!(Record::decode(&[]), None);
+    for (at, value, kept) in [(12, 14, true), (12, 15, false), (13, 14, true), (13, 15, false), (13, 0xFE, false)] {
+        let mut b = good.slice().to_vec();
+        b[at] = value;
+        assert_eq!(Record::decode(&b).is_some(), kept, "octet {at} = {value}");
+    }
 }
 
 #[test]
@@ -140,7 +174,7 @@ fn the_addresses_of_the_parent_and_of_the_routers_heard_are_found_both_ways() {
 }
 
 #[test]
-fn a_new_upstream_has_no_parent_and_no_router() {
+fn a_new_upstream_has_no_parent_no_router_and_nothing_stored() {
     let u = Upstream::new();
-    assert_eq!((u.parent, u.heard.iter().flatten().count()), (None, 0));
+    assert_eq!((u.parent, u.heard.iter().flatten().count(), u.stored), (None, 0, None));
 }

@@ -38,6 +38,7 @@ pub const fn snapshot_every_ms(role: Role) -> Option<u32> {
 
 pub(crate) const OWED_NETWORK: u8 = 1;
 pub(crate) const OWED_DIAGNOSTICS: u8 = 2;
+pub(crate) const OWED_END_DEVICE: u8 = 4;
 
 const NETWORK_VERSION: u8 = 1;
 const TABLES_VERSION: u8 = 2;
@@ -114,6 +115,9 @@ impl<H: Hal> Core<H> {
         }
         if self.nv_owed & OWED_DIAGNOSTICS != 0 {
             self.store_diagnostics();
+        }
+        if self.nv_owed & OWED_END_DEVICE != 0 {
+            self.store_end_device();
         }
         if self.tables_dirty {
             self.tables_dirty = false;

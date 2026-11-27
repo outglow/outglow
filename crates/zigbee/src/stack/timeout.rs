@@ -152,6 +152,7 @@ impl<H: Hal> Core<H> {
                     self.ed_timeout.agreed = Some(self.ed_timeout.wanted);
                     self.nib.parent_info = info;
                     self.parent_kept(now);
+                    self.store_end_device();
                 }
                 _ => self.keepalive_failed(),
             }
@@ -163,6 +164,7 @@ impl<H: Hal> Core<H> {
             self.parent_kept(now);
             self.keepalive_after(now);
         }
+        self.store_end_device();
     }
 
     pub(crate) fn arm_keepalive_now(&mut self, now: u32) {

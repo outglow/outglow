@@ -432,6 +432,8 @@ fn a_sleeping_end_device_gets_its_new_address_at_the_next_poll() {
     assert_eq!((net.nodes[n].stack.state(), net.nodes[r].stack.child_count()), (State::Up, 1));
 }
 
+const DAY_MS: u32 = 24 * 3_600_000;
+const KEEPALIVE_TIMEOUT_REQUEST: u8 = 0x02;
 
 fn a_router_beside(net: &mut Net, p: usize, n: usize) -> Zed {
     let (ed, me, pan) = (net.nodes[n].id, net.nodes[n].short(), net.nodes[n].stack.pan_id());
@@ -476,4 +478,36 @@ fn a_sleeping_end_device_keeps_only_its_parent_among_routers_it_hears() {
     let s = &net.nodes[n].stack;
     assert_eq!((s.state(), s.heard_routers(), s.neighbor_counts().routers), (State::Up, 0, 1));
     assert_eq!(s.parent_ieee(), Some(net.parents[p].ext));
+}
+
+#[test]
+fn nothing_is_written_while_nothing_changes() {
+    let mut net = Net::new();
+    let p = net.add_parent(0x0000);
+    net.parents[p].parent_info = Some(KEEPALIVE_TIMEOUT_REQUEST);
+    let n = sleeper(&mut net, RATE);
+    net.nodes[n].stack.set_end_device_timeout(EndDeviceTimeout::Minutes2);
+    let (id, pid) = (net.nodes[n].id, net.parents[p].id);
+    net.link(id, pid, 255);
+    net.run_until(30_000, "joined, the timeout agreed", |net| {
+        net.nodes[n].stack.state() == State::Up && net.nodes[n].stack.end_device_timeout() == Some(EndDeviceTimeout::Minutes2) && net.nodes[n].stack.commissioning_status() == CommissioningStatus::Success
+    });
+    out_of_the_window_after_joining(&mut net, n);
+    let counters = zigbee::hal::NvItem::Counters as u8;
+    let port = |net: &Net| {
+        let air = net.air.borrow();
+        let p = &air.ports[id];
+        (p.nv_writes, u32::from_le_bytes(p.nv[&counters][..4].try_into().unwrap()), p.nv.get(&(zigbee::hal::NvItem::EndDevice as u8)).cloned())
+    };
+    let (writes, bound, record) = port(&net);
+    assert!(record.is_some(), "the end device's record");
+    let asked = net.parents[p].timeout_requests.len();
+    leap::under(leap::Polling::Leaping, || net.run(DAY_MS));
+    let keepalives = net.parents[p].timeout_requests.len() - asked;
+    assert!(keepalives as u32 >= DAY_MS / (EndDeviceTimeout::Minutes2.ms() / 3) - 1, "a Timeout Request every 40 s: {keepalives}");
+    let (now_writes, now_bound, now_record) = port(&net);
+    let step = zigbee::stack::counter_step(SLEEPY);
+    assert_eq!(now_writes - writes, (now_bound - bound) / step, "one write per bound of the frame counters crossed and no other");
+    assert_eq!(now_record, record, "the record as it was");
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
 }

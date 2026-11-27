@@ -230,9 +230,24 @@ fn every_identifier_is_the_cores_or_the_applications() {
         let app = std::panic::catch_unwind(|| AppItem::new(id)).ok();
         assert_eq!(app.map(|a| (a.get(), NvId::from(a).get(), a.id().get())), (core.is_none() && !matches!(id, 0 | 0xFF)).then_some((id, id, id)), "{id}");
     }
-    assert_eq!((0..=255).filter_map(NvItem::of).count(), 16, "the records of the core");
-    assert_eq!(NvItem::of(NvItem::MAX_ID), Some(NvItem::Reports));
+    assert_eq!((0..=255).filter_map(NvItem::of).count(), 17, "the records of the core");
+    assert_eq!(NvItem::of(NvItem::MAX_ID), Some(NvItem::EndDevice));
     assert!((NvItem::MAX_ID + 1..=255).all(|id| NvItem::of(id).is_none()), "the highest of the core");
     assert_eq!([LightApp::SCENES.get(), LightApp::SETTINGS.get()], [5, 18], "the lamp's records keep their numbers");
     assert_eq!(LightApp::NV_LAST, 18);
+}
+
+#[cfg(feature = "router")]
+#[test]
+fn a_router_neither_writes_nor_reads_the_record_of_an_end_device() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    net.run(60_000);
+    let id = net.nodes[n].id;
+    let end_device = NvItem::EndDevice as u8;
+    assert!(!net.air.borrow().ports[id].nv_written.contains(&end_device), "never written");
+    net.air.borrow_mut().ports[id].nv.insert(end_device, vec![1, 0x00, 0x00, 1, 2, 3, 4, 5, 6, 7, 8, 0x03, 8, 8]);
+    reboot(&mut net, n);
+    let s = &net.nodes[n].stack;
+    assert_eq!((s.state(), s.parent_information(), s.heard_routers()), (State::Up, 0, 0), "nor taken from NV");
 }

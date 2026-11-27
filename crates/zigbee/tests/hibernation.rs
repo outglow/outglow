@@ -6,8 +6,9 @@ use zigbee::stack::Stack;
 use zigbee::{mac, nwk};
 
 const DEVICE_ANNCE: u16 = 0x0013;
-const COLD_LOADS: u32 = 6;
-const WAKE_LOADS: u32 = 6;
+const END_DEVICE_RECORD: u32 = 1;
+const COLD_LOADS: u32 = 6 + END_DEVICE_RECORD;
+const WAKE_LOADS: u32 = 6 + END_DEVICE_RECORD;
 
 fn port<T>(rig: &Rig, f: impl FnOnce(&crate::sim::Port) -> T) -> T {
     f(&rig.net.air.borrow().ports[rig.port])

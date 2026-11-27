@@ -742,6 +742,7 @@ impl<H: Hal> Core<H> {
         self.nib = Nib::empty();
         self.leave_parent();
         self.clear_tables();
+        self.leave_upstream();
         self.groups = [0; super::GROUPS];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];
         self.gp.reset();

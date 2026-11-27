@@ -1551,6 +1551,7 @@ fn an_unsolicited_rejoin_response_is_taken_only_from_the_parent() {
     assert!(rejoin_requests_by(&net, ed, t).is_empty() && statuses_by(&net, ed, t).is_empty());
 }
 
+const END_DEVICE_RECORD: u8 = zigbee::hal::NvItem::EndDevice as u8;
 const NETWORK_RECORD: u8 = zigbee::hal::NvItem::Network as u8;
 const ROUTERS_AROUND: u16 = 5;
 const LINK_STATUS_MS: u32 = 15_000;
@@ -1610,6 +1611,11 @@ fn heard_again(net: &mut Net, n: usize, mpdu: Vec<u8>) {
 fn replays(net: &Net, n: usize) -> (u32, usize) {
     let traced = net.air.borrow().ports[net.nodes[n].id].traces.iter().filter(|t| (t.kind, t.detail) == (trace::RX_DROP, trace::RX_REPLAY)).count();
     (net.nodes[n].stack.stats.replays, traced)
+}
+
+fn restart_awake(net: &mut Net, n: usize) {
+    let identity = zigbee::stack::Identity { role: AWAKE, mains_powered: true, ..net.identity };
+    net.power_cycle_as(n, identity);
 }
 
 fn record_of(net: &Net, n: usize, id: u8) -> Option<Vec<u8>> {
@@ -1709,6 +1715,65 @@ fn the_parent_is_never_aged_out() {
 }
 
 #[test]
+fn the_parent_and_what_it_offers_survive_a_restart() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x03), None);
+    net.run(1_000);
+    let (ed, ext_p, short_p) = (net.nodes[n].id, net.parents[p].ext, net.parents[p].short);
+    let before = {
+        let s = &net.nodes[n].stack;
+        (s.parent_address(), s.parent_ieee(), s.parent_information(), s.end_device_timeout())
+    };
+    assert_eq!(before, (short_p, Some(ext_p), 0x03, Some(zigbee::stack::EndDeviceTimeout::DEFAULT)));
+    assert_eq!(record_of(&net, n, END_DEVICE_RECORD).map(|r| r[0]), Some(1), "the record, in its version");
+    let written = |net: &Net| net.air.borrow().ports[ed].nv_written.iter().filter(|&&id| id == END_DEVICE_RECORD).count();
+    let (t, writes) = (net.now(), written(&net));
+    restart_awake(&mut net, n);
+    let s = &net.nodes[n].stack;
+    assert_eq!((s.parent_address(), s.parent_ieee(), s.parent_information(), s.end_device_timeout()), before, "taken back from NV");
+    net.run_until(10_000, "the rejoin after the cold start", |net| !rejoin_requests_by(net, ed, t).is_empty());
+    let (_, mh, h, _) = rejoin_requests_by(&net, ed, t).remove(0);
+    assert_eq!((mh.dst, h.dst, h.dst_ext), (Addr::Short(short_p), short_p, Some(ext_p)), "the first command to the parent names it by its IEEE address");
+    up_again(&mut net, n, 10_000);
+    net.run(1_000);
+    assert_eq!((net.nodes[n].stack.parent_information(), net.nodes[n].stack.parent_ieee()), (0x03, Some(ext_p)));
+    assert_eq!(written(&net), writes, "the same parent offering the same: nothing written again");
+}
+
+#[test]
+fn a_record_of_another_parent_is_not_read() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x03), None);
+    net.run(1_000);
+    let ed = net.nodes[n].id;
+    let mut record = record_of(&net, n, END_DEVICE_RECORD).expect("the record");
+    record[1] ^= 0x01;
+    net.air.borrow_mut().ports[ed].nv.insert(END_DEVICE_RECORD, record);
+    restart_awake(&mut net, n);
+    let s = &net.nodes[n].stack;
+    assert_eq!((s.parent_address(), s.parent_information(), s.parent_ieee(), s.end_device_timeout()), (net.parents[p].short, 0, None, None));
+}
+
+#[test]
+fn a_record_of_another_version_is_not_read_and_the_network_stays() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x03), None);
+    net.run(1_000);
+    let ed = net.nodes[n].id;
+    let mut record = record_of(&net, n, END_DEVICE_RECORD).expect("the record");
+    record[0] = 2;
+    net.air.borrow_mut().ports[ed].nv.insert(END_DEVICE_RECORD, record);
+    let t = net.now();
+    restart_awake(&mut net, n);
+    let s = &net.nodes[n].stack;
+    assert_eq!((s.parent_information(), s.parent_ieee(), s.end_device_timeout()), (0, None, None), "nothing taken from it");
+    assert_eq!(s.parent_address(), net.parents[p].short, "the network's record still read");
+    net.run_until(10_000, "the rejoin after the cold start", |net| !rejoin_requests_by(net, ed, t).is_empty());
+    assert_eq!(rejoin_requests_by(&net, ed, t)[0].2.dst_ext, None, "the parent's IEEE address not known");
+    up_again(&mut net, n, 10_000);
+    net.run(1_000);
+    assert_eq!((net.nodes[n].stack.parent_information(), net.nodes[n].stack.parent_ieee()), (0x03, Some(net.parents[p].ext)), "learnt again");
+    assert_eq!(record_of(&net, n, END_DEVICE_RECORD).map(|r| r[0]), Some(1), "and stored in its version");
+}
+
+#[test]
 fn leaving_clears_what_an_end_device_kept() {
     let (mut net, p, n) = under_the_simulated_parent(Some(0x03), None);
     for mut z in routers_around(&mut net, p, n, 1) {
@@ -1716,13 +1781,16 @@ fn leaving_clears_what_an_end_device_kept() {
     }
     net.run(1_000);
     assert_eq!(net.nodes[n].stack.heard_routers(), 1);
-    assert!(record_of(&net, n, NETWORK_RECORD).is_some());
+    assert!(record_of(&net, n, END_DEVICE_RECORD).is_some() && record_of(&net, n, NETWORK_RECORD).is_some());
     let se = net.nodes[n].short();
     net.parents[p].nwk_command(se, &[nwk::CMD_LEAVE, 0x40]);
     net.run_until(1_000, "left", |net| net.nodes[n].stack.state() != State::Up);
     let s = &net.nodes[n].stack;
     assert_eq!((s.parent_ieee(), s.heard_routers(), s.neighbor_counts().routers, s.parent_information()), (None, 0, 0, 0));
-    assert_eq!(record_of(&net, n, NETWORK_RECORD), None, "nor the network's record");
+    assert_eq!((record_of(&net, n, END_DEVICE_RECORD), record_of(&net, n, NETWORK_RECORD)), (None, None), "neither the end device's record nor the network's");
+    net.run_until(60_000, "joined again", |net| net.nodes[n].stack.state() == State::Up && net.nodes[n].stack.parent_information() == 0x03);
+    net.run(100);
+    assert_eq!(record_of(&net, n, END_DEVICE_RECORD).map(|r| r[11]), Some(0x03), "the record written again for the parent found again");
 }
 
 #[test]
@@ -1734,4 +1802,28 @@ fn a_new_parent_takes_the_place_of_the_old_one_with_what_was_heard_of_it() {
     let s = &net.nodes[n].stack;
     assert_eq!((s.parent_address(), s.parent_ieee()), (0x4D2E, Some(net.parents[q[0]].ext)));
     assert_eq!((s.heard_routers(), s.neighbor_counts().routers), (0, 1), "one entry, the new parent's");
+}
+
+#[test]
+fn the_end_devices_record_is_written_when_it_changes_and_waits_while_the_supply_is_low() {
+    let (mut net, _, n) = with_a_timeout_of_ten_seconds_under_the_simulated_parent(Some(0x02));
+    let ed = net.nodes[n].id;
+    let writes = |net: &Net| net.air.borrow().ports[ed].nv_written.iter().filter(|&&id| id == END_DEVICE_RECORD).count();
+    let stored = record_of(&net, n, END_DEVICE_RECORD).expect("the record");
+    assert_eq!((stored[11], stored[12], stored[13]), (0x02, 0, 0), "the parent information, the timeout asked for and the one agreed");
+    let once = writes(&net);
+    net.run(20_000);
+    assert_eq!(writes(&net), once, "keep-alives answered alike write nothing");
+    net.air.borrow_mut().ports[ed].nv_log = NvCounters::battery(4096);
+    net.air.borrow_mut().ports[ed].nv_log.ready = false;
+    net.nodes[n].stack.set_end_device_timeout(zigbee::stack::EndDeviceTimeout::Minutes2);
+    net.run_until(5_000, "the new timeout agreed", |net| net.nodes[n].stack.end_device_timeout() == Some(zigbee::stack::EndDeviceTimeout::Minutes2));
+    net.run(10);
+    assert_eq!((writes(&net), record_of(&net, n, END_DEVICE_RECORD)), (once, Some(stored)), "not written while the supply is low");
+    net.air.borrow_mut().ports[ed].nv_log.ready = true;
+    net.run(10);
+    assert_eq!(writes(&net), once + 1, "written when it is back");
+    assert_eq!(record_of(&net, n, END_DEVICE_RECORD).map(|r| (r[12], r[13])), Some((1, 1)));
+    net.run(50_000);
+    assert_eq!(writes(&net), once + 1, "and not again");
 }

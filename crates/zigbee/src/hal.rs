@@ -128,10 +128,11 @@ pub enum NvItem {
     Diagnostics = 15,
     Boot = 16,
     Reports = 17,
+    EndDevice = 22,
 }
 
 impl NvItem {
-    pub const MAX_ID: u8 = NvItem::Reports as u8;
+    pub const MAX_ID: u8 = NvItem::EndDevice as u8;
 
     pub fn proxy(i: usize) -> NvItem {
         [NvItem::Proxy0, NvItem::Proxy1, NvItem::Proxy2, NvItem::Proxy3, NvItem::Proxy4][i % 5]
@@ -160,6 +161,7 @@ impl NvItem {
             15 => Some(NvItem::Diagnostics),
             16 => Some(NvItem::Boot),
             17 => Some(NvItem::Reports),
+            22 => Some(NvItem::EndDevice),
             _ => None,
         }
     }

@@ -17,10 +17,12 @@ and must find their network again afterwards, so:
 - the format of a record changes only in ways an older or newer firmware
   survives (see [Compatibility](#compatibility)).
 
-`NvItem::MAX_ID` is the highest identifier of the core. The identifiers the
-core does not use ([`NvItem::of`] is `None`) belong to the application, as
-[`AppItem`] records; a store that sizes a table by the identifiers has to
-cover the application's too. No record is longer than 160 octets.
+`NvItem::MAX_ID` is the highest identifier of the core, 22 (`EndDevice`).
+The identifiers the core does not use ([`NvItem::of`] is `None`) belong to
+the application, as [`AppItem`] records; a store that sizes a table by the
+identifiers has to cover the application's too, and on an end device the
+core's 22, which a router never writes (the bulb's log is sized by its own
+records, 18 or 19; the sensor's by 22). No record is longer than 160 octets.
 
 # The records
 
@@ -41,6 +43,7 @@ All multi-octet values are little-endian.
 | 17 | `Reports` | 1 | up to 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
 | 18 | *the lamp's* `LightApp::SETTINGS` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
 | 19 | *the product's* `zigbee_sense::RECORD` | 3 | configuration and calibration of motion sensing; written only by a firmware with it | when calibration changes |
+| 22 | `EndDevice` | 1 | an end device's parent: its short address (the key that ties the record to the parent of `Network`), its EUI-64, `nwkParentInformation`, the End Device Timeout asked for and the one agreed (`0xFF` none) | by an end device only, after a Timeout Response that changes one of them; never by a router |
 
 `NvItem::proxy(i)` and `NvItem::children(k)` map an index to the record of
 that proxy entry or that third of the child table.
@@ -140,3 +143,31 @@ meaning of an identifier. A firmware that cannot read the `Network` record of
 its predecessor throws every updated device off its network.
 
 There is no migration step and no version of the register as a whole.
+
+# The end device's record
+
+Zigbee R22 3.6.8 asks that an end device keep across a restart, besides
+the network of `Network` (which already has the parent's short address and
+the depth), its `nwkParentInformation`. `EndDevice` holds that, the
+parent's EUI-64 and the End Device Timeout asked for and agreed (ED-12),
+14 octets. It is written only when what it would hold changes (the stack
+keeps the digest of what it stored), so the keep-alives of a parent that
+answers alike, the polls and a restart write nothing; a write the HAL
+refuses waits like `Network` does and is made at the next step that may.
+
+At a start an end device reads it after `Network`. A record that is absent,
+of another version, holds a timeout out of the enumeration or names another
+parent than `Network` is not taken: the device starts with no parent
+information and its parent's EUI-64 not known, which the first secured
+frame of the parent tells it, and the network of `Network` stays. An older
+firmware does not know the identifier and never reads it; the log of the
+sensor keeps it through a compaction because the sensor's log is sized by
+the core's highest identifier.
+
+The incoming frame counter of the parent is not stored: after a cold start
+it starts from 0 and is set by the first frame of the parent (R22 4.3.1.2
+step 6 remembers it in RAM, a write per frame would wear the flash), which
+leaves the frames the parent sent before the restart open to a replay until
+the parent sends a newer one, as a router's neighbours are after its
+restart. Across a deep sleep with the memory lost, the hibernation record
+keeps it (`PWR-07`).

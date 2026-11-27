@@ -1,6 +1,14 @@
 use super::limits::HEARD;
+use super::nv::{digest, Blob, ITEM_MAX, OWED_END_DEVICE};
+use super::timeout::EndDeviceTimeout;
 use super::Core;
-use crate::hal::Hal;
+use crate::hal::{Hal, NvItem};
+use crate::util::Reader;
+
+const RECORD_VERSION: u8 = 1;
+const NOT_AGREED: u8 = 0xFF;
+pub(crate) const RECORD_LEN: usize = 1 + 2 + 8 + 1 + 1 + 1;
+const _: () = assert!(RECORD_LEN <= ITEM_MAX, "the end device's record fits a record");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ParentLink {
@@ -24,11 +32,47 @@ pub(crate) struct Heard {
 pub(crate) struct Upstream {
     pub(crate) parent: Option<ParentLink>,
     pub(crate) heard: [Option<Heard>; HEARD],
+    pub(crate) stored: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Record {
+    pub parent: u16,
+    pub ext: u64,
+    pub parent_info: u8,
+    pub wanted: EndDeviceTimeout,
+    pub agreed: Option<EndDeviceTimeout>,
+}
+
+impl Record {
+    pub(crate) fn encode(&self) -> Blob {
+        let mut b = Blob::new();
+        b.u8(RECORD_VERSION);
+        b.u16(self.parent);
+        b.u64(self.ext);
+        b.u8(self.parent_info);
+        b.u8(self.wanted as u8);
+        b.u8(self.agreed.map_or(NOT_AGREED, |t| t as u8));
+        b
+    }
+
+    pub(crate) fn decode(raw: &[u8]) -> Option<Record> {
+        let mut r = Reader::new(raw);
+        if r.u8()? != RECORD_VERSION {
+            return None;
+        }
+        let (parent, ext, parent_info, wanted, agreed) = (r.u16()?, r.u64()?, r.u8()?, r.u8()?, r.u8()?);
+        let agreed = match agreed {
+            NOT_AGREED => None,
+            v => Some(EndDeviceTimeout::of(v)?),
+        };
+        Some(Record { parent, ext, parent_info, wanted: EndDeviceTimeout::of(wanted)?, agreed })
+    }
 }
 
 impl Upstream {
     pub(crate) const fn new() -> Upstream {
-        Upstream { parent: None, heard: [None; HEARD] }
+        Upstream { parent: None, heard: [None; HEARD], stored: None }
     }
 
     pub(crate) fn routers(&self) -> impl Iterator<Item = (u64, u16, u8)> + '_ {
@@ -113,6 +157,45 @@ impl<H: Hal> Core<H> {
         let heard = self.upstream.unhear(short).filter(|h| [0, h.ext].contains(&ext));
         let fresh = heard.map_or(ParentLink { short, ext, lqi, fc_next: 0, fc_seq: 0 }, |h| ParentLink { short, ext: h.ext, lqi, fc_next: h.fc_next, fc_seq: h.fc_seq });
         self.upstream.parent = Some(kept.unwrap_or(fresh));
+    }
+
+    fn end_device_record(&self) -> Record {
+        Record {
+            parent: self.nib.parent,
+            ext: self.upstream.ext_of(self.nib.parent).unwrap_or(0),
+            parent_info: self.nib.parent_info,
+            wanted: self.ed_timeout.wanted,
+            agreed: self.ed_timeout.agreed,
+        }
+    }
+
+    pub(crate) fn store_end_device(&mut self) {
+        let b = self.end_device_record().encode();
+        let d = Some(digest(b.slice()));
+        match d == self.upstream.stored || self.nv_put(NvItem::EndDevice, b.slice()) {
+            true => {
+                self.upstream.stored = d;
+                self.nv_owed &= !OWED_END_DEVICE;
+            }
+            false => self.nv_owed |= OWED_END_DEVICE,
+        }
+    }
+
+    pub(crate) fn load_end_device(&mut self) {
+        let mut raw = [0u8; ITEM_MAX];
+        let loaded = self.hal.nv_load(NvItem::EndDevice.into(), &mut raw).and_then(|n| raw.get(..n));
+        self.upstream.stored = loaded.map(digest);
+        let record = loaded.and_then(Record::decode).filter(|r| r.parent == self.nib.parent);
+        self.upstream.parent = Some(ParentLink { short: self.nib.parent, ext: record.map_or(0, |r| r.ext), lqi: 0, fc_next: 0, fc_seq: 0 });
+        if let Some(r) = record {
+            self.nib.parent_info = r.parent_info;
+            (self.ed_timeout.wanted, self.ed_timeout.agreed) = (r.wanted, r.agreed);
+        }
+    }
+
+    pub(crate) fn leave_upstream(&mut self) {
+        self.upstream = Upstream::new();
+        self.nv_owed &= !OWED_END_DEVICE;
     }
 }
 
