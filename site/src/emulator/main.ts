@@ -13,6 +13,9 @@ import { LILYGO } from "./board/lilygo.ts";
 import { pinRoles } from "./bulb/model.ts";
 import { ZclPanel } from "./controls/panel.ts";
 import { About } from "./about.ts";
+import { benchRuns } from "./bench/options.ts";
+import { runBenchPage } from "./bench/page.ts";
+import { SpeedNotice } from "./bench/speed.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -39,6 +42,11 @@ pins.onHover((pin) => view?.highlight?.(pin));
 pins.onHold((pin, level) => send({ type: "hold", pin, level }));
 const zcl = new ZclPanel(controls, (m) => send(m), (text) => log.note(text));
 const about = new About();
+const speed = new SpeedNotice($("st-speed"), $("speed-note"), (cpi) => {
+  cpiSel.value = String(cpi);
+  setState({ cpi });
+  void start();
+});
 
 interface Own {
   bin: File;
@@ -127,6 +135,7 @@ function stop(): void {
 async function start(): Promise<void> {
   const gen = ++generation;
   stop();
+  speed.reset();
   showError(null);
   log.clear();
   zcl.reset();
@@ -272,6 +281,7 @@ function render(): void {
   if (f) {
     latest = null;
     status.update(f, state.cpi);
+    speed.update(f, state.cpi, state.speed);
     view?.update(f);
     pins.update(f);
   }
@@ -279,6 +289,8 @@ function render(): void {
 }
 
 async function init(): Promise<void> {
+  const bench = benchRuns(location.search);
+  if (bench) return runBenchPage(bench, (raw) => about.index(raw));
   try {
     const r = await fetch(new URL("emulator/index.json", location.href));
     if (!r.ok) throw new Error(`HTTP ${r.status}`);

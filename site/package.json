@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:node": "node --test --experimental-strip-types test-node/*.test.ts",
     "test:browser": "node test-browser/emulator.mjs",
+    "bench:node": "node --experimental-transform-types --no-warnings test-node/bench.ts",
     "boards": "cd .. && cargo xtask boards"
   },
   "devDependencies": {

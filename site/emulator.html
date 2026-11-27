@@ -46,6 +46,22 @@
     <p class="pill" id="run-state"><span class="dot"></span><span>Not started</span></p>
   </div>
 
+  <section class="card emu-bench" id="bench" aria-labelledby="bench-title" hidden>
+    <div class="card-head"><h2 id="bench-title">Speed benchmark</h2></div>
+    <p class="muted small">The default image with its manifest, 30 s of emulated time as fast as this device goes:
+      boot (1 s, alone), scan (to 5 s, alone), join (a coordinator appears) and idle (joined, to 30 s), at every cpi,
+      with the idle loop skipped and emulated in full. Keep the tab in front and the screen on.</p>
+    <p id="bench-state" role="status">Starting…</p>
+    <div class="table-wrap">
+      <table class="emu-bench-table">
+        <thead><tr><th>Run</th><th>Boot</th><th>Scan</th><th>Join</th><th>Idle</th><th>All</th><th>Joined at</th></tr></thead>
+        <tbody id="bench-rows"></tbody>
+      </table>
+    </div>
+    <textarea id="bench-json" class="emu-bench-json" rows="12" readonly hidden aria-label="The result as JSON"></textarea>
+    <button type="button" id="bench-copy" hidden>Copy the JSON</button>
+  </section>
+
   <section class="card emu-setup" aria-label="Image and emulation">
     <div class="emu-pick">
       <label class="field grow" for="image-select"><span>Firmware image</span>
@@ -85,6 +101,11 @@
     <div><dt>Frames on air</dt><dd id="st-frames">–</dd></div>
     <div><dt>Resets</dt><dd id="st-resets">–</dd></div>
   </dl>
+  <div class="emu-speed-note" id="speed-note" role="status" hidden>
+    <span class="speed-text"></span>
+    <button type="button" class="small speed-switch" hidden></button>
+    <button type="button" class="small speed-dismiss" hidden>Keep this cpi</button>
+  </div>
 
   <div class="emu-grid">
     <section class="card emu-view" aria-labelledby="view-title">

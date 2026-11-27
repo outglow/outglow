@@ -153,6 +153,36 @@ jobs:
           name: webemu-wasm
           path: emulator/rs/web/pkg/webemu.wasm
 
+  # the emulator page in headless Chrome (site/test-browser/emulator.mjs) on
+  # the LILYGO T-Zigbee image built here, ending in its ?bench mode: the speed
+  # of every phase at every cpi goes to the artifact emulator-speed, to see a
+  # regression from one run to the next. Information only: no speed is a
+  # threshold, and the job does not fail the run
+  web-emulator-speed:
+    name: Website's emulator in headless Chrome (speed, for information)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/tc32-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            emulator/rs/web
+      - run: cargo xtask build --board LILYGO_T_ZigBee-1.00
+      - run: cargo xtask web --site
+      - name: The page and its benchmark in headless Chrome
+        working-directory: site
+        run: npm ci && npm run build && node test-browser/emulator.mjs --bench "$RUNNER_TEMP/emulator-speed.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-speed
+          path: ${{ runner.temp }}/emulator-speed.json
+          if-no-files-found: warn
+
   firmware-build:
     name: Firmware build
     if: github.event_name != 'schedule'

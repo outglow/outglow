@@ -272,3 +272,19 @@ svg.board-svg.portrait { max-width: 26rem; }
 .emu-license strong { white-space: nowrap; }
 .emu-packages { margin: 0 0 .8rem; }
 .emu-packages ul { margin: .3rem 0 0; padding-left: 1.2rem; font-variant-numeric: tabular-nums; }
+/* the speed said honestly (bench/speed.ts) and the ?bench mode (bench/page.ts) */
+.emu-stats dd.slow { color: var(--err); }
+.emu-speed-note { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; margin: -.4rem 0 1rem; padding: .5rem .8rem; border-radius: .5rem; font-size: .875rem; background: var(--accent-soft); }
+.emu-speed-note[hidden] { display: none; }
+.emu-speed-note.slow { color: var(--err); background: color-mix(in srgb, var(--err) 10%, transparent); }
+.emu-speed-note .speed-text { flex: 1 1 16rem; min-width: 0; }
+body.emu-bench-mode :is(.emu-setup, .emu-stats, .emu-speed-note, .emu-grid) { display: none; }
+.emu-bench { display: grid; gap: .7rem; margin-bottom: 1.2rem; }
+.emu-bench[hidden] { display: none; }
+.emu-bench p { margin: 0; }
+body.emu-bench-mode #run-state { display: none; }
+#bench-copy { justify-self: start; }
+.emu-bench-table { border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; width: 100%; }
+.emu-bench-table :is(th, td) { padding: .3rem .6rem; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.emu-bench-table :is(th, td):first-child { text-align: left; }
+.emu-bench-json { width: 100%; box-sizing: border-box; font: .8rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: .5rem; padding: .6rem; }

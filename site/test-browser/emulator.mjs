@@ -17,10 +17,12 @@
 //     and the log;
 //   - the tunable white bulb is warmer at the warm end than at the cold one,
 //     the dimmable one's panel has no Color Control;
+//   - ?bench ends and hands over its JSON with every phase of every run
+//     (written to --bench FILE for the speed matrix);
 // and, with --shots DIR, screenshots in the light and the dark theme and at
 // phone width. CHROME names the browser (default google-chrome, chromium).
 //
-//   node test-browser/emulator.mjs [--shots DIR] [--bin PATH]
+//   node test-browser/emulator.mjs [--shots DIR] [--bin PATH] [--bench FILE] [--bench-query cpi=3]
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,6 +38,8 @@ const opt = (name) => {
 };
 const shots = opt("--shots");
 const ownBin = resolve(opt("--bin") ?? join(site, "..", "target/tc32/bulb-tc32.bin"));
+const benchOut = opt("--bench");
+const benchQuery = opt("--bench-query");
 
 const ORIGIN = "http://localhost:8123";
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".bin": "application/octet-stream", ".webp": "image/webp", ".png": "image/png" };
@@ -372,6 +376,22 @@ try {
     console.log(`skipped - the own file: no ${ownBin}`);
   }
 
+  // alone in the browser, so that nothing else runs beside it
+  for (const t of (await b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page")) await b.send("Target.closeTarget", { targetId: t.targetId });
+  const bq = benchQuery ? `&${benchQuery}` : "";
+  const bp = await page(b, `${origin}emulator.html?bench${bq}`);
+  const bt = await bp.until("?bench ends", "document.body.dataset.bench === 'done' || document.body.dataset.bench === 'failed'", 300_000);
+  const rep = await bp.evaluate("window.outglowBench ?? document.getElementById('bench-state').textContent");
+  const runs = rep?.runs ?? [];
+  const phases = ["boot", "scan", "join", "idle"];
+  const complete = runs.length > 0 && runs.every((r) => phases.every((ph) => typeof r.phases?.[ph]?.speed === "number"));
+  check("?bench ends and hands over its JSON with every phase of every run", complete && bp.errors.length === 0, `${bt.toFixed(0)} s; ${runs.map((r) => `cpi ${r.cpi} idle ${r.idle}: ${phases.map((ph) => `${ph} x${r.phases?.[ph]?.speed}`).join(" ")}`).join("; ") || JSON.stringify(rep)}`);
+  if (benchOut) writeFileSync(benchOut, `${JSON.stringify(rep, null, 2)}\n`);
+  if (shots) {
+    const h = await bp.evaluate("Math.ceil(document.documentElement.scrollHeight)");
+    const { data } = await bp.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1280, height: h, scale: 1 } });
+    writeFileSync(join(shots, "emulator-bench.png"), Buffer.from(data, "base64"));
+  }
   const away = requests.filter((r) => /^(https?|wss?):/.test(r.url) && !r.url.startsWith(origin));
   check("the browser asked for nothing outside the site", away.length === 0, away.map((r) => r.url).join(", "));
 } catch (e) {

@@ -5,8 +5,8 @@ export class ApiError extends Error {}
 
 const decoder = new TextDecoder();
 
-export async function instantiate(bytes: BufferSource): Promise<Exports> {
-  const { instance } = await WebAssembly.instantiate(bytes, {});
+export async function instantiate(bytes: BufferSource | WebAssembly.Module): Promise<Exports> {
+  const instance = bytes instanceof WebAssembly.Module ? await WebAssembly.instantiate(bytes, {}) : (await WebAssembly.instantiate(bytes, {})).instance;
   const x = instance.exports as unknown as Partial<Exports>;
   const have = typeof x.api_version === "function" ? x.api_version() : 0;
   if (have !== API_VERSION) {
