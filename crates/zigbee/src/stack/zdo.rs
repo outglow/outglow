@@ -91,7 +91,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    fn zdo_request(&mut self, app: &impl Application, mac_src: u16, cluster: u16, mut r: Reader, unicast: bool, rsp: &mut Buf) -> Option<()> {
+    fn zdo_request(&mut self, app: &mut impl Application, mac_src: u16, cluster: u16, mut r: Reader, unicast: bool, rsp: &mut Buf) -> Option<()> {
         let me = self.nib.short;
         match cluster {
             NWK_ADDR_REQ | IEEE_ADDR_REQ => {
@@ -249,14 +249,14 @@ impl<H: Hal> Core<H> {
                         (true, None, Some(i)) => {
                             self.bindings[i] = entry;
                             self.tables_dirty = true;
-                            self.reports_rebound(i);
+                            self.reports_rebound(app, i);
                             SUCCESS
                         }
                         (true, None, None) => TABLE_FULL,
                         (false, Some(i), _) => {
                             self.bindings[i].used = false;
                             self.tables_dirty = true;
-                            self.reports_rebound(i);
+                            self.reports_rebound(app, i);
                             SUCCESS
                         }
                         (false, None, _) => NO_ENTRY,

@@ -59,7 +59,7 @@ fn the_neighbour_table_lists_the_neighbours_and_the_joined_end_device_children()
         (c.used, c.joined, c.capability, c.short) = (true, joined, capability, short);
     }
     let mut rsp = Buf::new();
-    let _ = s.core.zdo_request(&s.app, 0, MGMT_LQI_REQ, Reader::new(&[0]), true, &mut rsp);
+    let _ = s.core.zdo_request(&mut s.app, 0, MGMT_LQI_REQ, Reader::new(&[0]), true, &mut rsp);
     let r = rsp.as_slice();
     assert_eq!((r[0], r[1], r[2], r[3]), (0x00, 3, 0, 3));
     let short = |k: usize| u16::from_le_bytes([r[4 + k * 22 + 16], r[4 + k * 22 + 17]]);
@@ -87,7 +87,7 @@ fn the_depth_of_a_neighbour_is_known_only_for_the_coordinator_and_the_parent() {
         (s.neighbors[i].used, s.neighbors[i].short) = (true, short);
     }
     let mut rsp = Buf::new();
-    let _ = s.core.zdo_request(&s.app, 0, MGMT_LQI_REQ, Reader::new(&[0]), true, &mut rsp);
+    let _ = s.core.zdo_request(&mut s.app, 0, MGMT_LQI_REQ, Reader::new(&[0]), true, &mut rsp);
     let r = rsp.as_slice();
     let entry = |k: usize| &r[4 + k * 22..4 + (k + 1) * 22];
     let got: Vec<(u8, u8)> = (0..3).map(|k| ((entry(k)[18] >> 4) & 7, entry(k)[20])).collect();
@@ -118,7 +118,7 @@ fn an_end_device_lists_its_parent_first_one_above_it_and_then_the_routers_it_hea
     s.adopt_parent(0x1111, 0xAAAA, 180);
     s.upstream_heard(0x2222, 0xBBBB, 90, 5, 0);
     let mut rsp = Buf::new();
-    let _ = s.core.zdo_request(&s.app, 0, MGMT_LQI_REQ, Reader::new(&[0]), true, &mut rsp);
+    let _ = s.core.zdo_request(&mut s.app, 0, MGMT_LQI_REQ, Reader::new(&[0]), true, &mut rsp);
     let r = rsp.as_slice();
     assert_eq!(&r[..4], [0x00, 2, 0, 2], "two entries, from the first, both in this response");
     let entry = |k: usize| &r[4 + k * 22..4 + (k + 1) * 22];

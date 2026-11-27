@@ -132,6 +132,10 @@ impl<H: Hal> Core<H> {
         self.bindings.iter().any(|b| b.used && (b.src_ep, b.cluster) == (r.ep, r.cluster))
     }
 
+    fn told(&self, app: &impl Application, r: &Report) -> bool {
+        served(app, r) && self.bound(r) && self.announced(app, r)
+    }
+
     pub(crate) fn report_configure(&mut self, app: &mut impl Application, ep: u8, cluster: u16, attr: u16, mfr: bool, min_s: u16, max_s: u16, change: u32) -> Option<()> {
         let at = self.reports.iter().position(|r| r.is(ep, cluster, attr, mfr));
         if let Some(i) = at.filter(|i| *i < DEFAULT_REPORTS) {
@@ -176,12 +180,23 @@ impl<H: Hal> Core<H> {
         self.reports.iter_mut().filter(|r| r.is(at.ep, at.cluster, at.id, at.mfr.is_some())).for_each(|r| r.pending = true);
     }
 
-    pub(crate) fn reports_rebound(&mut self, slot: usize) {
+    pub(crate) fn reports_rebound(&mut self, app: &mut impl Application, slot: usize) {
         let (b, now) = (self.bindings[slot], self.hal.now_ms());
-        for r in self.reports.iter_mut() {
-            r.owed &= !(1 << slot);
-            if b.used && (b.src_ep, b.cluster) == (r.ep, r.cluster) && r.max_s != 0 && elapsed(now, r.last_sent) >= ms(r.max_s) {
-                r.last_sent = now;
+        for i in 0..REPORTS {
+            let r = self.reports[i];
+            self.reports[i].owed &= !(1 << slot);
+            if !b.used || (b.src_ep, b.cluster) != (r.ep, r.cluster) {
+                continue;
+            }
+            let first = !self.bindings.iter().enumerate().any(|(j, o)| j != slot && o.used && (o.src_ep, o.cluster) == (r.ep, r.cluster));
+            if first {
+                self.reports[i].pending = false;
+                if let Some((value, _)) = self.report_value(app, &r) {
+                    self.reports[i].last = value;
+                }
+            }
+            if r.max_s != 0 && elapsed(now, r.last_sent) >= ms(r.max_s) {
+                self.reports[i].last_sent = now;
             }
         }
     }
@@ -230,8 +245,8 @@ impl<H: Hal> Core<H> {
             let r = self.reports[i];
             let told = self.announced(app, &r);
             let time = match told {
-                true => r.deadline(now).is_some_and(|at| due(now, at)),
-                false => tick && r.active(),
+                true => self.told(app, &r) && r.deadline(now).is_some_and(|at| due(now, at)),
+                false => tick && r.active() && self.bound(&r),
             };
             if !time || seen & 1 << i != 0 {
                 continue;
@@ -309,7 +324,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn report_deadline(&self, app: &impl Application, now: u32) -> Option<u32> {
-        let told = self.reports.iter().filter(|r| served(app, r) && self.bound(r) && self.announced(app, r));
+        let told = self.reports.iter().filter(|r| self.told(app, r));
         let tick = self.reports_sampled(app).then_some(fresh(now, self.report_at, TICK_MS));
         soonest(now, told.filter_map(|r| r.deadline(now)).chain(tick))
     }

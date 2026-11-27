@@ -16,7 +16,7 @@ const ON_OFF: u16 = 0x0006;
 const ANALOG_INPUT: u16 = 0x000C;
 const LEVEL: u16 = 0x0008;
 const COLOR: u16 = 0x0300;
-#[cfg(all(feature = "router", feature = "diagnostics"))]
+#[cfg(feature = "router")]
 const DIAGNOSTICS: u16 = 0x0B05;
 const MFG: u16 = 0x1141;
 const IMAGE_TYPE: u16 = 0x0390;
@@ -190,7 +190,7 @@ fn a_network_key_that_never_comes_is_waited_for_the_same_however_the_stack_is_po
     every_way(a_key_that_never_comes);
 }
 
-#[cfg(all(feature = "parent", feature = "diagnostics"))]
+#[cfg(feature = "parent")]
 fn a_parent_with_children() -> Net {
     let (mut net, n, short) = joined();
     net.coord.permit(254);
@@ -215,7 +215,7 @@ fn a_parent_with_children() -> Net {
     net
 }
 
-#[cfg(all(feature = "parent", feature = "diagnostics"))]
+#[cfg(feature = "parent")]
 #[test]
 fn a_parent_keeps_frames_for_its_children_and_announces_them_the_same_however_it_is_polled() {
     every_way(a_parent_with_children);
@@ -571,7 +571,7 @@ fn a_link_key_is_asked_for_again_and_given_up_at_the_same_times_however_the_stac
     every_way(a_link_key_nobody_gives);
 }
 
-#[cfg(all(feature = "router", feature = "diagnostics"))]
+#[cfg(feature = "router")]
 fn ticks_out_of_step() -> Net {
     let (mut net, n, short) = joined();
     net.power_cycle(n);
@@ -590,13 +590,13 @@ fn ticks_out_of_step() -> Net {
     net
 }
 
-#[cfg(all(feature = "router", feature = "diagnostics"))]
+#[cfg(feature = "router")]
 #[test]
 fn the_ticks_of_a_bulb_that_have_drifted_apart_each_come_at_the_same_time_however_it_is_polled() {
     every_way(ticks_out_of_step);
 }
 
-#[cfg(all(feature = "parent", feature = "diagnostics"))]
+#[cfg(feature = "parent")]
 fn a_mesh_of_three() -> Net {
     let mut net = Net::new();
     let a = net.add_node();
@@ -623,13 +623,12 @@ fn a_mesh_of_three() -> Net {
     net
 }
 
-#[cfg(all(feature = "parent", feature = "diagnostics"))]
+#[cfg(feature = "parent")]
 #[test]
 fn routes_held_frames_and_rebroadcasts_of_a_mesh_are_the_same_however_the_stacks_are_polled() {
     every_way(a_mesh_of_three);
 }
 
-#[cfg(feature = "diagnostics")]
 fn half_an_hour_of_nothing() -> Net {
     let mut net = Net::new();
     net.run(7);
@@ -644,11 +643,11 @@ fn half_an_hour_of_nothing() -> Net {
     net.air.borrow_mut().ports[port].noise = Some(-97);
     net.run(1_833_000);
     assert_eq!(net.nodes[n].stack.state(), State::Up);
+    #[cfg(feature = "diagnostics")]
     assert!(net.air.borrow().ports[net.nodes[n].id].nv.contains_key(&(zigbee::hal::NvItem::Diagnostics as u8)), "the snapshot of the diagnostics after half an hour");
     net
 }
 
-#[cfg(feature = "diagnostics")]
 #[test]
 fn half_an_hour_of_an_idle_bulb_is_the_same_however_it_is_polled_and_all_but_one_poll_in_eight_hundred_is_left_out() {
     let (_, skipped) = every_way(half_an_hour_of_nothing);
@@ -732,7 +731,6 @@ fn a_timed_off_turns_off_on_the_tenth_and_its_guard_ends_the_same_however_the_st
     every_way(a_timed_off_and_its_guard);
 }
 
-#[cfg(feature = "diagnostics")]
 fn reported_at(net: &mut Net, short: u16, cluster: u16) -> u32 {
     let count = |net: &Net| net.coord.zcl_rx.iter().filter(|(s, c, f)| *s == short && *c == cluster && f[2] == 0x0A).count();
     let before = count(net);
@@ -745,7 +743,6 @@ fn reported_at(net: &mut Net, short: u16, cluster: u16) -> u32 {
     panic!("no report of {cluster:#06x} within an hour");
 }
 
-#[cfg(feature = "diagnostics")]
 fn a_report_at_its_minimum_and_maximum_interval() -> Net {
     let (mut net, n, short) = joined();
     bind(&mut net, n, short, LEVEL);
@@ -762,7 +759,6 @@ fn a_report_at_its_minimum_and_maximum_interval() -> Net {
     net
 }
 
-#[cfg(feature = "diagnostics")]
 #[test]
 fn a_report_waits_for_its_minimum_interval_and_comes_at_its_maximum_however_the_stack_is_polled() {
     let (_, skipped) = every_way(a_report_at_its_minimum_and_maximum_interval);

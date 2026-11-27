@@ -384,6 +384,35 @@ fn the_tick_of_the_reports_runs_only_while_one_the_application_does_not_announce
 }
 
 #[test]
+fn an_announced_report_without_a_binding_is_not_made_when_due_and_starts_again_at_its_first_binding() {
+    for now in STARTS {
+        let mut s = quiet(now);
+        let late = now.wrapping_add(3_700_000);
+        s.hal.now = late;
+        s.app.light.level -= 1;
+        s.core.report_changed(Attr { ep: 1, cluster: 0x0008, id: 0x0000, mfr: None });
+        s.reports[COLOR_TEMP].pending = true;
+        let (seq, before) = (s.zcl_seq, s.reports);
+        assert_eq!(s.report_deadline(&s.app, late), None, "unbound, due long ago, and no deadline");
+        s.core.report_timers(&mut s.app, late);
+        assert_eq!((s.zcl_seq, s.hal.sent.len()), (seq, 0), "from {now}: no Report Attributes is made for no destination (ZCL8 2.5.11.2)");
+        assert!(s.reports.iter().zip(before).all(|(r, b)| (r.last, r.last_sent, r.pending) == (b.last, b.last_sent, b.pending)), "from {now}: nor taken, so no state moves without a deadline");
+        bind(&mut s, 1, 0x0008);
+        let slot = s.bindings.iter().rposition(|b| b.used).unwrap();
+        s.core.reports_rebound(&mut s.app, slot);
+        let level = s.reports[LEVEL];
+        assert_eq!((level.pending, level.last, level.last_sent), (false, s.app.light.level as u32, late), "from {now}: its first binding drops the change it had no destination for, takes the value and starts the maximum again");
+        assert_eq!(s.report_deadline(&s.app, late), Some(late.wrapping_add(3_600_000)));
+        assert!(s.reports[COLOR_TEMP].pending && s.reports[ON_OFF].last_sent == before[ON_OFF].last_sent, "from {now}: the reports of other clusters stay as they were");
+        s.core.report_changed(Attr { ep: 1, cluster: 0x0008, id: 0x0000, mfr: None });
+        bind(&mut s, 1, 0x0008);
+        let slot = s.bindings.iter().rposition(|b| b.used).unwrap();
+        s.core.reports_rebound(&mut s.app, slot);
+        assert!(s.reports[LEVEL].pending, "from {now}: a second binding of a bound cluster keeps the change it is owed");
+    }
+}
+
+#[test]
 fn the_deadline_follows_the_announced_changes_of_a_bound_lamp_that_has_the_cluster() {
     const TUNABLE: Identity = Identity { color_temperature: true, ..IDENTITY };
     for (identity, colour) in [(IDENTITY, None), (TUNABLE, Some(3_000))] {
@@ -531,6 +560,8 @@ fn after_a_jump_of_the_clock_every_deadline_gone_by_is_met_once_and_a_periodic_r
     for now in STARTS {
         for jump in [3_600_000u32, 86_400_000, 0x7FFF_FFFF] {
             let mut s = quiet(now);
+            bind(&mut s, 1, 0x0006);
+            bind(&mut s, 1, 0x0008);
             s.reports[LEVEL].last_sent = now;
             let at = now.wrapping_add(jump);
             s.heard_at = at;

@@ -602,21 +602,27 @@ eleven.
   announced attributes of the same endpoint, cluster and manufacturer
   code whose reports would be due within 30 s (ZCL8 2.5.11.2.5). The
   reports of attributes it does not announce, and of the core's
-  Diagnostics, are looked at once a second while one is configured, each
-  in a frame of its own.
-- **The deadline** ([`Stack::next_deadline`](crate::stack::Stack::next_deadline))
-  counts a report only while its endpoint has a binding of its cluster:
-  without one a report would go nowhere (ZCL8 2.5.11.2, BDB 6.7), so a
-  default report alone does not wake a sleeping device. A report that is
-  due while unbound is dropped when the node steps for another reason; a
-  binding made after its maximum interval had passed starts that interval
-  again.
+  Diagnostics, are looked at once a second while one of them is bound,
+  each in a frame of its own.
+- **Only a bound report is made.** A report is looked at, and counted in
+  the deadline ([`Stack::next_deadline`](crate::stack::Stack::next_deadline)),
+  only while its endpoint has a binding of its cluster: without one the
+  destination of a Report Attributes cannot be determined and it "SHALL
+  not be generated" (ZCL8 2.5.11.2), and BDB 6.7 asks a default report to
+  be sent once "a binding is created". So a default report alone does not
+  wake a sleeping device, and one due while unbound is not taken when the
+  node steps for another reason: its value, its change and its last report
+  stay as they were, and no ZCL sequence number is used. Its first binding
+  drops a change it had no destination for and starts from the value at
+  that time; a binding made after its maximum interval had passed starts
+  that interval again. A further binding of a bound cluster changes
+  neither.
 - **Where it starts from.** A configured report starts from the value at
   the time it was configured, and, after a restart, from the value at the
   start (and the lamp's first
   [`Stack::set_light`](crate::stack::Stack::set_light)); a default report
   starts from 0 at construction, so a value other than 0 is reported soon
-  after the start, once bound. With
+  after a start with its binding kept. With
   [`spreads_reports`](Application::spreads_reports) the first periodic
   report after a restart comes at a random point of its maximum interval.
 - **A binding whose address is not known.** A report to the binding of a
@@ -630,7 +636,7 @@ eleven.
   binding drops it.
 - **A report is made only for a cluster in the input clusters of its
   endpoint.** A default report for a cluster an endpoint does not have is
-  kept and stored, but never sent and not counted in the deadline; the
+  kept and stored, but never looked at and not counted in the deadline; the
   lamp lists the colour temperature for every bulb and so serves the dimmable
   ones and the tunable ones with one list.
 - **Storage.** The configured reports are in the `Reports` record, the

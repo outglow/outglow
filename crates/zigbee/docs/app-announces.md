@@ -16,8 +16,8 @@ report would be due within 30 s, in the same Report Attributes frame
 (ZCL8 2.5.11.2.5: a maximum interval may be shortened).
 
 An attribute it does not announce may change at any time as far as the core
-knows: the core reads it once a second while it has a report configured,
-and reports it alone in its frame. The core's own Diagnostics attributes
+knows: the core reads it once a second while it has a report configured
+and bound, and reports it alone in its frame. The core's own Diagnostics attributes
 are always read so.
 
 The lamp announces On/Off, the level and the colour temperature of its
