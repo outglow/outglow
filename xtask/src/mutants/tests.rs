@@ -16,19 +16,30 @@ static SLOW: &[Mutation] = &[Mutation { name: "slow: never ends", file: "lib.rs"
 
 static CAUGHT: &[Mutation] = &[Mutation { name: "caught: one is two", file: "lib.rs", old: "one() -> u8 { 1 }", new: "one() -> u8 { 2 }" }];
 
+static STUB: &[Mutation] = &[Mutation { name: "stub: caught without features only", file: "lib.rs", old: "fn two", new: "fn STUB_two" }];
+
 static RESTORE: &[Mutation] = &[Mutation { name: "locks the sources", file: "lib.rs", old: "fn one", new: "fn LOCK_one" }];
 
-static LISTS_T: &[List] = &[List { krate: "demo", mutations: DEMO }, List { krate: "zigbee", mutations: CAUGHT }, List { krate: "ble", mutations: SLOW }];
+static LISTS_T: &[List] = &[
+    List { krate: "demo", features: Features::All, mutations: DEMO },
+    List { krate: "zigbee", features: Features::All, mutations: CAUGHT },
+    List { krate: "zigbee", features: Features::NONE, mutations: STUB },
+    List { krate: "ble", features: Features::All, mutations: SLOW },
+];
+
+const ALL: Pass = Pass { krate: "demo", features: Features::All };
 
 const SOURCE: &str = "pub fn one() -> u8 { 1 }\npub fn two() -> u8 { 2 }\n";
 
 const CARGO: &str = "#!/bin/sh\n\
     if [ \"$1\" = metadata ]; then cat metadata.json; exit 0; fi\n\
-    if [ \"$1 $2 $4\" != \"test -p --all-features\" ]; then echo 'error: not the tests with every feature'; exit 101; fi\n\
-    f=crates/$3/src/lib.rs\n\
+    if [ \"$1 $2\" != \"test -p\" ]; then echo 'error: not the tests of a crate'; exit 101; fi\n\
+    k=$3; shift 3\n\
+    f=crates/$k/src/lib.rs\n\
     echo '     Running unittests src/lib.rs' >&2\n\
-    echo \"$3\" >> ../../../../ran.log\n\
-    if grep -q LOCK $f; then chmod 555 crates/$3/src; echo 'test t ... FAILED'; exit 101; fi\n\
+    echo \"$k $*\" >> ../../../../ran.log\n\
+    if grep -q STUB $f && [ \"$*\" = --no-default-features ]; then echo 'test stub ... FAILED'; exit 101; fi\n\
+    if grep -q LOCK $f; then chmod 555 crates/$k/src; echo 'test t ... FAILED'; exit 101; fi\n\
     if grep -q SLEEP $f; then exec sleep 5; fi\n\
     if grep -q BROKEN $f; then echo 'error[E0425]: cannot find value'; exit 101; fi\n\
     if grep -q PANIC $f; then echo 'thread main panicked' >&2; exit 101; fi\n\
@@ -88,7 +99,7 @@ fn rig(name: &str) -> Rig {
     Rig { t, sp }
 }
 
-fn args(extra: &[&str]) -> Args {
+fn parsed(extra: &[&str]) -> Result<Args, clap::Error> {
     use clap::Parser;
     #[derive(Parser)]
     struct Cli {
@@ -97,7 +108,11 @@ fn args(extra: &[&str]) -> Args {
     }
     let mut v = vec!["mutants"];
     v.extend_from_slice(extra);
-    Cli::try_parse_from(v).unwrap().a
+    Cli::try_parse_from(v).map(|c| c.a)
+}
+
+fn args(extra: &[&str]) -> Args {
+    parsed(extra).unwrap()
 }
 
 fn refs(ms: &'static [Mutation]) -> Vec<&'static Mutation> {
@@ -108,12 +123,12 @@ fn refs(ms: &'static [Mutation]) -> Vec<&'static Mutation> {
 fn every_kind_of_verdict() {
     let r = rig("verdicts");
     let scratch = r.t.path("target/mutants");
-    let o = run_list(&r.sp, "demo", &refs(DEMO), &scratch, 2, false, None).unwrap();
+    let o = run_list(&r.sp, &ALL, &refs(DEMO), &scratch, 2, false, None).unwrap();
     assert_eq!(o.caught, 2);
     assert_eq!(o.missed, ["missed: a harmless space"]);
     assert_eq!(o.unviable, ["broken: does not build"]);
     assert_eq!(o.stale, ["stale: no such file", "stale: twice"]);
-    assert_eq!(o.summary("demo"), "demo: 4 mutations run: 2 caught, 1 missed, 1 unviable, 2 stale");
+    assert_eq!(o.summary("demo"), "demo: 4 mutations run: 2 caught (0 by a timeout), 1 missed, 1 unviable, 2 stale");
     assert_eq!(std::fs::read_to_string(scratch.join("w0/ws/crates/demo/src/lib.rs")).unwrap(), SOURCE);
     assert!(!scratch.join("w0/ws/crates/demo/target").exists());
     let manifest = std::fs::read_to_string(scratch.join("w1/ws/Cargo.toml")).unwrap();
@@ -130,6 +145,7 @@ fn every_kind_of_verdict() {
 fn the_verdict_of_a_test_run() {
     let v = |out: &str, ok: bool, slow: bool| match verdict(out, ok, slow) {
         Verdict::Caught(w) => format!("caught {w}"),
+        Verdict::TimedOut => format!("caught {TIMED_OUT}"),
         Verdict::Missed => "missed".into(),
         Verdict::Unviable(w) => format!("unviable {w}"),
         Verdict::Stale(w) => w,
@@ -154,9 +170,10 @@ fn a_test_run_that_hangs_is_killed() {
     let r = rig("timeout");
     let scratch = r.t.path("target/mutants");
     let t0 = Instant::now();
-    let o = run_list(&r.sp, "demo", &refs(SLOW), &scratch, 1, false, Some(Duration::from_millis(300))).unwrap();
+    let o = run_list(&r.sp, &ALL, &refs(SLOW), &scratch, 1, false, Some(Duration::from_millis(300))).unwrap();
     assert!(t0.elapsed() < Duration::from_secs(10));
-    assert_eq!((o.caught, o.missed.len(), o.unviable.len(), o.stale.len()), (1, 0, 0, 0));
+    assert_eq!((o.caught, o.timeouts, o.missed.len(), o.unviable.len(), o.stale.len()), (1, 1, 0, 0, 0));
+    assert_eq!(o.summary("demo"), "demo: 1 mutations run: 1 caught (1 by a timeout), 0 missed, 0 unviable, 0 stale");
 }
 
 #[test]
@@ -164,11 +181,11 @@ fn fail_fast_stops_at_the_first_miss() {
     let r = rig("fast");
     let scratch = r.t.path("target/mutants");
     let ms = refs(&DEMO[1..]);
-    let o = run_list(&r.sp, "demo", &ms, &scratch, 1, true, None).unwrap();
+    let o = run_list(&r.sp, &ALL, &ms, &scratch, 1, true, None).unwrap();
     assert_eq!((o.caught, o.missed.len(), o.stale.len()), (0, 1, 0));
-    let o = run_list(&r.sp, "demo", &refs(&DEMO[2..3]), &scratch, 1, true, None).unwrap();
+    let o = run_list(&r.sp, &ALL, &refs(&DEMO[2..3]), &scratch, 1, true, None).unwrap();
     assert_eq!((o.caught, o.stale.len()), (0, 1));
-    let o = run_list(&r.sp, "demo", &refs(&DEMO[4..]), &scratch, 1, true, None).unwrap();
+    let o = run_list(&r.sp, &ALL, &refs(&DEMO[4..]), &scratch, 1, true, None).unwrap();
     assert_eq!((o.caught, o.unviable.len()), (0, 1));
 }
 
@@ -176,19 +193,19 @@ fn fail_fast_stops_at_the_first_miss() {
 fn the_sources_are_restored_or_the_run_fails() {
     let r = rig("restore");
     let scratch = r.t.path("target/mutants");
-    let e = run_list(&r.sp, "demo", &refs(RESTORE), &scratch, 1, false, None).err().unwrap();
+    let e = run_list(&r.sp, &ALL, &refs(RESTORE), &scratch, 1, false, None).err().unwrap();
     let src = scratch.join("w0/ws/crates/demo/src");
     std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(e.to_string(), format!("restoring {}", src.join("lib.rs").display()));
     let mut sp = Space { crates: &["crates/missing"], ..r.sp };
-    let e = run_list(&sp, "demo", &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
+    let e = run_list(&sp, &ALL, &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
     assert_eq!(e, "no crate crates/missing");
     sp.crates = &["crates/demo"];
     r.t.put("Cargo.toml", "[workspace]\n");
-    let e = run_list(&sp, "demo", &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
+    let e = run_list(&sp, &ALL, &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
     assert_eq!(e, format!("mirroring the workspace to {}", scratch.join("w0/ws").display()));
     sp.cargo = "/nonexistent/cargo".into();
-    let e = run_list(&sp, "demo", &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
+    let e = run_list(&sp, &ALL, &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
     assert_eq!(e, "running cargo metadata");
 }
 
@@ -218,7 +235,7 @@ fn the_path_dependencies_are_mirrored_too() {
     assert_eq!(all(&sp).err().unwrap(), "cargo metadata failed");
     let sp = Space { root: r.t.path("nonexistent"), cargo: fake.clone(), ..sp };
     assert_eq!(all(&sp).err().unwrap(), format!("resolving {}", r.t.path("nonexistent").display()));
-    let e = cargo_test(&fake, "demo", &r.t.path("nonexistent"), &r.t.0, None).err().unwrap().to_string();
+    let e = cargo_test(&fake, &ALL, &r.t.path("nonexistent"), &r.t.0, None).err().unwrap().to_string();
     assert_eq!(e, "starting cargo test");
 }
 
@@ -228,13 +245,16 @@ fn a_failing_baseline_stops_the_run() {
     let scratch = r.t.path("target/mutants");
     let out = scratch.join("w0/stdout.txt");
     r.t.put("crates/demo/src/lib.rs", "pub fn one() -> u8 { 2 }\n");
-    let e = run_list(&r.sp, "demo", &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
-    assert_eq!(e, format!("the tests of demo fail without a mutation (2 test(s), e.g. one_is_one); output in {}", out.display()));
+    let e = run_list(&r.sp, &ALL, &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
+    assert_eq!(e, format!("the tests of demo with every feature fail without a mutation (2 test(s), e.g. one_is_one); output in {}", out.display()));
     r.t.put("crates/demo/src/lib.rs", "pub fn one() -> u8 { BROKEN }\n");
-    let e = run_list(&r.sp, "demo", &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
-    assert_eq!(e, format!("the tests of demo fail without a mutation (does not compile); output in {}", out.display()));
+    let e = run_list(&r.sp, &ALL, &refs(CAUGHT), &scratch, 1, false, None).err().unwrap().to_string();
+    assert_eq!(e, format!("the tests of demo with every feature fail without a mutation (does not compile); output in {}", out.display()));
+    r.t.put("crates/demo/src/lib.rs", "pub fn one() -> u8 { 1 }\npub fn SLEEP_two() {}\n");
+    let e = run_list(&r.sp, &ALL, &refs(CAUGHT), &scratch, 1, false, Some(Duration::from_millis(300))).err().unwrap().to_string();
+    assert_eq!(e, format!("the tests of demo with every feature fail without a mutation (the tests did not finish in time); output in {}", out.display()));
     let ran = std::fs::read_to_string(r.t.path("ran.log")).unwrap();
-    assert_eq!(ran, "demo\ndemo\n");
+    assert_eq!(ran, "demo --all-features\ndemo --all-features\ndemo --all-features\n");
 }
 
 #[test]
@@ -272,11 +292,11 @@ fn a_run_of_the_lists() {
     let before = ran(&r).len();
     let e = run_in(&r.sp, &args(&["--fail-fast"]), Some(String::new().into())).err().unwrap().to_string();
     assert_eq!(e, "mutations missed, unviable or stale");
-    assert_eq!(&ran(&r)[before..], "demo\ndemo\ndemo\n");
+    assert_eq!(&ran(&r)[before..], "demo --all-features\n".repeat(3));
     let before = ran(&r).len();
     let e = run_in(&r.sp, &args(&[]), Some("harmless|one is two".into())).err().unwrap().to_string();
     assert_eq!(e, "mutations missed, unviable or stale");
-    assert_eq!(&ran(&r)[before..], "demo\ndemo\ndemo\nzigbee\nzigbee\n");
+    assert_eq!(&ran(&r)[before..], "demo --all-features\n".repeat(3) + &"zigbee --all-features\n".repeat(2));
     let mut sp = Space { cargo: "/nonexistent".into(), ..r.sp };
     assert_eq!(run_in(&sp, &args(&["zigbee"]), None).err().unwrap().to_string(), "running cargo metadata");
     sp.lists = &[];
@@ -338,4 +358,48 @@ fn a_process_tree_is_killed() {
     kill_tree(child.id());
     child.wait().unwrap();
     assert!(t0.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn each_list_is_tested_with_its_own_features_unless_the_command_names_others() {
+    let r = rig("features");
+    let ran = |r: &Rig| std::fs::read_to_string(r.t.path("ran.log")).unwrap_or_default();
+    let mut seen = 0;
+    let mut run = |extra: &[&str]| {
+        let mut v = vec!["zigbee", "--filter", "stub"];
+        v.extend_from_slice(extra);
+        let ok = run_in(&r.sp, &args(&v), None).is_ok();
+        let log = ran(&r);
+        let line = log[seen..].lines().next().unwrap().to_string();
+        assert_eq!(log[seen..].lines().count(), 2, "{log}");
+        assert!(log[seen..].lines().all(|l| l == line), "{log}");
+        seen = log.len();
+        (ok, line)
+    };
+    assert_eq!(run(&[]), (true, "zigbee --no-default-features".into()));
+    assert_eq!(run(&["--all-features"]), (false, "zigbee --all-features".into()));
+    assert_eq!(run(&["--features", "a,b"]), (false, "zigbee --features a,b".into()));
+    assert_eq!(run(&["--no-default-features", "-F", "a"]), (false, "zigbee --no-default-features --features a".into()));
+    assert_eq!(run(&["--no-default-features"]), (true, "zigbee --no-default-features".into()));
+    run_in(&r.sp, &args(&["--list", "--features", "a"]), None).unwrap();
+    assert!(parsed(&["--all-features", "--features", "a"]).is_err());
+    assert!(parsed(&["--all-features", "--no-default-features"]).is_err());
+    assert_eq!(args(&[]).features(), None);
+    assert_eq!(args(&["--all-features"]).features(), Some(Features::All));
+    assert_eq!(args(&["-F", "x"]).features(), Some(Features::Named { defaults: true, list: "x" }));
+}
+
+#[test]
+fn the_arguments_and_names_of_a_feature_set() {
+    let named = |defaults, list| Features::Named { defaults, list };
+    let cases = [
+        (Features::All, vec!["--all-features"], "every feature"),
+        (Features::NONE, vec!["--no-default-features"], "no features"),
+        (named(true, ""), vec![], "the default features"),
+        (named(false, "a,b"), vec!["--no-default-features", "--features", "a,b"], "only a,b"),
+        (named(true, "a"), vec!["--features", "a"], "the default features and a"),
+    ];
+    for (f, args, label) in cases {
+        assert_eq!((f.args(), f.label()), (args, label.to_string()));
+    }
 }

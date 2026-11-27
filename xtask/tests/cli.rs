@@ -56,7 +56,7 @@ fn tasks_that_only_read() {
     assert_eq!(text(&o.stdout), "no comments in Rust sources\n");
     let o = xtask(&["mutants", "--list", "ble"], &[]);
     assert!(o.status.success());
-    assert!(text(&o.stdout).lines().last().unwrap().starts_with("ble: "));
+    assert!(text(&o.stdout).lines().last().unwrap().starts_with("ble with every feature: "));
     let t = Tmp::new("toolchain");
     let short = &include_str!("../llvm-tc32.ref").trim()[..7];
     let bin = t.path(&format!("outglow/llvm-tc32-{short}/bin"));

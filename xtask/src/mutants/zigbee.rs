@@ -1,5 +1,7 @@
 use super::Mutation;
 
+pub const WITHOUT_FEATURES: &[Mutation] = &[];
+
 pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "sleep: the channel is not set again after a sleep",
