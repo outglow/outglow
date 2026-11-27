@@ -33,6 +33,8 @@ const LINK_FAILURES: u8 = 3;
 const NWK_RETRIES: u8 = LINK_FAILURES - 1;
 const NWK_RETRY_MIN_MS: u32 = 8;
 const NWK_RETRY_SPREAD_MS: u32 = 40;
+const ROUTER_COMMANDS: [u8; 5] =
+    [nwk::CMD_ROUTE_REQUEST, nwk::CMD_ROUTE_REPLY, nwk::CMD_REJOIN_REQUEST, nwk::CMD_LINK_STATUS, nwk::CMD_TIMEOUT_REQUEST];
 
 fn is_route_request(h: &Header, payload: &[u8]) -> bool {
     h.frame_type == nwk::FRAME_CMD && payload.first() == Some(&nwk::CMD_ROUTE_REQUEST)
@@ -87,6 +89,18 @@ impl<H: Hal> Core<H> {
         if !nwk::is_broadcast(h.dst) {
             self.trace(trace::RX_DROP, detail, h, mac_src, aux);
         }
+    }
+
+    fn not_for_an_end_device(&self, h: &Header) -> Option<u8> {
+        match (self.routes(), h.end_device_initiator, nwk::is_broadcast(h.dst) || h.dst == self.nib.short) {
+            (true, ..) | (false, false, true) => None,
+            (false, true, _) => Some(trace::RX_FROM_END_DEVICE),
+            (false, false, false) => Some(trace::RX_FOR_ANOTHER),
+        }
+    }
+
+    fn heeds(&self, command: u8) -> bool {
+        self.routes() || !ROUTER_COMMANDS.contains(&command)
     }
 
     pub(crate) fn on_mpdu(&mut self, app: &mut impl Application, mpdu: &[u8], lqi: u8, end_us: u32) {
@@ -338,6 +352,11 @@ impl<H: Hal> Core<H> {
             self.diag.add(k::PACKET_VALIDATE_DROPS);
             return;
         };
+        if let Some(why) = self.not_for_an_end_device(&h) {
+            self.diag.add(k::PACKET_VALIDATE_DROPS);
+            self.trace_rx(why, &h, mac_src, 0);
+            return;
+        }
         let now = self.hal.now_ms();
         let mut frame = [0u8; 127];
         let n = p.len().min(frame.len());
@@ -422,6 +441,10 @@ impl<H: Hal> Core<H> {
                 return;
             }
             let command = frame.get(hl + nwk::AUX_LEN).filter(|_| h.frame_type == nwk::FRAME_CMD && plen > 0);
+            if let Some(&id) = command.filter(|&&id| !self.heeds(id)) {
+                self.trace_rx(trace::RX_ROUTER_COMMAND, &h, mac_src, id as u32);
+                return;
+            }
             let rejoining = command == Some(&nwk::CMD_REJOIN_REQUEST);
             if rejoining && !self.rejoin_request_sound(&h, mac_src, mac_unicast) {
                 return;
@@ -443,7 +466,7 @@ impl<H: Hal> Core<H> {
         } else {
             if self.state == State::Up && h.frame_type == nwk::FRAME_CMD && h.dst == self.nib.short {
                 match p.get(hl) {
-                    Some(&nwk::CMD_REJOIN_REQUEST) if self.rejoin_request_sound(&h, mac_src, mac_unicast) => {
+                    Some(&id @ nwk::CMD_REJOIN_REQUEST) if self.heeds(id) && self.rejoin_request_sound(&h, mac_src, mac_unicast) => {
                         self.on_rejoin_request(&h, mac_src, &p[hl..], false)
                     }
                     Some(&nwk::CMD_REJOIN_RESPONSE) if matches!(self.rejoin_wait, Some((false, ..))) => {

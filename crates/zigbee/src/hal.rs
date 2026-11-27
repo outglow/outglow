@@ -66,6 +66,9 @@ pub mod trace {
     pub const RX_NOT_SECURED: u8 = 6;
     pub const RX_NOT_UP: u8 = 7;
     pub const RX_NOT_A_CHILD: u8 = 8;
+    pub const RX_FOR_ANOTHER: u8 = 9;
+    pub const RX_FROM_END_DEVICE: u8 = 10;
+    pub const RX_ROUTER_COMMAND: u8 = 11;
     pub const BROADCAST: u8 = 8;
 }
 

@@ -101,7 +101,7 @@ export const ENUMS: Readonly<Record<string, Readonly<Record<number, string>>>> =
   tx: { 0: "ok", 1: "no ACK", 2: "channel busy", 3: "held for a sleepy child", 4: "too long, not sent" },
   drop: { 1: "radius spent", 2: "bad source route index", 3: "route reply not ours", 4: "unauthenticated child", 5: "too long to hold", 6: "towards a concentrator, no other router", 7: "no route", 8: "route record with no way on", 9: "failed, reported to nobody", 10: "channel busy", 11: "not acknowledged by the parent (parent link failure)" },
   held: { 1: "expired", 2: "evicted", 3: "no room" },
-  rx: { 1: "replayed frame counter", 2: "bad MIC", 3: "unknown key", 4: "our own frame", 5: "from our address", 6: "not secured", 7: "not in a network", 8: "not a child of ours" },
+  rx: { 1: "replayed frame counter", 2: "bad MIC", 3: "unknown key", 4: "our own frame", 5: "from our address", 6: "not secured", 7: "not in a network", 8: "not a child of ours", 9: "for another device, and an end device relays nothing", 10: "sent by an end device to its parent", 11: "a command for routers only" },
   bcast: { 1: "dropped, broadcast table full", 2: "sent at once, broadcast queue full" },
   nwkstatus: { 0: "no route", 1: "tree link failure", 2: "link failure", 11: "source route failure", 12: "many-to-one route failure", 13: "address conflict", 19: "unknown command" },
   reset: { 0: "power on", 1: "watchdog", 2: "software" },

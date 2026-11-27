@@ -1611,3 +1611,79 @@ fn an_end_device_answers_an_unknown_command_through_its_parent() {
     s.on_nwk_command(&h, 0x1000, &[0x0D]);
     assert!(s.hal.sent.is_empty(), "a router without a route to the sender");
 }
+
+#[test]
+fn an_end_device_passes_on_no_unicast_for_another_and_drops_it() {
+    for (mut s, relayed) in [(end_device(), false), (relaying(), true)] {
+        heard(&mut s, nwk::Header::new(nwk::FRAME_DATA, 0x1002, 0x2222, 5, 9), 1, &[0x40]);
+        assert_eq!((!s.hal.sent.is_empty(), s.stats.relayed), (relayed, relayed as u32), "{:?}", s.role());
+        assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], !relayed as u32, "{:?}", s.role());
+    }
+}
+
+#[test]
+fn an_end_device_drops_a_frame_marked_as_sent_by_an_end_device_and_tells_nobody_to_rejoin() {
+    let unsecured = || {
+        let mut h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, 0x1000, 5, 9);
+        h.src_ext = Some(SENDER);
+        (h.end_device_initiator, h.security) = (true, false);
+        let mut f = crate::util::Buf::new();
+        h.write(&mut f);
+        f.bytes(&[nwk::CMD_REJOIN_REQUEST, 0x80]);
+        f.as_slice().to_vec()
+    };
+    for (mut s, taken) in [(end_device(), false), (relaying(), true)] {
+        let mut h = nwk::Header::new(nwk::FRAME_DATA, 0x0042, 0x1000, 5, 9);
+        h.end_device_initiator = true;
+        heard(&mut s, h, 1, &[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
+        assert_eq!(!s.hal.sent.is_empty(), taken, "told to rejoin by a router: {:?}", s.role());
+        let mut h = nwk::Header::new(nwk::FRAME_DATA, 0xFFFD, 0x1000, 5, 10);
+        h.end_device_initiator = true;
+        heard(&mut s, h, 2, &[0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
+        assert_eq!(s.hal.sent.len() > 1, taken, "a broadcast: {:?}", s.role());
+        assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], 2 * !taken as u32, "{:?}", s.role());
+        assert_eq!(s.neighbors[0].rx, 2 * taken as u16, "not even heard: {:?}", s.role());
+        s.core.on_nwk(&mut s.app, 0x1000, true, &unsecured(), 200);
+        assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], 3 * !taken as u32, "an unsecured one: {:?}", s.role());
+    }
+}
+
+fn takes(s: &mut Stack<Scripted>, h: nwk::Header, payload: &[u8]) -> bool {
+    s.routing.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x3000, sender: 0x1002, forward_cost: 3, residual_cost: 0xFF, expires: 9_000 };
+    s.neighbors[0].age = AGE_LIMIT;
+    heard(s, h, 1, payload);
+    !s.hal.sent.is_empty() || s.routing.bcast.iter().any(|e| e.used) || s.routing.discoveries[1].used || s.routing.discoveries[0].residual_cost != 0xFF || s.neighbors[0].age == 0
+}
+
+#[test]
+fn an_end_device_ignores_the_commands_for_routers_and_takes_the_others() {
+    let to_me = |src: u16| nwk::Header::new(nwk::FRAME_CMD, 0x0042, src, 5, 9);
+    let mut rejoin = to_me(0x1000);
+    rejoin.src_ext = Some(SENDER);
+    let commands: [(&str, nwk::Header, &[u8], bool); 6] = [
+        ("route request", nwk::Header::new(nwk::FRAME_CMD, 0xFFFC, 0x2000, 5, 9), &[nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55, 3], false),
+        ("route reply", to_me(0x1000), &[nwk::CMD_ROUTE_REPLY, 0, 7, 0x00, 0x30, 0x55, 0x55, 2], false),
+        ("link status", nwk::Header::new(nwk::FRAME_CMD, 0xFFFC, 0x1000, 1, 9), &[nwk::CMD_LINK_STATUS, 0x60], false),
+        ("rejoin request", rejoin, &[nwk::CMD_REJOIN_REQUEST, 0x80], false),
+        ("timeout request", to_me(0x1000), &[nwk::CMD_TIMEOUT_REQUEST, 15, 0], false),
+        ("unknown command", to_me(0x1000), &[0x0D], true),
+    ];
+    for (what, h, payload, end_device_takes) in commands {
+        assert!(takes(&mut relaying(), h, payload), "a router takes a {what}");
+        assert_eq!(takes(&mut end_device(), h, payload), end_device_takes, "an end device and a {what}");
+    }
+}
+
+#[test]
+fn an_end_device_answers_no_unsecured_rejoin_request() {
+    for (mut s, answered) in [(end_device(), false), (up(), true)] {
+        s.nib.tc_ext = super::super::NO_TRUST_CENTER;
+        let mut h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, 0x7001, 5, 9);
+        (h.src_ext, h.security) = (Some(0x00124B00_0000_7777), false);
+        let mut f = crate::util::Buf::new();
+        h.write(&mut f);
+        f.bytes(&[nwk::CMD_REJOIN_REQUEST, 0x8E]);
+        s.core.on_nwk(&mut s.app, 0x7001, true, f.as_slice(), 200);
+        assert_eq!(!s.hal.sent.is_empty(), answered, "{:?}", s.role());
+    }
+}

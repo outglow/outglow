@@ -44,7 +44,15 @@ association with the receiver on.** On this branch the role changes:
   above the MAC's own retries; a frame the parent does not acknowledge is
   given up at once, counted as a failed APS unicast when it is data and
   traced as a parent link failure (the status 0x09 of 3.6.3.7.1). Counting
-  such failures towards losing the parent is not done yet.
+  such failures towards losing the parent is not done yet;
+- what it takes of the frames it receives: R22 3.6.2.2 gives relaying and
+  route discovery to a coordinator and an operating router only, so an end
+  device drops at once, counted as a frame that failed validation, a unicast
+  for another device and a frame with the End Device Initiator bit set (step
+  1 of the processing of that bit), and ignores the Route Request, Route
+  Reply, Rejoin Request, Link Status and End Device Timeout Request it hears,
+  secured or not. The Network Status addressed to it is taken as before,
+  and as its routing table stays empty it removes no route.
 
 | Role | Mains powered | Capability information |
 |---|---|---|
@@ -55,8 +63,8 @@ association with the receiver on.** On this branch the role changes:
 | `EndDevice { rx_on_when_idle: false }` | yes | `0x84` |
 | `EndDevice { rx_on_when_idle: false }` | no | `0x80` |
 
-A stack given an end-device role still relays and rebroadcasts the frames of
-others and answers route requests, and as a sleepy
+A stack given an end-device role still rebroadcasts the broadcasts of others,
+and as a sleepy
 device does not poll its parent after the association, so the network key it
 is held never reaches it. Do not ship that. The rest of the end-device
 behaviour (broadcasts through the parent, polling, keep-alive, parent loss,

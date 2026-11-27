@@ -314,3 +314,91 @@ fn a_frame_the_parent_does_not_acknowledge_is_counted() {
     assert_eq!((seqs.len(), failed), (2, 2), "the APS acknowledgement and the response, each tried once and counted once");
     assert!(net.coord.last_zcl(net.nodes[n].short(), 0x0006, 0x01).is_none(), "not sent past the parent");
 }
+
+fn rx_drops(net: &Net, port: usize, since: usize, why: u8) -> usize {
+    net.air.borrow().ports[port].traces[since..].iter().filter(|e| (e.kind, e.detail) == (trace::RX_DROP, why)).count()
+}
+
+fn traced(net: &Net, port: usize) -> usize {
+    net.air.borrow().ports[port].traces.len()
+}
+
+#[test]
+fn an_end_device_does_not_relay() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, sr, se) = (net.nodes[n].id, net.nodes[r].short(), net.nodes[n].short());
+    hears_the_coordinator(&mut net, n);
+    let (t, since) = (net.now(), traced(&net, ed));
+    let aps = net.coord.aps_frame(0x40, 1, 0x0006, 0x0104, 1, &[0x00, 0x56, 0x00, 0x00, 0x00]);
+    let h = net.coord.header(nwk::FRAME_DATA, sr, 30);
+    net.coord.nwk_send(h, &aps, Some(se));
+    net.run(2_000);
+    assert_eq!(unicasts_by(&net, ed, t), [], "nothing passed on");
+    assert_eq!(rx_drops(&net, ed, since, trace::RX_FOR_ANOTHER), 1);
+}
+
+#[test]
+fn an_end_device_drops_frames_marked_as_sent_by_an_end_device() {
+    let mut net = Net::new();
+    let (_, n) = end_device_behind_our_router(&mut net);
+    let (ed, se) = (net.nodes[n].id, net.nodes[n].short());
+    hears_the_coordinator(&mut net, n);
+    let (t, since) = (net.now(), traced(&net, ed));
+    let aps = net.coord.aps_frame(0x40, 1, 0x0006, 0x0104, 1, &[0x00, 0x57, 0x00, 0x00, 0x00]);
+    let mut h = net.coord.header(nwk::FRAME_DATA, se, 30);
+    h.end_device_initiator = true;
+    net.coord.nwk_send(h, &aps, Some(se));
+    net.run(2_000);
+    let sent = net.nwk_sent_by(ed, t);
+    assert!(sent.iter().all(|(_, _, p)| p.first() != Some(&0x40) && p.first() != Some(&nwk::CMD_LEAVE)), "{sent:?}");
+    assert!(net.coord.last_zcl(se, 0x0006, 0x01).is_none(), "not taken to its APS");
+    assert_eq!(rx_drops(&net, ed, since, trace::RX_FROM_END_DEVICE), 1);
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+}
+
+fn route_replies_about(net: &Net, port: usize, since: u32, about: u16) -> usize {
+    let about = about.to_le_bytes();
+    net.nwk_sent_by(port, since).iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_ROUTE_REPLY) && p.get(5..7) == Some(&about[..])).count()
+}
+
+#[test]
+fn an_end_device_does_not_answer_route_requests_for_itself() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, router, se) = (net.nodes[n].id, net.nodes[r].id, net.nodes[n].short());
+    hears_the_coordinator(&mut net, n);
+    let t = net.now();
+    let a = se.to_le_bytes();
+    net.coord.nwk_command(0xFFFC, 30, &[nwk::CMD_ROUTE_REQUEST, 0x00, 0x77, a[0], a[1], 0]);
+    net.run(2_000);
+    assert_eq!(route_replies_about(&net, router, t, se), 1, "its parent answers for it");
+    assert_eq!(route_replies_about(&net, ed, t, se), 0);
+    net.coord.nwk_command(0xFFFC, 30, &[nwk::CMD_ROUTE_REQUEST, 0x00, 0x78, 0x89, 0x67, 0]);
+    net.run(2_000);
+    let passed_on = |port: usize| net.nwk_sent_by(port, t).iter().filter(|(_, h, p)| h.src == 0x0000 && p.first() == Some(&nwk::CMD_ROUTE_REQUEST)).count();
+    assert!(passed_on(router) >= 1, "its parent passes on a request for another");
+    assert_eq!(passed_on(ed), 0, "heard from the parent too");
+    let commands = net.nwk_sent_by(ed, t).into_iter().filter(|(_, h, _)| h.frame_type == nwk::FRAME_CMD).count();
+    assert_eq!(commands, 0);
+}
+
+#[test]
+fn an_end_device_sends_no_route_record_to_a_concentrator() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, router, sr, se) = (net.nodes[n].id, net.nodes[r].id, net.nodes[r].short(), net.nodes[n].short());
+    hears_the_coordinator(&mut net, n);
+    let t = net.now();
+    net.coord.many_to_one_route_request(false);
+    net.run(1_000);
+    net.coord.zcl(se, 0x0006, 0x00, 0x00, &[0x00, 0x00]);
+    net.run(2_000);
+    let records = |port: usize| {
+        net.nwk_sent_by(port, t).into_iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_ROUTE_RECORD)).map(|(_, h, _)| h.src).collect::<Vec<_>>()
+    };
+    assert_eq!(records(ed), [], "none of its own");
+    assert!(records(router).contains(&se), "its parent sends one on its behalf");
+    assert!(net.coord.route_records.iter().any(|(src, relays)| *src == se && relays.as_slice() == [sr]), "{:?}", net.coord.route_records);
+    assert!(net.coord.last_zcl(se, 0x0006, 0x01).is_some());
+}
