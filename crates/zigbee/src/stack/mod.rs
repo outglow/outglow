@@ -1396,3 +1396,6 @@ mod events;
 
 pub use awake::{Holder, PollRate};
 pub use events::{Dest, Event, Handle, Link, Outcome, SendError, SendOptions};
+mod sleep;
+
+pub use sleep::{deep_sleep_from_ms, depth, run, run_once, Idle};

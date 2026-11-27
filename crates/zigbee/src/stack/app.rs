@@ -1,7 +1,7 @@
 use super::basic::BasicInfo;
 use super::bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode};
 use super::{zcl, Core, Event, Holder, Link, NodeInfo, OtaState, PollRate, State};
-use crate::hal::{AppItem, Hal, TxStatus};
+use crate::hal::{AppItem, Hal, TxStatus, Wake};
 use crate::util::Long;
 #[doc = include_str!("../../docs/status.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +148,8 @@ pub trait Application {
     }
     #[doc = include_str!("../../docs/app-reset-to-defaults.md")]
     fn reset_to_defaults<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {}
+    #[doc = include_str!("../../docs/app-woke.md")]
+    fn woke<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _why: Wake) {}
 
     #[doc(hidden)]
     fn dump_state(&self, _w: &mut dyn core::fmt::Write) -> core::fmt::Result {

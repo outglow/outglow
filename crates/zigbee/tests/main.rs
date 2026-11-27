@@ -40,6 +40,7 @@ mod receive;
 mod relay;
 mod settings;
 mod sim_radio;
+mod sleep_loop;
 mod sleepy_radio;
 mod touchlink;
 mod traces;

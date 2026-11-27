@@ -1,0 +1,267 @@
+use crate::sim::sleep::{input, slept, Slept};
+use crate::sim::Listening;
+use crate::sim::*;
+use zigbee::hal::{Depth, Hal, Wake};
+use zigbee::mac::Role;
+use zigbee::stack::{run_once, Application, Attr, AttrInfo, Commissioning, Cx, Endpoint, Idle, Mode, NodeInfo, ReportDefault, Stack, State, Status, ZclCommand};
+use zigbee::util::{due, Long};
+
+const EXT: u64 = 0x00124B00_0000_5EE9;
+const EP: u8 = 1;
+const TEMPERATURE: u16 = 0x0402;
+const MEASURED: u16 = 0x0000;
+const T_S16: u8 = 0x29;
+const SAMPLE_MS: u32 = 300_000;
+const HOUR_MS: u32 = 3_600_000;
+const BUTTON: u8 = 1;
+const JOIN_BUTTON: u8 = 2;
+const SLEEPY: Role = Role::EndDevice { rx_on_when_idle: false };
+const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[0x0000, TEMPERATURE], out_clusters: &[] }];
+const MEASURED_VALUE: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
+const REPORTS: [ReportDefault; 1] = [ReportDefault { at: MEASURED_VALUE, min_s: 1, max_s: 0, change: 1 }];
+
+struct Sensor {
+    value: i16,
+    sample_at: u32,
+    ticks: u32,
+    woken: Vec<(u32, Wake)>,
+    joins_on_request: bool,
+}
+
+impl Sensor {
+    fn new(now: u32, joins_on_request: bool) -> Sensor {
+        Sensor { value: 2_100, sample_at: now.wrapping_add(SAMPLE_MS), ticks: 0, woken: vec![], joins_on_request }
+    }
+}
+
+impl Application for Sensor {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        ENDPOINTS.get(index).copied()
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        if (ep, cluster, mfr) == (EP, TEMPERATURE, None) {
+            each(MEASURED, AttrInfo { ty: T_S16, writable: false, reportable: true });
+        }
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, out: &mut Long) {
+        out.u16(self.value as u16);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        Some(Status::UNSUP_COMMAND)
+    }
+
+    fn tick<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
+        self.ticks += 1;
+        if cx.joined() && due(now, self.sample_at) {
+            self.value += 1;
+            self.sample_at = self.sample_at.wrapping_add(SAMPLE_MS);
+        }
+    }
+
+    fn next_deadline(&self, _now: u32, joined: bool) -> Option<u32> {
+        joined.then_some(self.sample_at)
+    }
+
+    fn reported(&self, _at: Attr) -> Option<u16> {
+        Some(self.value as u16)
+    }
+
+    fn default_reports(&self) -> &'static [ReportDefault] {
+        &REPORTS
+    }
+
+    fn commissioning(&self) -> Commissioning {
+        if self.joins_on_request {
+            Commissioning::ON_REQUEST
+        } else {
+            Commissioning::AUTO
+        }
+    }
+
+    fn woke<H: Hal>(&mut self, cx: &mut Cx<'_, H>, why: Wake) {
+        self.woken.push((cx.now(), why));
+        match why {
+            Wake::Input(BUTTON) => self.value += 100,
+            Wake::Input(JOIN_BUTTON) if !cx.joined() => cx.commission(Mode::Steering),
+            _ => {}
+        }
+    }
+}
+
+struct Rig {
+    net: Net,
+    port: usize,
+    stack: Stack<SimHal, Sensor>,
+}
+
+fn node() -> NodeInfo {
+    NodeInfo { role: SLEEPY, mains_powered: false, ..IDENTITY.node() }
+}
+
+impl Rig {
+    fn new(joins_on_request: bool) -> Rig {
+        let net = Net::new();
+        let port = net.air.borrow_mut().add_port(EXT);
+        {
+            let mut air = net.air.borrow_mut();
+            let p = &mut air.ports[port];
+            (p.retain_every, p.measures_noise, p.no_black_box) = (None, false, true);
+        }
+        let hal = SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) };
+        let stack = Stack::with(hal, node(), |now| Sensor::new(now, joins_on_request));
+        Rig { net, port, stack }
+    }
+
+    fn joined() -> Rig {
+        let mut rig = Rig::new(false);
+        for _ in 0..20_000 {
+            if rig.stack.state() == State::Up && rig.net.coord.devices.iter().any(|d| d.ext == EXT && d.announced && d.verified) {
+                rig.bind();
+                rig.run(10_000);
+                slept(rig.port);
+                return rig;
+            }
+            rig.run(1);
+        }
+        panic!("the sensor did not join");
+    }
+
+    fn run(&mut self, ms: u32) {
+        for _ in 0..ms {
+            self.net.run(1);
+            self.stack.step();
+        }
+    }
+
+    fn bind(&mut self) {
+        let mut p = EXT.to_le_bytes().to_vec();
+        p.push(EP);
+        p.extend_from_slice(&TEMPERATURE.to_le_bytes());
+        p.push(3);
+        p.extend_from_slice(&COORD_EXT.to_le_bytes());
+        p.push(1);
+        let short = self.stack.short_address();
+        self.net.coord.zdo(short, 0x0021, &p);
+        self.run(100);
+        assert_eq!(self.net.coord.last_zdo(short, 0x8021).unwrap()[1], 0x00, "bound");
+    }
+
+    fn turn(&mut self) -> Wake {
+        let why = run_once(&mut self.stack);
+        self.net.coord.poll();
+        why
+    }
+
+    fn now(&self) -> u32 {
+        self.net.now()
+    }
+
+    fn reports(&self) -> Vec<i16> {
+        let short = self.stack.short_address();
+        let frames = self.net.coord.zcl_rx.iter().filter(|(src, c, f)| *src == short && *c == TEMPERATURE && f.get(2) == Some(&0x0A));
+        frames.map(|(_, _, f)| i16::from_le_bytes([f[6], f[7]])).collect()
+    }
+
+    fn sent_at(&self, at: u32) -> usize {
+        self.net.air.borrow().log.iter().filter(|(t, from, _)| *t == at && *from == self.port).count()
+    }
+
+    fn listening(&self) -> Listening {
+        let air = self.net.air.borrow();
+        air.ports[self.port].listening(air.now)
+    }
+}
+
+#[test]
+fn an_hour_of_a_sensor_is_a_sleep_for_each_deadline_and_a_step_for_each_piece_of_work() {
+    let mut rig = Rig::joined();
+    rig.turn();
+    slept(rig.port);
+    let start = rig.now();
+    let heard = rig.listening();
+    let mut was_sample = rig.stack.app().sample_at == start;
+    let (mut samples, mut expected, mut steps) = (vec![], vec![], vec![]);
+    let mut keepalive = start.wrapping_add(180_001);
+    while samples.len() < 12 {
+        let sample = rig.stack.app().sample_at;
+        let sample = if was_sample { sample.wrapping_add(SAMPLE_MS) } else { sample };
+        let at = if due(keepalive, sample) { sample } else { keepalive };
+        let (ticks, reports) = (rig.stack.app().ticks, rig.reports().len());
+        assert_eq!(rig.turn(), Wake::Timer);
+        steps.push((was_sample, rig.stack.app().ticks - ticks, rig.reports().len() - reports));
+        assert_eq!(rig.now(), at, "woken at the deadline");
+        assert_eq!(rig.stack.next_deadline(at), Some(at), "a deadline of the stack's, due");
+        assert_eq!(rig.stack.idle(), Idle::Busy, "and work for the next step");
+        expected.push(at);
+        was_sample = at == sample;
+        if was_sample {
+            samples.push(at);
+        }
+        keepalive = at.wrapping_add(180_001);
+    }
+    assert!(rig.now().wrapping_sub(start) <= HOUR_MS, "12 samples, one every 5 minutes, in an hour");
+    let slept = slept(rig.port);
+    assert_eq!(slept.iter().map(|s| s.woke_at).collect::<Vec<_>>(), expected, "a sleep for each deadline");
+    assert!(slept.iter().all(|s| (s.depth, s.listening, s.why) == (Depth::Deep, false, Wake::Timer) && s.until == Some(s.woke_at)), "{slept:?}");
+    for pair in samples.windows(2) {
+        let between = expected.iter().filter(|&&at| at.wrapping_sub(pair[0]) as i32 > 0 && pair[1].wrapping_sub(at) as i32 > 0).count();
+        assert_eq!(between, 1, "between two samples one wake for the silence of the parent, until the end device polls it: {expected:?}");
+    }
+    for (i, &(sample, ticks, reports)) in steps.iter().enumerate() {
+        let want = if sample { (2, 1) } else { (1, 0) };
+        assert_eq!((ticks, reports), want, "turn {i}: one step for the wake, one more for the report of a sample, none without work");
+    }
+    let now = rig.listening();
+    assert_eq!((now.ms - heard.ms, now.switched_on - heard.switched_on), (0, expected.len() as u32), "the receiver is on only while awake");
+    assert_eq!(rig.stack.state(), State::Up);
+}
+
+#[test]
+fn an_input_in_a_sleep_is_told_to_the_application_and_reported_in_the_same_wake() {
+    let mut rig = Rig::joined();
+    while !(1..180_001).contains(&rig.stack.app().sample_at.wrapping_sub(rig.now())) {
+        rig.turn();
+    }
+    let sample = rig.stack.app().sample_at;
+    let pressed = rig.now().wrapping_add(sample.wrapping_sub(rig.now()) / 2);
+    input(rig.port, pressed, Wake::Input(BUTTON));
+    let (reports, value) = (rig.reports().len(), rig.stack.app().value);
+    slept(rig.port);
+    assert_eq!(rig.turn(), Wake::Input(BUTTON));
+    assert_eq!(rig.now(), pressed);
+    assert_eq!(rig.stack.app().woken.iter().filter(|w| w.1 == Wake::Input(BUTTON)).collect::<Vec<_>>(), [&(pressed, Wake::Input(BUTTON))]);
+    assert_eq!(rig.turn(), Wake::Timer);
+    assert_eq!(rig.reports()[reports..], [value + 100], "reported");
+    assert_eq!(rig.sent_at(pressed), 1, "at the press, in the same wake");
+    let slept = slept(rig.port);
+    assert_eq!(slept.iter().map(|s| (s.at, s.until, s.why)).collect::<Vec<_>>(), [(slept[0].at, Some(sample), Wake::Input(BUTTON)), (pressed, Some(sample), Wake::Timer)]);
+    assert_eq!(rig.now(), sample, "the periodic deadline did not move");
+}
+
+#[test]
+fn off_a_network_the_sensor_sleeps_without_a_timer_until_a_button_starts_the_join() {
+    let mut rig = Rig::new(true);
+    let start = rig.now();
+    input(rig.port, start.wrapping_add(5_000), Wake::Input(JOIN_BUTTON));
+    rig.stack.step();
+    assert_eq!(rig.stack.idle(), Idle::Forever);
+    assert_eq!(rig.turn(), Wake::Input(JOIN_BUTTON));
+    assert_eq!(slept(rig.port), [Slept { at: start, until: None, depth: Depth::Deep, listening: false, woke_at: start + 5_000, why: Wake::Input(JOIN_BUTTON) }]);
+    assert!(matches!(rig.stack.idle(), Idle::Busy | Idle::Until(_)), "{:?}", rig.stack.idle());
+    for _ in 0..2_000 {
+        if rig.stack.state() == State::Up {
+            break;
+        }
+        rig.turn();
+    }
+    assert_eq!(rig.stack.state(), State::Up, "joined through the loop");
+    let joining = slept(rig.port);
+    assert!(joining.iter().all(|s| s.until.is_some()), "{joining:?}");
+    assert!(joining.iter().filter(|s| s.listening).all(|s| s.depth == Depth::Light), "listening while it joins: {joining:?}");
+    assert!(matches!(rig.stack.idle(), Idle::Busy | Idle::Until(_)));
+}

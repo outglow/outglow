@@ -18,6 +18,7 @@ use zigbee::util::{Buf, Reader};
 
 pub mod leap;
 pub mod parent;
+pub mod sleep;
 
 pub use parent::{LeaveForm, Parent};
 

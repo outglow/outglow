@@ -57,12 +57,16 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn next_deadline(&self, app: &impl Application, now: u32) -> Option<u32> {
+        soonest(now, self.planned_deadline(app, now).into_iter().chain([now.wrapping_add(MAX_SLEEP_MS)]))
+    }
+
+    pub(crate) fn planned_deadline(&self, app: &impl Application, now: u32) -> Option<u32> {
         let by_state = match self.state {
             State::Up => self.joined_deadline(app, now),
             State::Down | State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey => self.join_deadline(now),
         };
         let deadlines = [self.touchlink_deadline(now), app.next_deadline(now, self.state == State::Up), by_state];
-        soonest(now, deadlines.into_iter().flatten().chain([now.wrapping_add(MAX_SLEEP_MS)]))
+        soonest(now, deadlines.into_iter().flatten())
     }
 
     pub(crate) fn timers_fresh(&mut self, now: u32) {

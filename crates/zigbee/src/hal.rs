@@ -651,3 +651,21 @@ mod parts {
         }
     }
 }
+#[doc = include_str!("../docs/wake.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wake {
+    Timer,
+    Input(u8),
+    Radio,
+    Other,
+}
+#[doc = include_str!("../docs/depth.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+    Light,
+    Deep,
+}
+#[doc = include_str!("../docs/sleep.md")]
+pub trait Sleep {
+    fn sleep(&mut self, until: Option<u32>, depth: Depth) -> Wake;
+}
