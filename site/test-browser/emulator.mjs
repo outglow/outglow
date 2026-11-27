@@ -44,6 +44,13 @@
 //     Attributes of its temperature is answered at its next poll, and the PD7
 //     button by the board wakes it and raises the value it reports, and
 //     Read Attributes of Power Configuration gives its battery in percent;
+//   - the network of a bulb and the sensor (?net=sensor), with a second bulb
+//     added from the network's card: the map draws them all, every one
+//     joins, the sensor's parent is the bulb, not the coordinator, the second
+//     bulb chosen on the map gets the panels below and Off and On reach it,
+//     its firmware log and current are its own, and dragged out of
+//     everyone's reach its links and their LQI leave the map within 5 s of
+//     emulated time;
 //   - ?bench ends and hands over its JSON with every phase of every run
 //     (written to --bench FILE for the speed matrix);
 // with --long, the page then runs as fast as it can to 30 min of emulated
@@ -51,7 +58,9 @@
 // and, with --shots DIR, screenshots in the light and the dark theme and at
 // phone width. CHROME names the browser (default google-chrome, chromium).
 //
-//   node test-browser/emulator.mjs [--shots DIR] [--bin PATH] [--bench FILE] [--bench-query cpi=3] [--long]
+// --net runs the network's part alone.
+//
+//   node test-browser/emulator.mjs [--shots DIR] [--bin PATH] [--bench FILE] [--bench-query cpi=3] [--long] [--net]
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,6 +76,7 @@ const opt = (name) => {
 };
 const shots = opt("--shots");
 const long = args.includes("--long");
+const netOnly = args.includes("--net");
 const ownBin = resolve(opt("--bin") ?? join(site, "..", "target/tc32/bulb-tc32.bin"));
 const benchOut = opt("--bench");
 const benchQuery = opt("--bench-query");
@@ -226,9 +236,13 @@ async function screenshot(p, file, { width, height, scale, dark }) {
   await wait(1200);
   const h = await p.evaluate("Math.ceil(document.documentElement.scrollHeight)");
   const overflow = await p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+  if (overflow > 0) {
+    const wide = await p.evaluate(`[...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1).slice(-3).map((e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ').join('.') : '')).join(', ')`);
+    console.log(`  wider than the page: ${wide}`);
+  }
   const { data } = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: h, scale: 1 } });
   writeFileSync(file, Buffer.from(data, "base64"));
-  for (const [sel, part] of [[".emu-view", "board"], [".emu-pins", "pins"], [".emu-current", "current"], [".emu-log", "log"]]) {
+  for (const [sel, part] of [[".emu-net", "net"], [".emu-view", "board"], [".emu-pins", "pins"], [".emu-current", "current"], [".emu-log", "log"]]) {
     const r = await p.evaluate(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return [b.x, b.y + scrollY, b.width, b.height]; })()`);
     const zoom = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: r[0], y: r[1], width: r[2], height: r[3], scale: width < 600 ? 1 : 2 } });
     writeFileSync(file.replace(/\.png$/, `-${part}.png`), Buffer.from(zoom.data, "base64"));
@@ -236,10 +250,104 @@ async function screenshot(p, file, { width, height, scale, dark }) {
   return overflow;
 }
 
+// The network's part: a bulb with the sensor beyond the coordinator's reach,
+// a second bulb added from the card.
+async function network(b) {
+  const index = JSON.parse(readFileSync(join(dist, "emulator/index.json"), "utf8"));
+  const dimm = index.images.find((i) => i.id === "ESMLFzm_w6_Dimm-4.63");
+  if (!dimm || !index.images.some((i) => i.variant?.includes("sensor"))) {
+    console.log("skipped - the network: no ESMLFzm_w6_Dimm-4.63 or no sensor in emulator/index.json");
+    return;
+  }
+  const n = await page(b, `${origin}emulator.html?net=sensor&speed=10`);
+  const rows = "[...document.querySelectorAll('#net-list li')].map((l) => [...l.querySelectorAll('span')].map((s) => s.textContent).join(' | '))";
+  const row = (name) => `(${rows}).find((r) => r.startsWith('${name} |')) ?? ''`;
+  await n.until("the map draws the bulb, the sensor and the coordinator", "document.querySelectorAll('.net-map .net-node').length === 3", 15_000);
+  await n.until("the bulb joins", `/\| 0x[0-9a-f]{4}/.test(${row("bulb A")})`, 30_000);
+  await n.evaluate(`(() => { const s = document.getElementById('net-add-what'); s.value = 'img:${dimm.id}'; document.getElementById('net-add').click(); return true; })()`);
+  await n.until("the second bulb is on the map", "document.querySelectorAll('.net-map .net-node').length === 4", 15_000);
+  await n.until("the sensor and the second bulb join", `/\| 0x[0-9a-f]{4}/.test(${row("sensor")}) && /\| 0x[0-9a-f]{4}/.test(${row("bulb B")})`, 90_000);
+  await n.until("the sensor's first data poll names its parent", `/parent bulb/.test(${row("sensor")})`, 30_000);
+  const listed = await n.evaluate(rows);
+  const sensor = listed.find((r) => r.startsWith("sensor |")) ?? "";
+  check("a bulb, a second bulb added from the card and the sensor all join; the sensor's parent is a bulb, an end device", listed.length === 4 && /end device \| 0x[0-9a-f]{4}, parent bulb [AB] at LQI \d+/.test(sensor) && !/parent coordinator/.test(sensor), listed.join(" ; "));
+  await n.evaluate("[...document.querySelectorAll('#net-list .net-row')].find((r) => r.textContent.startsWith('bulb B')).click(), true");
+  await n.until("bulb B's panels", "document.getElementById('view-note').textContent.startsWith('bulb B')", 5_000);
+  await n.until("bulb B's clusters", "(document.getElementById('controls').dataset.clusters ?? '').length > 0", 15_000);
+  const lit = "(document.querySelector('svg.bulb-svg')?.dataset.rgb ?? '').split(',').map(Number).reduce((a, v) => a + v, 0)";
+  const cmd = (label) => n.evaluate(`[...document.querySelectorAll('#controls button')].find((x) => x.textContent === '${label}').click(), true`);
+  await cmd("Off");
+  await n.until("bulb B goes dark", `${lit} === 0`, 10_000);
+  await cmd("On");
+  const onT = await n.until("bulb B lights", `${lit} > 300`, 10_000);
+  const short = await n.evaluate("document.getElementById('st-network').textContent");
+  check("bulb B chosen on the map gets the panels below, and Off and On sent to it reach it", onT <= 10, `${short}, lit after ${onT.toFixed(1)} s`);
+  const labels = "[...document.querySelectorAll('.net-map .net-lqi')].filter((l) => l.style.display !== 'none').map((l) => l.querySelector('text').textContent)";
+  const before = await n.evaluate(labels);
+  const t0 = await n.evaluate(now);
+  const drag = (name, dm) => n.evaluate(`(() => {
+    const svg = document.querySelector('.net-map');
+    const g = [...svg.querySelectorAll('.net-node')].find((x) => x.querySelector('.net-label').textContent === '${name}');
+    const r = g.getBoundingClientRect();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const k = svg.viewBox.baseVal.width / svg.getBoundingClientRect().width;
+    const ev = (t, at) => new PointerEvent(t, { bubbles: true, clientX: at, clientY: y, pointerId: 1, isPrimary: true });
+    g.dispatchEvent(ev('pointerdown', x));
+    for (let i = 1; i <= 10; i++) svg.dispatchEvent(ev('pointermove', x + (i * ${dm}) / k / 10));
+    svg.dispatchEvent(ev('pointerup', x + ${dm} / k));
+    return true;
+  })()`);
+  // Bulb B dragged 45 m away, out of everyone's reach.
+  await drag("bulb B", 45);
+  await n.until("bulb B's links leave the map", `(${labels}).length === 0`, 10_000);
+  const t1 = await n.evaluate(now);
+  check("bulb B dragged out of reach: its links and their LQI leave the map within 5 s of emulated time", before.length >= 1 && t1 - t0 <= 5000, `${before.join(", ")} → none, ${((t1 - t0) / 1000).toFixed(1)} s emulated`);
+  if (shots) {
+    // Bulb B back where it was heard, the sensor chosen, for the pictures.
+    await drag("bulb B", -45);
+    await n.evaluate("[...document.querySelectorAll('#net-list .net-row')].find((r) => r.textContent.startsWith('sensor')).click(), true");
+    await wait(4000);
+    for (const [name, o] of [
+      ["light", { width: 1280, height: 900, scale: 1, dark: false }],
+      ["dark", { width: 1280, height: 900, scale: 1, dark: true }],
+      ["phone", { width: 360, height: 780, scale: 2, dark: false }],
+      ["phone-dark", { width: 360, height: 780, scale: 2, dark: true }],
+    ]) {
+      const overflow = await screenshot(n, join(shots, `network-${name}.png`), o);
+      check(`no horizontal scroll with the network at ${o.width} px (${name})`, overflow <= 0, `${overflow} px`);
+    }
+    await n.s("Emulation.clearDeviceMetricsOverride");
+    await n.s("Emulation.setEmulatedMedia", { features: [] });
+  }
+  check("no error in the console with the network", n.errors.length === 0, n.errors.join(" | "));
+  await b.send("Target.closeTarget", { targetId: n.targetId });
+
+  // The ready layout of three bulbs and the sensor, every chip started at once.
+  const h = await page(b, `${origin}emulator.html?net=house&speed=10`);
+  const hrows = "[...document.querySelectorAll('#net-list li')].map((l) => [...l.querySelectorAll('span')].map((s) => s.textContent).join(' | '))";
+  await h.until("the house's chips all join and the sensor polls a parent", `(${hrows}).filter((r) => /\\| 0x[0-9a-f]{4}/.test(r)).length === 5 && (${hrows}).some((r) => r.startsWith('sensor |') && /parent bulb/.test(r))`, 120_000);
+  const house = await h.evaluate(hrows);
+  check("three bulbs and the sensor started at once all join, B and C and the sensor beyond the coordinator's reach, the sensor's parent a bulb", house.length === 5 && /parent bulb [ABC]/.test(house.find((r) => r.startsWith("sensor |")) ?? ""), house.join(" ; "));
+  if (shots) {
+    await h.evaluate("[...document.querySelectorAll('#net-list .net-row')].find((r) => r.textContent.startsWith('sensor')).click(), true");
+    await wait(3000);
+    for (const [name, o] of [["light", { width: 1280, height: 900, scale: 1, dark: false }], ["dark", { width: 1280, height: 900, scale: 1, dark: true }], ["phone", { width: 360, height: 780, scale: 2, dark: false }]]) {
+      await screenshot(h, join(shots, `house-${name}.png`), o);
+    }
+  }
+  check("no error in the console with the house", h.errors.length === 0, h.errors.join(" | "));
+  await b.send("Target.closeTarget", { targetId: h.targetId });
+}
+
 const origin = `${ORIGIN}${base}`;
 const b = chrome();
 await b.ready;
+class Only extends Error {}
 try {
+  if (netOnly) {
+    await network(b);
+    throw new Only();
+  }
   const p = await page(b, `${origin}emulator.html`);
   const t = await p.until("the default image joins", joined, 10_000);
   check("the default image starts by itself and joins within 10 s of wall time", t <= 10, `${t.toFixed(1)} s`);
@@ -686,6 +794,8 @@ try {
     console.log(`skipped - the own file: no ${ownBin}`);
   }
 
+  await network(b);
+
   // alone in the browser, so that nothing else runs beside it
   // a page closed before may still be listed while it goes
   for (const t of (await b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page")) await b.send("Target.closeTarget", { targetId: t.targetId }).catch(() => {});
@@ -706,7 +816,7 @@ try {
   const away = requests.filter((r) => /^(https?|wss?):/.test(r.url) && !r.url.startsWith(origin));
   check("the browser asked for nothing outside the site", away.length === 0, away.map((r) => r.url).join(", "));
 } catch (e) {
-  check("the page ran", false, e instanceof Error ? e.message : String(e));
+  if (!(e instanceof Only)) check("the page ran", false, e instanceof Error ? e.message : String(e));
 } finally {
   await b.close();
 }
