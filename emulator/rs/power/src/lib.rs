@@ -1,3 +1,5 @@
+pub mod budget;
+
 pub const CURRENTS: &str = include_str!("../currents.toml");
 
 pub const MS_PER_HOUR: f64 = 3_600_000.0;

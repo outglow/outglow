@@ -142,3 +142,116 @@ fn currents_gen_ts_is_current() {
     assert!(want.contains("{ part: \"chip\", state: \"tx\", level: 0xa9, min: null, typ: 4.8, max: null, unit: \"mA\""), "{want}");
     assert!(want.contains("state: \"board\", level: null, min: null, typ: null, max: null, unit: \"mA\""));
 }
+
+fn synthetic() -> Vec<Entry> {
+    let mut all = vec![
+        entry("rx", None, Some(5.0), None, Unit::MilliAmp),
+        entry("mcu", Some(3.0), None, Some(7.0), Unit::MilliAmp),
+        entry("stall", None, None, None, Unit::MilliAmp),
+        entry("suspend", Some(30.0), None, Some(70.0), Unit::MicroAmp),
+        entry("deep_32k", None, Some(1.4), Some(3.5), Unit::MicroAmp),
+        entry("deep_32k_k32", None, None, None, Unit::MicroAmp),
+        entry("flash_program", None, Some(10.0), None, Unit::MilliAmp),
+    ];
+    all.push(Entry { level: Some(0xA9), ..entry("tx", None, Some(4.0), None, Unit::MilliAmp) });
+    all.push(Entry { part: Part::Board, ..entry("ldo", None, Some(2.0), None, Unit::MicroAmp) });
+    all.push(Entry { part: Part::Board, ..entry("board", None, None, None, Unit::MilliAmp) });
+    all
+}
+
+fn hour() -> budget::Times {
+    let mut slept = [[0.0; 2]; 5];
+    slept[0][1] = 60.0;
+    slept[4][1] = MS_PER_HOUR - 1000.0 - 60.0 - 40.0;
+    budget::Times {
+        ms: MS_PER_HOUR,
+        awake_ms: 1000.0,
+        stall_ms: 40.0,
+        slept,
+        rx_on_ms: 600.0,
+        tx_mode_ms: 100.0,
+        tx_ms: 80.0,
+        tx_level: 0xA9,
+        flash_program_ms: 2.0,
+        flash_erase_ms: 0.0,
+    }
+}
+
+#[test]
+fn a_budget_splits_the_cpu_beside_the_radio_and_sums_time_by_current_per_part() {
+    let b = budget::Budget::of(&hour(), &synthetic());
+    let ms = |id: &str| b.row(id).unwrap().ms;
+    assert_eq!((ms("rx"), ms("tx"), ms("mcu_radio"), ms("mcu"), ms("stall")), (600.0, 100.0, 700.0, 300.0, 40.0));
+    assert_eq!((ms("ldo_u4"), ms("ldo_u6"), ms("board")), (MS_PER_HOUR, MS_PER_HOUR, MS_PER_HOUR));
+    let mcu_radio = b.row("mcu_radio").unwrap();
+    assert_eq!((mcu_radio.low_ma, mcu_radio.high_ma), (Some(0.0), Some(7.0)));
+    let chip_lo = 600.0 * 5.0 + 100.0 * 4.0 + 300.0 * 3.0 + 60.0 * 0.03 + 2.0 * 10.0;
+    let chip_hi = 600.0 * 5.0 + 100.0 * 4.0 + 700.0 * 7.0 + 300.0 * 7.0 + 60.0 * 0.07 + 2.0 * 10.0;
+    assert!(near(b.low_ma_ms(Some(Part::Chip)), chip_lo) && near(b.high_ma_ms(Some(Part::Chip)), chip_hi), "{b:?}");
+    assert!(near(b.low_ma_ms(Some(Part::Board)), 2.0 * 0.002 * MS_PER_HOUR));
+    assert!(near(b.low_ma_ms(None), chip_lo + 2.0 * 0.002 * MS_PER_HOUR));
+    let (lo, hi) = b.mean_ma(Some(Part::Chip));
+    assert!(near(lo, chip_lo / MS_PER_HOUR) && near(hi, chip_hi / MS_PER_HOUR));
+    let (dlo, dhi) = b.per_day_mah(Some(Part::Chip));
+    assert!(near(dlo, 24.0 * chip_lo / MS_PER_HOUR) && near(dhi, 24.0 * chip_hi / MS_PER_HOUR), "an hour's mA·ms is its mean mA, a day's mAh 24 times that");
+}
+
+#[test]
+fn a_budget_names_what_took_time_without_a_current_and_floors_a_timer_sleep_by_its_pads_alone_figure() {
+    let b = budget::Budget::of(&hour(), &synthetic());
+    let missing: Vec<&str> = b.missing(None).iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(missing, ["stall", "deep_32k_k32_timer", "board"]);
+    assert_eq!(b.missing(Some(Part::Board)).len(), 1);
+    let deep = b.row("deep_32k_k32_timer").unwrap();
+    assert_eq!((deep.low_ma, deep.floor_ma), (None, Some(0.0014)));
+    assert!(near(b.floor_ma_ms(None) - b.low_ma_ms(None), 0.0014 * deep.ms), "the floor adds the pads-alone figure for the timer sleep alone");
+    assert_eq!(b.row("deep_k32_timer").unwrap().floor_ma, None, "no deep entry: no floor");
+    let mut t = hour();
+    t.tx_level = 0x3F;
+    let b = budget::Budget::of(&t, &synthetic());
+    assert_eq!(b.row("tx").unwrap().note, "no entry for TX level 0x3f in currents.toml");
+    assert!(b.missing(None).iter().any(|r| r.id == "tx"));
+}
+
+#[test]
+fn a_battery_life_has_its_shortest_end_only_when_nothing_is_missing() {
+    let b = budget::Budget::of(&hour(), &synthetic());
+    let (lo, _) = b.mean_ma(None);
+    let life = b.life(100.0, false);
+    assert!(near(life.longest_h.unwrap(), 100.0 / lo) && life.shortest_h.is_none(), "{life:?}");
+    assert!(b.life(100.0, true).longest_h.unwrap() < life.longest_h.unwrap(), "the floor shortens the longest life");
+    let known: Vec<Entry> = synthetic().into_iter().filter(Entry::known).collect();
+    let mut t = hour();
+    t.stall_ms = 0.0;
+    t.slept[4] = [t.slept[4][1], 0.0];
+    let b = budget::Budget::of(&t, &known);
+    let complete: Vec<Entry> = known.iter().cloned().chain([Entry { part: Part::Board, ..entry("board", None, Some(1.0), None, Unit::MicroAmp) }]).collect();
+    assert_eq!(b.missing(None).len(), 1, "the board has no entry at all: {:?}", b.missing(None));
+    let b = budget::Budget::of(&t, &complete);
+    assert!(b.missing(None).is_empty());
+    let (lo, hi) = b.mean_ma(None);
+    let life = b.life(100.0, false);
+    assert!(near(life.longest_h.unwrap(), 100.0 / lo) && near(life.shortest_h.unwrap(), 100.0 / hi), "{life:?}");
+    assert_eq!(b.life(0.0, false), budget::Life { longest_h: None, shortest_h: None });
+    assert_eq!(budget::Budget::of(&budget::Times::default(), &complete).life(100.0, false).longest_h, None);
+}
+
+#[test]
+fn the_times_scale_to_a_day_and_the_table_rounds_each_unit() {
+    let day = hour().scaled(24.0);
+    assert_eq!((day.ms, day.awake_ms, day.slept[0][1], day.tx_level), (budget::MS_PER_DAY, 24_000.0, 1440.0, 0xA9));
+    assert_eq!([0.0, 0.0004, 0.0123456, 1.234].map(budget::fmt_current), ["0", "0.40 µA", "12.35 µA", "1.23 mA"]);
+    assert_eq!([0.0, 0.00004, 0.0123, 2.0].map(budget::fmt_charge), ["0", "40.0 nAh", "12.3 µAh", "2.000 mAh"]);
+    assert_eq!([0.5, 1234.0, 5_400_000.0].map(budget::fmt_ms), ["0.50 ms", "1.23 s", "1.50 h"]);
+    assert_eq!([0.5, 0.000123].map(budget::fmt_share), ["50.00 %", "0.0123 %"]);
+    let b = budget::Budget::of(&hour(), &synthetic());
+    let table = b.table();
+    assert!(table.contains("| Receiving | 14.40 s | 0.0167 % | 5.00 mA | 20.0 µAh |"), "{table}");
+    assert!(table.contains("| CPU running beside the radio | 16.80 s | 0.0194 % | 0 – 7.00 mA | 0 – 32.7 µAh |"), "{table}");
+    assert!(table.contains("| Deep sleep, 32 kB kept, 32 k clock running | 23.99 h | 99.97 % | **no source** (at least 1.40 µA [I]) | **?** | – |"), "{table}");
+    assert!(table.contains("| The rest of the board | 24.00 h | 100.00 % | **no source** | **?** | – |"), "{table}");
+    assert!(table.contains("| Suspend, 32 k clock running | 1.44 s | 0.0017 % | 30.00 µA – 70.00 µA | 12.0 nAh – 28.0 nAh |"), "{table}");
+    assert!(!table.contains("Flash erasing"), "a state that took no time has no row: {table}");
+    let summary = b.summary();
+    assert!(summary.contains("at the battery: mean ") && summary.contains("without stall, deep_32k_k32_timer, board (no source)"), "{summary}");
+}
