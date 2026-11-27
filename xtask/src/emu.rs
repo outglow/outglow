@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{anyhow, bail, Result};
 use outglow_image::{board, elf};
@@ -18,7 +19,24 @@ pub fn idle(elf_bytes: &[u8]) -> Option<[u32; 2]> {
     elf::symbol(elf_bytes, "bulb_idle").map(|(at, size)| [at & !1, (at & !1) + size])
 }
 
-pub fn manifest(elf_bytes: &[u8], image: &[u8], known: &board::Known, variant: &[&str], commit: Option<&str>) -> Result<Value> {
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Source {
+    pub commit: Option<String>,
+    pub dirty: Option<bool>,
+}
+
+impl Source {
+    pub fn of(sh: &mut dyn crate::sh::Sh, root: &Path) -> Source {
+        Source { commit: source_commit(root), dirty: changes(sh, root).map(|c| !c.is_empty()) }
+    }
+}
+
+pub fn changes(sh: &mut dyn crate::sh::Sh, root: &Path) -> Option<Vec<String>> {
+    let out = crate::sh::output(sh, Command::new("git").arg("-C").arg(root).args(["status", "--porcelain"])).ok()?;
+    Some(out.lines().filter(|l| !l.trim().is_empty()).map(String::from).collect())
+}
+
+pub fn manifest(elf_bytes: &[u8], image: &[u8], known: &board::Known, variant: &[&str], source: &Source) -> Result<Value> {
     let (offset, _) = ["FW_OFFSET", "__FW_OFFSET"]
         .iter()
         .find_map(|n| elf::symbol(elf_bytes, n))
@@ -37,7 +55,8 @@ pub fn manifest(elf_bytes: &[u8], image: &[u8], known: &board::Known, variant: &
         "idle": idle(elf_bytes),
         "size": image.len(),
         "sha256": sha256(image),
-        "source_commit": commit,
+        "source_commit": source.commit,
+        "source_dirty": source.dirty,
         "variant": variant,
         "symbols": symbols,
     }))

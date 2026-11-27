@@ -15,7 +15,7 @@ fn dimm() -> &'static board::Known {
 #[test]
 fn a_manifest_from_the_elf_of_the_image() {
     let elf = tc32_elf_with(&code(), &[("FW_OFFSET", 0, 0), ("bulb_idle", 0x2345, 0x30), ("ZB_TRACE", 0x84_1200, 0x210)]);
-    let m = manifest(&elf, &code(), lilygo(), &["ble", "sense", "trace"], Some("ab12")).unwrap();
+    let m = manifest(&elf, &code(), lilygo(), &["ble", "sense", "trace"], &Source { commit: Some("ab12".into()), dirty: Some(false) }).unwrap();
     assert_eq!(
         m,
         json!({
@@ -28,6 +28,7 @@ fn a_manifest_from_the_elf_of_the_image() {
             "size": 64,
             "sha256": sha256(&code()),
             "source_commit": "ab12",
+            "source_dirty": false,
             "variant": ["ble", "sense", "trace"],
             "symbols": {"ZB_TRACE": 0x84_1200},
         })
@@ -37,17 +38,17 @@ fn a_manifest_from_the_elf_of_the_image() {
 #[test]
 fn without_its_idle_loop_or_commit_the_manifest_says_null() {
     let elf = tc32_elf_with(&code(), &[("FW_OFFSET", 0x6a000, 0)]);
-    let m = manifest(&elf, &code(), dimm(), &["ble"], None).unwrap();
-    assert_eq!((m["idle"].clone(), m["source_commit"].clone(), m["symbols"].clone()), (Value::Null, Value::Null, json!({})));
+    let m = manifest(&elf, &code(), dimm(), &["ble"], &Source::default()).unwrap();
+    assert_eq!((m["idle"].clone(), m["source_commit"].clone(), m["source_dirty"].clone(), m["symbols"].clone()), (Value::Null, Value::Null, Value::Null, json!({})));
     assert_eq!(m["flash_offset"], 0x6a000);
 }
 
 #[test]
 fn an_elf_linked_elsewhere_than_its_board_or_without_an_offset_is_refused() {
     let elf = tc32_elf_with(&code(), &[("FW_OFFSET", 0x6a000, 0)]);
-    let e = manifest(&elf, &code(), lilygo(), &[], None).unwrap_err().to_string();
+    let e = manifest(&elf, &code(), lilygo(), &[], &Source::default()).unwrap_err().to_string();
     assert_eq!(e, "the ELF is linked at 0x6a000, the board LILYGO_T_ZigBee-1.00 at 0x0");
-    let e = manifest(&tc32_elf_with(&code(), &[]), &code(), lilygo(), &[], None).unwrap_err().to_string();
+    let e = manifest(&tc32_elf_with(&code(), &[]), &code(), lilygo(), &[], &Source::default()).unwrap_err().to_string();
     assert!(e.contains("no FW_OFFSET"), "{e}");
 }
 
@@ -72,7 +73,7 @@ fn the_built_images_lie_where_their_boards_say_and_idle_in_bulb_idle() {
             eprintln!("skipped: no image in target/{dir} (cargo xtask build --board {})", known.name);
             continue;
         };
-        let m = manifest(&elf, &bin, known, &["ble", "sense"], None).unwrap();
+        let m = manifest(&elf, &bin, known, &["ble", "sense"], &Source::default()).unwrap();
         assert_eq!(m["flash_offset"], offset, "{dir}");
         let (at, size) = elf::symbol(&elf, "bulb_idle").unwrap();
         assert!(size > 0, "{dir}");
@@ -104,11 +105,29 @@ fn the_commit_checked_out_in_a_repository_or_a_worktree() {
     assert_eq!(source_commit(&t.path("nothing")), None);
 }
 
+#[test]
+fn the_source_is_dirty_with_any_change_git_reports_and_unknown_without_git() {
+    use crate::sh::fake::Fake;
+    let h = "0123456789abcdef0123456789abcdef01234567";
+    let t = Tmp::new("emu-dirty");
+    t.put(".git/HEAD", format!("{h}\n"));
+    let r = t.0.display().to_string();
+    for (status, dirty) in [("", Some(false)), ("\n", Some(false)), (" M crates/bulb-tc32/src/main.rs\n", Some(true)), ("?? new.rs\n", Some(true))] {
+        let mut fake = Fake::new(|_: &Command| (0, status.into()));
+        assert_eq!(Source::of(&mut fake, &t.0), Source { commit: Some(h.into()), dirty }, "{status:?}");
+        assert_eq!(fake.log, [format!("git -C {r} status --porcelain")]);
+    }
+    let mut fake = Fake::new(|_: &Command| (0, " M a\n?? b\n".into()));
+    assert_eq!(changes(&mut fake, &t.0).unwrap(), [" M a", "?? b"]);
+    let mut fake = Fake::new(|_: &Command| (128, "not a git repository".into()));
+    assert_eq!(Source::of(&mut fake, &t.path("nothing")), Source { commit: None, dirty: None });
+}
+
 fn put_image(t: &Tmp, dir: &str, board_name: &str, variant: &[&str], body: &[u8]) {
     let mut bin = body.to_vec();
     bin.extend_from_slice(format!("outglow-board:{board_name}\0").as_bytes());
     let elf = tc32_elf_with(&code(), &[("FW_OFFSET", board::known(board_name).unwrap().fw_offset, 0), ("bulb_idle", 0x101, 4)]);
-    let m = manifest(&elf, &bin, board::known(board_name).unwrap(), variant, None).unwrap();
+    let m = manifest(&elf, &bin, board::known(board_name).unwrap(), variant, &Source::default()).unwrap();
     t.put(&format!("target/{dir}/bulb-tc32.bin"), &bin);
     t.put(&format!("target/{dir}/bulb-tc32.emu.json"), serde_json::to_string(&m).unwrap());
 }
@@ -165,7 +184,7 @@ fn an_image_without_our_board_tag_or_not_matching_its_manifest_is_never_publishe
     let elf = tc32_elf_with(&code(), &[("FW_OFFSET", 0x6a000, 0)]);
     let stock = b"KNLT a stock image".to_vec();
     t.put("target/tc32/bulb-tc32.bin", &stock);
-    t.put("target/tc32/bulb-tc32.emu.json", serde_json::to_string(&manifest(&elf, &stock, dimm(), &[], None).unwrap()).unwrap());
+    t.put("target/tc32/bulb-tc32.emu.json", serde_json::to_string(&manifest(&elf, &stock, dimm(), &[], &Source::default()).unwrap()).unwrap());
     let e = publish(&t.0, &module, &t.path("out")).unwrap_err().to_string();
     assert!(e.contains("carries no Outglow board tag of \"ESMLFzm_w6_Dimm-4.63\": only our own images go on the site"), "{e}");
 }

@@ -113,6 +113,7 @@ pub struct Toolchain {
     ll: &'static str,
     pub fail: &'static str,
     fail_ending: Option<&'static str>,
+    pub git_status: &'static str,
 }
 
 impl Toolchain {
@@ -127,6 +128,7 @@ impl Toolchain {
             ll: "attributes #0 = { \"target-cpu\"=\"generic\" }\n",
             fail: "",
             fail_ending: None,
+            git_status: "",
         }
     }
 
@@ -180,6 +182,7 @@ impl Toolchain {
                 (0, String::new())
             }
             ("llvm-size", _) => (0, String::new()),
+            ("git", _) => (0, self.git_status.into()),
             ("llvm-objdump", "-t") => (0, self.symbols.clone()),
             ("cp", "-Rp") => {
                 let a: Vec<_> = c.get_args().collect();
@@ -240,10 +243,27 @@ pub fn unset_limits() -> String {
     names.iter().map(|n| format!("-u ZIGBEE_{n} ")).collect()
 }
 
+#[test]
+fn the_manifest_says_from_which_commit_and_whether_the_tree_had_changes() {
+    let h = "0123456789abcdef0123456789abcdef01234567";
+    let mut r = Rig::new("build-dirty");
+    r.t.put(".git/HEAD", format!("{h}\n"));
+    r.tools.git_status = " M crates/bulb-tc32/src/main.rs\n";
+    r.build(&[]).0.unwrap();
+    let emu = |r: &Rig| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(r.t.path("target/tc32/bulb-tc32.emu.json")).unwrap()).unwrap() };
+    assert_eq!((emu(&r)["source_commit"].clone(), emu(&r)["source_dirty"].clone()), (serde_json::json!(h), serde_json::json!(true)));
+    r.tools.git_status = "";
+    r.build(&[]).0.unwrap();
+    assert_eq!(emu(&r)["source_dirty"], false);
+    r.tools.fail = "git";
+    r.build(&[]).0.unwrap();
+    assert_eq!(emu(&r)["source_dirty"], serde_json::Value::Null);
+}
+
 fn program_of(line: &str) -> String {
     let cmd = line.rsplit(" && ").next().unwrap();
     let words: Vec<&str> = cmd.split(' ').collect();
-    let at = words.iter().position(|w| w.starts_with('/') || w.starts_with("ROOT/") || *w == "cp").unwrap();
+    let at = words.iter().position(|w| w.starts_with('/') || w.starts_with("ROOT/") || *w == "cp" || *w == "git").unwrap();
     words[at].rsplit('/').next().unwrap().to_string()
 }
 
@@ -281,6 +301,7 @@ fn a_build_runs_the_toolchain_in_order() {
             "rustc -vV".to_string(),
             "sh -c command -v \"$0\" rustc".into(),
             "ROOT/llvm/clang --version".into(),
+            "git -C ROOT status --porcelain".into(),
             "cd ROOT/crates/bulb-tc32 && BULB_BOARD=ESMLFzm_w6_Dimm-4.63 BULB_FILE_VERSION=01000000 BULB_VERSION=1.0.0 \
              -u CARGO_ENCODED_RUSTFLAGS CARGO_TARGET_DIR=ROOT/target/tc32-cargo/cargo-ID OUTGLOW_RUSTC_WRAPPER=1 RUSTC_BOOTSTRAP=1 \
              -u RUSTC_WORKSPACE_WRAPPER RUSTC_WRAPPER=/bin/xtask \
@@ -328,6 +349,7 @@ fn a_build_runs_the_toolchain_in_order() {
     assert_eq!(emu["idle"], serde_json::json!([FAKE_IDLE.0 - 1, FAKE_IDLE.0 - 1 + FAKE_IDLE.1]));
     assert_eq!(emu["sha256"], crate::emu::sha256(&code()));
     assert_eq!(emu["variant"], serde_json::json!(["ble", "sense"]));
+    assert_eq!((emu["source_commit"].clone(), emu["source_dirty"].clone()), (serde_json::Value::Null, serde_json::json!(false)));
     assert_eq!(std::fs::read_to_string(dir.join("size.tsv")).unwrap(), "bucket\tflash\tram_code\tram\nbulb_tc32\t64\t0\t8\nother\t0\t0\t0\n");
     let report: crate::size::Report = serde_json::from_str(&std::fs::read_to_string(dir.join("size.json")).unwrap()).unwrap();
     assert_eq!((report.board.as_str(), report.profile.as_str()), ("ESMLFzm_w6_Dimm-4.63", "bulb"));
@@ -402,8 +424,8 @@ fn every_board_of_the_table() {
     assert_eq!(
         tools,
         [
-            "cargo", "llvm-ar", "cp", "cargo", "llvm-ar", "llvm-link", "llvm-link", "llvm-dis", "llvm-dis", "clang", "clang", "clang", "clang",
-            "ld.lld", "ld.lld", "llvm-size", "llvm-objdump", "llvm-objdump"
+            "git", "cargo", "llvm-ar", "cp", "cargo", "llvm-ar", "llvm-link", "llvm-link", "llvm-dis", "llvm-dis", "clang", "clang", "clang",
+            "clang", "ld.lld", "ld.lld", "llvm-size", "llvm-objdump", "llvm-objdump"
         ]
     );
     assert!(log.iter().any(|l| l.ends_with("/llvm-size ROOT/target/tc32/bulb-tc32.elf ROOT/target/tc32-eglo_zm_tw-4.62/bulb-tc32.elf")));
