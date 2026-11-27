@@ -1972,7 +1972,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "reporting: a held report outlives its binding",
         file: "stack/reporting.rs",
-        old: "            r.owed &= !(1 << slot);\n",
+        old: "            self.reports[i].owed &= !(1 << slot);\n",
         new: "",
     },
     Mutation {
@@ -2122,14 +2122,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "reporting: the deadline counts a default report of a cluster its endpoint does not have",
         file: "stack/reporting.rs",
-        old: "filter(|r| served(app, r) && self.bound(r)",
-        new: "filter(|r| r.ep != 0 && self.bound(r)",
+        old: "        served(app, r) && self.bound(r)",
+        new: "        r.ep != 0 && self.bound(r)",
     },
     Mutation {
         name: "reporting: an announced report is looked at only once a second",
         file: "stack/reporting.rs",
-        old: "                true => r.deadline(now).is_some_and(|at| due(now, at)),\n",
-        new: "                true => tick && r.active(),\n",
+        old: "                true => self.told(app, &r) && r.deadline(now).is_some_and(|at| due(now, at)),\n",
+        new: "                true => self.told(app, &r) && tick && r.active(),\n",
     },
     Mutation {
         name: "reporting: the tick of one second runs with no report it samples bound",
@@ -6991,5 +6991,35 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/diag.rs",
         old: "        self.hal.nv_store_pair(NvItem::Counters.into(), counters, NvItem::Boot.into(), &boot);\n",
         new: "        self.hal.nv_store(NvItem::Counters.into(), counters);\n",
+    },
+    Mutation {
+        name: "reporting: an announced report without a binding is made at its deadline",
+        file: "stack/reporting.rs",
+        old: "                true => self.told(app, &r) && r.deadline(",
+        new: "                true => r.deadline(",
+    },
+    Mutation {
+        name: "reporting: a sampled report without a binding is taken at the tick",
+        file: "stack/reporting.rs",
+        old: "                false => tick && r.active() && self.bound(&r),\n",
+        new: "                false => tick && r.active(),\n",
+    },
+    Mutation {
+        name: "reporting: the first binding of a report keeps the change it had no destination for",
+        file: "stack/reporting.rs",
+        old: "                self.reports[i].pending = false;\n",
+        new: "",
+    },
+    Mutation {
+        name: "reporting: the first binding of a report keeps the value from before it",
+        file: "stack/reporting.rs",
+        old: "                    self.reports[i].last = value;\n",
+        new: "",
+    },
+    Mutation {
+        name: "reporting: every binding of a report drops the change it is owed, not the first only",
+        file: "stack/reporting.rs",
+        old: "            let first = !self.bindings",
+        new: "            let first = true || !self.bindings",
     },
 ];
