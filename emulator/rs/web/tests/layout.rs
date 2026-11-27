@@ -5,7 +5,7 @@ use webemu::layout::*;
 use webemu::records::Ring;
 
 fn gen_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../site/src/emulator-spike/protocol.gen.ts")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../site/src/emulator/protocol.gen.ts")
 }
 
 #[test]

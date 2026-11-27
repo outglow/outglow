@@ -77,5 +77,74 @@ pub fn source_commit(root: &Path) -> Option<String> {
     (hash.len() == 40 && hash.chars().all(|c| c.is_ascii_hexdigit())).then_some(hash)
 }
 
+pub const INDEX_SCHEMA: u64 = 1;
+pub const DEFAULT_BOARD: &str = "LILYGO_T_ZigBee-1.00";
+
+pub fn image_id(board_name: &str, variant: &[String]) -> String {
+    let has = |f: &str| variant.iter().any(|v| v == f);
+    let suffix = [(!has("ble"), "-noble"), (!has("sense"), "-nosense"), (has("trace"), "-trace")];
+    suffix.iter().filter(|x| x.0).fold(board_name.to_string(), |s, x| s + x.1)
+}
+
+fn ours(dir: &Path) -> Result<Option<(Vec<u8>, Value)>> {
+    let (bin_path, m_path) = (dir.join("bulb-tc32.bin"), dir.join(format!("bulb-tc32{SUFFIX}")));
+    if !m_path.exists() || !bin_path.exists() {
+        return Ok(None);
+    }
+    let bin = std::fs::read(&bin_path)?;
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(&m_path)?)?;
+    let board_name = m["board"].as_str().unwrap_or_default();
+    if m["schema"] != SCHEMA || m["sha256"] != sha256(&bin) || m["size"] != bin.len() {
+        bail!("{}: does not describe {} (cargo xtask build writes both)", m_path.display(), bin_path.display());
+    }
+    if board::tag(&bin).as_deref() != Some(board_name) || board::known(board_name).is_none() {
+        bail!("{}: carries no Outglow board tag of {board_name:?}: only our own images go on the site", bin_path.display());
+    }
+    Ok(Some((bin, m)))
+}
+
+pub fn publish(root: &Path, module: &Path, out: &Path) -> Result<String> {
+    let _ = std::fs::remove_dir_all(out);
+    std::fs::create_dir_all(out.join("images"))?;
+    std::fs::copy(module, out.join("webemu.wasm"))?;
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("target")).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    dirs.sort();
+    let mut images: Vec<Value> = Vec::new();
+    let mut report = Vec::new();
+    for d in dirs {
+        let Some((bin, m)) = ours(&d)? else { continue };
+        let variant: Vec<String> = m["variant"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+        let board_name = m["board"].as_str().unwrap_or_default();
+        let id = image_id(board_name, &variant);
+        if images.iter().any(|i| i["id"] == id.as_str()) {
+            report.push(format!("{}: skipped, {id} is already published", d.display()));
+            continue;
+        }
+        std::fs::write(out.join(format!("images/{id}.bin")), &bin)?;
+        std::fs::write(out.join(format!("images/{id}{SUFFIX}")), serde_json::to_string_pretty(&m)? + "\n")?;
+        report.push(format!("{id}: {} B from {}", bin.len(), d.display()));
+        images.push(json!({
+            "id": id,
+            "board": board_name,
+            "kind": m["kind"],
+            "variant": variant,
+            "bin": format!("images/{id}.bin"),
+            "manifest": format!("images/{id}{SUFFIX}"),
+            "size": bin.len(),
+            "sha256": m["sha256"],
+        }));
+    }
+    let default = images
+        .iter()
+        .find(|i| i["board"] == DEFAULT_BOARD && !i["variant"].as_array().is_some_and(|v| v.iter().any(|x| x == "trace")))
+        .or(images.first())
+        .map(|i| i["id"].clone())
+        .unwrap_or(Value::Null);
+    let index = json!({ "schema": INDEX_SCHEMA, "module": "webemu.wasm", "default": default, "images": images });
+    std::fs::write(out.join("index.json"), serde_json::to_string_pretty(&index)? + "\n")?;
+    report.push(format!("{} image(s) and the module in {}", images.len(), out.display()));
+    Ok(report.join("\n"))
+}
+
 #[cfg(test)]
 mod tests;

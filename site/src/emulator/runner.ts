@@ -1,0 +1,150 @@
+// The worker's loop, apart from the worker so that a test can drive it with a
+// fake module and a fake clock: it runs the emulation in slices of at most
+// 12 ms, keeps emulated time in step with the wall clock times the speed,
+// measures the speed reached and the capacity, and posts the state at most
+// 60 times a second. Paused or hidden, the emulation stands still and resumes
+// from where it is, without catching up.
+import { E, type Exports, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
+import { lines } from "./records.ts";
+import { errorName, observe, outText, put, takeRecords } from "./webemu.ts";
+
+export interface Clock {
+  now(): number;
+}
+
+export type Post = (m: FromWorker, transfer?: Transferable[]) => void;
+
+export const SLICE_MS = 12;
+export const POST_MS = 1000 / 60;
+export const MAX_LAG_MS = 500;
+export const MAX_LINES_PER_POST = 400;
+
+export type Step = "behind" | "idle" | "stopped";
+
+export class Runner {
+  speed = 1;
+  paused = false;
+  hidden = false;
+  stopped = false;
+  rate = 0;
+  capacity = 0;
+  private simBase = 0;
+  private wallBase = 0;
+  private lastPost = -Infinity;
+  private rateSim = 0;
+  private busy = 0;
+  private windowStart: number;
+  private pending: LogLine[] = [];
+  private dropped = 0;
+
+  constructor(
+    private readonly x: Exports,
+    private readonly post: Post,
+    private readonly clock: Clock = performance,
+  ) {
+    this.windowStart = clock.now();
+    this.rebase();
+  }
+
+  get running(): boolean {
+    return !this.paused && !this.hidden && !this.stopped;
+  }
+
+  private rebase(): void {
+    this.simBase = this.x.sim_now();
+    this.wallBase = this.clock.now();
+  }
+
+  private target(): number {
+    return this.speed === 0 ? Infinity : this.simBase + (this.clock.now() - this.wallBase) * this.speed;
+  }
+
+  private drain(): void {
+    const b = takeRecords(this.x);
+    if (b.dropped > this.dropped) {
+      this.pending.push({ t: this.x.sim_now(), kind: 0, text: `(${b.dropped - this.dropped} records lost: the page fell behind)` });
+      this.dropped = b.dropped;
+    }
+    this.pending.push(...lines(b, true));
+    if (this.pending.length > MAX_LINES_PER_POST * 4) this.pending.splice(0, this.pending.length - MAX_LINES_PER_POST * 4);
+  }
+
+  postState(): void {
+    const obs = observe(this.x);
+    this.drain();
+    const out = this.pending;
+    this.pending = [];
+    this.post({ type: "state", obs, lines: out, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden }, [obs.buffer]);
+  }
+
+  step(): Step {
+    if (this.stopped) return "stopped";
+    const start = this.clock.now();
+    let behind = false;
+    if (this.running) {
+      const sim0 = this.x.sim_now();
+      while (this.clock.now() - start < SLICE_MS) {
+        const now = this.x.sim_now();
+        const target = this.target();
+        if (now >= target) break;
+        const code = this.x.sim_run(Math.min(this.speed === 0 ? POST_MS : 5, target - now));
+        if (code !== E.ok) {
+          this.stopped = true;
+          const text = outText(this.x);
+          this.postState();
+          this.post({ type: "error", text: `the emulation stopped (${errorName(code)}): ${text}` });
+          return "stopped";
+        }
+      }
+      const now = this.x.sim_now();
+      const lag = this.speed === 0 ? 1 : this.target() - now;
+      if (lag > MAX_LAG_MS) this.rebase();
+      behind = lag > 0;
+      this.rateSim += now - sim0;
+    }
+    const end = this.clock.now();
+    this.busy += end - start;
+    if (end - this.windowStart >= 500) {
+      this.rate = this.rateSim / (end - this.windowStart);
+      this.capacity = this.busy > 0 ? this.rateSim / this.busy : 0;
+      this.rateSim = 0;
+      this.busy = 0;
+      this.windowStart = end;
+    }
+    if (end - this.lastPost >= POST_MS) {
+      this.lastPost = end;
+      this.postState();
+    }
+    return behind ? "behind" : "idle";
+  }
+
+  handle(m: Exclude<ToWorker, { type: "load" }>): void {
+    switch (m.type) {
+      case "speed":
+        this.speed = m.value;
+        this.rebase();
+        break;
+      case "pause":
+        this.paused = m.paused;
+        this.rebase();
+        this.postState();
+        break;
+      case "hidden":
+        this.hidden = m.hidden;
+        this.rebase();
+        break;
+      case "coordinator":
+        this.x.sim_coordinator(m.present ? 1 : 0);
+        break;
+      case "permit":
+        this.x.sim_permit(m.seconds);
+        break;
+      case "zcl": {
+        put(this.x, this.x.arg_buf, new Uint8Array(m.payload));
+        const code = this.x.sim_zcl(m.cluster, m.cmd);
+        if (code !== E.ok) this.pending.push({ t: this.x.sim_now(), kind: 0, text: outText(this.x) });
+        break;
+      }
+    }
+  }
+}

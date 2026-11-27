@@ -103,3 +103,67 @@ fn the_commit_checked_out_in_a_repository_or_a_worktree() {
     assert_eq!(source_commit(&t.path("broken")), None);
     assert_eq!(source_commit(&t.path("nothing")), None);
 }
+
+fn put_image(t: &Tmp, dir: &str, board_name: &str, variant: &[&str], body: &[u8]) {
+    let mut bin = body.to_vec();
+    bin.extend_from_slice(format!("outglow-board:{board_name}\0").as_bytes());
+    let elf = tc32_elf_with(&code(), &[("FW_OFFSET", board::known(board_name).unwrap().fw_offset, 0), ("bulb_idle", 0x101, 4)]);
+    let m = manifest(&elf, &bin, board::known(board_name).unwrap(), variant, None).unwrap();
+    t.put(&format!("target/{dir}/bulb-tc32.bin"), &bin);
+    t.put(&format!("target/{dir}/bulb-tc32.emu.json"), serde_json::to_string(&m).unwrap());
+}
+
+#[test]
+fn our_images_and_the_module_are_published_for_the_page() {
+    let t = Tmp::new("emu-publish");
+    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense"], b"dimm");
+    put_image(&t, "tc32-lilygo_t_zigbee-1.00", "LILYGO_T_ZigBee-1.00", &["ble", "sense"], b"lily");
+    put_image(&t, "tc32-lilygo_t_zigbee-1.00-trace", "LILYGO_T_ZigBee-1.00", &["ble", "sense", "trace"], b"lilt");
+    put_image(&t, "tc32-copy", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense"], b"dimm2");
+    t.put("target/tc32-cargo/x", "");
+    t.put("target/no-manifest/bulb-tc32.bin", "x");
+    let module = t.put("pkg/webemu.wasm", "\0asm");
+    t.put("out/stale", "");
+    let report = publish(&t.0, &module, &t.path("out")).unwrap();
+    assert!(report.ends_with(&format!("3 image(s) and the module in {}", t.path("out").display())), "{report}");
+    assert!(report.contains("tc32-copy: skipped, ESMLFzm_w6_Dimm-4.63 is already published"), "{report}");
+    assert!(!t.path("out/stale").exists());
+    assert_eq!(std::fs::read(t.path("out/webemu.wasm")).unwrap(), b"\0asm");
+    let index: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/index.json")).unwrap()).unwrap();
+    assert_eq!(index["schema"], 1);
+    assert_eq!(index["default"], "LILYGO_T_ZigBee-1.00");
+    let ids: Vec<&str> = index["images"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["ESMLFzm_w6_Dimm-4.63", "LILYGO_T_ZigBee-1.00", "LILYGO_T_ZigBee-1.00-trace"]);
+    let lily = &index["images"][1];
+    assert_eq!(lily["bin"], "images/LILYGO_T_ZigBee-1.00.bin");
+    assert_eq!(lily["manifest"], "images/LILYGO_T_ZigBee-1.00.emu.json");
+    let bin = std::fs::read(t.path("out/images/LILYGO_T_ZigBee-1.00.bin")).unwrap();
+    assert!(bin.starts_with(b"lily"));
+    assert_eq!(lily["sha256"], sha256(&bin));
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/images/LILYGO_T_ZigBee-1.00.emu.json")).unwrap()).unwrap();
+    assert_eq!(m["sha256"], sha256(&bin));
+}
+
+#[test]
+fn an_image_without_our_board_tag_or_not_matching_its_manifest_is_never_published() {
+    let t = Tmp::new("emu-refuse");
+    let module = t.put("pkg/webemu.wasm", "\0asm");
+    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble"], b"dimm");
+    t.put("target/tc32/bulb-tc32.bin", "a stock image, no tag");
+    let e = publish(&t.0, &module, &t.path("out")).unwrap_err().to_string();
+    assert!(e.contains("does not describe"), "{e}");
+    let elf = tc32_elf_with(&code(), &[("FW_OFFSET", 0x6a000, 0)]);
+    let stock = b"KNLT a stock image".to_vec();
+    t.put("target/tc32/bulb-tc32.bin", &stock);
+    t.put("target/tc32/bulb-tc32.emu.json", serde_json::to_string(&manifest(&elf, &stock, dimm(), &[], None).unwrap()).unwrap());
+    let e = publish(&t.0, &module, &t.path("out")).unwrap_err().to_string();
+    assert!(e.contains("carries no Outglow board tag of \"ESMLFzm_w6_Dimm-4.63\": only our own images go on the site"), "{e}");
+}
+
+#[test]
+fn an_image_is_named_after_its_board_and_variant() {
+    let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(image_id("B-1.00", &v(&["ble", "sense"])), "B-1.00");
+    assert_eq!(image_id("B-1.00", &v(&["sense", "trace"])), "B-1.00-noble-trace");
+    assert_eq!(image_id("B-1.00", &v(&[])), "B-1.00-noble-nosense");
+}

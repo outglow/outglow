@@ -41,6 +41,22 @@ npm run boards     # public/boards.json (cargo xtask boards: all board tables)
   (`{schema: 1, images: [{board, version, fileVersion, url, size, sha256, date, notes}]}`),
   written by `cargo xtask index --site`.
 
+## Emulator page
+
+`emulator.html` runs our firmware images on the emulated TLSR8258 (`emulator/rs/web`, compiled to
+WebAssembly) in a Web Worker. The page loads `emulator/webemu.wasm` and `emulator/index.json` with
+the images and their manifests (`<image>.emu.json`, written by `cargo xtask build` beside each
+`.bin`); `cargo xtask web --site` puts the module and every image of `target/` that has a manifest
+and our board tag into `public/emulator/` (not committed). Never a vendor or stock image: the page
+lists only ours, and a file the user opens stays in the browser.
+
+```sh
+cargo xtask build --board LILYGO_T_ZigBee-1.00 && cargo xtask web --site
+cd site && npm run build
+npm run test:node      # the module in node: join, records, memory, manifests
+npm run test:browser   # headless Chrome on dist/: joins, hidden tab, own file (--shots DIR for screenshots)
+```
+
 ## Comparison page
 
 `why.html` explains what we check and how the original firmware and Outglow behave.

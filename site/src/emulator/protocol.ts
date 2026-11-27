@@ -4,13 +4,20 @@ export type ToWorker =
   | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; shift: number; idle: [number, number] | null; cpi: number; coordinator: boolean }
   | { type: "speed"; value: number }
   | { type: "pause"; paused: boolean }
+  | { type: "hidden"; hidden: boolean }
   | { type: "coordinator"; present: boolean }
   | { type: "permit"; seconds: number }
   | { type: "zcl"; cluster: number; cmd: number; payload: number[] };
 
 export type FromWorker =
-  | { type: "state"; obs: Float64Array; log: string; rate: number; capacity: number; paused: boolean }
+  | { type: "state"; obs: Float64Array; lines: LogLine[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
   | { type: "error"; text: string };
+
+export interface LogLine {
+  t: number;
+  kind: number;
+  text: string;
+}
 
 export interface Exports {
   memory: WebAssembly.Memory;

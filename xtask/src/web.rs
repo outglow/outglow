@@ -29,6 +29,10 @@ pub struct Args {
     #[doc = " write xtask/web-size.tsv: the commit declares that the module may be this large"]
     #[arg(long)]
     write_budget: bool,
+    #[doc = " also put the module and our images built in target/ (each with its manifest and its board tag) into"]
+    #[doc = " site/public/emulator/ with their index.json, for the emulator page"]
+    #[arg(long)]
+    site: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +87,9 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<String> {
         let budget = parse_budget(&std::fs::read_to_string(&path).with_context(|| path.display().to_string())?)?;
         judge(sizes, budget)?;
         let _ = write!(report, "\nwithin the budget of {BUDGET}");
+    }
+    if a.site {
+        let _ = write!(report, "\n{}", crate::emu::publish(&c.root, &out, &c.root.join("site/public/emulator"))?);
     }
     Ok(report)
 }
@@ -322,7 +329,7 @@ mod tests {
         let mut linked = module(&[]);
         linked.push(0);
         let n = linked.len() as u64 - 1;
-        let a = Args { out_dir: None, no_opt: false, write_budget: true };
+        let a = Args { out_dir: None, no_opt: false, write_budget: true, site: false };
         let (rep, log) = web(&t, &a, &linked, "7\n");
         let rep = rep.unwrap();
         assert!(rep.starts_with(&format!("{r}/emulator/rs/web/pkg/webemu.wasm: {} B linked, {n} B after wasm-opt -O3, 7 B gzipped, no imports\nsha256 ", n + 1)), "{rep}");
@@ -343,7 +350,7 @@ mod tests {
         let e = web(&t, &a, &linked, "many").0.unwrap_err().to_string();
         assert_eq!(e, "gzip | wc -c printed \"many\"");
         let out = t.path("elsewhere");
-        let a = Args { out_dir: Some(out.clone()), no_opt: true, write_budget: false };
+        let a = Args { out_dir: Some(out.clone()), no_opt: true, write_budget: false, site: false };
         let mut big = linked.clone();
         big.extend([0; 63]);
         let (rep, log) = web(&t, &a, &big, "99");
@@ -359,7 +366,7 @@ mod tests {
         let t = Tmp::new("web-import");
         let mut linked = module(&[("env", "now", &[0, 0]), ("wasi_snapshot_preview1", "fd_write", &[0, 0])]);
         linked.push(0);
-        let a = Args { out_dir: None, no_opt: false, write_budget: true };
+        let a = Args { out_dir: None, no_opt: false, write_budget: true, site: false };
         let e = web(&t, &a, &linked, "1").0.unwrap_err().to_string();
         assert_eq!(e, "webemu.wasm imports env.now, wasi_snapshot_preview1.fd_write: something of std that needs a system (a thread, a file, a clock) is on the page's path");
         assert!(!t.path(BUDGET).exists());
@@ -371,7 +378,7 @@ mod tests {
         let e = env(&[]);
         let mut fake = Fake::new(|_: &Command| (101, String::new()));
         let mut c = Ctx { root: t.0.clone(), sh: &mut fake, env: &e, exe: "/x".into(), toolchain: "/t".into() };
-        let a = Args { out_dir: None, no_opt: false, write_budget: false };
+        let a = Args { out_dir: None, no_opt: false, write_budget: false, site: false };
         assert_eq!(format!("{:#}", run_in(&mut c, &a).unwrap_err()), "building webemu for wasm32-unknown-unknown: \"cargo\" failed (exit status: 101)");
         assert_eq!(fake.log.len(), 1);
         t.put("emulator/rs/web/target/wasm32-unknown-unknown/release/webemu.wasm", MAGIC);

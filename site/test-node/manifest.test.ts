@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 
-import { E, O, type Exports } from "../src/emulator-spike/protocol.ts";
-import { check, instantiate, observe, put } from "../src/emulator-spike/webemu.ts";
+import { E, O, type Exports } from "../src/emulator/protocol.ts";
+import { check, instantiate, observe, put } from "../src/emulator/webemu.ts";
 import { boardTag, ImageError, parseManifest, place, type Placement } from "../src/emulator/image.ts";
 
 const root = resolve(import.meta.dirname, "../..");

@@ -3,9 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 
-import { API_VERSION, E, KIND, O, type Exports } from "../src/emulator-spike/protocol.ts";
-import { lines } from "../src/emulator-spike/records.ts";
-import { ApiError, check, instantiate, observe, put, takeLog, takeRecords } from "../src/emulator-spike/webemu.ts";
+import { API_VERSION, E, KIND, O, type Exports } from "../src/emulator/protocol.ts";
+import { lines } from "../src/emulator/records.ts";
+import { ApiError, check, instantiate, observe, put, takeLog, takeRecords } from "../src/emulator/webemu.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const wasmPath = process.env.WEBEMU_WASM ?? resolve(root, "emulator/rs/web/pkg/webemu.wasm");
