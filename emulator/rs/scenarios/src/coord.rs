@@ -12,6 +12,10 @@ const UPPER_RETRIES: u32 = 2;
 const APS_ACK_WAIT_MS: f64 = 1600.0;
 const PERSISTENCE_MS: f64 = 7500.0;
 const APS_MAX_FRAME_RETRIES: u32 = 3;
+pub const POLL_CONTROL: u16 = 0x0020;
+const CHECK_IN: u8 = 0x00;
+const CHECK_IN_RSP: u8 = 0x00;
+const FAST_POLL_STOP: u8 = 0x01;
 
 pub enum CoordEv {
     LinkStatusTick,
@@ -92,6 +96,7 @@ pub struct Coord {
     pub holds_for_sleepy: bool,
     pub answers_rejoin: bool,
     pub binds: Vec<(u8, u16)>,
+    pub check_in_rsp: Option<(bool, u16)>,
     bound: HashSet<u64>,
     indirect: Vec<(f64, u16, Vec<u8>)>,
 }
@@ -167,6 +172,7 @@ impl Coord {
             holds_for_sleepy: false,
             answers_rejoin: false,
             binds: Vec::new(),
+            check_in_rsp: None,
             bound: HashSet::new(),
             indirect: Vec::new(),
         }
@@ -1029,6 +1035,10 @@ impl Coord {
             self.on_ota(air, src, ep, seq, cmd, &body);
             return;
         }
+        if cluster == POLL_CONTROL && fc & 0x0F == 0x09 && cmd == CHECK_IN {
+            self.on_check_in(air, src, ep, seq);
+            return;
+        }
         let kind = if fc & 1 != 0 {
             format!("cluster-cmd{cmd:#04x}")
         } else {
@@ -1041,6 +1051,20 @@ impl Coord {
             }
         };
         self.ev(air, "zcl", format!("src={src:#06x}, ep={ep}, cluster={cluster:#06x}, kind={kind}, data={}", hex(&body)));
+    }
+
+    fn on_check_in(&mut self, air: &mut Air, src: u16, ep: u8, seq: u8) {
+        let answer = self.check_in_rsp;
+        self.ev(air, "check-in", format!("src={src:#06x}, ep={ep}, answer={answer:?}"));
+        if let Some((start, timeout_qs)) = answer {
+            let t = timeout_qs.to_le_bytes();
+            self.zcl_send_with(air, src, ep, POLL_CONTROL, CHECK_IN_RSP, &[start as u8, t[0], t[1]], HA, true, false, Some(seq), false);
+        }
+    }
+
+    pub fn fast_poll_stop(&mut self, air: &mut Air, dst: u16, ep: u8) -> u8 {
+        self.ev(air, "fast-poll-stop", format!("dst={dst:#06x}"));
+        self.zcl_send_with(air, dst, ep, POLL_CONTROL, FAST_POLL_STOP, &[], HA, true, false, None, false)
     }
 
     pub fn zcl_send_with(&mut self, air: &mut Air, dst: u16, ep: u8, cluster: u16, cmd: u8, payload: &[u8], profile: u16,

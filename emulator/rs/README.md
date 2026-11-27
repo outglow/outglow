@@ -545,8 +545,8 @@ goes on from its reset vector after every deep sleep with its stack in SRAM
 Its reports are the stack's, made from the changes its application
 announces and sent to its bindings: on the Device_annce of an end device the
 coordinator of this scenario (and of the website's emulator) binds what
-`Coord::binds` names to its own endpoint 1, Temperature Measurement and Power
-Configuration of endpoint 1 here, once per device, as a coordinator binds
+`Coord::binds` names to its own endpoint 1, Temperature Measurement, Power
+Configuration and Poll Control of endpoint 1 here, once per device, as a coordinator binds
 what it configures when it interviews a device; every other scenario's
 coordinator binds nothing. Read Attributes, held until the sensor polls,
 gives its battery and Basic's power source, battery. The battery is the
@@ -554,7 +554,14 @@ chip's supply as its ADC reads it from PB6 driven high (`Machine::vdd_mv`,
 the T-Zigbee's regulated 3.3 V: 3.3 V and 100 % of one cell behind the
 regulator); the scenario times each reading (`adc::millivolts` from its entry
 to its return, 0.29 ms, one per sample), then lowers the supply to 3.1 V and
-reads 3.1 V and 66 % after the next sample.
+reads 3.1 V and 66 % after the next sample. Poll Control (ZCL8 3.16): the
+coordinator writes a Check-inInterval of a minute and answers the Check-in
+it gets a minute later with a Check-in Response that starts fast polling for
+10 s (`Coord::check_in_rsp`); the sensor polls every 0.5 s while it waits and
+for those 10 s, then every 5 s again, checks in again one interval after the
+first, and a Fast Poll Stop of the coordinator (`Coord::fast_poll_stop`) is
+answered SUCCESS and ends its fast polling at once; the interval is written
+back to an hour.
 Asleep 0.9984 of the time with its polls. Then the
 scenario puts the coordinator out of its reach (`Air::block`): the third
 frame in a row that is not acknowledged (two polls and a report in the run)

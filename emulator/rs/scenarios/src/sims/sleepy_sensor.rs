@@ -6,6 +6,7 @@ use zbnode::{Pin, Port};
 
 use super::{SimCtx, SimDef};
 use crate::air::NodeId;
+use crate::coord::{HA, POLL_CONTROL};
 use crate::frames::{read_attr_records, ZclValue};
 use crate::image::Image;
 use crate::session::{is_mac_cmd, is_nwk_cmd, is_zcl, is_zdo, CapFrame, Session, SessionOpts, R};
@@ -13,7 +14,7 @@ use crate::session::{is_mac_cmd, is_nwk_cmd, is_zcl, is_zdo, CapFrame, Session, 
 pub fn def() -> SimDef {
     SimDef {
         name: "sleepy_sensor",
-        doc: "the Rust firmware as a sleepy end device on the TLSR8258 (the sensor image): suspend and deep sleep with retention between the deadlines of its stack, a pin that wakes it, the network kept through the deep sleeps, its temperature reported by the stack to the bindings the coordinator makes, its battery, the chip's supply read by its ADC from PB6 driven high, through Power Configuration, also as the supply falls",
+        doc: "the Rust firmware as a sleepy end device on the TLSR8258 (the sensor image): suspend and deep sleep with retention between the deadlines of its stack, a pin that wakes it, the network kept through the deep sleeps, its temperature reported by the stack to the bindings the coordinator makes, its battery, the chip's supply read by its ADC from PB6 driven high, through Power Configuration, also as the supply falls, and Poll Control: a Check-in at the interval the coordinator writes, fast polling for the time its Check-in Response names, and a Fast Poll Stop that ends it",
         run,
     }
 }
@@ -23,8 +24,20 @@ const BUTTON: Pin = Pin { port: Port::D, bit: 7 };
 const BASIC: u16 = 0x0000;
 const POWER: u16 = 0x0001;
 const TEMPERATURE: u16 = 0x0402;
-const BINDS: [(u8, u16); 2] = [(1, TEMPERATURE), (1, POWER)];
+const BINDS: [(u8, u16); 3] = [(1, TEMPERATURE), (1, POWER), (1, POLL_CONTROL)];
 const READ_RSP: u8 = 0x01;
+const WRITE: u8 = 0x02;
+const WRITE_RSP: u8 = 0x04;
+const DEFAULT_RSP: u8 = 0x0B;
+const CHECK_IN: u8 = 0x00;
+const FAST_POLL_STOP: u8 = 0x01;
+const T_U32: u8 = 0x23;
+const CHECK_IN_QS: u32 = 240;
+const CHECK_IN_MS: f64 = 60_000.0;
+const HOUR_QS: u32 = 0x3840;
+const FAST_QS: u16 = 40;
+const FAST_MS: f64 = 10_000.0;
+const SHORT_MS: f64 = 500.0;
 const REPORT: u8 = 0x0A;
 const REGULATED_DV: i64 = 33;
 const FULL_X2: i64 = 200;
@@ -73,6 +86,21 @@ fn read(s: &mut Session, cluster: u16, attrs: &[u16]) -> R<Vec<(u16, u8, Option<
     Ok(records.into_iter().map(|(id, status, _, v)| (id, status, match v { Some(ZclValue::Int(i)) => Some(i), _ => None })).collect())
 }
 
+fn write_check_in(s: &mut Session, qs: u32) -> R<Option<(f64, Vec<u8>)>> {
+    let mark = s.mark();
+    let dst = s.dut_short;
+    let w = &mut s.w;
+    let mut p = vec![0x00, 0x00, T_U32];
+    p.extend_from_slice(&qs.to_le_bytes());
+    let seq = w.coord.zcl_send_with(&mut w.air, dst, 1, POLL_CONTROL, WRITE, &p, HA, false, false, None, false);
+    let f = s.wait(is_zcl(Some(POLL_CONTROL), Some(WRITE_RSP), Some(seq), Some(false), Some(true)), POLL_MS + 2_000.0, Some(mark), Some(NodeId::Dut), 5.0)?;
+    Ok(f.and_then(|f| Some((f.t0, f.zcl()?.payload))))
+}
+
+fn check_in(s: &mut Session, mark: usize) -> R<Option<f64>> {
+    Ok(s.wait(is_zcl(Some(POLL_CONTROL), Some(CHECK_IN), None, Some(true), Some(true)), CHECK_IN_MS + 2_000.0, Some(mark), Some(NodeId::Dut), 5.0)?.map(|f| f.t0))
+}
+
 type Readings = Rc<RefCell<Vec<(f64, f64)>>>;
 
 fn timed(s: &mut Session, img: &Image) -> Readings {
@@ -112,7 +140,7 @@ fn run(cx: &mut SimCtx) -> R<()> {
     s.run(SETTLE_MS)?;
     let bound: Vec<u8> = s.frames(0, Some(NodeId::Dut), is_zdo(0x8021, None)).iter().filter_map(|f| f.zdo()?.payload.first().copied()).collect();
     let asked = s.w.coord.events.iter().filter(|e| e.kind == "bind-request").count();
-    cx.check(s.now(), "on its Device_annce the coordinator binds Temperature Measurement and Power Configuration of endpoint 1 to itself, and the sensor takes both bindings",
+    cx.check(s.now(), "on its Device_annce the coordinator binds Temperature Measurement, Power Configuration and Poll Control of endpoint 1 to itself, and the sensor takes the three bindings",
              asked == BINDS.len() && bound == [0x00; BINDS.len()], &format!("Bind_req {asked}, Bind_rsp statuses {bound:?}"));
 
     let t0 = s.now();
@@ -207,6 +235,43 @@ fn run(cx: &mut SimCtx) -> R<()> {
     let low = read(&mut s, POWER, &[0x0020, 0x0021])?;
     cx.check(s.now(), "with the supply down to 3.1 V (the cell below the regulator's dropout) the next sample's reading gives 3.1 V and 66 %",
              low == [(0x0020, 0, Some(LOW_DV)), (0x0021, 0, Some(LOW_X2))], &format!("supply {LOW_MV} mV from {fell:.1}: Power Configuration {low:?}"));
+
+    s.w.coord.check_in_rsp = Some((true, FAST_QS));
+    let written = write_check_in(&mut s, CHECK_IN_QS)?;
+    let mark = s.mark();
+    let first = check_in(&mut s, mark)?;
+    s.run(FAST_MS + 3.0 * POLL_MS)?;
+    let answered = s.frames(mark, Some(NodeId::Coord), is_zcl(Some(POLL_CONTROL), Some(CHECK_IN), None, Some(true), Some(false))).first().map(|f| f.t0);
+    let polls: Vec<f64> = s.frames(mark, Some(NodeId::Dut), is_mac_cmd(0x04)).iter().map(|f| f.t0).filter(|t| first.is_some_and(|c| *t > c)).collect();
+    let gaps: Vec<f64> = polls.windows(2).map(|w| w[1] - w[0]).collect();
+    let fast = gaps.iter().take_while(|g| near(**g, SHORT_MS, POLL_LATE_MS)).count();
+    let last_fast = polls.get(fast).copied();
+    let tolerance = CHECK_IN_MS * CLOCK_ERROR_PPM / 1e6 + POLL_LATE_MS;
+    let on_time = written.as_ref().zip(first).is_some_and(|(w, c)| w.1 == [0x00] && near(c - w.0, CHECK_IN_MS, tolerance));
+    let ended = answered.zip(last_fast).is_some_and(|(a, l)| l - a <= FAST_MS + POLL_LATE_MS && l - a > FAST_MS - SHORT_MS - POLL_LATE_MS);
+    let slow = gaps[fast..].iter().all(|g| near(*g, POLL_MS, POLL_LATE_MS)) && gaps.len() > fast + 1;
+    cx.check(s.now(), "Poll Control: written a Check-inInterval of a minute, the sensor checks in to its binding a minute later, polls every 0.5 s while it waits and for the 10 s its Check-in Response names, then every 5 s again",
+             on_time && ended && slow, &format!("written {written:?}, check-in at {first:?} ({tolerance:.1} ms of tolerance), the response fetched at {answered:?}, {fast} short gaps to {last_fast:?}, gaps {gaps:.1?}"));
+
+    let mark = s.mark();
+    let second = check_in(&mut s, mark)?;
+    s.run(1_500.0)?;
+    let dst = s.dut_short;
+    let w = &mut s.w;
+    let seq = w.coord.fast_poll_stop(&mut w.air, dst, 1);
+    let stopped = s.wait(is_zcl(Some(POLL_CONTROL), Some(DEFAULT_RSP), Some(seq), Some(false), Some(true)), 2_000.0, Some(mark), Some(NodeId::Dut), 5.0)?;
+    let stop = stopped.as_ref().map(|f| (f.t0, f.zcl().map(|z| z.payload).unwrap_or_default()));
+    s.run(2.0 * POLL_MS + 100.0)?;
+    let after: Vec<f64> = s.frames(mark, Some(NodeId::Dut), is_mac_cmd(0x04)).iter().map(|f| f.t0).filter(|t| stop.as_ref().is_some_and(|s| *t > s.0)).collect();
+    let gaps: Vec<f64> = after.windows(2).map(|w| w[1] - w[0]).collect();
+    let interval = first.zip(second).map(|(a, b)| b - a);
+    let ok = interval.is_some_and(|i| near(i, CHECK_IN_MS, tolerance)) && stop.as_ref().is_some_and(|s| s.1 == [FAST_POLL_STOP, 0x00])
+        && after.len() >= 2 && gaps.iter().all(|g| near(*g, POLL_MS, POLL_LATE_MS));
+    cx.check(s.now(), "the next Check-in one interval after the first, and a Fast Poll Stop of the coordinator, fetched by a fast poll, is answered SUCCESS and ends the fast polling at once",
+             ok, &format!("check-ins at {first:?} and {second:?}, {interval:?} apart, stop answered {stop:?}, polls after it {after:.1?}"));
+    s.w.coord.check_in_rsp = None;
+    let back = write_check_in(&mut s, HOUR_QS)?;
+    cx.check(s.now(), "Check-inInterval written back to an hour", back.as_ref().is_some_and(|b| b.1 == [0x00]), &format!("{back:?}"));
 
     s.w.coord.answers_rejoin = true;
     s.w.air.block(NodeId::Dut, NodeId::Coord, true);
