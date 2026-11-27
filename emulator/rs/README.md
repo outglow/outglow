@@ -529,7 +529,14 @@ conversion, polls its parent every 5 s once the three minutes of fast polling
 after the join are over (`ED-08`), wakes on PD7 and reports in that wake, and
 goes on from its reset vector after every deep sleep with its stack in SRAM
 (no new association or Device_annce, one NWK frame counter after another).
-Asleep 0.9986 of the time with its polls (0.9997 without them).
+Asleep 0.9986 of the time with its polls (0.9997 without them). Then the
+scenario puts the coordinator out of its reach (`Air::block`): the third
+frame in a row that is not acknowledged (two polls and a report in the run)
+makes the sensor take its parent for lost and scan the channels (`ED-09`); with the coordinator back, which answers the
+secured Rejoin Request of a device it knows only in this scenario
+(`Coord::answers_rejoin`, held for the sleepy child like any frame), its
+next session after the 30 s back-off rejoins it, polls for the Rejoin
+Response, announces itself and goes on polling every 5 s.
 
 Not modelled: the time a wake takes (the delays of analog 0x1f and 0x20, the
 crystal start), what a suspend does to the DFIFO and PWM registers, the flash

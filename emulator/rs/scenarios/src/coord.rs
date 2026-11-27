@@ -90,6 +90,7 @@ pub struct Coord {
     pub ota_log: Vec<(f64, String, String)>,
     pub nwk_discover: u8,
     pub holds_for_sleepy: bool,
+    pub answers_rejoin: bool,
     indirect: Vec<(f64, u16, Vec<u8>)>,
 }
 
@@ -162,6 +163,7 @@ impl Coord {
             ota_log: Vec::new(),
             nwk_discover: 0,
             holds_for_sleepy: false,
+            answers_rejoin: false,
             indirect: Vec::new(),
         }
     }
@@ -579,6 +581,11 @@ impl Coord {
                     rep.push(1);
                     self.nwk_send(air, hop, &rep, 1, true, 30, Some(hop), true);
                 }
+            }
+            0x06 if self.answers_rejoin && self.dev_by_short(src).is_some() => {
+                self.ev(air, "rejoin-request", format!("src={src:#06x}, cap={:#04x}", p.get(1).copied().unwrap_or(0)));
+                let s = src.to_le_bytes();
+                self.nwk_send(air, src, &[0x07, s[0], s[1], 0x00], 1, true, 1, Some(src), true);
             }
             0x05 => {
                 let n = p.get(1).copied().unwrap_or(0) as usize;

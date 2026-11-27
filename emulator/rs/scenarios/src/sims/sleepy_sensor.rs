@@ -3,7 +3,7 @@ use zbnode::{Pin, Port};
 
 use super::{SimCtx, SimDef};
 use crate::air::NodeId;
-use crate::session::{is_mac_cmd, is_zcl, is_zdo, CapFrame, Session, SessionOpts, R};
+use crate::session::{is_mac_cmd, is_nwk_cmd, is_zcl, is_zdo, CapFrame, Session, SessionOpts, R};
 
 pub fn def() -> SimDef {
     SimDef {
@@ -30,6 +30,10 @@ const CLOCK_ERROR_PPM: f64 = 128.0;
 const SLEEP_SHARE_MIN: f64 = 0.998;
 const BLACK_BOX_ROW_MS: f64 = 120_000.0;
 const K32_TICK_MS: f64 = 1.0 / 32.768;
+const PARENT_RETRIES: usize = 3;
+const GONE_MS: f64 = 25_000.0;
+const REJOIN_INTERVAL_MS: f64 = 30_000.0;
+const BACK_MS: f64 = 40_000.0;
 
 fn value(f: &CapFrame) -> Option<i16> {
     let z = f.zcl()?;
@@ -118,5 +122,39 @@ fn run(cx: &mut SimCtx) -> R<()> {
     let ok = deep_wakes as usize >= timer.len() / 2 && rejoined == 0 && steps && unique.len() >= reports.len();
     cx.check(t1, "after each deep sleep with retention it goes on from the reset vector with its stack in SRAM: no new association or Device_annce, its NWK frame counter one apart",
              ok, &format!("{deep_wakes} deep wakes, {rejoined} association, beacon request or Device_annce, frame counters {unique:?}"));
+
+    s.w.coord.answers_rejoin = true;
+    s.w.air.block(NodeId::Dut, NodeId::Coord, true);
+    let gone = s.now();
+    let mark = s.mark();
+    s.run(GONE_MS)?;
+    let scan: Vec<f64> = s.frames(mark, Some(NodeId::Dut), is_mac_cmd(0x07)).iter().map(|f| f.t0).collect();
+    let asked_early = s.frames(mark, Some(NodeId::Dut), is_nwk_cmd(0x06)).len();
+    let first_scan = scan.first().copied();
+    let mut failed: Vec<(u8, f64, bool)> = vec![];
+    for f in s.frames(mark, Some(NodeId::Dut), |f| f.mac.as_ref().is_some_and(|m| m.ar)) {
+        let m = f.mac.as_ref().unwrap();
+        if first_scan.is_some_and(|b| f.t0 < b) && failed.last().is_none_or(|l| l.0 != m.seq) {
+            failed.push((m.seq, f.t0, is_mac_cmd(0x04)(&f)));
+        }
+    }
+    let polls = failed.iter().filter(|f| f.2).count();
+    let ok = failed.len() == PARENT_RETRIES && polls >= 1 && first_scan.is_some_and(|b| b - failed[PARENT_RETRIES - 1].1 < POLL_MS) && asked_early == 0 && scan.len() >= 11;
+    cx.check(s.now(), "when its parent is gone (the coordinator out of reach), the third frame in a row that is not acknowledged, polls and reports alike, makes it look for a parent: a scan of the channels, no Rejoin Request to the parent that failed it",
+             ok, &format!("frames not acknowledged (MAC sequence, time, poll) {failed:.1?} from {gone:.1}, beacon requests {} from {first_scan:?}, Rejoin Requests {asked_early}", scan.len()));
+
+    s.w.air.block(NodeId::Dut, NodeId::Coord, false);
+    let back = s.now();
+    let mark = s.mark();
+    s.run(BACK_MS)?;
+    let asked: Vec<CapFrame> = s.frames(mark, Some(NodeId::Dut), is_nwk_cmd(0x06));
+    let answered = s.frames(mark, Some(NodeId::Coord), is_nwk_cmd(0x07)).len();
+    let announce = s.frames(mark, Some(NodeId::Dut), is_zdo(0x0013, None)).first().map(|f| f.t0);
+    let after: Vec<f64> = s.frames(mark, Some(NodeId::Dut), is_mac_cmd(0x04)).iter().map(|f| f.t0).filter(|t| announce.is_some_and(|a| *t > a + 1_000.0)).collect();
+    let secured = asked.first().and_then(|f| f.nwk.as_ref()).is_some_and(|n| n.fc.is_some());
+    let next = first_scan.map_or(0.0, |b| b + REJOIN_INTERVAL_MS);
+    let ok = asked.len() == 1 && secured && asked[0].t0 >= next && answered == 1 && announce.is_some_and(|a| a > asked[0].t0) && after.len() >= 3;
+    cx.check(s.now(), "with the coordinator in reach again, its next session after the back-off (30 s) rejoins it: one secured Rejoin Request, polled for, a Device_annce, and its polls go on",
+             ok, &format!("back at {back:.1}, Rejoin Requests at {:?} (not before {next:.1}), answers {answered}, Device_annce {announce:?}, polls after it {}", asked.iter().map(|f| f.t0).collect::<Vec<_>>(), after.len()));
     Ok(())
 }
