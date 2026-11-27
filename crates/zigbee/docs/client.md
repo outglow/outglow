@@ -47,6 +47,8 @@ refuses every send with [`SendError::Busy`](crate::stack::SendError::Busy).
 The endpoints a node sends from are read once, when the stack is built:
 the first [`CLIENT_ENDPOINTS`](crate::stack::limits::CLIENT_ENDPOINTS) (4)
 endpoints that list output clusters, as the OTA client is (a later change of
-the endpoints is not seen). The table is not kept in the hibernation record:
+the endpoints is not seen). An entry is taken by every send until its `Sent` is told and, when it
+waits, until its answer or its time; see
+[`Cx::send`](crate::stack::Cx::send). The table is not kept in the hibernation record:
 a wake from a deep sleep that lost the memory forgets the open transactions
 and tells nothing of them.

@@ -159,15 +159,17 @@ fn the_client_side_of_a_cluster_the_core_serves_is_the_application_s() {
 }
 
 #[test]
-fn a_frame_of_a_server_for_no_client_of_the_endpoint_is_dropped() {
+fn a_frame_of_a_server_for_no_client_of_the_endpoint_is_unsupported_and_a_global_one_dropped() {
     let mut rig = Rig::joined(Remote::default());
-    for (cluster, fc, case) in [(CLUSTER, 0x09, "a cluster the endpoint serves, not a client of it"), (SCENES, 0x09, "a cluster it does not have"), (ON_OFF, 0x08, "a global command")] {
+    for (cluster, fc, answer, case) in [(CLUSTER, 0x09, Some(0xC3), "a cluster the endpoint serves, not a client of it"), (SCENES, 0x09, Some(0xC3), "a cluster it does not have"), (ON_OFF, 0x08, None, "a global command")] {
         let seq = rig.send(EP, cluster, &[fc], 0x01, &[]);
         rig.run(100);
-        assert_eq!(rig.answers(cluster, 1, seq), [], "{case}");
+        let expected: Vec<(u8, Vec<u8>)> = answer.into_iter().map(|status| (EP, vec![0x10, seq, 0x0B, 0x01, status])).collect();
+        assert_eq!(rig.answers(cluster, 1, seq), expected, "{case}");
     }
     assert_eq!(rig.stack.app().commands, [], "the application is not called");
 }
+
 
 #[test]
 fn the_application_sees_its_bindings() {

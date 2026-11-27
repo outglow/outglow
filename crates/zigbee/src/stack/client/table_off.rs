@@ -1,4 +1,4 @@
-use super::super::{Application, Core, Dest, Handle, Outcome, SendError, SendOptions};
+use super::super::{Application, Core, Dest, Handle, Outcome, SendError, SendOptions, ZclCommand};
 use crate::hal::Hal;
 
 #[derive(Debug, Clone, Copy)]
@@ -29,4 +29,9 @@ impl<H: Hal> Core<H> {
 
     #[inline(always)]
     pub(crate) fn client_tell(&mut self, _app: &mut impl Application) {}
+
+    #[inline(always)]
+    pub(crate) fn client_answer(&mut self, _app: &mut impl Application, _c: &ZclCommand<'_>) -> bool {
+        false
+    }
 }

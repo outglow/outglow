@@ -88,10 +88,12 @@ broadcast transactions, 32 children, 24 held frames, 8 groups, 8 bindings.
   centralized network. (As a touchlink target it can start a
   distributed-security network on the initiator's request.)
 - The **touchlink initiator**.
-- **ZCL client behaviour.** Frames in the server-to-client direction are
-  ignored, except those of the OTA Upgrade cluster; the stack does not send
-  cluster commands of its own to other devices and does not process
-  responses.
+- **ZCL client behaviour beyond the application's.** The application sends
+  cluster commands of its client side and hears the Default Responses and
+  responses of its transactions (`Cx::send`, the feature `zcl-client`); the
+  stack keeps no client state of its own for a cluster, and global commands
+  to the client side (reading the attributes of a client) are dropped
+  (ZCL-10). The OTA client keeps its own sequence numbers.
 - MAC beacon-enabled operation and MAC security.
 
 ## Known deviations

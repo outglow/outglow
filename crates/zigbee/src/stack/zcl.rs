@@ -347,19 +347,29 @@ impl<H: Hal> Core<H> {
             self.hal.zcl_received(src, cluster, cmd, fc, lqi, rssi);
         }
         let to_client = fc & TO_CLIENT != 0;
-        if to_client && (cluster == super::ota::OTA || fc & 0x03 != 0x01 || !to.out_clusters.contains(&cluster)) {
-            if cluster == super::ota::OTA && fc & 0x07 == 0x01 {
+        if to_client && cluster == super::ota::OTA {
+            if fc & 0x07 == 0x01 {
                 let _ = self.on_ota(src, src_ep, unicast, cmd, r);
             }
+            return;
+        }
+        let answered = to_client && fc & 0x02 == 0 && to.out_clusters.contains(&cluster) && {
+            let mut payload = r;
+            let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, to_client, global: fc & 0x03 == 0, payload: payload.rest() };
+            self.client_answer(app, &c)
+        };
+        if to_client && fc & 0x03 != 0x01 && !answered {
             return;
         }
         let mut rsp = Long::new();
         let mut held = false;
         let diag_mfr = !to_client && manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);
         let ours = diag_mfr || manufacturer.is_some_and(|code| app.manufacturer(ep, cluster, code));
-        let status = if manufacturer.is_some() && !ours {
+        let status = if answered {
+            (fc & 0x03 == 0x01 || cmd != DEFAULT_RSP).then_some(SUCCESS)
+        } else if manufacturer.is_some() && !ours {
             Some(UNSUP_COMMAND)
-        } else if !to_client && !to.in_clusters.contains(&cluster) {
+        } else if !if to_client { to.out_clusters } else { to.in_clusters }.contains(&cluster) {
             Some(UNSUPPORTED_CLUSTER)
         } else if fc & 3 == 0 {
             self.zcl_global(app, Ctx { ep, mfr: manufacturer }, cluster, cmd, r, seq, &mut rsp)
@@ -376,7 +386,7 @@ impl<H: Hal> Core<H> {
             held = self.reset_to_defaults(app);
             Some(SUCCESS)
         } else {
-            let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, to_client, payload: r.rest() };
+            let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, to_client, global: false, payload: r.rest() };
             let mut cx = Cx::new(self);
             let status = app.command(&mut cx, &c, &mut rsp);
             held = cx.held();

@@ -470,13 +470,20 @@ the sender asked for no Default Response. A Default Response to a command
 in the server-to-client direction goes client to server (frame control
 0x10, 0x14 with a manufacturer code).
 
-Of the frames in the server-to-client direction (bit 3), only
-cluster-specific commands for a cluster in the output clusters of the
-endpoint reach the application, by the rules above. The others are dropped
-without an answer: global ones (responses and reports, which the
-transactions of the application are to take, ZCL-05), those for a cluster
-the endpoint has no client of, and those of the OTA Upgrade cluster, which
-the core's OTA client takes.
+Of the frames in the server-to-client direction (bit 3), those for a
+cluster in the output clusters of the endpoint that answer an open
+transaction of the application (its transaction number, cluster and
+endpoint, and its node) end it as an [`Event`](crate::stack::Event) (see
+[`Cx::send`](crate::stack::Cx::send)) and reach `command` no more; a
+Default Response to them is sent only when they ask for one (ZCL8 2.5.12.2:
+also to a response), and never to a Default Response. The other
+cluster-specific commands for an output cluster reach the application, by
+the rules above. A cluster-specific command for a cluster the endpoint has
+no client of is answered `UNSUPPORTED_CLUSTER` (ZCL8 2.5.12.2), client to
+server, when unicast, and dropped when broadcast. Global frames of a server
+outside a transaction (a report, a response come too late, a Default
+Response) are dropped without an answer, and so are those of the OTA
+Upgrade cluster, which the core's OTA client takes.
 
 A command whose effect is not complete when `command` returns (the lamp
 queues it for the device) can call [`Cx::hold_reply`]: the Default

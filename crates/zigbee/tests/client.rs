@@ -5,7 +5,8 @@ use crate::sim::*;
 use zigbee::hal::Hal;
 use zigbee::nwk;
 use zigbee::stack::client::{self, Direction};
-use zigbee::stack::{Application, Attr, AttrInfo, Cx, Dest, Endpoint, Event, Handle, Outcome, SendError, SendOptions, Status, ZclCommand};
+use zigbee::mac::{self, Role};
+use zigbee::stack::{Application, Attr, AttrInfo, CommissioningStatus, Cx, Dest, Endpoint, Event, Handle, NodeInfo, Outcome, SendError, SendOptions, Stack, State, Status, ZclCommand};
 use zigbee::util::Long;
 
 const EP: u8 = 1;
@@ -22,7 +23,7 @@ const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id:
 pub(crate) enum Heard {
     Sent(Handle, Outcome),
     DefaultResponse(Handle, u8, Status),
-    Response(Handle, u16, u8, Vec<u8>),
+    Response(Handle, u16, u8, bool, Vec<u8>),
     Unanswered(Handle),
     Bound(u8, u16),
 }
@@ -53,7 +54,7 @@ impl Application for Switch {
         let heard = match event {
             Event::Sent { handle, outcome } => Heard::Sent(handle, outcome),
             Event::DefaultResponse { handle, command, status } => Heard::DefaultResponse(handle, command, status),
-            Event::Response { handle, frame } => Heard::Response(handle, frame.cluster, frame.id, frame.payload.to_vec()),
+            Event::Response { handle, frame } => Heard::Response(handle, frame.cluster, frame.id, frame.global, frame.payload.to_vec()),
             Event::Unanswered { handle } => Heard::Unanswered(handle),
             Event::Bound { ep, cluster } => Heard::Bound(ep, cluster),
             _ => return,
@@ -301,4 +302,223 @@ fn the_helpers_send_what_a_bulb_takes() {
             assert_eq!(rig.net.nodes[n[0]].level, level, "{c:?}");
         }
     }
+}
+
+const COORDINATOR: Dest = Dest::Node { short: 0x0000, ep: 1 };
+const IDENTIFY_QUERY: u8 = 0x01;
+const IDENTIFY_QUERY_RESPONSE: u8 = 0x00;
+
+fn waiting(ms: u16) -> SendOptions {
+    SendOptions { await_ms: ms, ..SendOptions::default() }
+}
+
+fn from(rig: &mut Rig<Switch>, src: u16, broadcast: bool, cluster: u16, zcl: &[u8]) {
+    let aps = rig.net.coord.aps_frame(if broadcast { 0x08 } else { 0x40 }, EP, cluster, 0x0104, 1, zcl);
+    let dst = if broadcast { nwk::BROADCAST_RX_ON } else { rig.short() };
+    let mut h = rig.net.coord.header(nwk::FRAME_DATA, dst, 30);
+    h.src = src;
+    rig.net.coord.nwk_send(h, &aps, None);
+}
+
+fn answered(rig: &mut Rig<Switch>, cluster: u16, zcl: &[u8]) {
+    from(rig, 0x0000, false, cluster, zcl);
+    rig.run(100);
+}
+
+fn replies(rig: &Rig<Switch>, since: u32, seq: u8) -> Vec<Vec<u8>> {
+    sent_frames(rig, since).into_iter().filter(|f| f.zcl.get(1) == Some(&seq) && f.zcl[0] & 0x03 == 0).map(|f| f.zcl).collect()
+}
+
+#[test]
+fn a_default_response_reaches_the_application_with_the_status_and_the_handle() {
+    let mut rig = Rig::joined(Switch::default());
+    let handle = send(&mut rig, COORDINATOR, ON_OFF, 0x40, &[0, 0], waiting(2_000)).expect("sent");
+    rig.run(50);
+    assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered)], "sent, not yet answered");
+    let since = rig.net.now();
+    answered(&mut rig, ON_OFF, &[0x18, handle.seq(), 0x0B, 0x40, 0x81]);
+    assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered), Heard::DefaultResponse(handle, 0x40, Status::UNSUP_COMMAND)]);
+    rig.run(3_000);
+    assert_eq!(rig.stack.app().heard.len(), 2, "the transaction is closed: no Unanswered after its time");
+    assert_eq!(replies(&rig, since, handle.seq()), Vec::<Vec<u8>>::new(), "a Default Response answers no Default Response (ZCL8 2.5.12.2)");
+    assert_eq!(rig.stack.app().commands, [], "nor reaches command");
+}
+
+#[test]
+fn a_default_response_for_another_transaction_or_from_another_node_closes_nothing() {
+    let mut rig = Rig::joined(Switch::default());
+    let handle = send(&mut rig, COORDINATOR, ON_OFF, 0x01, &[], waiting(1_500)).expect("sent");
+    rig.run(50);
+    let seq = handle.seq();
+    for (src, cluster, other, case) in [(0x0000, ON_OFF, seq.wrapping_add(1), "another number"), (0x7777, ON_OFF, seq, "another sender"), (0x0000, LEVEL, seq, "another cluster")] {
+        from(&mut rig, src, false, cluster, &[0x18, other, 0x0B, 0x01, 0x00]);
+        rig.run(100);
+        assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered)], "{case}");
+    }
+    rig.run(1_500);
+    assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered), Heard::Unanswered(handle)], "still open, so unanswered at its time");
+    answered(&mut rig, ON_OFF, &[0x18, seq, 0x0B, 0x01, 0x00]);
+    assert_eq!(rig.stack.app().heard.len(), 2, "an answer after the time is no event");
+}
+
+#[test]
+fn a_cluster_command_from_a_server_reaches_command_with_its_direction() {
+    let mut rig = Rig::joined(Switch::default());
+    let seq = rig.send(EP, IDENTIFY, &[0x19], IDENTIFY_QUERY_RESPONSE, &[0x0A, 0x00]);
+    rig.run(100);
+    assert_eq!(rig.stack.app().commands, [(IDENTIFY, IDENTIFY_QUERY_RESPONSE, true, vec![0x0A, 0x00])], "without a transaction: to command, from the server");
+    assert_eq!(rig.answers(IDENTIFY, 1, seq), [], "a response with Disable Default Response gets none");
+    let handle = send(&mut rig, COORDINATOR, IDENTIFY, IDENTIFY_QUERY, &[], waiting(2_000)).expect("sent");
+    rig.run(50);
+    let since = rig.net.now();
+    answered(&mut rig, IDENTIFY, &[0x19, handle.seq(), IDENTIFY_QUERY_RESPONSE, 0x05, 0x00]);
+    assert_eq!(rig.stack.app().heard.last(), Some(&Heard::Response(handle, IDENTIFY, IDENTIFY_QUERY_RESPONSE, false, vec![0x05, 0x00])), "the Identify Query Response of the transaction (ZCL8 3.5.2.4.1)");
+    assert_eq!(rig.stack.app().commands.len(), 1, "an answer is not a command");
+    assert_eq!(replies(&rig, since, handle.seq()), Vec::<Vec<u8>>::new());
+    let read = send(&mut rig, COORDINATOR, ON_OFF, 0x00, &[], waiting(2_000)).expect("sent");
+    rig.run(50);
+    answered(&mut rig, ON_OFF, &[0x18, read.seq(), 0x01, 0x00, 0x00, 0x00, 0x10, 0x01]);
+    assert_eq!(rig.stack.app().heard.last(), Some(&Heard::Response(read, ON_OFF, 0x01, true, vec![0x00, 0x00, 0x00, 0x10, 0x01])), "a global response of the transaction");
+}
+
+#[test]
+fn a_server_to_client_frame_for_a_cluster_not_listed_as_output_gets_unsupported_cluster() {
+    let mut rig = Rig::joined(Switch::default());
+    assert_eq!(rig.asked(EP, COLOR, 0x09, 0x00, &[]), [(EP, vec![0x10, 0x0B, 0x00, 0xC3])], "UNSUPPORTED_CLUSTER, client to server (ZCL8 2.5.12.2, 2.4.1.1.3)");
+    assert_eq!(rig.asked(EP, COLOR, 0x19, 0x00, &[]), [(EP, vec![0x10, 0x0B, 0x00, 0xC3])], "an error is answered whatever the bit says");
+    assert_eq!(rig.asked(EP, 0x0000, 0x09, 0x00, &[]), [(EP, vec![0x10, 0x0B, 0x00, 0xC3])], "the server side of Basic is no client of it");
+    assert_eq!(rig.asked(EP, COLOR, 0x08, 0x0B, &[0x00, 0x00]), [], "a global frame of a server outside a transaction is dropped");
+    let since = rig.net.now();
+    from(&mut rig, 0x0000, true, COLOR, &[0x09, 0x42, 0x00]);
+    rig.run(100);
+    assert_eq!(replies(&rig, since, 0x42), Vec::<Vec<u8>>::new(), "the same as a broadcast: discarded without a Default Response");
+    assert_eq!(rig.stack.app().commands, [], "the application is not called");
+}
+
+#[test]
+fn no_default_response_answers_a_default_response() {
+    let mut rig = Rig::joined(Switch::default());
+    let since = rig.net.now();
+    for (fc, case) in [(0x08, "outside a transaction, Disable Default Response clear"), (0x18, "outside a transaction")] {
+        from(&mut rig, 0x0000, false, ON_OFF, &[fc, 0x55, 0x0B, 0x02, 0x81]);
+        rig.run(100);
+        assert_eq!(replies(&rig, since, 0x55), Vec::<Vec<u8>>::new(), "{case}");
+    }
+    let handle = send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], waiting(1_000)).expect("sent");
+    rig.run(50);
+    answered(&mut rig, ON_OFF, &[0x08, handle.seq(), 0x0B, TOGGLE, 0x00]);
+    assert_eq!(rig.stack.app().heard.last(), Some(&Heard::DefaultResponse(handle, TOGGLE, Status::SUCCESS)));
+    assert_eq!(replies(&rig, since, handle.seq()), Vec::<Vec<u8>>::new(), "nor in a transaction, with the bit clear");
+    let query = send(&mut rig, COORDINATOR, IDENTIFY, IDENTIFY_QUERY, &[], waiting(1_000)).expect("sent");
+    rig.run(50);
+    answered(&mut rig, IDENTIFY, &[0x09, query.seq(), IDENTIFY_QUERY_RESPONSE, 0x05, 0x00]);
+    assert_eq!(replies(&rig, since, query.seq()), [vec![0x10, query.seq(), 0x0B, IDENTIFY_QUERY_RESPONSE, 0x00]], "but a response that asks for one gets it (ZCL8 2.5.12.2)");
+}
+
+const DEVICE_EXT: u64 = 0x00124B00_0000_5A17;
+
+fn end_device(sleepy: bool) -> Rig<Switch> {
+    let mut net = Net::new();
+    net.coord.holds_for_sleepy = sleepy;
+    let port = net.air.borrow_mut().add_port(DEVICE_EXT);
+    let hal = crate::application::hal(&net, port);
+    let node = NodeInfo { role: Role::EndDevice { rx_on_when_idle: !sleepy }, mains_powered: !sleepy, ..IDENTITY.node() };
+    let stack = Stack::with(hal, node, |_| Switch::default());
+    let mut rig = Rig { net, port, stack, seq: 0x80 };
+    for _ in 0..30_000 {
+        if rig.stack.state() == State::Up && rig.stack.commissioning_status() == CommissioningStatus::Success {
+            break;
+        }
+        rig.run(1);
+    }
+    assert_eq!(rig.stack.state(), State::Up, "the end device joined");
+    while rig.stack.fast_poll_until(rig.net.now()).is_some() {
+        rig.run(1);
+    }
+    rig.run(12_000);
+    rig.stack.app_mut().heard.clear();
+    rig
+}
+
+#[test]
+fn the_application_learns_that_the_parent_did_not_acknowledge() {
+    let mut rig = end_device(false);
+    let handle = send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], SendOptions::default()).expect("sent");
+    rig.run(10);
+    assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered)], "acknowledged by the parent");
+    let coord = rig.net.coord.id;
+    rig.net.air.borrow_mut().link(rig.port, coord, 0);
+    let lost = send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], SendOptions::default()).expect("sent");
+    rig.run(10);
+    assert_eq!(rig.stack.app().heard.last(), Some(&Heard::Sent(lost, Outcome::NoAck)), "the parent out of reach");
+}
+
+#[cfg(feature = "sleepy")]
+fn polls(rig: &Rig<Switch>, since: u32) -> Vec<u32> {
+    let air = rig.net.air.borrow();
+    let sent = air.log.iter().filter(|e| e.1 == rig.port && e.0 >= since).filter_map(|(at, _, f)| mac::Header::parse(f).map(|(h, off)| (*at, h, f.get(off).copied())));
+    sent.filter(|(_, h, cmd)| h.frame_type == mac::FRAME_CMD && *cmd == Some(mac::CMD_DATA_REQ)).map(|(at, _, _)| at).collect()
+}
+
+#[cfg(feature = "sleepy")]
+const RATE: zigbee::stack::PollRate = zigbee::stack::PollRate { long_ms: 5_000, short_ms: 250 };
+
+#[cfg(feature = "sleepy")]
+fn sleeper() -> Rig<Switch> {
+    let mut rig = end_device(true);
+    rig.stack.set_poll(RATE);
+    rig.run(2 * RATE.long_ms);
+    let before = polls(&rig, 0).len();
+    while polls(&rig, 0).len() == before {
+        rig.run(1);
+    }
+    rig.run(20);
+    rig
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn an_answer_ends_the_fast_polling_and_silence_ends_it_at_the_deadline() {
+    const AWAIT_MS: u32 = 2_000;
+    let mut rig = sleeper();
+    let sent_at = rig.net.now();
+    let handle = send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], waiting(AWAIT_MS as u16)).expect("sent");
+    rig.run(300);
+    answered(&mut rig, ON_OFF, &[0x18, handle.seq(), 0x0B, TOGGLE, 0x00]);
+    let until = rig.net.now() + 2 * RATE.short_ms;
+    while rig.net.now() < until && !rig.stack.app().heard.iter().any(|h| matches!(h, Heard::DefaultResponse(..))) {
+        rig.run(1);
+    }
+    assert_eq!(rig.stack.app().heard.last(), Some(&Heard::DefaultResponse(handle, TOGGLE, Status::SUCCESS)), "the answer, held by the parent, fetched by a fast poll");
+    let fetched = *polls(&rig, sent_at).last().unwrap();
+    assert!(fetched - sent_at <= 300 + RATE.short_ms, "fetched by a fast poll: {:?}", polls(&rig, sent_at));
+    assert!(polls(&rig, sent_at).len() >= 2, "fast polls while waiting: {:?}", polls(&rig, sent_at));
+    rig.run(fetched + RATE.long_ms + 10 - rig.net.now());
+    assert_eq!(polls(&rig, fetched + 1), [fetched + RATE.long_ms], "no fast poll after the answer, the next one at the long period");
+    rig.run(10);
+    let first = polls(&rig, 0).len();
+    let sent_at = rig.net.now();
+    let silent = send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], waiting(AWAIT_MS as u16)).expect("sent");
+    rig.run(AWAIT_MS + RATE.long_ms - 100);
+    let after: Vec<u32> = polls(&rig, sent_at);
+    assert!(polls(&rig, 0).len() > first + 3, "polled fast: {after:?}");
+    let last_fast = after.iter().copied().filter(|at| at - sent_at <= AWAIT_MS + RATE.short_ms).max().unwrap();
+    assert!(last_fast - sent_at <= AWAIT_MS + RATE.short_ms, "the last fast poll no later than the wait and one short period");
+    assert!(after.iter().all(|at| *at <= last_fast || *at - last_fast >= RATE.long_ms - 1), "then slow again: {after:?}");
+    assert!(rig.stack.app().heard.contains(&Heard::Unanswered(silent)), "and the application told");
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn a_command_sent_without_waiting_costs_no_poll_at_all() {
+    let mut rig = sleeper();
+    let last = *polls(&rig, 0).last().unwrap();
+    rig.run(1_000);
+    let sent_at = rig.net.now();
+    let handle = send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], SendOptions { disable_default_response: true, ..SendOptions::default() }).expect("sent");
+    rig.run(last + RATE.long_ms - 2 - sent_at);
+    assert_eq!(polls(&rig, sent_at), Vec::<u32>::new(), "no Data Request until the next of the long period");
+    assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered)]);
+    rig.run(10);
+    assert_eq!(polls(&rig, sent_at).len(), 1, "that one comes as before");
 }

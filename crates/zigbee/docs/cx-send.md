@@ -40,3 +40,31 @@ without a known address). A router whose frame waits for a route discovery
 does not know the result when it sends, and tells no `Sent` for it; a frame
 it tries again later is told by its first attempt. Until it is told, the
 send keeps its entry of the table.
+
+# Waiting for the answer
+
+With [`SendOptions::await_ms`](crate::stack::SendOptions) other than 0 the
+transaction stays open until its answer or for that long. An answer is a
+frame of the server side (direction bit set) to `ep` on `cluster` with the
+transaction number of the handle (ZCL8 2.4.1.3), from the node of
+`Node { short, .. }`, or of the one binding when `Bindings` had one target
+that is a node; from any node for a group or several bindings, where the
+first answer ends it. A Default Response is told as
+[`Event::DefaultResponse`](crate::stack::Event::DefaultResponse) with the
+command it answers and its status (ZCL8 2.5.12.3), anything else (a cluster
+response such as Identify Query Response, ZCL8 3.5.2.4.1, or a global one
+such as Read Attributes Response) as
+[`Event::Response`](crate::stack::Event::Response) with the frame; at the
+end of the time [`Event::Unanswered`](crate::stack::Event::Unanswered).
+A frame of another number, cluster or node ends nothing.
+
+A sleeping end device (the `sleepy` feature) holds
+[`Holder::Transaction`](crate::stack::Holder::Transaction) for the time and
+polls the parent 100 ms after the send, then at the short interval of its
+[`PollRate`](crate::stack::PollRate) (ZCL8 3.16.2: an end device polls
+faster while it waits for data of a transaction it began); the holder is
+released when the last waiting transaction ends, kept only for the rest of
+an `NWK_addr_req` of a binding still asked for. A send with `await_ms` 0
+adds no poll. A group command gets no Default Response (ZCL8 2.5.12.2), so
+waiting on one makes sense only for a command whose servers answer it with
+a response.

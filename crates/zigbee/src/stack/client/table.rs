@@ -1,7 +1,8 @@
 use super::super::frag::SINGLE_MAX;
 use super::super::limits::{CLIENT_ENDPOINTS, TRANSACTIONS};
 use super::super::zcl::Target;
-use super::super::{app, Application, Core, Cx, Dest, Event, Handle, Outcome, SendError, SendOptions, State};
+use super::super::{app, Application, Core, Cx, Dest, Event, Handle, Holder, Outcome, SendError, SendOptions, State, Status, ZclCommand, ADDR_QUERY_MS};
+use crate::util::{due, elapsed};
 use crate::hal::Hal;
 use crate::util::Buf;
 
@@ -9,10 +10,15 @@ const SECURED_ROOM: usize = SINGLE_MAX - super::super::aps::SECURITY_OVERHEAD;
 const FC_CLUSTER: u8 = 0x01;
 const FC_MANUFACTURER: u8 = 0x04;
 const FC_NO_DEFAULT_RESPONSE: u8 = 0x10;
+const DEFAULT_RSP: u8 = 0x0B;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Transaction {
     seq: u8,
+    ep: u8,
+    cluster: u16,
+    peer: Option<u16>,
+    until: Option<u32>,
     sent: Option<Outcome>,
 }
 
@@ -92,37 +98,108 @@ impl<H: Hal> Core<H> {
         f.bytes(&[seq, command]);
         f.bytes(payload);
         let frame = f.as_slice();
-        let sent = match to {
-            Dest::Group(group) => self.sent_to(Target::Group(group), cluster, e.profile, ep, frame),
-            Dest::Node { short, ep: dst_ep } => self.sent_to(Target::Node(short, dst_ep), cluster, e.profile, ep, frame),
+        let (sent, peer) = match to {
+            Dest::Group(group) => (self.sent_to(Target::Group(group), cluster, e.profile, ep, frame), None),
+            Dest::Node { short, ep: dst_ep } => (self.sent_to(Target::Node(short, dst_ep), cluster, e.profile, ep, frame), Some(short)),
             Dest::Bindings => {
-                let mut sent = None;
-                let owed = self.to_bindings(ep, cluster, |core, t| sent = worse(sent, core.sent_to(t, cluster, e.profile, ep, frame)));
+                let (mut sent, mut peers, mut peer) = (None, 0u8, None);
+                let owed = self.to_bindings(ep, cluster, |core, t| {
+                    peers += 1;
+                    peer = match t {
+                        Target::Node(short, _) => Some(short),
+                        Target::Group(_) => None,
+                    };
+                    sent = worse(sent, core.sent_to(t, cluster, e.profile, ep, frame));
+                });
                 if owed != 0 {
                     sent = worse(sent, Some(Outcome::NoAddress));
                 }
-                sent
+                (sent, peer.filter(|_| peers == 1 && owed == 0))
             }
         };
-        if sent.is_some() {
-            self.client.open[slot] = Some(Transaction { seq, sent });
+        let now = self.hal.now_ms();
+        let until = (options.await_ms != 0).then(|| now.wrapping_add(options.await_ms as u32));
+        if until.is_some() {
+            self.stay_awake(Holder::Transaction, options.await_ms as u32);
+            self.expect_answer(now);
+        }
+        if sent.is_some() || until.is_some() {
+            self.client.open[slot] = Some(Transaction { seq, ep, cluster, peer, until, sent });
         }
         Ok(Handle(seq))
     }
 
     pub(crate) fn client_deadline(&self, now: u32) -> Option<u32> {
-        self.client.open.iter().flatten().any(|t| t.sent.is_some()).then_some(now)
+        let open = self.client.open.iter().flatten();
+        let told = open.clone().any(|t| t.sent.is_some()).then_some(now);
+        super::super::deadline::soonest(now, open.filter_map(|t| t.until).chain(told))
+    }
+
+    fn client_waits(&self) -> bool {
+        self.client.open.iter().flatten().any(|t| t.until.is_some())
+    }
+
+    fn client_closed(&mut self) {
+        if self.client_waits() {
+            return;
+        }
+        self.awake.release(Holder::Transaction);
+        let asked = elapsed(self.hal.now_ms(), self.addr_asked_at);
+        if asked < ADDR_QUERY_MS {
+            self.stay_awake(Holder::Transaction, ADDR_QUERY_MS - asked);
+        }
+    }
+
+    fn told_sent(&mut self, app: &mut impl Application, i: usize) {
+        let Some(t) = self.client.open[i] else {
+            return;
+        };
+        if let Some(outcome) = t.sent {
+            if let Some(open) = self.client.open[i].as_mut() {
+                open.sent = None;
+            }
+            app.event(&mut Cx::new(self), Event::Sent { handle: Handle(t.seq), outcome });
+        }
     }
 
     pub(crate) fn client_tell(&mut self, app: &mut impl Application) {
         for i in 0..TRANSACTIONS {
+            self.told_sent(app, i);
             let Some(t) = self.client.open[i] else {
                 continue;
             };
-            self.client.open[i] = None;
-            if let Some(outcome) = t.sent {
-                app.event(&mut Cx::new(self), Event::Sent { handle: Handle(t.seq), outcome });
+            let now = self.hal.now_ms();
+            match t.until {
+                Some(until) if due(now, until) => {
+                    self.client.open[i] = None;
+                    self.client_closed();
+                    app.event(&mut Cx::new(self), Event::Unanswered { handle: Handle(t.seq) });
+                }
+                Some(_) => {}
+                None => self.client.open[i] = None,
             }
         }
+    }
+
+    pub(crate) fn client_answer(&mut self, app: &mut impl Application, c: &ZclCommand<'_>) -> bool {
+        let matches = |t: &Transaction| t.until.is_some() && (t.seq, t.cluster, t.ep) == (c.seq, c.cluster, c.ep) && t.peer.is_none_or(|p| p == c.src);
+        let Some(i) = self.client.open.iter().position(|t| t.as_ref().is_some_and(matches)) else {
+            return false;
+        };
+        let default_response = match (c.global, c.id, c.payload) {
+            (true, DEFAULT_RSP, [command, status, ..]) => Some((*command, Status(*status))),
+            (true, DEFAULT_RSP, _) => return false,
+            _ => None,
+        };
+        self.told_sent(app, i);
+        self.client.open[i] = None;
+        self.client_closed();
+        let handle = Handle(c.seq);
+        let event = match default_response {
+            Some((command, status)) => Event::DefaultResponse { handle, command, status },
+            None => Event::Response { handle, frame: c },
+        };
+        app.event(&mut Cx::new(self), event);
+        true
     }
 }

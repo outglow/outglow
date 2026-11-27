@@ -77,6 +77,7 @@ pub struct ZclCommand<'a> {
     pub seq: u8,
     pub unicast: bool,
     pub to_client: bool,
+    pub global: bool,
     pub payload: &'a [u8],
 }
 #[doc = include_str!("../../docs/application.md")]
