@@ -29,6 +29,11 @@
 //     it; the factory reset's power-on sequence (after RESETB left the count
 //     open, first a power-on) runs with its progress, the image leaves its
 //     network and joins it again;
+//   - the Firmware tab of the default image says it has no firmware log and
+//     offers the trace build, which runs: its log shows the state going up
+//     with the network key after the join and the coordinator as neighbour,
+//     the level filter hides the debug lines and counts them, and the log
+//     downloads as text;
 //   - ?bench ends and hands over its JSON with every phase of every run
 //     (written to --bench FILE for the speed matrix);
 // with --long, the page then runs as fast as it can to 30 min of emulated
@@ -517,6 +522,60 @@ try {
     footer.packages === listed && listed > 0 && footer.imageHref === `https://github.com/outglow/outglow/tree/${shown?.source_commit}`,
     `${footer.packages} of ${listed} packages; ${footer.image}`,
   );
+
+  if (has("LILYGO_T_ZigBee-1.00-trace")) {
+    const f = await page(b, `${origin}emulator.html`);
+    await f.until("the default image runs", joined, 20_000);
+    await f.evaluate("document.getElementById('tab-fw').click(), true");
+    const note = await f.evaluate("[document.getElementById('pane-fw').hidden, document.getElementById('fw-note').hidden, document.getElementById('fw-note-text').textContent, document.getElementById('fw-trace').hidden]");
+    check("the default image's Firmware tab says it has no firmware log and offers the trace build", !note[0] && !note[1] && /has no firmware log/.test(note[2]) && !note[3], note.join(" | "));
+    await f.evaluate("document.getElementById('fw-trace').click(), true");
+    await f.until("the trace build is chosen", "document.getElementById('image-select').value === 'LILYGO_T_ZigBee-1.00-trace' && location.search.includes('trace')", 10_000);
+    await f.until("the trace build joins", joined, 20_000);
+    const rows = "[...document.querySelectorAll('#fw-log .fw-row')]";
+    const find = (words) => f.evaluate(`(() => { const t = document.getElementById('fw-text'); t.value = ${JSON.stringify(words)}; t.dispatchEvent(new Event('input')); return true; })()`);
+    const shownRows = () => f.evaluate(`new Promise((ok) => requestAnimationFrame(() => ok(${rows}.map((r) => r.querySelector('.c-text').textContent))))`);
+    await find("→ up");
+    await f.until("the state goes up", `${rows}.some((r) => r.textContent.includes('waiting for the key → up: network key'))`, 10_000);
+    const up = await shownRows();
+    await find("added as its parent");
+    await f.until("the parent as neighbour", `${rows}.some((r) => r.textContent.includes('neighbour 0x0000 (coordinator) added as its parent'))`, 5000);
+    const nbr = await shownRows();
+    check("on the trace build the Firmware log shows the state going up with the network key after the join, and the coordinator as neighbour", up.length >= 1 && nbr.length >= 1 && (await f.evaluate("document.getElementById('fw-note').hidden")), `${up.join(" / ")} | ${nbr.join(" / ")}`);
+    await find("");
+    const infoCount = await f.evaluate("[document.getElementById('fw-hidden').dataset.count, document.getElementById('fw-count').textContent, document.getElementById('fw-badge').textContent]");
+    await f.evaluate("(() => { const l = document.getElementById('fw-level'); l.value = 'debug'; l.dispatchEvent(new Event('change')); return true; })()");
+    const debugCount = await f.evaluate("document.getElementById('fw-hidden').dataset.count");
+    check("the level filter hides the debug lines and counts them; with debug none is hidden", Number(infoCount[0]) > 0 && debugCount === "0" && /lines/.test(infoCount[1]) && Number(infoCount[2].replace(/,/g, "")) > 0, `${infoCount.join(" | ")}; debug: ${debugCount} hidden`);
+    if (shots) {
+      for (const [name, o] of [
+        ["light", { width: 1280, height: 900, scale: 1, dark: false }],
+        ["dark", { width: 1280, height: 900, scale: 1, dark: true }],
+        ["phone", { width: 360, height: 780, scale: 2, dark: false }],
+      ]) {
+        await f.evaluate("(() => { const l = document.getElementById('fw-level'); l.value = 'info'; l.dispatchEvent(new Event('change')); return true; })()");
+        const overflow = await screenshot(f, join(shots, `firmware-${name}.png`), o);
+        check(`no horizontal scroll with the firmware log at ${o.width} px (${name})`, overflow <= 0, `${overflow} px`);
+      }
+      await f.s("Emulation.clearDeviceMetricsOverride");
+      await f.s("Emulation.setEmulatedMedia", { features: [] });
+    }
+    const dl = mkdtempSync(join(tmpdir(), "emu-fw-"));
+    await b.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl, eventsEnabled: true });
+    await f.evaluate("document.getElementById('fw-save').click(), true");
+    let txt = null;
+    for (let i = 0; i < 50 && !txt; i++) {
+      await wait(100);
+      txt = readdirSync(dl).find((x) => x.endsWith(".txt")) ?? null;
+    }
+    const text = txt ? readFileSync(join(dl, txt), "utf8") : "";
+    rmSync(dl, { recursive: true, force: true });
+    check("the firmware log downloads as text, a line per event with its time, level and subsystem", /^\s+\d+\.\d{3} (error|warn |info |debug) \w+ /m.test(text) && text.includes("network up as 0x"), `${txt}: ${text.split("\n").length} lines`);
+    check("no error in the console with the firmware log", f.errors.length === 0, f.errors.join(" | "));
+    await b.send("Target.closeTarget", { targetId: f.targetId });
+  } else {
+    console.log("skipped - the firmware log: no LILYGO_T_ZigBee-1.00-trace in emulator/index.json");
+  }
 
   if (existsSync(ownBin)) {
     const q = await page(b, `${origin}emulator.html`);

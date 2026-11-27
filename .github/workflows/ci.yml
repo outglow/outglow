@@ -155,7 +155,8 @@ jobs:
           path: emulator/rs/web/pkg/webemu.wasm
 
   # the emulator page in headless Chrome (site/test-browser/emulator.mjs) on
-  # the LILYGO T-Zigbee image built here, ending in its ?bench mode: the speed
+  # the LILYGO T-Zigbee and dimmable images built here, each beside its trace
+  # build with the firmware log, ending in its ?bench mode: the speed
   # of every phase at every cpi goes to the artifact emulator-speed, to see a
   # regression from one run to the next. Information only: no speed is a
   # threshold, and the job does not fail the run
@@ -173,6 +174,9 @@ jobs:
             .
             emulator/rs/web
       - run: cargo xtask build --board LILYGO_T_ZigBee-1.00
+      # the trace builds for the page's firmware log, published beside them
+      - run: cargo xtask build --board LILYGO_T_ZigBee-1.00 --profile bulb-trace
+      - run: cargo xtask build && cargo xtask build --profile bulb-trace
       - run: cargo xtask web --site
       - name: The page and its benchmark in headless Chrome
         working-directory: site
