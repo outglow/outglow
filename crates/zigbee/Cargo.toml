@@ -85,5 +85,5 @@ static_assertions = "1.1.0"
 name = "stack"
 path = "tests/main.rs"
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

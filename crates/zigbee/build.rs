@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 #[path = "build/limits.rs"]
 mod limits;
 
