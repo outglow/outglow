@@ -117,7 +117,7 @@ struct World {
 fn world() -> World {
     let air = Air::new();
     let coord = Coord::new(&air);
-    let mut net = Net { air, coord, nodes: vec![], identity: IDENTITY };
+    let mut net = Net { air, coord, parents: vec![], nodes: vec![], identity: IDENTITY };
     let a = net.join_node();
     let b = net.join_node();
     let c = net.join_node();
@@ -712,7 +712,7 @@ fn long_run_n(seed: u64, days: u32, start: u32, bulbs: usize) {
     let air = Air::new();
     air.borrow_mut().now = start;
     let coord = Coord::new(&air);
-    let net = Net { air, coord, nodes: vec![], identity: IDENTITY };
+    let net = Net { air, coord, parents: vec![], nodes: vec![], identity: IDENTITY };
     let mut l = Long { net, fc_seen: HashMap::new(), powered: vec![] };
     for _ in 0..bulbs {
         l.net.join_node();

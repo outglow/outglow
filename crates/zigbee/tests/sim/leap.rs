@@ -191,6 +191,7 @@ impl Net {
         let now = air.now;
         drop(air);
         self.coord.poll();
+        self.parents.iter_mut().for_each(super::Parent::poll);
         now
     }
 

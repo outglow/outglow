@@ -18,6 +18,9 @@ use zigbee::stack::{Identity, Stack, State};
 use zigbee::util::{Buf, Reader};
 
 pub mod leap;
+pub mod parent;
+
+pub use parent::{LeaveForm, Parent};
 
 pub const PAN: u16 = 0x1A62;
 pub const COORD_EXT: u64 = 0x00124B0000000001;
@@ -2460,6 +2463,7 @@ impl Gpd {
 pub struct Net {
     pub air: Shared,
     pub coord: Coord,
+    pub parents: Vec<Parent>,
     pub nodes: Vec<Node>,
     pub identity: Identity,
 }
@@ -2473,16 +2477,51 @@ impl Net {
         let air = Air::new();
         air.borrow_mut().now = now;
         let coord = Coord::new(&air);
-        Net { air, coord, nodes: vec![], identity: IDENTITY }
+        Net { air, coord, parents: vec![], nodes: vec![], identity: IDENTITY }
     }
 
     pub fn add_node(&mut self) -> usize {
+        self.add_node_as(self.identity)
+    }
+
+    fn add_node_as(&mut self, identity: Identity) -> usize {
         let ext = (BULB_OUI << 40) + self.nodes.len() as u64 + 1;
         let id = self.air.borrow_mut().add_port(ext);
-        let stack = Stack::new(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, self.identity);
+        let stack = Stack::new(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, identity);
         self.nodes.push(Node { id, stack, on: true, level: 254, color_temp: bulb_core::CT_DEFAULT, color_mode: bulb_core::colour::ColorMode::Temperature, hue: 170, sat: 254, x: 0, y: 0, hue_moving: false, off_at: None, level_fade: None, ct_fade: None, colour_fade: None, commands: vec![], command_frames: vec![], leaps: false, woken: 0 });
         self.nodes.last_mut().unwrap().report();
         self.nodes.len() - 1
+    }
+
+    pub fn add_parent(&mut self, short: u16) -> usize {
+        let parent = Parent::new(&self.air, short);
+        self.air.borrow_mut().link(parent.id, self.coord.id, 0);
+        for node in &self.nodes {
+            self.air.borrow_mut().link(parent.id, node.id, 0);
+        }
+        self.parents.push(parent);
+        self.parents.len() - 1
+    }
+
+    pub fn add_end_device(&mut self, role: zigbee::mac::Role) -> usize {
+        let mains_powered = matches!(role, zigbee::mac::Role::EndDevice { rx_on_when_idle: true });
+        let n = self.add_node_as(Identity { role, mains_powered, ..self.identity });
+        let id = self.nodes[n].id;
+        let mut air = self.air.borrow_mut();
+        air.link(id, self.coord.id, 0);
+        for node in &self.nodes[..n] {
+            air.link(id, node.id, 0);
+        }
+        n
+    }
+
+    pub fn join_end_device(&mut self, parent: usize, role: zigbee::mac::Role) -> usize {
+        let n = self.add_end_device(role);
+        let ext = self.air.borrow().ports[self.nodes[n].id].ext;
+        self.run_until(20_000, "end device joined", |net| {
+            net.nodes[n].stack.state() == State::Up && net.parents[parent].child_by_ext(ext).is_some_and(|c| c.announced)
+        });
+        n
     }
 
     pub fn listening(&self, n: usize) -> Listening {
@@ -2527,6 +2566,7 @@ impl Net {
             let now = air.now;
             drop(air);
             self.coord.poll();
+            self.parents.iter_mut().for_each(Parent::poll);
             for node in self.nodes.iter_mut() {
                 let powered = node.stack.hal.air.borrow().ports[node.id].powered;
                 if !powered || (node.leaps && node.idle(now)) {
