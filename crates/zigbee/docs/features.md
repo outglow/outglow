@@ -213,8 +213,9 @@ code so that consumers can name what they use. `router` holds routing
 (below) and sizes the tables, `parent` holds the role of a parent of end
 devices (below), `green-power-proxy` holds the Green Power proxy (below),
 `sleepy` holds
-the configuration window and the fast polling, and `power-config` adds the
-module [`power_config`](crate::stack::power_config); for the rest a build
+the configuration window and the fast polling, `power-config` adds the
+module [`power_config`](crate::stack::power_config) and `poll-control` the
+module [`poll_control`](crate::stack::poll_control); for the rest a build
 with the feature and one without contain the same stack. The column "will
 gate" is the plan.
 
@@ -232,7 +233,7 @@ gate" is the plan.
 | `blackbox` | `diagnostics` | the frame recorder |
 | `sleepy` | | polling the parent and sleeping |
 | `power-config` | | the Power Configuration cluster (ZCL-07): the module [`power_config`](crate::stack::power_config), which a battery application serves; the core holds none of its state, so without the feature nothing changes |
-| `poll-control` | `sleepy` | the Poll Control cluster |
+| `poll-control` | `sleepy`, `zcl-client` | the Poll Control cluster (ZCL-08): the module [`poll_control`](crate::stack::poll_control), which a sleepy application serves; it sets the core's poll rate and holds its fast polling, and sends its Check-in through [`Cx::send`](crate::stack::Cx::send), so it takes the polling and the sending; the core holds none of its state |
 | `zcl-client` | | commands of the application in the client role ([`Cx::send`](crate::stack::Cx::send)) and the table of their transactions (ZCL-04, ZCL-05); without it the core keeps no table and refuses every send |
 
 Features only add code. A stack with no feature is meant to become an end

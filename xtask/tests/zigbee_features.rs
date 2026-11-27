@@ -104,7 +104,7 @@ fn a_feature_brings_what_it_cannot_do_without() {
     assert_eq!(expand(&all, "router"), set(&["green-power-proxy"]));
     assert_eq!(expand(&all, "parent"), set(&["router", "green-power-proxy"]));
     assert_eq!(expand(&all, "blackbox"), set(&["diagnostics"]));
-    assert_eq!(expand(&all, "poll-control"), set(&["sleepy"]));
+    assert_eq!(expand(&all, "poll-control"), set(&["sleepy", "zcl-client"]));
     let leaves = ["green-power-proxy", "touchlink-target", "touchlink-initiator", "ota-client", "fragmentation", "groups", "diagnostics", "sleepy", "power-config", "fwlog", "zcl-client"];
     for leaf in leaves {
         assert_eq!(all[leaf], Vec::<String>::new(), "{leaf}");

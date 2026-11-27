@@ -65,7 +65,10 @@ server: Basic, Identify, Groups, Scenes, On/Off, Level Control and Color
 Control in the lamp application (`LightApp`), the crate's only
 implementation of the `Application` trait; Power Configuration (battery
 voltage and percentage, the voltage thresholds and BatteryAlarmState) for
-an application to serve, with the feature `power-config`; Diagnostics, served by the core
+an application to serve, with the feature `power-config`; Poll Control
+(the check-in, the fast polling a client asks for, the long and short
+interval of polling) for an application to serve, with the feature
+`poll-control`; Diagnostics, served by the core
 on any endpoint that lists it; the OTA Upgrade client; the touchlink
 commissioning target; the Green Power proxy on endpoint 242. Clusters of the
 Outglow product share the crate.
@@ -151,6 +154,15 @@ These were read off the code on this branch.
   the thresholds not set (0 or 0xFF) are left out of the rising order of
   3.3.2.2.4.8; the mains attributes, the percentage thresholds and battery
   sources 2 and 3 are not there.
+- **Poll Control** (ZCL8 3.16, the feature `poll-control`): the three
+  optional limits (Check-inIntervalMin, LongPollIntervalMin,
+  FastPollTimeoutMax) are always there; the should of Check-in ≥ Long ≥
+  Short (3.16.4.2) is a rule, so a write or command that breaks it is
+  refused; a Check-in Response with a boolean other than 0 or 1 is
+  INVALID_FIELD; the wait after a check-in is 7.68 s and ends early only
+  when every node checked in with answered, so with a group binding it is
+  always the full time; the fast polling of at most four clients is kept,
+  and the time of the next check-in is counted from a restart, not kept.
 - **Attribute data types** known to the foundation are booleans, bitmaps,
   enumerations and integers up to 32 bits, single-precision floats, and
   octet and character strings. Others, for example IEEE addresses, cannot be

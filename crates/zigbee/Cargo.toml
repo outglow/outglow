@@ -40,8 +40,9 @@ blackbox = ["diagnostics"]
 sleepy = []
 # Power Configuration cluster.
 power-config = []
-# Poll Control cluster.
-poll-control = ["sleepy"]
+# Poll Control cluster: it manages the polling of sleepy and sends its
+# Check-in through the client's Cx::send.
+poll-control = ["sleepy", "zcl-client"]
 # Commands of the application in the client role (Cx::send) and the
 # transactions that wait for their answers.
 zcl-client = []

@@ -46,6 +46,7 @@ mod ota;
 #[cfg(feature = "parent")]
 mod parent;
 mod persistence;
+mod poll_control;
 mod receive;
 mod relay;
 mod reporting;

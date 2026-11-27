@@ -1309,6 +1309,9 @@ pub mod basic;
 #[doc = include_str!("../../docs/power-config.md")]
 #[cfg(any(feature = "power-config", doc))]
 pub mod power_config;
+#[doc = include_str!("../../docs/poll-control.md")]
+#[cfg(any(feature = "poll-control", doc))]
+pub mod poll_control;
 mod events;
 
 pub use awake::{Holder, PollRate};
