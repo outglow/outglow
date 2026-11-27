@@ -1,15 +1,19 @@
-use tc32emu::{Sleep, WakeSource};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use tc32emu::{Machine, Sleep, WakeSource};
 use zbnode::{Pin, Port};
 
 use super::{SimCtx, SimDef};
 use crate::air::NodeId;
 use crate::frames::{read_attr_records, ZclValue};
+use crate::image::Image;
 use crate::session::{is_mac_cmd, is_nwk_cmd, is_zcl, is_zdo, CapFrame, Session, SessionOpts, R};
 
 pub fn def() -> SimDef {
     SimDef {
         name: "sleepy_sensor",
-        doc: "the Rust firmware as a sleepy end device on the TLSR8258 (the sensor image): suspend and deep sleep with retention between the deadlines of its stack, a pin that wakes it, the network kept through the deep sleeps, its temperature reported by the stack to the bindings the coordinator makes, its battery read through Power Configuration",
+        doc: "the Rust firmware as a sleepy end device on the TLSR8258 (the sensor image): suspend and deep sleep with retention between the deadlines of its stack, a pin that wakes it, the network kept through the deep sleeps, its temperature reported by the stack to the bindings the coordinator makes, its battery, the chip's supply read by its ADC from PB6 driven high, through Power Configuration, also as the supply falls",
         run,
     }
 }
@@ -22,9 +26,14 @@ const TEMPERATURE: u16 = 0x0402;
 const BINDS: [(u8, u16); 2] = [(1, TEMPERATURE), (1, POWER)];
 const READ_RSP: u8 = 0x01;
 const REPORT: u8 = 0x0A;
-const STAND_IN_DV: i64 = 28;
-const STAND_IN_PERCENT_X2: i64 = 160;
-const AA: i64 = 0x03;
+const REGULATED_DV: i64 = 33;
+const FULL_X2: i64 = 200;
+const OTHER: i64 = 0x02;
+const LOW_MV: u32 = 3_100;
+const LOW_DV: i64 = 31;
+const LOW_X2: i64 = 66;
+const MEASURE: &str = "9bulb_tc323adc10millivolts";
+const MEASURE_MAX_MS: f64 = 0.5;
 const ON_BATTERY: i64 = 0x03;
 const SAMPLE_MS: f64 = 30_000.0;
 const CONVERSION_MS: f64 = 20.0;
@@ -64,6 +73,28 @@ fn read(s: &mut Session, cluster: u16, attrs: &[u16]) -> R<Vec<(u16, u8, Option<
     Ok(records.into_iter().map(|(id, status, _, v)| (id, status, match v { Some(ZclValue::Int(i)) => Some(i), _ => None })).collect())
 }
 
+type Readings = Rc<RefCell<Vec<(f64, f64)>>>;
+
+fn timed(s: &mut Session, img: &Image) -> Readings {
+    let log: Readings = Default::default();
+    let Some(at) = img.symbol_ending(MEASURE) else { return log };
+    let entered: Rc<Cell<Option<f64>>> = Default::default();
+    let (l, e) = (log.clone(), entered.clone());
+    s.w.node_mut(NodeId::Dut).m.hooks.insert(at & !1, Rc::new(move |m: &mut Machine| {
+        e.set(Some(m.ms()));
+        let back = m.r[14] & !1;
+        let (l, e) = (l.clone(), e.clone());
+        m.hooks.entry(back).or_insert_with(|| Rc::new(move |m: &mut Machine| {
+            if let Some(t0) = e.take() {
+                l.borrow_mut().push((t0, m.ms() - t0));
+            }
+            Ok(())
+        }));
+        Ok(())
+    }));
+    log
+}
+
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
     (a - b).abs() <= tolerance
 }
@@ -77,6 +108,7 @@ fn run(cx: &mut SimCtx) -> R<()> {
     cx.check(joined, "the sensor joins as a sleepy end device, announces itself once and verifies its Trust Center link key", announced == 1 && verified,
              &format!("Device_annce {announced}, verify-key {verified}"));
 
+    let readings = timed(&mut s, &img);
     s.run(SETTLE_MS)?;
     let bound: Vec<u8> = s.frames(0, Some(NodeId::Dut), is_zdo(0x8021, None)).iter().filter_map(|f| f.zdo()?.payload.first().copied()).collect();
     let asked = s.w.coord.events.iter().filter(|e| e.kind == "bind-request").count();
@@ -90,8 +122,10 @@ fn run(cx: &mut SimCtx) -> R<()> {
     s.w.node_mut(NodeId::Dut).reset_activity();
     let press = t0 + PRESS_AFTER_MS;
     s.w.press(NodeId::Dut, BUTTON, false, press, PRESS_MS);
+    let read_before = readings.borrow().len();
     s.run(RUN_MS)?;
     let t1 = s.now();
+    let took: Vec<f64> = readings.borrow()[read_before..].iter().map(|r| r.1).collect();
 
     let wakes: Vec<(f64, u8)> = s.w.wakes(NodeId::Dut)[woke_before..].to_vec();
     let by_timer = WakeSource::Timer.status();
@@ -109,12 +143,17 @@ fn run(cx: &mut SimCtx) -> R<()> {
     cx.check(t1, "a report of the sampled value every 30 s, made by the stack from the change the application announces at the end of each conversion and sent to the binding, within the calibration's error of the 32 k clock",
              ok, &format!("{} sample reports, gaps {gaps:.3?} ms (30000 +- {tolerance:.2})", sampled.len()));
 
+    let longest = took.iter().copied().fold(0.0, f64::max);
+    cx.say(&format!("supply readings took {took:.4?} ms"));
+    cx.check(t1, "the supply is read once at the end of each conversion, and a reading (the ADC set up, eight results 25 us apart, all off again) keeps the chip awake less than half a millisecond",
+             took.len() == sampled.len() && longest > 0.2 && longest < MEASURE_MAX_MS, &format!("{} readings for {} samples, the longest {longest:.4} ms", took.len(), sampled.len()));
+
     let timer: Vec<f64> = wakes.iter().filter(|w| w.1 == by_timer).map(|w| w.0).collect();
     let polls: Vec<f64> = mine.iter().filter(|f| is_mac_cmd(0x04)(f)).map(|f| f.t0).collect();
     let paired = sampled.iter().all(|r| {
-        let conv = timer.iter().filter(|t| **t < r.0 && r.0 - **t < 10.0).count();
-        let sample = timer.iter().filter(|t| near(r.0 - **t, CONVERSION_MS, 5.0)).count();
-        conv == 1 && sample == 1
+        let conv: Vec<f64> = timer.iter().copied().filter(|t| *t < r.0 && r.0 - *t < 10.0).collect();
+        let sample = conv.first().map_or(0, |c| timer.iter().filter(|t| near(c - **t, CONVERSION_MS, 2.0)).count());
+        conv.len() == 1 && sample == 1
     });
     let for_a_poll = |t: &f64| polls.iter().any(|p| *p >= *t && *p - *t < 10.0);
     let poll_wakes = timer.iter().filter(|t| for_a_poll(t) && !sampled.iter().any(|r| r.0 > **t && r.0 - **t < CONVERSION_MS + 10.0)).count();
@@ -137,7 +176,7 @@ fn run(cx: &mut SimCtx) -> R<()> {
     let first = pressed.first().map(|w| w.0);
     let next = first.and_then(|p| wakes.iter().find(|w| w.0 > p).map(|w| w.0)).unwrap_or(t1);
     let sent = first.and_then(|p| reports.iter().find(|r| r.0 > p && r.0 < next).copied());
-    let before = sampled.iter().filter(|r| first.is_some_and(|p| r.0 < p)).last().map(|r| r.1);
+    let before = sampled.iter().rfind(|r| first.is_some_and(|p| r.0 < p)).map(|r| r.1);
     let ok = first.is_some_and(|p| p >= press && p < press + K32_TICK_MS) && sent.is_some_and(|r| before.is_some_and(|b| r.1 == b + PRESS_STEP));
     cx.check(t1, "a press of PD7 wakes it at once and the raised value is reported in the same wake", ok,
              &format!("pressed at {press:.3} ms, pin wake {first:?}, report {sent:?} before the next wake at {next:.3}, value before {before:?}"));
@@ -156,11 +195,18 @@ fn run(cx: &mut SimCtx) -> R<()> {
     let basic = read(&mut s, BASIC, &[0x0007])?;
     let temperature = read(&mut s, TEMPERATURE, &[0x0000])?;
     let last = reports.last().map(|r| r.1 as i64);
-    let ok = power == [(0x0020, 0, Some(STAND_IN_DV)), (0x0021, 0, Some(STAND_IN_PERCENT_X2)), (0x0031, 0, Some(AA)), (0x0033, 0, Some(2))]
+    let ok = power == [(0x0020, 0, Some(REGULATED_DV)), (0x0021, 0, Some(FULL_X2)), (0x0031, 0, Some(OTHER)), (0x0033, 0, Some(1))]
         && basic == [(0x0007, 0, Some(ON_BATTERY))]
         && temperature.len() == 1 && temperature[0].2.is_some() && temperature[0].2 >= last;
-    cx.check(s.now(), "Read Attributes, held by the coordinator until the sensor polls, gives its battery: 2.8 V and 80 % of the board's stand-in reading, two AA cells, Basic's power source battery, and the temperature last reported or later",
+    cx.check(s.now(), "Read Attributes, held by the coordinator until the sensor polls, gives its battery: the supply its ADC reads, the T-Zigbee's regulated 3.3 V and so 100 %, one cell of size other, Basic's power source battery, and the temperature last reported or later",
              ok, &format!("Power Configuration {power:?}, Basic {basic:?}, Temperature Measurement {temperature:?}, last report {last:?}"));
+
+    s.w.node_mut(NodeId::Dut).m.vdd_mv = LOW_MV;
+    let fell = s.now();
+    s.run(SAMPLE_MS + 2.0 * CONVERSION_MS)?;
+    let low = read(&mut s, POWER, &[0x0020, 0x0021])?;
+    cx.check(s.now(), "with the supply down to 3.1 V (the cell below the regulator's dropout) the next sample's reading gives 3.1 V and 66 %",
+             low == [(0x0020, 0, Some(LOW_DV)), (0x0021, 0, Some(LOW_X2))], &format!("supply {LOW_MV} mV from {fell:.1}: Power Configuration {low:?}"));
 
     s.w.coord.answers_rejoin = true;
     s.w.air.block(NodeId::Dut, NodeId::Coord, true);

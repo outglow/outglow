@@ -549,9 +549,13 @@ coordinator of this scenario (and of the website's emulator) binds what
 Configuration of endpoint 1 here, once per device, as a coordinator binds
 what it configures when it interviews a device; every other scenario's
 coordinator binds nothing. Read Attributes, held until the sensor polls,
-gives its battery (the board's stand-in reading of 2.8 V, 80 % of two AA
-cells) and Basic's power source, battery.
-Asleep 0.9986 of the time with its polls (0.9997 without them). Then the
+gives its battery and Basic's power source, battery. The battery is the
+chip's supply as its ADC reads it from PB6 driven high (`Machine::vdd_mv`,
+the T-Zigbee's regulated 3.3 V: 3.3 V and 100 % of one cell behind the
+regulator); the scenario times each reading (`adc::millivolts` from its entry
+to its return, 0.29 ms, one per sample), then lowers the supply to 3.1 V and
+reads 3.1 V and 66 % after the next sample.
+Asleep 0.9984 of the time with its polls. Then the
 scenario puts the coordinator out of its reach (`Air::block`): the third
 frame in a row that is not acknowledged (two polls and a report in the run)
 makes the sensor take its parent for lost and scan the channels (`ED-09`); with the coordinator back, which answers the
