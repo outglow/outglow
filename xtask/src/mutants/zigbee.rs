@@ -250,14 +250,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "sleep: a sleepy end device switches its receiver off while it joins",
         file: "stack/sleep.rs",
-        old: "        joining || self.tclk_step != 0 || !matches!",
-        new: "        self.tclk_step != 0 || !matches!",
+        old: "        joining || self.listens_for_the_link_key() || self.receive_window_open() || !matches!",
+        new: "        self.listens_for_the_link_key() || self.receive_window_open() || !matches!",
     },
     Mutation {
         name: "sleep: a sleepy end device switches its receiver off while it exchanges the Trust Center link key",
-        file: "stack/sleep.rs",
-        old: "        joining || self.tclk_step != 0 || !matches!",
-        new: "        joining || !matches!",
+        file: "stack/poll.rs",
+        old: "        self.tclk_step != 0\n",
+        new: "        false\n",
     },
     Mutation {
         name: "sleep: the receiver is not switched off for the sleep",
@@ -268,7 +268,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "sleep: the receiver is not switched on after the sleep",
         file: "stack/sleep.rs",
-        old: "            self.hal.receiver(true);\n",
+        old: "            self.hal.receiver(!self.rests_between_polls());\n",
         new: "",
     },
     Mutation {
@@ -3568,8 +3568,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: a keepalive arms no next one",
         file: "stack/timeout.rs",
-        old: "    fn keep_alive(&mut self, now: u32) {\n        self.keepalive_after(now);\n",
-        new: "    fn keep_alive(&mut self, now: u32) {\n        self.ed_timeout.keepalive_at = None;\n",
+        old: "    pub(crate) fn keep_alive(&mut self, now: u32) {\n        self.keepalive_after(now);\n",
+        new: "    pub(crate) fn keep_alive(&mut self, now: u32) {\n        self.ed_timeout.keepalive_at = None;\n",
     },
     Mutation {
         name: "ED: an acknowledged data poll keeps no place",
@@ -3592,8 +3592,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: the data poll keepalive comes from the extended address",
         file: "stack/timeout.rs",
-        old: "self.data_request(Addr::Short(self.nib.short))",
-        new: "self.data_request(Addr::Ext(self.ext))",
+        old: "self.poll_parent(Addr::Short(self.nib.short))",
+        new: "self.poll_parent(Addr::Ext(self.ext))",
     },
     Mutation {
         name: "ED: a keepalive timeout request not acknowledged is no failure",
@@ -5101,5 +5101,125 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/power_config.rs",
         old: "if mask & !ALARMS != 0 || state & !ALARMS != 0 || !ordered(min, [t1, t2, t3]) {",
         new: "if mask & !ALARMS != 0 || state & !ALARMS != 0 {",
+    },
+    Mutation {
+        name: "ED: the receive window opens after any acknowledgement, not only one with the pending bit",
+        file: "stack/poll.rs",
+        old: "matches!(status, TxStatus::Acked { frame_pending: true })",
+        new: "matches!(status, TxStatus::Acked { .. })",
+    },
+    Mutation {
+        name: "ED: the receiver is not switched on for a poll",
+        file: "stack/poll.rs",
+        old: "    fn listen_for_poll(&mut self) {\n        if self.rests_between_polls() {\n            self.hal.receiver(true);\n        }\n    }",
+        new: "    fn listen_for_poll(&mut self) {}",
+    },
+    Mutation {
+        name: "ED: the receiver stays on after a poll that the parent answers with nothing",
+        file: "stack/poll.rs",
+        old: "if self.rests_between_polls() && self.poll.window.is_none() {",
+        new: "if self.rests_between_polls() && self.poll.window.is_some() {",
+    },
+    Mutation {
+        name: "ED: a frame marked pending is not followed by another poll",
+        file: "stack/poll.rs",
+        old: "        if h.pending {\n            self.poll.soon = Some(self.hal.now_ms());\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED: the frame awaited does not close the receive window",
+        file: "stack/poll.rs",
+        old: "        self.poll.window = None;\n        if h.pending {",
+        new: "        if h.pending {",
+    },
+    Mutation {
+        name: "ED: a frame promised and not delivered is not counted",
+        file: "stack/poll.rs",
+        old: "            self.poll.missed = self.poll.missed.saturating_add(1);\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED: the parent is polled again while the receive window is open",
+        file: "stack/poll.rs",
+        old: "if self.polls() && self.poll.window.is_none() && self.next_poll(now)",
+        new: "if self.polls() && self.next_poll(now)",
+    },
+    Mutation {
+        name: "ED: no fast polling while the core waits for an answer",
+        file: "stack/poll.rs",
+        old: "let fast = self.awake.fast_until(now).is_some() || self.waits_for_an_answer();",
+        new: "let fast = self.awake.fast_until(now).is_some();",
+    },
+    Mutation {
+        name: "ED: no fast polling while a fragmented message comes in",
+        file: "stack/poll.rs",
+        old: "self.frag.receiving(), ",
+        new: "false, ",
+    },
+    Mutation {
+        name: "ED: no poll soon after a request that awaits an answer",
+        file: "stack/poll.rs",
+        old: "        self.poll.soon = soonest(now, self.poll.soon.into_iter().chain([now.wrapping_add(ANSWER_POLL_MS)]));\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED: the next poll is counted from the poll before the last",
+        file: "stack/poll.rs",
+        old: "        self.poll.last = now;\n        self.poll.soon = self.poll.soon.filter",
+        new: "        self.poll.soon = self.poll.soon.filter",
+    },
+    Mutation {
+        name: "ED: the interval of polling is taken without the bound of the clock",
+        file: "stack/awake.rs",
+        old: "        ms.min(MAX_SLEEP_MS)",
+        new: "        ms",
+    },
+    Mutation {
+        name: "ED: the next poll is not a deadline of the stack",
+        file: "stack/deadline.rs",
+        old: "by_state, self.poll_deadline(now)];",
+        new: "by_state];",
+    },
+    Mutation {
+        name: "ED: a frame heard is not looked at for the receive window and the pending bit",
+        file: "stack/net.rs",
+        old: "        self.poll_heard(&h);\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED: the parent is never polled after the association",
+        file: "stack/join.rs",
+        old: "        self.state_timers(app, now);\n        self.poll_timers(now);\n",
+        new: "        self.state_timers(app, now);\n",
+    },
+    Mutation {
+        name: "ED: the scan of a sleepy end device leaves its receiver off",
+        file: "stack/join.rs",
+        old: "        self.hal.set_channel(channel);\n        self.listen_while_joining();\n",
+        new: "        self.hal.set_channel(channel);\n",
+    },
+    Mutation {
+        name: "ED: the keep-alive by data poll opens no receive window",
+        file: "stack/timeout.rs",
+        old: "match self.poll_parent(Addr::Short(self.nib.short)) {",
+        new: "match self.data_request(Addr::Short(self.nib.short)) {",
+    },
+    Mutation {
+        name: "sleep: a sleep inside the receive window switches the receiver off",
+        file: "stack/sleep.rs",
+        old: "joining || self.listens_for_the_link_key() || self.receive_window_open() || !matches!",
+        new: "joining || self.listens_for_the_link_key() || !matches!",
+    },
+    Mutation {
+        name: "PWR: the time of the last poll does not come back from the record",
+        file: "stack/hibernate.rs",
+        old: "        self.thaw_poll(h.polled_at);\n",
+        new: "",
+    },
+    Mutation {
+        name: "PWR: the time of the last poll is not in the record",
+        file: "stack/hibernate.rs",
+        old: "            polled_at: self.polled_at(),\n",
+        new: "            polled_at: 0,\n",
     },
 ];
