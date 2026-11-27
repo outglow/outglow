@@ -118,9 +118,7 @@ export class PinsPanel {
       b.setAttribute("aria-label", `${name}: ${title}`);
       b.setAttribute("aria-pressed", String(lv === -1));
       b.addEventListener("click", () => {
-        if (lv === -1) this.held.delete(i);
-        else this.held.set(i, lv);
-        for (const o of hold.querySelectorAll("button")) o.setAttribute("aria-pressed", String(o === b));
+        this.showHold(i, lv);
         this.hold?.(i, lv);
       });
       hold.append(b);
@@ -160,6 +158,14 @@ export class PinsPanel {
 
   onHold(cb: (pin: number, level: -1 | 0 | 1) => void): void {
     this.hold = cb;
+  }
+
+  // A pin held or let go here or elsewhere (the drawing of the board).
+  showHold(i: number, level: -1 | 0 | 1): void {
+    if (level === -1) this.held.delete(i);
+    else this.held.set(i, level);
+    const r = this.rows[i];
+    if (r) for (const o of r.hold.querySelectorAll<HTMLButtonElement>("button")) o.setAttribute("aria-pressed", String(o.dataset.level === String(level)));
   }
 
   highlight(pin: string | null): void {

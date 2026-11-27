@@ -1,8 +1,8 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 5;
-export const OBS_LEN = 64;
+export const API_VERSION = 6;
+export const OBS_LEN = 80;
 export const OBS_PINS = 32;
 
 export const O = {
@@ -30,7 +30,15 @@ export const O = {
   logDropped: 29,
   pcapFrames: 30,
   pcapDropped: 31,
-  pins: 32,
+  power: 32,
+  cause: 33,
+  counter: 34,
+  upMs: 35,
+  planMs: 36,
+  planDoneMs: 37,
+  planStep: 38,
+  planSteps: 39,
+  pins: 48,
 } as const;
 
 export const O_LEN = {
@@ -58,6 +66,14 @@ export const O_LEN = {
   logDropped: 1,
   pcapFrames: 1,
   pcapDropped: 1,
+  power: 1,
+  cause: 1,
+  counter: 1,
+  upMs: 1,
+  planMs: 1,
+  planDoneMs: 1,
+  planStep: 1,
+  planSteps: 1,
   pins: 32,
 } as const;
 
@@ -86,6 +102,14 @@ export const O_UNIT = {
   logDropped: "bytes",
   pcapFrames: "frames held for sim_pcap, at most PCAP_FRAMES",
   pcapDropped: "frames gone from the pcap ring, the oldest first",
+  power: "bool: the TLSR8258 has its supply (ESP32-C3 GPIO0 high on the LILYGO)",
+  cause: "what started the chip last (CAUSE)",
+  counter: "the firmware's power-on counter in flash (bulb_core::reset::count), -1 when unknown",
+  upMs: "ms since the last start, 0 without power",
+  planMs: "ms the factory reset's power-ons take, 0 when none runs or waits",
+  planDoneMs: "ms of them done, 0 while the last power-on is still counted",
+  planStep: "power-ons of the sequence done, 0 while waiting",
+  planSteps: "power-ons of the sequence, the last one resets and ends it",
   pins: "drive of PA0..PD7, 0..1",
 } as const;
 
@@ -96,6 +120,7 @@ export const E = {
   stopped: 3,
   notJoined: 4,
   arg: 5,
+  off: 6,
 } as const;
 
 export const PIN_STRIDE = 8;
@@ -186,6 +211,26 @@ export const ADDR = {
   group: 1,
 } as const;
 
+export const CAUSE = {
+  powerOn: 0,
+  resetb: 1,
+  watchdog: 2,
+  software: 3,
+} as const;
+
+export const NO_COUNTER = 255;
+
+export const FACTORY = {
+  longMs: 6000,
+  commitMs: 30000,
+  cutMs: 1000,
+  shortOnMs: 1000,
+  longOnMs: 7500,
+  settleMs: 30500,
+  planMs: 24000,
+  sequence: [false, false, false, true, true],
+} as const;
+
 export const ATTR_NONE = 255;
 export const ATTRS_TRUNCATED = 1;
 export const ATTRS_LEN = 8;
@@ -267,6 +312,8 @@ export const LAYERS = {
 
 export const RESET = {
   resets: { at: 0, ty: "u32" },
+  cause: { at: 4, ty: "u8" },
+  counter: { at: 5, ty: "u8" },
 } as const;
 
 export const JOINED = {

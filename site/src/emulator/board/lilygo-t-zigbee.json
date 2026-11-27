@@ -384,7 +384,7 @@
     "name": "RST",
     "kind": "tlsr",
     "pin": "RESETB",
-    "info": "RESETB of the TLSR8258: 10 k pull-up to VDD33 (R7), 1 µF to ground (C16).",
+    "info": "RESETB of the TLSR8258: 10 k pull-up to VDD33 (R7), 1 µF to ground (C16). Pulled low and let go, the chip restarts with its supply and RAM.",
     "mark": "E"
    }
   ]
@@ -502,7 +502,19 @@
    "h": 16,
    "side": "power",
    "label": "U4",
-   "info": "U4, RT9080-33: the TLSR8258's own 3.3 V (VDD), switched on by ESP32-C3 GPIO0 (active high). In the emulator the rail is simply on.",
+   "info": "U4, RT9080-33: the TLSR8258's own 3.3 V (VDD), switched on by ESP32-C3 GPIO0 (active high) through R8 100 k. In the emulator the switch GPIO0 below it turns the rail on and off.",
+   "mark": "E"
+  },
+  {
+   "id": "gpio0",
+   "type": "switch",
+   "x": 318,
+   "y": 140,
+   "w": 40,
+   "h": 16,
+   "side": "power",
+   "label": "GPIO0 → EN",
+   "info": "ESP32-C3 GPIO0, the enable of U4: high gives the TLSR8258 its supply, low takes it away (its RAM is lost, its flash keeps the network). The ESP32-C3 is not emulated, so this switch stands in for it; what U4 does while GPIO0 floats is not known.",
    "mark": "E"
   },
   {

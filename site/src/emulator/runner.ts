@@ -133,6 +133,10 @@ export class Runner {
     return behind ? "behind" : "idle";
   }
 
+  private checked(code: number): void {
+    if (code !== E.ok) this.pending.push({ t: this.x.sim_now(), kind: 0, text: outText(this.x) });
+  }
+
   handle(m: Exclude<ToWorker, { type: "load" }>): void {
     switch (m.type) {
       case "speed":
@@ -154,11 +158,25 @@ export class Runner {
       case "permit":
         this.x.sim_permit(m.seconds);
         break;
-      case "hold": {
-        const code = this.x.sim_pin_hold(m.pin, m.level);
-        if (code !== E.ok) this.pending.push({ t: this.x.sim_now(), kind: 0, text: outText(this.x) });
+      case "hold":
+        this.checked(this.x.sim_pin_hold(m.pin, m.level));
         break;
-      }
+      case "power":
+        this.checked(this.x.sim_power(m.on ? 1 : 0));
+        this.postState();
+        break;
+      case "reset":
+        this.checked(this.x.sim_reset());
+        this.postState();
+        break;
+      case "factoryReset":
+        this.checked(this.x.sim_factory_reset());
+        this.postState();
+        break;
+      case "eraseNv":
+        this.checked(this.x.sim_erase_nv());
+        this.postState();
+        break;
       case "pcap": {
         const bytes = pcapBytes(this.x);
         this.post({ type: "pcap", bytes, frames: observe(this.x)[O.pcapFrames] ?? 0 }, [bytes.buffer]);

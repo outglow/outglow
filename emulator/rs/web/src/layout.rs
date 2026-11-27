@@ -1,8 +1,8 @@
 use std::fmt::Write as _;
 
-pub const API_VERSION: u32 = 5;
+pub const API_VERSION: u32 = 6;
 
-pub const OBS_LEN: usize = 64;
+pub const OBS_LEN: usize = 80;
 pub const OBS_PINS: usize = 32;
 
 pub const O_NOW: usize = 0;
@@ -29,6 +29,14 @@ pub const O_RING_BYTES: usize = 28;
 pub const O_LOG_DROPPED: usize = 29;
 pub const O_PCAP_FRAMES: usize = 30;
 pub const O_PCAP_DROPPED: usize = 31;
+pub const O_POWER: usize = 32;
+pub const O_CAUSE: usize = 33;
+pub const O_COUNTER: usize = 34;
+pub const O_UP_MS: usize = 35;
+pub const O_PLAN_MS: usize = 36;
+pub const O_PLAN_DONE_MS: usize = 37;
+pub const O_PLAN_STEP: usize = 38;
+pub const O_PLAN_STEPS: usize = 39;
 pub const O_PINS: usize = OBS_LEN - OBS_PINS;
 
 pub struct Field {
@@ -42,7 +50,7 @@ const fn f(name: &'static str, index: usize, len: usize, unit: &'static str) -> 
     Field { name, index, len, unit }
 }
 
-pub const OBS: [Field; 25] = [
+pub const OBS: [Field; 33] = [
     f("now", O_NOW, 1, "ms"),
     f("cycles", O_CYCLES, 1, "cycles"),
     f("resets", O_RESETS, 1, "count"),
@@ -67,6 +75,14 @@ pub const OBS: [Field; 25] = [
     f("logDropped", O_LOG_DROPPED, 1, "bytes"),
     f("pcapFrames", O_PCAP_FRAMES, 1, "frames held for sim_pcap, at most PCAP_FRAMES"),
     f("pcapDropped", O_PCAP_DROPPED, 1, "frames gone from the pcap ring, the oldest first"),
+    f("power", O_POWER, 1, "bool: the TLSR8258 has its supply (ESP32-C3 GPIO0 high on the LILYGO)"),
+    f("cause", O_CAUSE, 1, "what started the chip last (CAUSE)"),
+    f("counter", O_COUNTER, 1, "the firmware's power-on counter in flash (bulb_core::reset::count), -1 when unknown"),
+    f("upMs", O_UP_MS, 1, "ms since the last start, 0 without power"),
+    f("planMs", O_PLAN_MS, 1, "ms the factory reset's power-ons take, 0 when none runs or waits"),
+    f("planDoneMs", O_PLAN_DONE_MS, 1, "ms of them done, 0 while the last power-on is still counted"),
+    f("planStep", O_PLAN_STEP, 1, "power-ons of the sequence done, 0 while waiting"),
+    f("planSteps", O_PLAN_STEPS, 1, "power-ons of the sequence, the last one resets and ends it"),
     f("pins", O_PINS, OBS_PINS, "drive of PA0..PD7, 0..1"),
 ];
 
@@ -113,8 +129,19 @@ pub const E_STOPPED: i32 = 3;
 pub const E_NOT_JOINED: i32 = 4;
 pub const E_ARG: i32 = 5;
 
-pub const ERRORS: [(&str, i32); 6] =
-    [("ok", E_OK), ("noSim", E_NO_SIM), ("image", E_IMAGE), ("stopped", E_STOPPED), ("notJoined", E_NOT_JOINED), ("arg", E_ARG)];
+pub const E_OFF: i32 = 6;
+
+pub const ERRORS: [(&str, i32); 7] =
+    [("ok", E_OK), ("noSim", E_NO_SIM), ("image", E_IMAGE), ("stopped", E_STOPPED), ("notJoined", E_NOT_JOINED), ("arg", E_ARG), ("off", E_OFF)];
+
+pub const C_POWER_ON: u8 = 0;
+pub const C_RESETB: u8 = 1;
+pub const C_WATCHDOG: u8 = 2;
+pub const C_SOFTWARE: u8 = 3;
+
+pub const CAUSES: [(&str, u8); 4] = [("powerOn", C_POWER_ON), ("resetb", C_RESETB), ("watchdog", C_WATCHDOG), ("software", C_SOFTWARE)];
+
+pub const NO_COUNTER: u8 = 0xFF;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ty {
@@ -317,7 +344,8 @@ pub const ATTR_LEN: usize = 6;
 pub const PCAP_FRAMES: usize = 10_000;
 pub const PSDU_MAX: usize = 127;
 
-pub const RESET: [Slot; 1] = [s("resets", 0, Ty::U32)];
+pub const RESET: [Slot; 3] = [s("resets", 0, Ty::U32), s("cause", 4, Ty::U8), s("counter", 5, Ty::U8)];
+pub const RESET_LEN: usize = 6;
 pub const JOINED: [Slot; 2] = [s("short", 0, Ty::U16), s("ext", 2, Ty::U64)];
 pub const TEXT: [Slot; 1] = [s("text", 0, Ty::Bytes)];
 
@@ -373,6 +401,21 @@ pub fn protocol_ts() -> String {
     consts(&mut o, "LAYER", &LAYER_BITS);
     consts(&mut o, "FLAG", &FLAGS);
     consts(&mut o, "ADDR", &ADDRS);
+    consts(&mut o, "CAUSE", &CAUSES);
+    let _ = writeln!(o, "\nexport const NO_COUNTER = {NO_COUNTER};");
+    let long = |l: bool| if l { "true" } else { "false" };
+    let seq: Vec<&str> = bulb_core::reset::SEQUENCE.iter().map(|l| long(*l)).collect();
+    let factory = [
+        ("longMs", bulb_core::reset::LONG_MS.to_string()),
+        ("commitMs", bulb_core::reset::COMMIT_MS.to_string()),
+        ("cutMs", crate::CUT_MS.to_string()),
+        ("shortOnMs", crate::SHORT_ON_MS.to_string()),
+        ("longOnMs", crate::LONG_ON_MS.to_string()),
+        ("settleMs", crate::SETTLE_MS.to_string()),
+        ("planMs", crate::PLAN_MS.to_string()),
+        ("sequence", format!("[{}]", seq.join(", "))),
+    ];
+    consts(&mut o, "FACTORY", &factory);
     let _ = writeln!(o, "\nexport const ATTR_NONE = {ATTR_NONE};");
     let _ = writeln!(o, "export const ATTRS_TRUNCATED = {ATTRS_TRUNCATED};");
     let _ = writeln!(o, "export const ATTRS_LEN = {ATTRS_LEN};");

@@ -93,7 +93,7 @@ class FakeClock implements Clock {
 
 // A module that emulates time by the clock: each sim_run of ms costs ms/cap
 // of wall time.
-function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; zcl: [number, number, number[], ...number[]][]; holds: [number, number][]; fail: boolean } {
+function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; zcl: [number, number, number[], ...number[]][]; holds: [number, number][]; power: string[]; fail: boolean } {
   const memory = new WebAssembly.Memory({ initial: 1 });
   const obsAt = 1024;
   const outAt = 4096;
@@ -106,6 +106,7 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
     runs,
     zcl,
     holds: [] as [number, number][],
+    power: [] as string[],
     fail: false,
     api_version: () => API_VERSION,
     image_buf: () => 8192,
@@ -164,6 +165,26 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
       x.holds.push([pin, level]);
       return pin < 32 ? E.ok : E.arg;
     },
+    sim_power: (on: number) => {
+      x.power.push(`power ${on}`);
+      return E.ok;
+    },
+    sim_reset: () => {
+      x.power.push("reset");
+      const msg = new TextEncoder().encode("the chip has no power: RESETB does nothing");
+      new Uint8Array(memory.buffer, outAt).set(msg);
+      outLen = msg.length;
+      return E.off;
+    },
+    sim_factory_reset: () => {
+      x.power.push("factory");
+      return E.ok;
+    },
+    sim_erase_nv: () => {
+      x.power.push("erase");
+      return E.ok;
+    },
+    sim_counter_at: () => E.ok,
     out_ptr: () => outAt,
     out_len: () => outLen,
     out_clear: () => {
@@ -246,6 +267,12 @@ describe("the worker's loop", () => {
     r.handle({ type: "hold", pin: 31, level: 0 });
     r.handle({ type: "hold", pin: 31, level: -1 });
     expect(x.holds).toEqual([[31, 0], [31, -1]]);
+    const before = posted.length;
+    for (const m of [{ type: "power", on: false }, { type: "reset" }, { type: "power", on: true }, { type: "factoryReset" }, { type: "eraseNv" }] as const) r.handle(m);
+    expect(x.power).toEqual(["power 0", "reset", "power 1", "factory", "erase"]);
+    expect(posted.length - before).toBe(5);
+    const said = posted.slice(before).flatMap((m) => (m.type === "state" ? m.notes.map((l) => l.text) : []));
+    expect(said).toEqual(["the chip has no power: RESETB does nothing"]);
     r.handle({ type: "speed", value: 0 });
     expect(r.step()).toBe("behind");
     clock.t += 1;

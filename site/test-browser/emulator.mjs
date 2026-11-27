@@ -21,6 +21,14 @@
 //     and the log;
 //   - the tunable white bulb is warmer at the warm end than at the cold one,
 //     the dimmable one's panel has no Color Control;
+//   - on the LILYGO board, the GPIO0 switch cuts the TLSR8258's supply (the
+//     LED goes dark) and gives it back: one restart from power-on, the image
+//     is back in its network from NV with the same address and no new
+//     association; RST pulled low restarts it from RESETB without counting a
+//     power-on; TLA1 is held to GND from the drawing and the pins panel shows
+//     it; the factory reset's power-on sequence (after RESETB left the count
+//     open, first a power-on) runs with its progress, the image leaves its
+//     network and joins it again;
 //   - ?bench ends and hands over its JSON with every phase of every run
 //     (written to --bench FILE for the speed matrix);
 // with --long, the page then runs as fast as it can to 30 min of emulated
@@ -426,6 +434,75 @@ try {
     const shown = await d.evaluate("[...document.querySelectorAll('.zcl-sec')].filter((s) => !s.hidden).map((s) => s.querySelector('h3').textContent).join(', ')");
     check("the panel of the dimmable bulb shows no Color Control", !/Colour|White/.test(shown) && /On\/Off/.test(shown) && /Level/.test(shown), shown);
   }
+  {
+    // as fast as it goes: the sequence is 24 s of emulated time
+    const w = await page(b, `${origin}emulator.html?speed=0`);
+    const logText = "document.getElementById('emu-log').textContent";
+    const lineCount = (re) => `(${logText}.match(${re}) ?? []).length`;
+    const short = "document.getElementById('st-network').textContent";
+    await w.until("the LILYGO image joins", joined, 20_000);
+    await w.until("the power-on is counted as one that lasted", "document.getElementById('start-state').textContent.includes('power-on counter 0 (none open)')", 30_000);
+    const net = await w.evaluate(short);
+    const assoc0 = await w.evaluate(lineCount("/association-request/g"));
+    const annce0 = await w.evaluate(lineCount("/device-announce/g"));
+    const green = "Number(document.querySelector('[data-tip=\"led-green\"]').dataset.level)";
+    const sw = "document.querySelector('[data-act=\"power\"]')";
+    check("the drawing has GPIO0 as the TLSR8258's supply switch, on", (await w.evaluate(`${sw}?.getAttribute('aria-checked')`)) === "true" && (await w.evaluate(green)) > 0.5);
+    await w.evaluate(`${sw}.dispatchEvent(new MouseEvent('click', { bubbles: true })), true`);
+    await w.until("the supply is off", "document.querySelector('.board-stage').classList.contains('unpowered')", 5000);
+    const offAt = await w.evaluate(now);
+    await w.until("2 s without power", `${now} > ${offAt} + 2000`, 10_000);
+    const dark = await w.evaluate(green);
+    const panelOff = await w.evaluate("document.getElementById('power-switch').getAttribute('aria-checked') + ' | ' + document.getElementById('start-state').textContent");
+    if (shots) await screenshot(w, join(shots, "power-off-light.png"), { width: 1280, height: 900, scale: 1, dark: false });
+    await w.s("Emulation.clearDeviceMetricsOverride");
+    await w.s("Emulation.setEmulatedMedia", { features: [] });
+    check("without power the LED is dark and the panel says so", dark === 0 && panelOff.startsWith("false | No power"), `LED ${dark}; ${panelOff}`);
+    await w.evaluate(`${sw}.dispatchEvent(new MouseEvent('click', { bubbles: true })), true`);
+    await w.until("the restart from power-on", `${logText}.includes('restart #1: power-on, power-on counter 1')`, 10_000);
+    const onAt = await w.evaluate(now);
+    await w.until("3 s on again", `${now} > ${onAt} + 3000`, 10_000);
+    const after = await w.evaluate(`[${short}, ${lineCount("/association-request/g")}, ${lineCount("/device-announce/g")}, document.getElementById('st-resets').textContent, ${green}]`);
+    check("power back on: one restart, in the network from NV with the same address, no new association", after[0] === net && after[1] === assoc0 && after[2] > annce0 && after[3] === "1" && after[4] > 0.5, `${net} → ${after[0]}, associations ${assoc0} → ${after[1]}, announcements ${annce0} → ${after[2]}, resets ${after[3]}, LED ${after[4]}`);
+
+    await w.evaluate("document.querySelector('[data-tip=\"pad-RST\"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), true");
+    const rstTip = await w.evaluate("[...document.querySelectorAll('.board-tip button')].map((b) => b.textContent).join()");
+    await w.evaluate("[...document.querySelectorAll('.board-tip button')].find((b) => b.textContent === 'Pull RST low and let go')?.click(), true");
+    await w.until("the restart from RESETB", `${logText}.includes('restart #2: RESETB, power-on counter 1')`, 10_000);
+    check("the RST pad's tip pulls RESETB: a restart that counts no power-on", rstTip === "Pull RST low and let go", rstTip);
+    await w.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), true");
+
+    await w.evaluate("document.querySelector('.hp[data-pin=\"PA1\"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), true");
+    await w.evaluate("[...document.querySelectorAll('.board-tip button')].find((b) => b.textContent === 'Hold to GND')?.click(), true");
+    await wait(500);
+    const heldPa1 = await w.evaluate("[document.querySelector('.hp[data-pin=\"PA1\"]').classList.contains('held'), document.querySelector('.pin-row[data-pin=\"PA1\"] .pin-hold button[aria-pressed=\"true\"]')?.dataset.level, document.querySelector('.pin-row[data-pin=\"PA1\"] .pin-level').textContent, document.querySelector('.board-tip em')?.textContent]");
+    if (shots) await screenshot(w, join(shots, "power-held-pa1-dark.png"), { width: 1280, height: 900, scale: 1, dark: true });
+    await w.s("Emulation.clearDeviceMetricsOverride");
+    await w.s("Emulation.setEmulatedMedia", { features: [] });
+    await w.evaluate("[...document.querySelectorAll('.board-tip button')].find((b) => b.textContent === 'Let go')?.click(), true");
+    await wait(300);
+    const letGo = await w.evaluate("document.querySelector('.pin-row[data-pin=\"PA1\"] .pin-hold button[aria-pressed=\"true\"]')?.dataset.level");
+    check("TLA1 held to GND from the drawing: the pin and its row say so, and it is let go", heldPa1[0] && heldPa1[1] === "0" && heldPa1[2] === "low" && heldPa1[3] === "held low from outside" && letGo === "-1", `${heldPa1.join(" | ")}; then ${letGo}`);
+    await w.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), true");
+
+    // RESETB came within the counting of the last power-on: the count stays open, the sequence starts with a power-on
+    const assoc1 = await w.evaluate(lineCount("/association-request/g"));
+    await w.evaluate("document.getElementById('factory-reset').click(), true");
+    await w.until("the sequence runs", "document.getElementById('factory-state').textContent.startsWith('Power-on 3 of 6')", 60_000);
+    const mid = await w.evaluate("[document.getElementById('factory-progress').hidden, document.getElementById('factory-progress').value, document.getElementById('factory-reset').textContent]");
+    if (shots) await screenshot(w, join(shots, "power-factory-phone.png"), { width: 360, height: 780, scale: 2, dark: false });
+    await w.s("Emulation.clearDeviceMetricsOverride");
+    await w.s("Emulation.setEmulatedMedia", { features: [] });
+    check("the factory reset shows its progress", !mid[0] && mid[1] > 0.1 && mid[1] < 0.6 && mid[2] === "Stop the sequence", mid.join(" | "));
+    await w.until("the image leaves its network", `${logText}.includes('left the network')`, 60_000);
+    await w.until("and joins again", joined, 60_000);
+    const fin = await w.evaluate(`[${short}, ${lineCount("/association-request/g")}, ${lineCount("/factory reset: power-on 6 of 6, the one that resets/g")}]`);
+    if (shots) await screenshot(w, join(shots, "power-factory-done-dark.png"), { width: 1280, height: 900, scale: 1, dark: true });
+    check("after the factory reset the image associates anew; the coordinator gives the same address to the same device", fin[1] === assoc1 + 1 && fin[2] === 1 && fin[0] === net, `${net} → ${fin[0]}, associations ${assoc1} → ${fin[1]}`);
+    check("no error in the console with the supply and the reset", w.errors.length === 0, w.errors.join(" | "));
+    await b.send("Target.closeTarget", { targetId: w.targetId });
+  }
+
   const footer = await p.evaluate("(() => { const s = document.getElementById('emu-source'); const f = document.querySelector('footer.site'); return { text: f.textContent.replace(/\\s+/g, ' '), href: s.href, license: document.getElementById('emu-license-text').href, packages: document.querySelectorAll('#emu-packages li').length, image: document.getElementById('image-source').textContent, imageHref: document.querySelector('#image-source a')?.href ?? '' }; })()");
   const commit = index.source_commit;
   check(
@@ -462,6 +539,7 @@ try {
   }
 
   // alone in the browser, so that nothing else runs beside it
+  // a page closed before may still be listed while it goes
   for (const t of (await b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page")) await b.send("Target.closeTarget", { targetId: t.targetId }).catch(() => {});
   const bq = benchQuery ? `&${benchQuery}` : "";
   const bp = await page(b, `${origin}emulator.html?bench${bq}`);

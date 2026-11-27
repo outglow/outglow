@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Emulator · Outglow</title>
-<meta name="description" content="Outglow's firmware images running on an emulated TLSR8258 in the browser: a drawn LILYGO T-Zigbee board with its LEDs, the state of every pin and PWM channel, and a log of the radio frames.">
+<meta name="description" content="Outglow's firmware images running on an emulated TLSR8258 in the browser: a drawn LILYGO T-Zigbee board with its LEDs, its supply and reset, the state of every pin and PWM channel, and a log of the radio frames.">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="stylesheet" href="/src/style.css">
 <link rel="stylesheet" href="/src/emulator/emulator.css">
@@ -114,6 +114,7 @@
         <span class="muted small" id="view-note"></span>
       </div>
       <div id="view"></div>
+      <fieldset class="emu-controls power" id="power" disabled></fieldset>
       <fieldset class="emu-controls zcl" id="controls" disabled></fieldset>
     </section>
 

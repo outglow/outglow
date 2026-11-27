@@ -41,7 +41,7 @@ fn every_record_slot_lies_apart_and_inside_its_fixed_part() {
         ("REC_HEAD", REC_HEAD_LEN),
         ("FRAME", FRAME_LEN),
         ("LAYERS", LAYERS_LEN),
-        ("RESET", 4),
+        ("RESET", RESET_LEN),
         ("JOINED", 10),
         ("WORLD", 0),
         ("STOPPED", 0),

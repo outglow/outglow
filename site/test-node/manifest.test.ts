@@ -72,7 +72,7 @@ test("an image without a board tag, manifest or ELF has no placement until a lay
   const image = new Uint8Array(4096);
   assert.equal(boardTag(image), null);
   assert.equal(await place(image, {}), null);
-  assert.deepEqual(await place(image, { layout: "BARE_512K" }), { shift: 0, idle: null, board: null, source: "layout" });
+  assert.deepEqual(await place(image, { layout: "BARE_512K" }), { shift: 0, idle: null, board: null, source: "layout", layout: "BARE_512K" });
 });
 
 test("the board tag is read as the firmware tools read it", () => {

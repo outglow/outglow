@@ -4,9 +4,10 @@
 // tap what it is, which pin of the TLSR8258 it reaches and where the fact
 // comes from. On a narrow screen the board stands upright, the text stays
 // level.
-import { O } from "../protocol.ts";
+import { FUNC, O } from "../protocol.ts";
+import { readPins } from "../pins/model.ts";
 import type { Frame } from "../status.ts";
-import type { ImageInfo, View } from "../view.ts";
+import type { BoardAction, ImageInfo, View } from "../view.ts";
 
 export type Mark = "E" | "I";
 export type PinKind = "tlsr" | "esp" | "power" | "gnd" | "nc";
@@ -41,7 +42,7 @@ export interface Pad {
 
 export interface Part {
   id: string;
-  type: "antenna" | "ufl" | "chip" | "soic" | "button" | "led" | "sot" | "back" | "xtal" | "dip" | "usbc";
+  type: "antenna" | "ufl" | "chip" | "soic" | "button" | "led" | "sot" | "back" | "xtal" | "dip" | "usbc" | "switch";
   x: number;
   y: number;
   w?: number;
@@ -74,6 +75,8 @@ export interface BoardData {
 export interface BoardView extends View {
   highlight(pin: string | null): void;
   onPin(cb: (pin: string | null) => void): void;
+  onAction(cb: (a: BoardAction) => void): void;
+  showHold(pin: number, level: -1 | 0 | 1): void;
 }
 
 const MARKS: Record<Mark, string> = {
@@ -136,8 +139,8 @@ function meander(x: number, y: number, w: number, h: number, vertical: boolean):
   return `<path class="ant-trace" d="${d}"/>`;
 }
 
-function tipAttrs(id: string, side: string, pin?: string): string {
-  return ` data-tip="${esc(id)}" data-side="${side}"${pin ? ` data-pin="${esc(pin)}"` : ""} tabindex="0" role="img"`;
+function tipAttrs(id: string, side: string, pin?: string, role = "img"): string {
+  return ` data-tip="${esc(id)}" data-side="${side}"${pin ? ` data-pin="${esc(pin)}"` : ""} tabindex="0" role="${role}"`;
 }
 
 interface Tip {
@@ -177,6 +180,15 @@ function render(d: BoardData, info: ImageInfo, portrait: boolean): { svg: string
       const px = d.pads.x0 + swm * d.pads.pitch;
       out.push(`<path d="M${n(tlsr.x)} ${n(cy + 14)} H${n(px + 40)} L${n(px)} ${n(d.pads.y - 20)} V${n(d.pads.y - d.pads.h / 2)}"/>`);
     }
+    const sw = target("gpio0");
+    const u4 = target("u4");
+    if (sw && u4) {
+      const sx = sw.x + (sw.w ?? 0) / 2;
+      const sy = sw.y + (sw.h ?? 0) / 2;
+      out.push(`<path d="M${n(sx)} ${n(sw.y)} V${n(u4.y + (u4.h ?? 0) + 8)} H${n(u4.x + (u4.w ?? 0) * 0.5)} V${n(u4.y + (u4.h ?? 0) + 4)}"/>`);
+      const esp = target("esp");
+      if (esp) out.push(`<path class="from-esp" d="M${n(esp.x + (esp.w ?? 0))} ${n(esp.y + (esp.h ?? 0) - 6)} H${n(sw.x - 14)} V${n(sy)} H${n(sw.x)}"/>`);
+    }
     for (const h of d.headers) {
       h.pins.forEach((p, i) => {
         if (p.kind !== "tlsr") return;
@@ -192,7 +204,8 @@ function render(d: BoardData, info: ImageInfo, portrait: boolean): { svg: string
     tips.set(p.id, { title, info: p.info, mark: p.mark, ...(p.pin ? { pin: p.pin } : {}) });
     const w = p.w ?? 0;
     const h = p.h ?? 0;
-    const g = `<g class="part ${p.type} side-${p.side}"${tipAttrs(p.id, p.side, p.pin)} aria-label="${esc(`${p.label ?? p.id}: ${p.info}`)}">`;
+    const act = p.type === "switch" ? ` data-act="power" aria-checked="true"` : "";
+    const g = `<g class="part ${p.type} side-${p.side}"${tipAttrs(p.id, p.side, p.pin, act ? "switch" : "img")}${act} aria-label="${esc(`${p.label ?? p.id}: ${p.info}`)}">`;
     out.push(g);
     switch (p.type) {
       case "antenna":
@@ -217,7 +230,10 @@ function render(d: BoardData, info: ImageInfo, portrait: boolean): { svg: string
         if (p.sub && p.side === "tlsr") text({ x: cx, y: cy + 8, s: p.sub, cls: "chip-sub", pt: { x: cx + 8, y: cy } });
         const note = { x: cx, y: p.y + h + 14, pt: { x: p.x + w + 13, y: cy } };
         if (p.sub && p.side !== "tlsr") text({ ...note, s: p.sub, cls: "ghost-note", pt: null });
-        if (p.side === "tlsr") text({ ...note, s: "emulated", cls: "live-note", pt: { x: p.x - 12, y: cy } });
+        if (p.side === "tlsr") {
+          text({ ...note, s: "emulated", cls: "live-note", pt: { x: p.x - 12, y: cy } });
+          text({ ...note, s: "no power", cls: "off-note", pt: { x: p.x - 12, y: cy } });
+        }
         break;
       }
       case "soic":
@@ -256,6 +272,13 @@ function render(d: BoardData, info: ImageInfo, portrait: boolean): { svg: string
           text({ x: x + pw / 2, y: p.y + h - 4.5, s: String(i + 1), cls: "dip-num" });
         }
         text({ x: p.x + w / 2, y: p.y - 9, s: "1·2 SWS  3·4 ESP", cls: "silk small", pt: null });
+        break;
+      }
+      case "switch": {
+        out.push(`<rect class="hit" x="${p.x - 4}" y="${p.y - 4}" width="${w + 8}" height="${h + 8}" rx="4"/>`);
+        out.push(`<rect class="sw-body" x="${p.x}" y="${p.y}" width="${w}" height="${h}" rx="${h / 2}"/>`);
+        out.push(`<circle class="sw-knob" cx="${p.x + w - h / 2}" cy="${p.y + h / 2}" r="${h / 2 - 2.5}"/>`);
+        text({ x: p.x + w / 2, y: p.y + h + 10, s: p.label ?? "", cls: "silk small", upright: "end" });
         break;
       }
       case "usbc":
@@ -332,6 +355,19 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
   let last: Frame | null = null;
   let highlighted: string | null = null;
   const pinListeners: ((pin: string | null) => void)[] = [];
+  const actionListeners: ((a: BoardAction) => void)[] = [];
+  const held = new Map<number, 0 | 1>();
+  let switches: SVGGElement[] = [];
+  const act = (a: BoardAction): void => {
+    for (const f of actionListeners) f(a);
+  };
+  const powered = (): boolean => (last?.obs[O.power] ?? 1) === 1;
+  // A pin of the TLSR8258 the firmware reads: one it can be held at from outside.
+  const input = (pin: string | undefined): number | null => {
+    const i = pin ? pinIndex(pin) : null;
+    if (i === null || !last) return null;
+    return readPins(last.pins)[i]?.func === FUNC.gpioIn ? i : null;
+  };
 
   const draw = (p: boolean): void => {
     if (p === portrait) return;
@@ -339,6 +375,7 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
     const r = render(d, info, p);
     tips = r.tips;
     stage.innerHTML = r.svg;
+    switches = [...stage.querySelectorAll<SVGGElement>("g[data-act='power']")];
     leds = [...stage.querySelectorAll<SVGGElement>("g.led")].map((el) => ({
       el,
       glow: el.querySelector<SVGElement>(".led-glow")!,
@@ -347,11 +384,24 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
     }));
     hide();
     highlight(highlighted);
+    markHeld();
     if (last) update(last);
+  };
+
+  const markHeld = (): void => {
+    for (const g of stage.querySelectorAll<SVGElement>("[data-pin]")) {
+      const i = pinIndex(g.dataset.pin ?? "");
+      const h = i === null ? undefined : held.get(i);
+      g.classList.toggle("held", h !== undefined);
+      if (h !== undefined) g.dataset.held = String(h);
+    }
   };
 
   const live = (pin: string | undefined): string => {
     if (!pin || !last) return "";
+    if (!powered()) return pin === "RESETB" ? "" : "no power";
+    const h = pinIndex(pin);
+    if (h !== null && held.has(h)) return `held ${held.get(h) ? "high" : "low"} from outside`;
     const i = pinIndex(pin);
     if (i === null) return "";
     const v = last.obs[O.pins + i] ?? 0;
@@ -376,6 +426,30 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
       tip.append(s);
     }
     tip.append(m);
+    const acts = actionsOf(el, t);
+    const idx = t.pin ? pinIndex(t.pin) : null;
+    if (idx !== null && el.classList.contains("hp") && powered() && input(t.pin) === null && !held.has(idx)) {
+      const n = document.createElement("small");
+      n.textContent = "Not a GPIO input of this image now: nothing to hold.";
+      tip.append(n);
+    }
+    if (acts.length) {
+      const row = document.createElement("span");
+      row.className = "tip-acts";
+      for (const [label, a] of acts) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "small";
+        b.textContent = label;
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          act(a);
+          if (shown) place(shown);
+        });
+        row.append(b);
+      }
+      tip.append(row);
+    }
     tip.hidden = false;
     const box = wrap.getBoundingClientRect();
     const r = el.getBoundingClientRect();
@@ -388,6 +462,15 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
     tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     el.setAttribute("aria-describedby", tip.id);
   };
+
+  // What the element lets one do, for the buttons of its tip and for Enter.
+  function actionsOf(el: Element, t: Tip): [string, BoardAction][] {
+    if ((el as SVGElement).dataset.act === "power") return [[powered() ? "Switch the supply off" : "Switch the supply on", { type: "power", on: !powered() }]];
+    if (t.pin === "RESETB") return powered() ? [["Pull RST low and let go", { type: "reset" }]] : [];
+    const i = input(t.pin);
+    if (i === null || !powered()) return [];
+    return held.has(i) ? [["Let go", { type: "hold", pin: i, level: -1 }]] : [["Hold to GND", { type: "hold", pin: i, level: 0 }]];
+  }
 
   function show(el: Element): void {
     shown?.classList.remove("active");
@@ -419,6 +502,7 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
   stage.addEventListener("click", (e) => {
     const t = target(e);
     if (!t) return hide();
+    if ((t as SVGElement).dataset.act === "power") act({ type: "power", on: !powered() });
     if (t === shown && pinned) return hide();
     show(t);
     pinned = true;
@@ -433,6 +517,16 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === "Escape") hide();
   };
+  stage.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const t = target(e);
+    const tp = t && tips.get((t as SVGElement).dataset.tip ?? "");
+    const a = t && tp ? actionsOf(t, tp)[0] : undefined;
+    if (!a) return;
+    e.preventDefault();
+    act(a[1]);
+    if (shown) place(shown);
+  });
   document.addEventListener("keydown", onKey);
   const onOutside = (e: PointerEvent): void => {
     if (!wrap.contains(e.target as Node)) hide();
@@ -459,8 +553,15 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
       l.die.setAttribute("opacity", (0.35 + 0.65 * v).toFixed(3));
       l.el.classList.toggle("lit", v > 0.02);
     }
-    stage.classList.toggle("running", !f.paused && !f.hidden);
-    if (shown && !tip.hidden) {
+    const on = (f.obs[O.power] ?? 1) === 1;
+    const flipped = stage.classList.contains("unpowered") === on;
+    stage.classList.toggle("running", on && !f.paused && !f.hidden);
+    stage.classList.toggle("unpowered", !on);
+    for (const g of switches) {
+      if (g.getAttribute("aria-checked") !== String(on)) g.setAttribute("aria-checked", String(on));
+    }
+    if (shown && !tip.hidden && flipped) place(shown);
+    else if (shown && !tip.hidden) {
       const em = tip.querySelector("em");
       const t = tips.get((shown as SVGElement).dataset.tip ?? "");
       if (em && t) em.textContent = live(t.pin);
@@ -472,6 +573,15 @@ export function drawBoard(host: HTMLElement, d: BoardData, info: ImageInfo): Boa
     highlight,
     onPin(cb) {
       pinListeners.push(cb);
+    },
+    onAction(cb) {
+      actionListeners.push(cb);
+    },
+    showHold(pin, level) {
+      if (level === -1) held.delete(pin);
+      else held.set(pin, level);
+      markHeld();
+      if (shown && !tip.hidden) place(shown);
     },
     destroy() {
       ro.disconnect();

@@ -3,7 +3,7 @@
 // the worker reports, once per animation frame.
 import { CPIS, SPEEDS, parseCatalog, readState, titleOf, writeState, type Catalog, type CatalogImage, type PageState } from "./catalog.ts";
 import type { FlashLayout } from "./boards.gen.ts";
-import { boardOf, describe, LAYOUT_NAMES, parseManifest, place, type Manifest, type Placement } from "./image.ts";
+import { boardOf, counterSector, describe, LAYOUT_NAMES, parseManifest, place, type Manifest, type Placement } from "./image.ts";
 import { copyText } from "./log/clipboard.ts";
 import { EntryBuilder, event, type Entry } from "./log/entries.ts";
 import { Reorder } from "./log/order.ts";
@@ -17,6 +17,7 @@ import { makeView, type ImageInfo, type View } from "./view.ts";
 import { LILYGO } from "./board/lilygo.ts";
 import { pinRoles } from "./bulb/model.ts";
 import { ZclPanel } from "./controls/panel.ts";
+import { PowerPanel } from "./controls/power.ts";
 import { About } from "./about.ts";
 import { benchRuns } from "./bench/options.ts";
 import { runBenchPage } from "./bench/page.ts";
@@ -36,6 +37,7 @@ const cpiSel = $<HTMLSelectElement>("cpi");
 const coordBox = $<HTMLInputElement>("coord");
 const errorEl = $("error");
 const controls = $<HTMLFieldSetElement>("controls");
+const powerBox = $<HTMLFieldSetElement>("power");
 const viewHost = $("view");
 const viewTitle = $("view-title");
 const viewNote = $("view-note");
@@ -66,8 +68,9 @@ let noteSeq = -1;
 const status = new Status();
 const pins = new PinsPanel($("pins"), $("pins-head"));
 pins.onHover((pin) => view?.highlight?.(pin));
-pins.onHold((pin, level) => send({ type: "hold", pin, level }));
+pins.onHold((pin, level) => hold(pin, level));
 const zcl = new ZclPanel(controls, (m) => send(m), (text) => log.note(text));
+const power = new PowerPanel(powerBox, (m) => send(m));
 const about = new About();
 const speed = new SpeedNotice($("st-speed"), $("speed-note"), (cpi) => {
   cpiSel.value = String(cpi);
@@ -102,6 +105,12 @@ function showError(text: string | null): void {
 
 function send(m: ToWorker, transfer: Transferable[] = []): void {
   worker?.postMessage(m, transfer);
+}
+
+function hold(pin: number, level: -1 | 0 | 1): void {
+  pins.showHold(pin, level);
+  view?.showHold?.(pin, level);
+  send({ type: "hold", pin, level });
 }
 
 function setState(next: Partial<PageState>): void {
@@ -157,6 +166,7 @@ function stop(): void {
   view = null;
   latest = null;
   controls.disabled = true;
+  powerBox.disabled = true;
   pauseBtn.disabled = true;
   pcapBtn.disabled = true;
 }
@@ -199,6 +209,8 @@ async function start(): Promise<void> {
   viewNote.textContent = p.info.devboard ? "" : p.info.board ?? "";
   view = makeView(viewHost, p.info);
   view.onPin?.((pin) => pins.highlight(pin));
+  view.onAction?.((a) => (a.type === "hold" ? hold(a.pin, a.level) : a.type === "power" ? power.power(a.on) : send(a)));
+  power.reset(p.info.devboard !== null);
   const bulb = p.info.devboard ? null : boardOf(p.info.board);
   pins.reset(p.info.devboard === LILYGO.id ? LILYGO : null, bulb ? pinRoles(bulb) : undefined);
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
@@ -218,6 +230,7 @@ async function start(): Promise<void> {
       showError(m.text);
       status.state("stopped", "Stopped");
       controls.disabled = true;
+      powerBox.disabled = true;
       pauseBtn.disabled = true;
     }
   };
@@ -235,6 +248,7 @@ async function start(): Promise<void> {
       idle: p.placement.idle,
       cpi: state.cpi,
       coordinator: coordBox.checked,
+      counterAt: counterSector(p.placement),
     },
     transfer,
   );
@@ -245,6 +259,7 @@ async function start(): Promise<void> {
   pauseBtn.disabled = false;
   controls.disabled = false;
   pcapBtn.disabled = false;
+  powerBox.disabled = false;
   startBtn.textContent = "Restart";
   status.state("loading", "Starting…");
 }
@@ -335,6 +350,7 @@ function render(): void {
     speed.update(f, state.cpi, state.speed);
     view?.update(f);
     pins.update(f);
+    power.update(f.obs);
   }
   requestAnimationFrame(render);
 }

@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use crate::layout::{ADDR_DEVICE, ADDR_GROUP, API_VERSION, E_ARG, E_IMAGE, E_NOT_JOINED, E_NO_SIM, E_OK, E_STOPPED};
+use crate::layout::{ADDR_DEVICE, ADDR_GROUP, API_VERSION, E_ARG, E_IMAGE, E_NOT_JOINED, E_NO_SIM, E_OFF, E_OK, E_STOPPED};
 use crate::{elf_idle, elf_shift, Options, Sim, To, OBS_LEN, PINS_LEN};
 
 struct State {
@@ -234,6 +234,43 @@ pub extern "C" fn sim_pin_hold(index: i32, level: i32) -> i32 {
             _ => return Err((E_ARG, format!("level {level}: -1 (let go), 0 or 1"))),
         };
         sim.hold_pin(usize::try_from(index).unwrap_or(usize::MAX), level).map_err(|e| (E_ARG, e))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_power(on: i32) -> i32 {
+    with_sim(|sim, _, _| match on {
+        0 | 1 => sim.power(on == 1).map_err(|e| (E_STOPPED, e)),
+        _ => Err((E_ARG, format!("power {on}: 0 (off) or 1 (on)"))),
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_reset() -> i32 {
+    with_sim(|sim, _, _| {
+        let off = !sim.powered();
+        sim.reset().map_err(|e| (if off { E_OFF } else { E_STOPPED }, e))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_factory_reset() -> i32 {
+    with_sim(|sim, _, _| sim.factory_reset().map_err(|e| (E_STOPPED, e)))
+}
+
+#[no_mangle]
+pub extern "C" fn sim_erase_nv() -> i32 {
+    with_sim(|sim, _, _| sim.erase_nv().map_err(|e| (E_STOPPED, e)))
+}
+
+#[no_mangle]
+pub extern "C" fn sim_counter_at(at: i32) -> i32 {
+    with_sim(|sim, _, _| {
+        let at = match at {
+            -1 => None,
+            a => Some(usize::try_from(a).map_err(|_| (E_ARG, format!("counter sector {a}: -1 or a sector")))?),
+        };
+        sim.set_counter_at(at).map_err(|e| (E_ARG, e))
     })
 }
 

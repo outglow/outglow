@@ -2,9 +2,9 @@
 // attributes the module read from it) or an event of the world, in the words
 // of a small sniffer: when, on which channel, who to whom, the top layer and
 // what it says. The names come from names.gen.ts, generated from the module.
-import { FLAG, KIND, LAYER, WHO, ATTR_NONE } from "../protocol.ts";
+import { CAUSE, FLAG, KIND, LAYER, WHO, ATTR_NONE } from "../protocol.ts";
 import { APS_CMD, CLUSTER, MAC_CMD, NWK_CMD, TO_CLIENT, TO_SERVER, ZCL_ATTR, ZCL_GENERAL, ZCL_SPECIFIC, ZCL_STATUS, ZCL_TYPE, ZDO, GLOBAL } from "../names.gen.ts";
-import { frameOf, joinedOf, layersOf, resetsOf, textOf, attrsOf, type Batch, type Frame, type Layers, type ZclAttr, type ZclRecord } from "../records.ts";
+import { frameOf, joinedOf, layersOf, startOf, textOf, attrsOf, type Batch, type Frame, type Layers, type Start, type ZclAttr, type ZclRecord } from "../records.ts";
 
 export type Layer = "MAC" | "NWK" | "APS" | "ZDO" | "ZCL" | "event";
 export const LAYERS: readonly Layer[] = ["MAC", "NWK", "APS", "ZDO", "ZCL", "event"];
@@ -26,6 +26,19 @@ export interface Entry {
   frame?: Frame;
   layers?: Layers;
   zcl?: ZclRecord;
+}
+
+export const CAUSE_NAMES: Record<number, string> = {
+  [CAUSE.powerOn]: "power-on",
+  [CAUSE.resetb]: "RESETB",
+  [CAUSE.watchdog]: "watchdog",
+  [CAUSE.software]: "software reset",
+};
+
+/** A start of the chip: what started it and the power-on counter it left. */
+export function startText(s: Start): string {
+  const why = CAUSE_NAMES[s.cause] ?? `cause ${s.cause}`;
+  return `${s.resets ? `restart #${s.resets}` : "start"}: ${why}${s.counter === null ? "" : `, power-on counter ${s.counter}`}`;
 }
 
 export const h2 = (n: number): string => `0x${n.toString(16).padStart(2, "0")}`;
@@ -268,7 +281,7 @@ export class EntryBuilder {
       this.names.dutExt = j.ext;
       return event(seq, t, kind, `joined as ${h4(j.short)} (${j.ext.toString(16).padStart(16, "0")})`);
     }
-    if (kind === KIND.reset) return event(seq, t, kind, `reset #${resetsOf(r)}`);
+    if (kind === KIND.reset) return event(seq, t, kind, startText(startOf(r)));
     if (kind === KIND.stopped) return event(seq, t, kind, `stopped: ${textOf(r)}`);
     return event(seq, t, kind, textOf(r));
   }

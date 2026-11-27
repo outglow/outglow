@@ -252,6 +252,22 @@ svg.bulb-svg { display: block; width: 100%; height: auto; --glow: #000; --core: 
 .pin-row:not(:hover):not(.hl):not(:focus-within) .pin-hold button[aria-pressed="false"] { opacity: .55; }
 @media (max-width: 40rem) { .pin-list { max-height: none; } }
 
+/* the supply and reset (controls/power.ts) */
+.power { display: grid; gap: .5rem; }
+.power p { margin: 0; }
+.power-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; }
+.power-head h3 { margin: 0; font-size: .78rem; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+.power-row { display: flex; flex-wrap: wrap; gap: .45rem .6rem; align-items: center; }
+.power-switch { display: inline-flex; align-items: center; gap: .5rem; }
+.power-knob { position: relative; width: 2.1rem; height: 1.15rem; border-radius: 999px; background: color-mix(in srgb, var(--text) 25%, transparent); transition: background .15s; flex: none; }
+.power-knob::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .85rem; height: .85rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0004; transition: transform .15s; }
+.power-switch[aria-checked="true"] .power-knob { background: var(--accent); }
+.power-switch[aria-checked="true"] .power-knob::after { transform: translateX(.95rem); }
+.factory-progress { width: 100%; height: .55rem; accent-color: var(--accent); }
+.factory-progress[hidden] { display: none; }
+.factory-state:empty { display: none; }
+.start-state { font-variant-numeric: tabular-nums; }
+
 /* the drawing of a development board */
 .board { position: relative; }
 .board-stage { position: relative; }
@@ -312,6 +328,22 @@ svg.board-svg.portrait { max-width: 26rem; }
 .board-tip strong { font-size: .9rem; }
 .board-tip em { color: var(--accent); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
 .board-tip small { color: var(--muted); font-size: .75rem; }
+.board-tip .tip-acts { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .2rem; pointer-events: auto; }
+.board-svg .sw-body { fill: #4b4f52; stroke: #2a2c2e; stroke-width: 1; transition: fill .15s; }
+.board-svg [aria-checked="true"] .sw-body { fill: var(--accent); }
+.board-svg .sw-knob { fill: #f4f4f2; transition: transform .15s; }
+.board-svg [aria-checked="false"] .sw-knob { transform: translateX(-24px); }
+.board-svg [data-act] { cursor: pointer; }
+.board-svg [data-tip]:is(:hover, .active) .sw-body { stroke: #fff; stroke-width: 1.6; }
+.board-svg [data-tip]:focus-visible .sw-body { stroke: var(--accent); stroke-width: 2.2; }
+.board-svg .traces path.from-esp { stroke-dasharray: 3 3; opacity: .5; }
+.board-svg .off-note { display: none; fill: #ffb3ad; font-size: 7.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.board-stage.unpowered .board-svg .off-note { display: inline; }
+.board-stage.unpowered .board-svg .live-note { display: none; }
+.board-stage.unpowered .board-svg :is(.side-tlsr.chip, .xtal) { opacity: .45; }
+.board-stage.unpowered .board-svg .side-tlsr.chip .chip-glow { stroke: transparent; }
+.board-svg .held :is(.hp-cu, .pad-cu) { stroke: #7fd0ff; stroke-width: 2.4; }
+.board-svg .held[data-held="0"] .hp-hole { fill: #7fd0ff; }
 .board-note { margin: .6rem 0 0; color: var(--muted); font-size: .8rem; max-width: 52rem; }
 .emu-pins { container-type: inline-size; }
 @container (max-width: 27rem) {

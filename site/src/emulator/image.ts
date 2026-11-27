@@ -1,7 +1,7 @@
 // Where an image lies in flash and where its idle loop is: from the manifest
 // that `cargo xtask build` writes beside each of our images, from the ELF, or,
 // for a bare .bin, from the board tag in the image and the board table.
-import { BOARDS, FLASH_LAYOUTS, type EmuBoard, type FlashLayout } from "./boards.gen.ts";
+import { BOARDS, FLASH_LAYOUTS, RESET_SECTORS, type EmuBoard, type FlashLayout } from "./boards.gen.ts";
 
 export const MANIFEST_SCHEMA = 1;
 
@@ -146,6 +146,15 @@ export interface Placement {
   idle: [number, number] | null;
   board: string | null;
   source: Source;
+  // The flash layout chosen for a file that names no board.
+  layout?: FlashLayout;
+}
+
+// The sector of the firmware's power-on counter, by the board's layout or the
+// one chosen; -1 when neither is known.
+export function counterSector(p: Placement): number {
+  const layout = boardOf(p.board)?.layout ?? p.layout;
+  return layout ? RESET_SECTORS[layout] : -1;
 }
 
 export interface Given {
@@ -169,7 +178,7 @@ export async function place(image: Uint8Array<ArrayBuffer>, g: Given): Promise<P
     return { shift: m.flash_offset, idle: m.idle, board: m.board, source: "manifest" };
   }
   if (g.elf) return { shift: -1, idle: null, board: tag, source: "elf" };
-  if (g.layout) return { shift: FLASH_LAYOUTS[g.layout], idle: null, board: tag, source: "layout" };
+  if (g.layout) return { shift: FLASH_LAYOUTS[g.layout], idle: null, board: tag, source: "layout", layout: g.layout };
   const b = boardOf(tag);
   if (b) return { shift: FLASH_LAYOUTS[b.layout], idle: null, board: b.name, source: "board" };
   return null;

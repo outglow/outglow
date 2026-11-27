@@ -7,6 +7,7 @@ import {
   REC_HEAD,
   REC_HEAD_LEN,
   RESET,
+  NO_COUNTER,
   ATTR,
   ATTRS,
   ATTRS_TRUNCATED,
@@ -129,8 +130,16 @@ export function joinedOf(r: Rec): { short: number; ext: bigint } {
   return { short: num(v, 0, JOINED.short), ext: big(v, 0, JOINED.ext) };
 }
 
-export function resetsOf(r: Rec): number {
-  return num(view(r.body), 0, RESET.resets);
+export interface Start {
+  resets: number;
+  cause: number;
+  counter: number | null;
+}
+
+export function startOf(r: Rec): Start {
+  const v = view(r.body);
+  const counter = num(v, 0, RESET.counter);
+  return { resets: num(v, 0, RESET.resets), cause: num(v, 0, RESET.cause), counter: counter === NO_COUNTER ? null : counter };
 }
 
 export interface ZclAttr {

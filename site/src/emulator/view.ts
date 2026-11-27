@@ -12,11 +12,16 @@ export interface ImageInfo {
   ours: boolean;
 }
 
+// What a drawing lets one do to the chip, as on the real board.
+export type BoardAction = { type: "power"; on: boolean } | { type: "reset" } | { type: "hold"; pin: number; level: -1 | 0 | 1 };
+
 export interface View {
   update(f: Frame): void;
   destroy(): void;
   highlight?(pin: string | null): void;
   onPin?(cb: (pin: string | null) => void): void;
+  onAction?(cb: (a: BoardAction) => void): void;
+  showHold?(pin: number, level: -1 | 0 | 1): void;
 }
 
 export type ViewMaker = (host: HTMLElement, info: ImageInfo) => View;

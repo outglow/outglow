@@ -2,6 +2,8 @@ use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
+use bulb_core::reset::{WordStore, COMMIT_MS, LONG_MS, SEQUENCE};
+
 use scenarios::air::{AirFrame, Log, NodeId, World};
 use scenarios::coord::{Coord, NWK_KEY, TCLK_DEFAULT};
 use scenarios::frames::{aps_parse, mac_parse, nwk_parse, Keys, APS_CMD, APS_DATA, NWK_CMD, NWK_DATA};
@@ -21,6 +23,26 @@ use records::{FrameRing, Ring, RING_BYTES};
 pub const AIR_KEEP: usize = 8;
 pub const LOG_KEEP: usize = 8;
 pub const TEXT_BYTES: usize = 64 * 1024;
+
+pub const CUT_MS: f64 = 1000.0;
+pub const SHORT_ON_MS: f64 = LONG_MS as f64 / 6.0;
+pub const LONG_ON_MS: f64 = LONG_MS as f64 + 1500.0;
+pub const SETTLE_MS: f64 = COMMIT_MS as f64 + 500.0;
+const _: () = assert!(SHORT_ON_MS < LONG_MS as f64 && LONG_ON_MS < COMMIT_MS as f64);
+pub const PLAN_MS: f64 = {
+    let mut t = CUT_MS;
+    let mut i = 0;
+    while i < SEQUENCE.len() {
+        t += CUT_MS + if SEQUENCE[i] { LONG_ON_MS } else { SHORT_ON_MS };
+        i += 1;
+    }
+    t
+};
+pub const PLAN_ONS: usize = SEQUENCE.len() + 1;
+const WAIT_POLL_MS: f64 = 100.0;
+const COUNTED_MS: f64 = 50.0;
+const SECTOR: usize = 0x1000;
+const HELD_FROM: f64 = -1.0e300;
 
 pub struct Options {
     pub shift: Option<i64>,
@@ -42,8 +64,44 @@ pub enum To {
     Group(u16),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    Restart(f64),
+    Wait,
+    Run,
+}
+
+struct Plan {
+    phase: Phase,
+    t0: f64,
+    steps: Vec<(f64, bool)>,
+    next: usize,
+}
+
+impl Plan {
+    fn ons_done(&self) -> usize {
+        self.steps[..self.next].iter().filter(|s| s.1).count()
+    }
+}
+
+struct Flash<'a>(&'a [u8], usize);
+
+impl WordStore for Flash<'_> {
+    fn slots(&self) -> usize {
+        SECTOR / 2
+    }
+    fn read(&self, slot: usize) -> u16 {
+        let a = self.1 + slot * 2;
+        u16::from_le_bytes([self.0[a], self.0[a + 1]])
+    }
+    fn write(&mut self, _: usize, _: u16) {}
+    fn erase(&mut self) {}
+}
+
 pub struct Sim {
     pub w: World,
+    img: Vec<u8>,
+    shift: usize,
     world_lines: Rc<RefCell<Vec<String>>>,
     text: String,
     text_dropped: u64,
@@ -51,6 +109,13 @@ pub struct Sim {
     frames: u64,
     dut_frames: u64,
     resets: u64,
+    powered: bool,
+    cause: u8,
+    started_at: f64,
+    unlogged: Option<(f64, u8)>,
+    counter_at: Option<usize>,
+    plan: Option<Plan>,
+    ext: Option<u64>,
     pub ring: Ring,
     pub pcap: FrameRing,
     pub joined: Option<(u16, u64)>,
@@ -229,6 +294,8 @@ impl Sim {
         w.coord.start(&mut w.air);
         let mut s = Sim {
             w,
+            img: img.to_vec(),
+            shift: shift.max(0) as usize,
             world_lines,
             text: String::new(),
             text_dropped: 0,
@@ -236,6 +303,13 @@ impl Sim {
             frames: 0,
             dut_frames: 0,
             resets: 0,
+            powered: true,
+            cause: C_POWER_ON,
+            started_at: 0.0,
+            unlogged: Some((0.0, C_POWER_ON)),
+            counter_at: None,
+            plan: None,
+            ext: None,
             ring: Ring::new(RING_BYTES),
             pcap: FrameRing::new(PCAP_FRAMES),
             joined: None,
@@ -273,7 +347,7 @@ impl Sim {
 
     pub fn run(&mut self, ms: f64) -> Result<(), String> {
         let t = self.w.now() + ms;
-        let r = self.w.run_ms(t);
+        let r = self.run_to(t);
         self.sync();
         if let Err(e) = &r {
             let now = self.now();
@@ -281,6 +355,193 @@ impl Sim {
             self.ring.push(K_STOPPED, now, e.clone().into_bytes());
         }
         r
+    }
+
+    fn run_to(&mut self, t: f64) -> Result<(), String> {
+        loop {
+            self.plan_due()?;
+            let to = self.plan_next().map_or(t, |p| p.min(t));
+            self.w.run_ms(to)?;
+            if self.now() >= t {
+                return self.plan_due();
+            }
+        }
+    }
+
+    pub fn powered(&self) -> bool {
+        self.powered
+    }
+
+    pub fn set_counter_at(&mut self, at: Option<usize>) -> Result<(), String> {
+        let size = self.w.air.dut.m.flash.mem.len();
+        match at {
+            Some(a) if a % SECTOR != 0 || a + SECTOR > size => Err(format!("counter sector {a:#x}: a 4 KiB sector below {size:#x}")),
+            _ => {
+                self.counter_at = at;
+                Ok(())
+            }
+        }
+    }
+
+    pub fn counter(&self) -> Option<u8> {
+        let at = self.counter_at?;
+        bulb_core::reset::count(&Flash(&self.w.air.dut.m.flash.mem, at))
+    }
+
+    fn note(&mut self, text: String) {
+        let now = self.now();
+        self.world_line(format!("[{now:9.3} ms] {text}"));
+    }
+
+    fn log_start(&mut self) {
+        let Some((t, cause)) = self.unlogged.take() else { return };
+        let counter = self.counter();
+        let mut b = (self.resets as u32).to_le_bytes().to_vec();
+        b.extend_from_slice(&[cause, counter.unwrap_or(NO_COUNTER)]);
+        self.ring.push(K_RESET, t, b);
+        let why = ["power-on", "RESETB", "watchdog", "software reset"].get(cause as usize).unwrap_or(&"?");
+        let counter = counter.map_or(String::new(), |c| format!(", power-on counter {c}"));
+        let n = self.resets;
+        let start = if n == 0 { "start".to_string() } else { format!("restart #{n}") };
+        self.line(&format!("[{t:9.3} ms] {start}: {why}{counter}"));
+    }
+
+    fn started(&mut self, cause: u8, t: f64) {
+        self.log_start();
+        self.resets += 1;
+        self.cause = cause;
+        self.started_at = t;
+        self.unlogged = Some((t, cause));
+    }
+
+    pub fn power(&mut self, on: bool) -> Result<(), String> {
+        if self.plan.take().is_some() {
+            self.note("factory reset: the sequence is broken off".into());
+        }
+        self.set_power(on)
+    }
+
+    fn set_power(&mut self, on: bool) -> Result<(), String> {
+        if on == self.powered {
+            return Ok(());
+        }
+        self.log_start();
+        if !on {
+            self.w.power_off(NodeId::Dut);
+            self.powered = false;
+            self.note("power off".into());
+            return Ok(());
+        }
+        self.w.air.dut.m.sram.fill(0);
+        self.w.power_on(NodeId::Dut)?;
+        self.powered = true;
+        self.note("power on".into());
+        let now = self.now();
+        self.started(C_POWER_ON, now);
+        Ok(())
+    }
+
+    pub fn reset(&mut self) -> Result<(), String> {
+        if !self.powered {
+            return Err("the chip has no power: RESETB does nothing".into());
+        }
+        if self.plan.take().is_some() {
+            self.note("factory reset: the sequence is broken off".into());
+        }
+        self.w.soft_reset(false)?;
+        self.note("RESETB pulled low and let go".into());
+        let now = self.now();
+        self.started(C_RESETB, now);
+        Ok(())
+    }
+
+    pub fn erase_nv(&mut self) -> Result<(), String> {
+        self.plan = None;
+        self.set_power(false)?;
+        let f = &mut self.w.air.dut.m.flash.mem;
+        f.fill(0xFF);
+        for at in [0, self.shift] {
+            let n = self.img.len().min(f.len().saturating_sub(at));
+            f[at..at + n].copy_from_slice(&self.img[..n]);
+        }
+        self.note("flash erased but for the image".into());
+        self.set_power(true)
+    }
+
+    pub fn factory_reset(&mut self) -> Result<(), String> {
+        self.plan = None;
+        self.note("factory reset: the stock power-on sequence".into());
+        let now = self.now();
+        let phase = if self.powered && self.counter() != Some(0) && self.cause != C_POWER_ON {
+            self.set_power(false)?;
+            Phase::Restart(now + CUT_MS)
+        } else {
+            self.set_power(true)?;
+            Phase::Wait
+        };
+        self.plan = Some(Plan { phase, t0: now, steps: Vec::new(), next: 0 });
+        self.plan_due()
+    }
+
+    fn plan_ready(&self) -> bool {
+        self.counter() == Some(0) || self.now() - self.started_at >= SETTLE_MS
+    }
+
+    fn plan_due(&mut self) -> Result<(), String> {
+        loop {
+            let now = self.now();
+            let ready = self.plan.as_ref().is_some_and(|p| p.phase == Phase::Wait) && self.plan_ready();
+            let Some(p) = self.plan.as_mut() else { return Ok(()) };
+            if let Phase::Restart(at) = p.phase {
+                if at > now {
+                    return Ok(());
+                }
+                p.phase = Phase::Wait;
+                self.set_power(true)?;
+                continue;
+            }
+            if p.phase == Phase::Wait {
+                if !ready {
+                    return Ok(());
+                }
+                let mut t = now;
+                p.steps.push((t, false));
+                for long in SEQUENCE {
+                    t += CUT_MS;
+                    p.steps.push((t, true));
+                    t += if long { LONG_ON_MS } else { SHORT_ON_MS };
+                    p.steps.push((t, false));
+                }
+                p.steps.push((t + CUT_MS, true));
+                p.t0 = now;
+                p.phase = Phase::Run;
+            }
+            let Some(&(at, on)) = p.steps.get(p.next) else {
+                self.plan = None;
+                return Ok(());
+            };
+            if at > now {
+                return Ok(());
+            }
+            p.next += 1;
+            let k = p.ons_done();
+            if p.next == p.steps.len() {
+                self.plan = None;
+            }
+            self.set_power(on)?;
+            if on {
+                self.note(format!("factory reset: power-on {k} of {PLAN_ONS}{}", if k == PLAN_ONS { ", the one that resets" } else { "" }));
+            }
+        }
+    }
+
+    fn plan_next(&self) -> Option<f64> {
+        let p = self.plan.as_ref()?;
+        match p.phase {
+            Phase::Restart(at) => Some(at),
+            Phase::Wait => Some(self.now() + WAIT_POLL_MS),
+            Phase::Run => p.steps.get(p.next).map(|s| s.0),
+        }
     }
 
     fn can_forget_frames(&self) -> bool {
@@ -318,6 +579,9 @@ impl Sim {
             let (t, text) = split_time(&l).unwrap_or((now, &l));
             self.ring.push(K_WORLD, t, text.as_bytes().to_vec());
             self.line(&l);
+            if let Some(cause) = text.strip_prefix("RESET firmware: ") {
+                self.started(if cause.starts_with("watchdog") { C_WATCHDOG } else { C_SOFTWARE }, t);
+            }
         }
         let n = self.w.air.frames.len();
         for i in self.seen..n {
@@ -350,23 +614,31 @@ impl Sim {
             self.seen = AIR_KEEP;
         }
         self.forget_logs();
-        let resets = self.w.air.dut.resets as u64;
-        if resets != self.resets {
-            self.resets = resets;
-            let now = self.now();
-            self.ring.push(K_RESET, now, (resets as u32).to_le_bytes().to_vec());
+        if self.unlogged.is_some_and(|(t, _)| !self.powered || self.now() - t >= COUNTED_MS) {
+            self.log_start();
         }
-        if self.joined.is_none() {
-            if let Some(d) = self.w.coord.devices.iter().find(|d| d.announced) {
-                let (short, ext) = (d.short, d.ext);
+        let ext = self.ext;
+        let mut ours = self.w.coord.devices.iter().filter(|d| ext.is_none_or(|e| e == d.ext));
+        let now_joined = ours.find(|d| d.announced).map(|d| (d.short, d.ext));
+        match (self.joined, now_joined) {
+            (None, Some((short, ext))) => {
                 self.w.air.keys.learn(Some(short), Some(ext));
                 self.joined = Some((short, ext));
+                self.ext = Some(ext);
                 let now = self.now();
                 self.line(&format!("[{now:9.3} ms] joined as {short:#06x} ({ext:016x})"));
                 let mut b = short.to_le_bytes().to_vec();
                 b.extend_from_slice(&ext.to_le_bytes());
                 self.ring.push(K_JOINED, now, b);
             }
+            (Some((short, _)), None) => {
+                self.joined = None;
+                let now = self.now();
+                let text = format!("left the network: {short:#06x} associates anew");
+                self.line(&format!("[{now:9.3} ms] {text}"));
+                self.ring.push(K_WORLD, now, text.into_bytes());
+            }
+            _ => {}
         }
     }
 
@@ -495,7 +767,7 @@ impl Sim {
         let mut o = [0.0; OBS_LEN];
         o[O_NOW] = self.w.air.t;
         o[O_CYCLES] = m.cycles as f64;
-        o[O_RESETS] = self.w.air.dut.resets as f64;
+        o[O_RESETS] = self.resets as f64;
         o[O_FRAMES] = self.frames as f64;
         o[O_JOINED] = self.joined.is_some() as u8 as f64;
         o[O_SHORT] = self.joined.map(|j| j.0 as f64).unwrap_or(-1.0);
@@ -524,6 +796,22 @@ impl Sim {
         o[O_LOG_DROPPED] = self.text_dropped as f64;
         o[O_PCAP_FRAMES] = self.pcap.len() as f64;
         o[O_PCAP_DROPPED] = self.pcap.dropped as f64;
+        if !self.powered {
+            o[O_PADS..O_PADS + 4].fill(0.0);
+            o[O_DUTY..O_DUTY + 6].fill(0.0);
+            o[O_PINS..].fill(0.0);
+            o[O_PWM_EN] = 0.0;
+        }
+        o[O_POWER] = self.powered as u8 as f64;
+        o[O_CAUSE] = self.cause as f64;
+        o[O_COUNTER] = self.counter().map_or(-1.0, f64::from);
+        o[O_UP_MS] = if self.powered { self.now() - self.started_at } else { 0.0 };
+        if let Some(p) = &self.plan {
+            o[O_PLAN_MS] = PLAN_MS;
+            o[O_PLAN_DONE_MS] = if p.phase == Phase::Run { (self.now() - p.t0).min(PLAN_MS) } else { 0.0 };
+            o[O_PLAN_STEP] = p.ons_done() as f64;
+            o[O_PLAN_STEPS] = PLAN_ONS as f64;
+        }
         self.obs = o;
         &self.obs
     }
@@ -548,6 +836,9 @@ impl Sim {
             o[5] = m.pin_pull(port, pin) as f64;
             o[6] = ch;
             o[7] = inv as u8 as f64;
+            if !self.powered {
+                o[2..5].fill(0.0);
+            }
         }
         let clock = m.sysclk() as f64;
         for ch in 0..PWM_CHANNELS {
@@ -562,6 +853,10 @@ impl Sim {
             o[5] = m.pwm_duty(ch);
             o[6] = pwm_clock;
             o[7] = 0.0;
+            if !self.powered {
+                o[0] = 0.0;
+                o[5] = 0.0;
+            }
         }
     }
 
@@ -571,10 +866,9 @@ impl Sim {
         }
         let port = [Port::A, Port::B, Port::C, Port::D][index / 8];
         let pin = Pin { port, bit: (index % 8) as u8 };
-        let now = self.w.air.dut.m.ms();
-        self.w.air.dut.release(pin, now);
+        self.w.air.dut.release(pin, HELD_FROM);
         if let Some(l) = level {
-            self.w.air.dut.press(pin, l, now, f64::MAX / 4.0);
+            self.w.air.dut.press(pin, l, HELD_FROM, f64::MAX);
         }
         Ok(())
     }

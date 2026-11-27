@@ -2,7 +2,7 @@ export * from "./protocol.gen.ts";
 import type { Reply } from "./controls/zcl.ts";
 
 export type ToWorker =
-  | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; shift: number; idle: [number, number] | null; cpi: number; coordinator: boolean }
+  | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; shift: number; idle: [number, number] | null; cpi: number; coordinator: boolean; counterAt: number }
   | { type: "speed"; value: number }
   | { type: "pause"; paused: boolean }
   | { type: "hidden"; hidden: boolean }
@@ -11,7 +11,11 @@ export type ToWorker =
   | { type: "zcl"; cluster: number; cmd: number; payload: number[]; ep?: number; group?: number | null; mfg?: number | null; general?: boolean }
   | { type: "zdo"; cluster: number; payload: number[] }
   | { type: "hold"; pin: number; level: -1 | 0 | 1 }
-  | { type: "pcap" };
+  | { type: "pcap" }
+  | { type: "power"; on: boolean }
+  | { type: "reset" }
+  | { type: "factoryReset" }
+  | { type: "eraseNv" };
 
 export type FromWorker =
   | { type: "state"; obs: Float64Array; pins: Float64Array; records: Uint8Array[]; notes: LogLine[]; replies: Reply[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
@@ -45,6 +49,11 @@ export interface Exports {
   sim_log(): number;
   sim_pins(): number;
   sim_pin_hold(pin: number, level: number): number;
+  sim_power(on: number): number;
+  sim_reset(): number;
+  sim_factory_reset(): number;
+  sim_erase_nv(): number;
+  sim_counter_at(at: number): number;
   out_ptr(): number;
   out_len(): number;
   out_clear(): void;
