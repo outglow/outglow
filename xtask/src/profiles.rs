@@ -3,13 +3,14 @@ pub struct Profile {
     pub zigbee: &'static [&'static str],
     pub firmware: &'static [&'static str],
     pub tc32: bool,
+    pub limits: &'static [(&'static str, usize)],
 }
 
 pub const PROFILES: &[Profile] = &[
-    Profile { name: "router-light", zigbee: &["profile-router-light", "sense"], firmware: &["ble", "sense"], tc32: true },
-    Profile { name: "router", zigbee: &["profile-router"], firmware: &[], tc32: false },
-    Profile { name: "end-device", zigbee: &["profile-end-device"], firmware: &[], tc32: false },
-    Profile { name: "sleepy-sensor", zigbee: &["profile-sleepy-sensor"], firmware: &[], tc32: false },
+    Profile { name: "router-light", zigbee: &["profile-router-light", "sense"], firmware: &["ble", "sense"], tc32: true, limits: &[] },
+    Profile { name: "router", zigbee: &["profile-router"], firmware: &[], tc32: false, limits: &[] },
+    Profile { name: "end-device", zigbee: &["profile-end-device"], firmware: &[], tc32: false, limits: &[] },
+    Profile { name: "sleepy-sensor", zigbee: &["profile-sleepy-sensor"], firmware: &[], tc32: false, limits: &[] },
 ];
 
 pub struct Image {
@@ -27,6 +28,10 @@ pub const IMAGES: &[Image] = &[
 ];
 
 pub const NONE: &str = "none";
+
+pub const LIMITS: [&str; 13] = ["NEIGHBORS", "ROUTES", "DISCOVERIES", "BTT", "HELD", "BCAST", "APS_DUPS", "GROUPS", "BINDINGS", "ADDR_MAP", "CHILDREN", "INDIRECT", "CANDIDATES"];
+
+pub const CHECKED_LIMITS: &[(&str, &[&str], &[(&str, usize)])] = &[("router without children", &["profile-router"], &[("CHILDREN", 0)])];
 
 pub const FEATURES: &[&str] = &[
     "router",

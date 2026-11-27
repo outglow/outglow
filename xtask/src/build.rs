@@ -5,7 +5,7 @@ use std::process::Command;
 use anyhow::{anyhow, bail, Context, Result};
 use outglow_image::{board, elf, ota, telink};
 
-use crate::profiles::{Image, IMAGES};
+use crate::profiles::{Image, IMAGES, LIMITS, PROFILES};
 use crate::sh::{self, Env, Sh};
 
 pub const TARGET: &str = "thumbv4t-none-eabi";
@@ -85,12 +85,24 @@ pub struct Variant {
     pub stack: &'static str,
     pub firmware: Vec<&'static str>,
     pub lamp: bool,
+    pub limits: &'static [(&'static str, usize)],
 }
 
 impl From<&Image> for Variant {
     fn from(i: &Image) -> Variant {
-        Variant { profile: i.name.into(), stack: i.stack, firmware: i.firmware.to_vec(), lamp: i.lamp }
+        let limits = PROFILES.iter().find(|p| p.zigbee[0] == i.stack).map_or(&[][..], |p| p.limits);
+        Variant { profile: i.name.into(), stack: i.stack, firmware: i.firmware.to_vec(), lamp: i.lamp, limits }
     }
+}
+
+pub fn with_limits<'a>(cmd: &'a mut Command, limits: &[(&str, usize)]) -> &'a mut Command {
+    for name in LIMITS {
+        cmd.env_remove(format!("ZIGBEE_{name}"));
+    }
+    for (name, n) in limits {
+        cmd.env(format!("ZIGBEE_{name}"), n.to_string());
+    }
+    cmd
 }
 
 impl Variant {
@@ -373,6 +385,7 @@ struct Plan {
     release: String,
     features: Vec<String>,
     firmware: Vec<&'static str>,
+    limits: &'static [(&'static str, usize)],
     suffix: String,
     profile: String,
     rust_src: PathBuf,
@@ -420,6 +433,7 @@ fn plan(c: &mut Ctx, a: &Args, v: &Variant) -> Result<Plan> {
         release: format!("{}.{}.{}", file_version >> 24, (file_version >> 16) & 0xff, file_version & 0xffff),
         features: v.features(),
         firmware: v.firmware.clone(),
+        limits: v.limits,
         suffix,
         profile: v.profile.clone(),
         rust_src,
@@ -489,7 +503,7 @@ fn compile<'a>(c: &mut Ctx, p: &Plan, jobs: &[Job<'a>]) -> Result<Vec<Unit<'a>>>
     let exe = c.exe.clone();
     c.run_all(jobs.iter().map(|j| {
         let mut cargo = Command::new(&cargo_bin);
-        for_target(&mut cargo, &p.rust_src)
+        with_limits(for_target(&mut cargo, &p.rust_src), p.limits)
             .current_dir(root.join("crates/bulb-tc32"))
             .env("BULB_FILE_VERSION", &p.version)
             .env("BULB_VERSION", &p.release)

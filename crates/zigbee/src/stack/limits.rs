@@ -34,7 +34,30 @@ mod role {
     pub const CANDIDATES: usize = 4;
 }
 
-pub use role::{ADDR_MAP, APS_DUPS, BCAST, BINDINGS, BTT, CANDIDATES, CHILDREN, DISCOVERIES, GROUPS, HELD, INDIRECT, NEIGHBORS, ROUTES};
+mod set {
+    include!(concat!(env!("OUT_DIR"), "/limits.rs"));
+}
+
+const fn or(set: Option<usize>, role: usize) -> usize {
+    match set {
+        Some(n) => n,
+        None => role,
+    }
+}
+
+pub const NEIGHBORS: usize = or(set::NEIGHBORS, role::NEIGHBORS);
+pub const ROUTES: usize = or(set::ROUTES, role::ROUTES);
+pub const DISCOVERIES: usize = or(set::DISCOVERIES, role::DISCOVERIES);
+pub const BTT: usize = or(set::BTT, role::BTT);
+pub const HELD: usize = or(set::HELD, role::HELD);
+pub const BCAST: usize = or(set::BCAST, role::BCAST);
+pub const APS_DUPS: usize = or(set::APS_DUPS, role::APS_DUPS);
+pub const GROUPS: usize = or(set::GROUPS, role::GROUPS);
+pub const BINDINGS: usize = or(set::BINDINGS, role::BINDINGS);
+pub const ADDR_MAP: usize = or(set::ADDR_MAP, role::ADDR_MAP);
+pub const CHILDREN: usize = or(set::CHILDREN, role::CHILDREN);
+pub const INDIRECT: usize = or(set::INDIRECT, role::INDIRECT);
+pub const CANDIDATES: usize = or(set::CANDIDATES, role::CANDIDATES);
 
 pub const INDIRECT_PER_CHILD: usize = 4;
 pub const PENDING_SHORTS: usize = CHILDREN + INDIRECT;

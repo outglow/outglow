@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "../src/profiles.rs"]
 mod profiles;
 
-use profiles::{FEATURES, IMAGES, NONE, PROFILES};
+#[path = "../../crates/zigbee/build/limits.rs"]
+mod limits;
+
+use profiles::{CHECKED_LIMITS, FEATURES, IMAGES, LIMITS, NONE, PROFILES};
 
 type Features = BTreeMap<String, Vec<String>>;
 
@@ -217,4 +220,18 @@ fn the_nightly_build_builds_every_image_profile() {
     let built: Vec<&str> = job.lines().filter_map(|l| l.trim().strip_prefix("cargo xtask build --profile ")).collect();
     let want: Vec<&str> = IMAGES[1..].iter().map(|i| i.name).collect();
     assert_eq!(built, want);
+}
+
+#[test]
+fn the_limits_xtask_sets_are_those_the_stack_s_build_script_reads() {
+    assert_eq!(LIMITS, limits::NAMES);
+    let all = declared();
+    let sets = PROFILES.iter().map(|p| p.limits).chain(CHECKED_LIMITS.iter().map(|c| c.2));
+    for set in sets {
+        let env = |k: &str| set.iter().find(|(n, _)| limits::var(n) == k).map(|(_, v)| v.to_string());
+        assert!(limits::generated(env).is_ok(), "{set:?}");
+        assert!(set.iter().all(|(n, v)| LIMITS.contains(n) && limits::parse(n, &v.to_string()) == Ok(*v) && *v <= limits::MAX), "{set:?}");
+    }
+    assert!(CHECKED_LIMITS.iter().all(|c| c.1.iter().all(|f| all.contains_key(*f))));
+    assert!(PROFILES.iter().all(|p| p.limits.is_empty()), "no profile of today sets a size: the bulb's NV records are pinned to its own");
 }

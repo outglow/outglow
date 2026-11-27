@@ -56,7 +56,7 @@ enum Task {
     #[doc = " Clippy with warnings as errors, crate by crate and for the emulator's workspace and the website's emulator (emulator/rs/web); the crates not checked yet are named"]
     Clippy,
     TestProfiles(matrix::TestArgs),
-    #[doc = " cargo check of the Zigbee stack for the chip (thumbv4t-none-eabi, build-std as the build) for every profile, none, every feature alone and all at once"]
+    #[doc = " cargo check of the Zigbee stack for the chip (thumbv4t-none-eabi, build-std as the build) for every profile, none, every feature alone, all at once and the table sizes of CHECKED_LIMITS"]
     CheckProfiles,
     #[doc = " The website's emulator (emulator/rs/web) for wasm32-unknown-unknown, through wasm-opt -O3; no imports, and no larger than xtask/web-size.tsv allows"]
     Web(web::Args),

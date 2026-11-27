@@ -44,6 +44,31 @@ Fixed, whatever the role (the features that drop the code drop the tables):
 64, `ROWS` 360. `PENDING_SHORTS` is derived: a short address for every child
 and every frame kept, `CHILDREN + INDIRECT`.
 
+# Setting a size for a build
+
+The build script reads, for each of the thirteen tables of the first table,
+an environment variable `ZIGBEE_<NAME>` (`ZIGBEE_NEIGHBORS`,
+`ZIGBEE_CHILDREN`, ...): a decimal number of entries from 0 to 255, the
+most a ZDO management response counts in its octet. A variable that is set
+replaces the role's value; one that is not leaves it. Cargo rebuilds the
+stack when one of them changes. The sizes are the build's, so one image has
+one stack with one set of sizes, and two sizes cannot be tested in one run
+of the tests.
+
+A consumer outside this repository sets them in its `.cargo/config.toml`:
+
+```toml
+[env]
+ZIGBEE_BTT = "9"
+ZIGBEE_CHILDREN = "0"
+```
+
+In this repository `cargo xtask build`, `test-profiles` and
+`check-profiles` set them from the profile (`xtask/src/profiles.rs`) and
+clear every other, so a variable left in the shell does not reach an image;
+the bulb's profile sets none. `PENDING_SHORTS`, the pages of the
+diagnostics and the number of child records follow from what is set.
+
 # What holds them
 
 Assertions at compile time, so a value that does not fit stops the build

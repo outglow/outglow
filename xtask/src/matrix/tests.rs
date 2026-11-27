@@ -2,9 +2,15 @@ use super::*;
 use crate::sh::fake::{describe, env, Fake};
 
 const DEMO: &[Profile] = &[
-    Profile { name: "big", zigbee: &["profile-big", "extra"], firmware: &["ble"], tc32: true },
-    Profile { name: "small", zigbee: &["profile-small"], firmware: &[], tc32: false },
+    Profile { name: "big", zigbee: &["profile-big", "extra"], firmware: &["ble"], tc32: true, limits: &[] },
+    Profile { name: "small", zigbee: &["profile-small"], firmware: &[], tc32: false, limits: &[("BTT", 9)] },
 ];
+
+const SIZED: &[Checked] = &[("tiny", &["profile-small"], &[("CHILDREN", 0)])];
+
+fn unset() -> String {
+    crate::build::tests::unset_limits()
+}
 
 fn names(sets: &[Set]) -> Vec<&str> {
     sets.iter().map(|s| s.name.as_str()).collect()
@@ -24,9 +30,9 @@ fn the_sets_of_the_tests_are_the_profiles_then_none() {
     assert_eq!(
         sets,
         [
-            Set { name: "big".into(), args: vec!["--features".into(), "profile-big,extra".into()] },
-            Set { name: "small".into(), args: vec!["--features".into(), "profile-small".into()] },
-            Set { name: "none".into(), args: vec![] },
+            Set { name: "big".into(), args: vec!["--features".into(), "profile-big,extra".into()], limits: &[] },
+            Set { name: "small".into(), args: vec!["--features".into(), "profile-small".into()], limits: &[("BTT", 9)] },
+            Set { name: "none".into(), args: vec![], limits: &[] },
         ]
     );
     assert_eq!(names(&test_sets(PROFILES)), ["router-light", "router", "end-device", "sleepy-sensor", "none"]);
@@ -35,11 +41,13 @@ fn the_sets_of_the_tests_are_the_profiles_then_none() {
 
 #[test]
 fn the_sets_of_the_check_add_every_feature_alone_and_all_of_them() {
-    let sets = check_sets(DEMO, &["a", "b"]);
-    assert_eq!(names(&sets), ["big", "small", "none", "only a", "only b", "all"]);
+    let sets = check_sets(DEMO, &["a", "b"], SIZED);
+    assert_eq!(names(&sets), ["big", "small", "none", "only a", "only b", "all", "tiny"]);
     assert_eq!(sets[3].args, ["--features", "a"]);
     assert_eq!(sets[5].args, ["--all-features"]);
-    assert_eq!(check_sets(PROFILES, FEATURES).len(), 4 + 1 + 14 + 1);
+    assert_eq!((sets[6].args.clone(), sets[6].limits), (vec!["--features".to_string(), "profile-small".into()], &[("CHILDREN", 0)][..]));
+    assert_eq!(check_sets(PROFILES, FEATURES, CHECKED_LIMITS).len(), 4 + 1 + 14 + 1 + 1);
+    assert_eq!(CHECKED_LIMITS, [("router without children", &["profile-router"][..], &[("CHILDREN", 0)][..])]);
 }
 
 #[test]
@@ -66,15 +74,17 @@ fn every_profile_is_tested_in_a_target_directory_of_its_own() {
     let (r, log) = go(&[], &[], |c| test_in(c, &test_sets(DEMO)));
     assert_eq!(
         r.unwrap(),
-        "set    cargo arguments               result\n\
-         big    --features profile-big,extra  ok\n\
-         small  --features profile-small      ok\n\
-         none   -                             ok\n"
+        "set    cargo arguments                        result\n\
+         big    --features profile-big,extra           ok\n\
+         small  ZIGBEE_BTT=9 --features profile-small  ok\n\
+         none   -                                      ok\n"
     );
-    let run = |dir: &str, rest: &str| format!("CARGO_TARGET_DIR=/r/target/profiles/{dir} cargo test --manifest-path /r/Cargo.toml -p zigbee --no-default-features{rest}");
-    assert_eq!(log, [run("big", " --features profile-big,extra"), run("small", " --features profile-small"), run("none", "")]);
-    let (_, log) = go(&[("CARGO", "/bin/cargo"), ("CARGO_TARGET_DIR", "/t")], &[], |c| test_in(c, &test_sets(&DEMO[1..])));
-    assert_eq!(log[0], "CARGO_TARGET_DIR=/t/profiles/small /bin/cargo test --manifest-path /r/Cargo.toml -p zigbee --no-default-features --features profile-small");
+    let u = unset();
+    let run = |dir: &str, rest: &str| format!("CARGO_TARGET_DIR=/r/target/profiles/{dir} {u}cargo test --manifest-path /r/Cargo.toml -p zigbee --no-default-features{rest}");
+    let small = run("small", " --features profile-small").replace("-u ZIGBEE_BTT ", "ZIGBEE_BTT=9 ");
+    assert_eq!(log, [run("big", " --features profile-big,extra"), small, run("none", "")]);
+    let (_, log) = go(&[("CARGO", "/bin/cargo"), ("CARGO_TARGET_DIR", "/t")], &[], |c| test_in(c, &test_sets(&DEMO[..1])));
+    assert_eq!(log[0], format!("CARGO_TARGET_DIR=/t/profiles/big {u}/bin/cargo test --manifest-path /r/Cargo.toml -p zigbee --no-default-features --features profile-big,extra"));
 }
 
 #[test]
@@ -88,23 +98,26 @@ fn a_failed_profile_fails_the_run_after_every_other_was_run() {
 
 #[test]
 fn the_check_is_for_the_chip_with_the_environment_of_the_build() {
-    let (r, log) = go(&[("RUST_LIB_SRC", "/src")], &[], |c| check_in(c, &check_sets(&DEMO[1..], &["a"])));
+    let (r, log) = go(&[("RUST_LIB_SRC", "/src")], &[], |c| check_in(c, &check_sets(&DEMO[..1], &["a"], SIZED)));
     assert_eq!(
         r.unwrap(),
-        "set     cargo arguments           result\n\
-         small   --features profile-small  ok\n\
-         none    -                         ok\n\
-         only a  --features a              ok\n\
-         all     --all-features            ok\n"
+        "set     cargo arguments                             result\n\
+         big     --features profile-big,extra                ok\n\
+         none    -                                           ok\n\
+         only a  --features a                                ok\n\
+         all     --all-features                              ok\n\
+         tiny    ZIGBEE_CHILDREN=0 --features profile-small  ok\n"
     );
+    let u = unset();
     let check = |rest: &str| {
         format!(
-            "CARGO_TARGET_DIR=/r/target/check-profiles RUSTC_BOOTSTRAP=1 __CARGO_TESTS_ONLY_SRC_ROOT=/src cargo check --manifest-path /r/Cargo.toml -p zigbee \
+            "CARGO_TARGET_DIR=/r/target/check-profiles RUSTC_BOOTSTRAP=1 {u}__CARGO_TESTS_ONLY_SRC_ROOT=/src cargo check --manifest-path /r/Cargo.toml -p zigbee \
              --target thumbv4t-none-eabi --no-default-features{rest} -Zbuild-std=core -Zbuild-std-features=compiler-builtins-mem"
         )
     };
-    assert_eq!(log, [check(" --features profile-small"), check(""), check(" --features a"), check(" --all-features")]);
-    let (r, log) = go(&[("RUST_LIB_SRC", "/src")], &["--features a"], |c| check_in(c, &check_sets(&DEMO[1..], &["a"])));
+    let tiny = check(" --features profile-small").replace("-u ZIGBEE_CHILDREN ", "ZIGBEE_CHILDREN=0 ");
+    assert_eq!(log, [check(" --features profile-big,extra"), check(""), check(" --features a"), check(" --all-features"), tiny]);
+    let (r, log) = go(&[("RUST_LIB_SRC", "/src")], &["--features a"], |c| check_in(c, &check_sets(&DEMO[1..], &["a"], &[])));
     assert_eq!(r.unwrap_err().to_string(), "check-profiles: only a failed");
     assert_eq!(log.len(), 4);
 }

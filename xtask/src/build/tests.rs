@@ -234,6 +234,12 @@ impl Rig {
     }
 }
 
+pub fn unset_limits() -> String {
+    let mut names: Vec<&str> = LIMITS.to_vec();
+    names.sort();
+    names.iter().map(|n| format!("-u ZIGBEE_{n} ")).collect()
+}
+
 fn program_of(line: &str) -> String {
     let cmd = line.rsplit(" && ").next().unwrap();
     let words: Vec<&str> = cmd.split(' ').collect();
@@ -265,7 +271,7 @@ fn a_build_runs_the_toolchain_in_order() {
     assert_eq!(id.len(), 16);
     assert!(id.chars().all(|c| c.is_ascii_hexdigit()), "{id}");
     assert_ne!(cache_id("rustc 1.98.0"), id);
-    let log: Vec<String> = log.iter().map(|l| l.replace(&id, "ID")).collect();
+    let log: Vec<String> = log.iter().map(|l| l.replace(&id, "ID").replace(&unset_limits(), "LIMITS ")).collect();
     let out = "ROOT/target/tc32";
     let rel = "ROOT/target/tc32-cargo/cargo-ID/thumbv4t-none-eabi/release";
     let flags = "--target=thumbv4t-none-eabi -mcpu=tc32 -mthumb -mfloat-abi=soft";
@@ -280,7 +286,7 @@ fn a_build_runs_the_toolchain_in_order() {
              -u RUSTC_WORKSPACE_WRAPPER RUSTC_WRAPPER=/bin/xtask \
              RUSTFLAGS=-C linker-plugin-lto -C force-frame-pointers=no --emit=llvm-bc --remap-path-prefix=/home/u=~ \
              --remap-path-prefix=/rust/library=rust --remap-path-prefix=ROOT=outglow \
-             -u TOUCHLINK_MASTER_KEY __CARGO_TESTS_ONLY_SRC_ROOT=/rust/library /bin/cargo build \
+             -u TOUCHLINK_MASTER_KEY LIMITS __CARGO_TESTS_ONLY_SRC_ROOT=/rust/library /bin/cargo build \
              --release --target thumbv4t-none-eabi --no-default-features --features=ble,sense,zigbee/profile-router-light -Zbuild-std=core \
              -Zbuild-std-features=compiler-builtins-mem"
                 .into(),
@@ -741,7 +747,7 @@ fn a_profile_names_the_features_and_the_directory() {
     assert_eq!(of("bulb-trace"), (vec!["ble".into(), "sense".into(), "trace".into(), router_light], "-trace".into()));
     assert_eq!(Variant::bulb(), Variant::named("bulb").unwrap());
     assert!(Variant::bulb().lamp);
-    let sensor = Variant { profile: "sensor".into(), stack: "profile-sleepy-sensor", firmware: vec![], lamp: false };
+    let sensor = Variant { profile: "sensor".into(), stack: "profile-sleepy-sensor", firmware: vec![], lamp: false, limits: &[] };
     assert_eq!(cargo_features(&sensor), (vec!["zigbee/profile-sleepy-sensor".into()], "-sensor".into()));
     assert_eq!(Variant { profile: "bulbous".into(), ..sensor }.suffix(), "-bulbous");
     let e = Variant::named("sensor").unwrap_err().to_string();
@@ -804,10 +810,23 @@ fn a_profile_builds_in_its_directory_and_every_board_only_for_a_lamp() {
     let (res, log) = r.build(&["--profile", "sensor"]);
     assert_eq!(res.unwrap_err().to_string(), "unknown profile sensor; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace");
     assert!(log.is_empty());
-    let sensor = Variant { profile: "sensor".into(), stack: "profile-sleepy-sensor", firmware: vec![], lamp: false };
+    let sensor = Variant { profile: "sensor".into(), stack: "profile-sleepy-sensor", firmware: vec![], lamp: false, limits: &[] };
     let (res, log) = r.go(|c| boards(c, &args(&["--all"]), &sensor));
     assert_eq!(res.unwrap_err().to_string(), "the profile sensor is not a lamp's, and --all builds the lamps of crates/bulb-tc32/boards.tsv");
     assert!(log.is_empty());
     assert_eq!(r.go(|c| boards(c, &args(&[]), &sensor)).0.unwrap(), [DEFAULT_BOARD]);
     assert_eq!(r.go(|c| boards(c, &args(&["--all"]), &Variant::bulb())).0.unwrap(), ["ESMLFzm_w6_Dimm-4.63", "EGLO_ZM_TW-4.62"]);
+}
+
+#[test]
+fn the_limits_of_a_profile_reach_cargo_and_no_others() {
+    let mut cmd = Command::new("cargo");
+    with_limits(&mut cmd, &[("CHILDREN", 0), ("BTT", 9)]);
+    let line = describe(&cmd);
+    assert!(line.contains(" ZIGBEE_BTT=9 ") && line.contains(" ZIGBEE_CHILDREN=0 ") && line.contains("-u ZIGBEE_NEIGHBORS "), "{line}");
+    assert_eq!(line.matches("ZIGBEE_").count(), LIMITS.len());
+    assert_eq!(describe(with_limits(&mut Command::new("cargo"), &[])), format!("{}cargo", unset_limits()));
+    assert_eq!(Variant::bulb().limits, PROFILES[0].limits);
+    let lost = Image { name: "lost", stack: "profile-nothing", firmware: &[], lamp: true };
+    assert!(Variant::from(&lost).limits.is_empty());
 }

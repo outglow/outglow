@@ -5,7 +5,7 @@ use std::time::Instant;
 use anyhow::{bail, Context, Result};
 
 use crate::build::{self, Ctx};
-use crate::profiles::{Profile, FEATURES, NONE, PROFILES};
+use crate::profiles::{Profile, CHECKED_LIMITS, FEATURES, NONE, PROFILES};
 use crate::sh;
 
 #[derive(clap::Args)]
@@ -21,24 +21,34 @@ pub struct TestArgs {
 pub struct Set {
     pub name: String,
     pub args: Vec<String>,
+    pub limits: &'static [(&'static str, usize)],
 }
+
+pub type Checked = (&'static str, &'static [&'static str], &'static [(&'static str, usize)]);
 
 fn named(names: &[&str]) -> Vec<String> {
     vec!["--features".into(), names.join(",")]
 }
 
 fn set(name: &str, args: Vec<String>) -> Set {
-    Set { name: name.into(), args }
+    Set { name: name.into(), args, limits: &[] }
 }
 
 pub fn test_sets(profiles: &[Profile]) -> Vec<Set> {
-    profiles.iter().map(|p| set(p.name, named(p.zigbee))).chain([set(NONE, Vec::new())]).collect()
+    profiles.iter().map(|p| Set { limits: p.limits, ..set(p.name, named(p.zigbee)) }).chain([set(NONE, Vec::new())]).collect()
 }
 
-pub fn check_sets(profiles: &[Profile], features: &[&str]) -> Vec<Set> {
+pub fn check_sets(profiles: &[Profile], features: &[&str], checked: &[Checked]) -> Vec<Set> {
     let alone = features.iter().map(|f| set(&format!("only {f}"), named(&[f])));
     let all = set("all", vec!["--all-features".into()]);
-    test_sets(profiles).into_iter().chain(alone).chain([all]).collect()
+    let sized = checked.iter().map(|(name, features, limits)| Set { limits, ..set(name, named(features)) });
+    test_sets(profiles).into_iter().chain(alone).chain([all]).chain(sized).collect()
+}
+
+fn arguments(s: &Set) -> String {
+    let limits = s.limits.iter().map(|(name, n)| format!("ZIGBEE_{name}={n}"));
+    let words: Vec<String> = limits.chain(s.args.iter().cloned()).collect();
+    if words.is_empty() { "-".into() } else { words.join(" ") }
 }
 
 fn chosen(sets: Vec<Set>, names: &[String]) -> Result<Vec<Set>> {
@@ -76,7 +86,7 @@ fn report(sets: &[Set], ok: &[bool]) -> String {
     let rows: Vec<[String; 3]> = sets
         .iter()
         .zip(ok)
-        .map(|(s, ok)| [s.name.clone(), if s.args.is_empty() { "-".into() } else { s.args.join(" ") }, if *ok { "ok" } else { "FAILED" }.into()])
+        .map(|(s, ok)| [s.name.clone(), arguments(s), if *ok { "ok" } else { "FAILED" }.into()])
         .collect();
     columns(&[["set".into(), "cargo arguments".into(), "result".into()]], &rows)
 }
@@ -125,13 +135,13 @@ pub fn test_in(c: &mut Ctx, sets: &[Set]) -> Result<String> {
     let dir: PathBuf = crate::coverage::target_dir(c.env, &root).join("profiles");
     run_sets(c, "test-profiles", sets, |s| {
         let mut cmd = zigbee(&cargo, "test", &root, &dir.join(&s.name));
-        cmd.arg("--no-default-features").args(&s.args);
+        build::with_limits(&mut cmd, s.limits).arg("--no-default-features").args(&s.args);
         cmd
     })
 }
 
 pub fn check_run() -> Result<()> {
-    crate::build::with_real(|c| check_in(c, &check_sets(PROFILES, FEATURES))).map(|r| print!("{r}"))
+    crate::build::with_real(|c| check_in(c, &check_sets(PROFILES, FEATURES, CHECKED_LIMITS))).map(|r| print!("{r}"))
 }
 
 pub fn check_in(c: &mut Ctx, sets: &[Set]) -> Result<String> {
@@ -140,7 +150,7 @@ pub fn check_in(c: &mut Ctx, sets: &[Set]) -> Result<String> {
     let rust_src = build::rust_lib_src(c)?;
     run_sets(c, "check-profiles", sets, |s| {
         let mut cmd = zigbee(&cargo, "check", &root, &dir);
-        build::for_target(&mut cmd, &rust_src).args(["--target", build::TARGET, "--no-default-features"]).args(&s.args).args(build::BUILD_STD);
+        build::with_limits(build::for_target(&mut cmd, &rust_src), s.limits).args(["--target", build::TARGET, "--no-default-features"]).args(&s.args).args(build::BUILD_STD);
         cmd
     })
 }

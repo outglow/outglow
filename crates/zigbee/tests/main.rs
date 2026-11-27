@@ -4,6 +4,7 @@ mod sim;
 
 mod application;
 mod aps;
+mod build_limits;
 mod clusters;
 mod colour;
 mod conflicts;

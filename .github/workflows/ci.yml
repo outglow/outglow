@@ -198,7 +198,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # cargo check of the Zigbee stack for the chip (no link, no llvm-tc32)
       # with every profile, none, every feature alone and all of them at
-      # once: the features are additive, so every set must compile
+      # once: the features are additive, so every set must compile; and with
+      # the table sizes of CHECKED_LIMITS (xtask/src/profiles.rs: a router
+      # without children, ZIGBEE_CHILDREN=0)
       - name: The stack compiles for the chip with every set of features
         run: cargo xtask check-profiles
       - name: Build the firmware (dimmable filament bulb)
