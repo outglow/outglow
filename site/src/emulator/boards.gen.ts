@@ -35,6 +35,12 @@ export const RESET_SECTORS: Record<FlashLayout, number> = {
   BARE_512K: 0x7f000,
 };
 
+// The sector of the chip's MAC record (its IEEE address) in each layout, where the emulator writes one of its own.
+export const MAC_SECTORS: Record<FlashLayout, number> = {
+  AWOX_1M: 0xff000,
+  BARE_512K: 0x76000,
+};
+
 export const BOARDS: readonly EmuBoard[] = [
   { name: "ESMLFzm_w6_Dimm-4.63", kind: "outglow-dimm", layout: "AWOX_1M", devboard: null, ct: [153, 454], beside: false, channels: [{ role: "warm", pwm: 0, pin: "PC1", invert: false }] },
   { name: "ESMLFzm_w6_TW-4.63", kind: "outglow-tw", layout: "AWOX_1M", devboard: null, ct: [153, 454], beside: false, channels: [{ role: "warm", pwm: 0, pin: "PC1", invert: false, mireds: 454 }, { role: "cold", pwm: 5, pin: "PB5", invert: false, mireds: 153 }] },

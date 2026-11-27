@@ -96,6 +96,12 @@ impl Layout {
             Layout::Bare512K => 0x7_f000,
         }
     }
+    fn mac_sector(self) -> u32 {
+        match self {
+            Layout::Awox1M => 0xf_f000,
+            Layout::Bare512K => 0x7_6000,
+        }
+    }
 }
 
 struct Board {
@@ -354,6 +360,10 @@ fn emulator_ts(boards: &[Board]) -> String {
     s.push_str("// The sector of the firmware's power-on counter (the factory reset's sequence) in each layout.\nexport const RESET_SECTORS: Record<FlashLayout, number> = {\n");
     for l in Layout::ALL {
         let _ = writeln!(s, "  {}: {:#x},", l.name(), l.reset_sector());
+    }
+    s.push_str("};\n\n// The sector of the chip's MAC record (its IEEE address) in each layout, where the emulator writes one of its own.\nexport const MAC_SECTORS: Record<FlashLayout, number> = {\n");
+    for l in Layout::ALL {
+        let _ = writeln!(s, "  {}: {:#x},", l.name(), l.mac_sector());
     }
     s.push_str("};\n\nexport const BOARDS: readonly EmuBoard[] = [\n");
     for b in boards {
