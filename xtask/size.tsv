@@ -39,10 +39,10 @@ ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::lost	76	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::basic	28	0	0
 LILYGO_T_ZigBee-1.00	sensor	zigbee::stack	15390	0	0
 LILYGO_T_ZigBee-1.00	sensor	zigbee::stack::aps	11030	0	0
-LILYGO_T_ZigBee-1.00	sensor	other	8336	1128	23
+LILYGO_T_ZigBee-1.00	sensor	other	8332	1128	23
 LILYGO_T_ZigBee-1.00	sensor	zigbee::stack::zcl	8324	0	0
 LILYGO_T_ZigBee-1.00	sensor	zigbee::stack::net	8094	0	0
-LILYGO_T_ZigBee-1.00	sensor	bulb_tc32	6314	624	12797
+LILYGO_T_ZigBee-1.00	sensor	bulb_tc32	7414	624	12797
 LILYGO_T_ZigBee-1.00	sensor	zigbee::stack::sleep	5910	0	0
 LILYGO_T_ZigBee-1.00	sensor	zigbee	4190	0	0
 LILYGO_T_ZigBee-1.00	sensor	core	3906	0	0
