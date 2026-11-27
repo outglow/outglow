@@ -3,13 +3,14 @@ import {
   BUF_HEAD_LEN,
   FRAME,
   JOINED,
-  KIND,
-  LAYER,
   LAYERS,
   REC_HEAD,
   REC_HEAD_LEN,
   RESET,
-  WHO,
+  ATTR,
+  ATTRS,
+  ATTRS_TRUNCATED,
+  ATTR_LEN,
   type Slot,
 } from "./protocol.gen.ts";
 
@@ -37,7 +38,9 @@ export interface Frame {
   psdu: Uint8Array;
 }
 
-export type Layers = { [K in keyof typeof LAYERS]: K extends "payload" ? Uint8Array : number };
+export type Layers = {
+  [K in keyof typeof LAYERS]: K extends "payload" ? Uint8Array : (typeof LAYERS)[K]["ty"] extends "u64" ? bigint : number;
+};
 
 const decoder = new TextDecoder();
 
@@ -107,9 +110,10 @@ export function frameOf(r: Rec): Frame {
 
 export function layersOf(r: Rec): Layers {
   const v = view(r.body);
-  const out: Record<string, number | Uint8Array> = {};
+  const out: Record<string, number | bigint | Uint8Array> = {};
   for (const [k, s] of Object.entries(LAYERS) as [string, Slot][]) {
-    if (s.ty !== "bytes") out[k] = num(v, 0, s);
+    if (s.ty === "u64") out[k] = big(v, 0, s);
+    else if (s.ty !== "bytes") out[k] = num(v, 0, s);
   }
   const n = num(v, 0, LAYERS.payloadLen);
   out.payload = r.body.slice(LAYERS.payload.at, LAYERS.payload.at + n);
@@ -129,97 +133,49 @@ export function resetsOf(r: Rec): number {
   return num(view(r.body), 0, RESET.resets);
 }
 
-const hex = (b: Uint8Array): string => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-const h4 = (n: number): string => `0x${n.toString(16).padStart(4, "0")}`;
-const h2 = (n: number): string => `0x${n.toString(16).padStart(2, "0")}`;
-const ms = (t: number): string => `[${t.toFixed(3).padStart(9)} ms]`;
-
-const NWK_CMDS: Record<number, string> = {
-  1: "Route Request",
-  2: "Route Reply",
-  3: "Network Status",
-  4: "Leave",
-  5: "Route Record",
-  6: "Rejoin Request",
-  7: "Rejoin Response",
-  8: "Link Status",
-  9: "Network Report",
-  10: "Network Update",
-  11: "End Device Timeout Request",
-  12: "End Device Timeout Response",
-  13: "Link Power Delta",
-};
-
-const APS_CMDS: Record<number, string> = {
-  5: "Transport Key",
-  6: "Update Device",
-  7: "Remove Device",
-  8: "Request Key",
-  9: "Switch Key",
-  14: "Tunnel",
-  15: "Verify Key",
-  16: "Confirm Key",
-};
-
-export function whoName(who: number, index: number): string {
-  const name = Object.entries(WHO).find(([, v]) => v === who)?.[0] ?? `node${who}`;
-  return who === WHO.dut || who === WHO.coord ? name : `${name}${index}`;
+export interface ZclAttr {
+  attr: number;
+  status: number;
+  type: number;
+  dir: number;
+  value: Uint8Array;
 }
 
-export function brief(f: Frame, l: Layers): string {
-  const who = whoName(f.who, f.whoIndex);
-  if (!(l.layers & LAYER.mac)) return `${who}: undecodable ${hex(f.psdu)}`;
-  if (l.macType === 2) return `${who}: MAC ACK seq=${l.macSeq}`;
-  if (l.macType === 0) return `${who}: beacon`;
-  if (l.macType === 3) return l.macPayloadLen > 0 ? `${who}: MAC cmd ${h2(l.payload[0] ?? 0)}` : `${who}: MAC cmd`;
-  if (!(l.layers & LAYER.nwk)) return `${who}: MAC data ${hex(l.payload)}`;
-  const head = `${who}: ${h4(l.nwkSrc)}->${h4(l.nwkDst)} r=${l.nwkRadius} seq=${l.nwkSeq}`;
-  if (!(l.layers & LAYER.nwkPlain)) return `${head} (NWK payload not decrypted)`;
-  if (l.nwkType === 1) {
-    const name = NWK_CMDS[l.nwkCmd] ?? `0x${l.nwkCmd.toString(16)}`;
-    return `${head} NWK ${name} ${hex(l.payload.subarray(1))}`;
-  }
-  if (!(l.layers & LAYER.aps)) return `${head} NWK data ${hex(l.payload)}`;
-  const plain = (l.layers & LAYER.apsPlain) !== 0;
-  if (l.apsType === 2) return `${head} APS ack ctr=${l.apsCounter}`;
-  if (l.apsType === 1) return `${head} APS ${APS_CMDS[l.apsCmd] ?? "cmd"} ${plain ? hex(l.payload) : "(not decrypted)"}`;
-  if (l.apsProfile === 0 && plain) return `${head} ZDO ${h4(l.apsCluster)} ${hex(l.payload)}`;
-  if (l.layers & LAYER.zcl) {
-    const kind = (l.zclFc & 3) === 1 ? "spec" : "gen";
-    return `${head} ZCL cl=${h4(l.apsCluster)} ep${l.apsSrcEp}->${l.apsDstEp} ${kind} cmd=${h2(l.zclCmd)} seq=${l.zclSeq} ${hex(l.payload)}`;
-  }
-  return `${head} APS data cl=${l.apsCluster} ${plain ? hex(l.payload) : "(not decrypted)"}`;
+export interface ZclRecord {
+  frame: number;
+  status: number;
+  ofCmd: number;
+  truncated: boolean;
+  attrs: ZclAttr[];
 }
 
-export interface Line {
-  t: number;
-  kind: number;
-  text: string;
+export function attrsOf(r: Rec): ZclRecord {
+  const v = view(r.body);
+  const n = num(v, 0, ATTRS.count);
+  const attrs: ZclAttr[] = [];
+  let at = ATTRS.entries.at;
+  for (let i = 0; i < n && at + ATTR_LEN <= r.body.length; i++) {
+    const len = num(v, at, ATTR.len);
+    attrs.push({
+      attr: num(v, at, ATTR.attr),
+      status: num(v, at, ATTR.status),
+      type: num(v, at, ATTR.type),
+      dir: num(v, at, ATTR.dir),
+      value: r.body.slice(at + ATTR.value.at, at + ATTR.value.at + len),
+    });
+    at += ATTR_LEN + len;
+  }
+  return {
+    frame: num(v, 0, ATTRS.frame),
+    status: num(v, 0, ATTRS.status),
+    ofCmd: num(v, 0, ATTRS.ofCmd),
+    truncated: (num(v, 0, ATTRS.flags) & ATTRS_TRUNCATED) !== 0,
+    attrs,
+  };
 }
 
-export function lines(b: Batch, withFrames: boolean): Line[] {
-  const out: Line[] = [];
-  let frame: Frame | null = null;
-  for (const r of b.records) {
-    if (r.kind === KIND.frame) {
-      frame = frameOf(r);
-    } else if (r.kind === KIND.layers) {
-      if (frame && withFrames) out.push({ t: frame.t0, kind: r.kind, text: `${ms(frame.t0)} ch${frame.ch} ${brief(frame, layersOf(r))}` });
-      frame = null;
-    } else if (r.kind === KIND.attrs) {
-      continue;
-    } else if (r.kind === KIND.joined) {
-      const j = joinedOf(r);
-      out.push({ t: r.t, kind: r.kind, text: `${ms(r.t)} joined as ${h4(j.short)} (${j.ext.toString(16).padStart(16, "0")})` });
-    } else if (r.kind === KIND.reset) {
-      out.push({ t: r.t, kind: r.kind, text: `${ms(r.t)} reset #${resetsOf(r)}` });
-    } else if (r.kind === KIND.zcl) {
-      continue;
-    } else if (r.kind === KIND.stopped) {
-      out.push({ t: r.t, kind: r.kind, text: `${ms(r.t)} stopped: ${textOf(r)}` });
-    } else {
-      out.push({ t: r.t, kind: r.kind, text: `${ms(r.t)} ${textOf(r)}` });
-    }
-  }
-  return out;
+/** The header of a batch alone, without reading its records. */
+export function batchHead(bytes: Uint8Array): { count: number; dropped: number; firstSeq: number } {
+  const v = view(bytes);
+  return { count: num(v, 0, BUF_HEAD.count), dropped: num(v, 0, BUF_HEAD.dropped), firstSeq: num(v, 0, BUF_HEAD.firstSeq) };
 }

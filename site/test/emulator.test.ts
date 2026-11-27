@@ -140,6 +140,11 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
       return E.ok;
     },
     sim_ring: () => E.ok,
+    sim_pcap: () => {
+      new Uint8Array(memory.buffer, outAt, 24).set([0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 195, 0, 0, 0]);
+      outLen = 24;
+      return E.ok;
+    },
     sim_records: () => {
       const v = new DataView(memory.buffer, outAt, BUF_HEAD_LEN);
       v.setUint32(0, 0, true);
@@ -234,6 +239,10 @@ describe("the worker's loop", () => {
       [0x0300, 0, [7, 0, 0], 2, ADDR.device, 0, 0x1141, 1],
       [0x0005, -1, [0x21, 0x7a, 0]],
     ]);
+    r.handle({ type: "pcap" });
+    const pcap = posted.find((m): m is Extract<FromWorker, { type: "pcap" }> => m.type === "pcap")!;
+    expect([...pcap.bytes.subarray(20, 24)]).toEqual([195, 0, 0, 0]);
+    expect(pcap.bytes.length).toBe(24);
     r.handle({ type: "hold", pin: 31, level: 0 });
     r.handle({ type: "hold", pin: 31, level: -1 });
     expect(x.holds).toEqual([[31, 0], [31, -1]]);

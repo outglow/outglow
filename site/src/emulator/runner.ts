@@ -5,9 +5,9 @@
 // 60 times a second. Paused or hidden, the emulation stands still and resumes
 // from where it is, without catching up.
 import { replyOf, type Reply } from "./controls/zcl.ts";
-import { ADDR, E, KIND, type Exports, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
-import { lines } from "./records.ts";
-import { errorName, observe, outText, pins, put, takeRecords } from "./webemu.ts";
+import { ADDR, E, KIND, O, type Exports, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
+import { batchHead, parseBatch } from "./records.ts";
+import { errorName, observe, outText, pcapBytes, pins, put, takeRecordBytes } from "./webemu.ts";
 
 export interface Clock {
   now(): number;
@@ -18,7 +18,8 @@ export type Post = (m: FromWorker, transfer?: Transferable[]) => void;
 export const SLICE_MS = 12;
 export const POST_MS = 1000 / 60;
 export const MAX_LAG_MS = 500;
-export const MAX_LINES_PER_POST = 400;
+export const MAX_BATCHES = 64;
+export const MAX_REPLIES = 400;
 
 export type Step = "behind" | "idle" | "stopped";
 
@@ -37,6 +38,7 @@ export class Runner {
   private windowStart: number;
   private pending: LogLine[] = [];
   private replies: Reply[] = [];
+  private batches: Uint8Array[] = [];
   private dropped = 0;
 
   constructor(
@@ -62,26 +64,32 @@ export class Runner {
   }
 
   private drain(): void {
-    const b = takeRecords(this.x);
+    const bytes = takeRecordBytes(this.x);
+    const b = batchHead(bytes);
     if (b.dropped > this.dropped) {
       this.pending.push({ t: this.x.sim_now(), kind: 0, text: `(${b.dropped - this.dropped} records lost: the page fell behind)` });
       this.dropped = b.dropped;
     }
-    this.pending.push(...lines(b, true));
-    for (const r of b.records) if (r.kind === KIND.zcl) this.replies.push(replyOf(r.t, r.body));
-    if (this.replies.length > MAX_LINES_PER_POST) this.replies.splice(0, this.replies.length - MAX_LINES_PER_POST);
-    if (this.pending.length > MAX_LINES_PER_POST * 4) this.pending.splice(0, this.pending.length - MAX_LINES_PER_POST * 4);
+    if (b.count) this.batches.push(bytes);
+    if (this.batches.length > MAX_BATCHES) this.batches.splice(0, this.batches.length - MAX_BATCHES);
+    for (const r of parseBatch(bytes).records) if (r.kind === KIND.zcl) this.replies.push(replyOf(r.t, r.body));
+    if (this.replies.length > MAX_REPLIES) this.replies.splice(0, this.replies.length - MAX_REPLIES);
   }
 
   postState(): void {
     const obs = observe(this.x);
     const p = pins(this.x);
     this.drain();
-    const out = this.pending;
+    const notes = this.pending;
+    const records = this.batches;
     const replies = this.replies;
     this.pending = [];
+    this.batches = [];
     this.replies = [];
-    this.post({ type: "state", obs, pins: p, lines: out, replies, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden }, [obs.buffer, p.buffer]);
+    this.post(
+      { type: "state", obs, pins: p, records, notes, replies, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden },
+      [obs.buffer, p.buffer, ...records.map((r) => r.buffer)],
+    );
   }
 
   step(): Step {
@@ -149,6 +157,11 @@ export class Runner {
       case "hold": {
         const code = this.x.sim_pin_hold(m.pin, m.level);
         if (code !== E.ok) this.pending.push({ t: this.x.sim_now(), kind: 0, text: outText(this.x) });
+        break;
+      }
+      case "pcap": {
+        const bytes = pcapBytes(this.x);
+        this.post({ type: "pcap", bytes, frames: observe(this.x)[O.pcapFrames] ?? 0 }, [bytes.buffer]);
         break;
       }
       case "zcl": {

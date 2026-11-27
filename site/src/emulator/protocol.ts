@@ -10,10 +10,12 @@ export type ToWorker =
   | { type: "permit"; seconds: number }
   | { type: "zcl"; cluster: number; cmd: number; payload: number[]; ep?: number; group?: number | null; mfg?: number | null; general?: boolean }
   | { type: "zdo"; cluster: number; payload: number[] }
-  | { type: "hold"; pin: number; level: -1 | 0 | 1 };
+  | { type: "hold"; pin: number; level: -1 | 0 | 1 }
+  | { type: "pcap" };
 
 export type FromWorker =
-  | { type: "state"; obs: Float64Array; pins: Float64Array; lines: LogLine[]; replies: Reply[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
+  | { type: "state"; obs: Float64Array; pins: Float64Array; records: Uint8Array[]; notes: LogLine[]; replies: Reply[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
+  | { type: "pcap"; bytes: Uint8Array; frames: number }
   | { type: "error"; text: string };
 
 export interface LogLine {
@@ -38,6 +40,7 @@ export interface Exports {
   sim_zdo(cluster: number): number;
   sim_ring(bytes: number): number;
   sim_records(): number;
+  sim_pcap(): number;
   sim_observe(): number;
   sim_log(): number;
   sim_pins(): number;

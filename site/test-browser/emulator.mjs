@@ -5,6 +5,10 @@
 //     with no error in the console;
 //   - a hidden tab stops emulated time, and the speed is back to real time,
 //     without a jump, once it is visible again;
+//   - the log's cluster filter 0x0006 leaves only On/Off frames and counts
+//     the rest as hidden, a row opens to its fields and bytes, and the pcap
+//     downloads with its header, LINKTYPE_IEEE802_15_4_WITHFCS and one good
+//     FCS per record;
 //   - a .bin opened from the disk, with neither manifest nor ELF, starts and
 //     joins, and the page makes no request but for the site's own resources
 //     (every request of the browser is seen here, none leaves it);
@@ -19,12 +23,14 @@
 //     the dimmable one's panel has no Color Control;
 //   - ?bench ends and hands over its JSON with every phase of every run
 //     (written to --bench FILE for the speed matrix);
+// with --long, the page then runs as fast as it can to 30 min of emulated
+// time with the log on, and must still hold x1.00 at real time;
 // and, with --shots DIR, screenshots in the light and the dark theme and at
 // phone width. CHROME names the browser (default google-chrome, chromium).
 //
-//   node test-browser/emulator.mjs [--shots DIR] [--bin PATH] [--bench FILE] [--bench-query cpi=3]
+//   node test-browser/emulator.mjs [--shots DIR] [--bin PATH] [--bench FILE] [--bench-query cpi=3] [--long]
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
@@ -37,6 +43,7 @@ const opt = (name) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const shots = opt("--shots");
+const long = args.includes("--long");
 const ownBin = resolve(opt("--bin") ?? join(site, "..", "target/tc32/bulb-tc32.bin"));
 const benchOut = opt("--bench");
 const benchQuery = opt("--bench-query");
@@ -115,6 +122,39 @@ function chrome() {
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
+function crc(b) {
+  let c = 0;
+  for (const x of b) {
+    c ^= x;
+    for (let i = 0; i < 8; i++) c = c & 1 ? (c >>> 1) ^ 0x8408 : c >>> 1;
+  }
+  return c;
+}
+
+// The pcap as the page saved it: the global header, then records whose
+// lengths add up to the file, each frame ending in its FCS.
+function readPcap(b) {
+  const r = { ok: false, linktype: -1, records: 0, badFcs: 0, error: null };
+  if (b.length < 24 || b.readUInt32LE(0) !== 0xa1b2c3d4 || b.readUInt16LE(4) !== 2 || b.readUInt16LE(6) !== 4) {
+    r.error = "no pcap header";
+    return r;
+  }
+  r.linktype = b.readUInt32LE(20);
+  const snaplen = b.readUInt32LE(16);
+  let at = 24;
+  while (at < b.length) {
+    if (at + 16 > b.length) return { ...r, error: `record head cut at ${at}` };
+    const incl = b.readUInt32LE(at + 8), orig = b.readUInt32LE(at + 12);
+    if (incl > snaplen || incl > orig || at + 16 + incl > b.length || b.readUInt32LE(at + 4) >= 1e6) return { ...r, error: `bad record at ${at}` };
+    const f = b.subarray(at + 16, at + 16 + incl);
+    if (f.length < 2 || crc(f.subarray(0, f.length - 2)) !== f.readUInt16LE(f.length - 2)) r.badFcs++;
+    r.records++;
+    at += 16 + incl;
+  }
+  r.ok = true;
+  return r;
+}
+
 async function page(b, url) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
@@ -165,7 +205,7 @@ async function screenshot(p, file, { width, height, scale, dark }) {
   const overflow = await p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth");
   const { data } = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: h, scale: 1 } });
   writeFileSync(file, Buffer.from(data, "base64"));
-  for (const [sel, part] of [[".emu-view", "board"], [".emu-pins", "pins"]]) {
+  for (const [sel, part] of [[".emu-view", "board"], [".emu-pins", "pins"], [".emu-log", "log"]]) {
     const r = await p.evaluate(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return [b.x, b.y + scrollY, b.width, b.height]; })()`);
     const zoom = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: r[0], y: r[1], width: r[2], height: r[3], scale: width < 600 ? 1 : 2 } });
     writeFileSync(file.replace(/\.png$/, `-${part}.png`), Buffer.from(zoom.data, "base64"));
@@ -217,6 +257,31 @@ try {
   await p.evaluate("(() => { const l = document.getElementById('level'); l.value = '254'; l.dispatchEvent(new Event('change')); return true; })()");
   await wait(1500);
 
+  await p.until("an On/Off cluster to filter by", "[...document.getElementById('log-cluster').options].some((o) => o.value === '6')", 5_000);
+  await p.evaluate("(() => { const s = document.getElementById('log-cluster'); s.value = '6'; s.dispatchEvent(new Event('change')); return true; })()");
+  await wait(400);
+  const onoff = await p.evaluate("[...document.querySelectorAll('#emu-log .log-row .c-text')].map((e) => e.textContent)");
+  const hiddenN = await p.evaluate("Number(document.getElementById('log-hidden').dataset.count)");
+  check("the cluster filter 0x0006 keeps only On/Off frames and counts the hidden ones", onoff.length >= 3 && onoff.every((t) => t.startsWith("On/Off: ")) && onoff.some((t) => t === "On/Off: On") && hiddenN > 0, `${onoff.length} rows (${[...new Set(onoff)].join("; ")}), ${hiddenN} hidden`);
+  await p.evaluate("[...document.querySelectorAll('#emu-log .log-row')].find((r) => r.querySelector('.c-text').textContent === 'On/Off: On').click(), true");
+  await wait(300);
+  const detail = await p.evaluate("document.querySelector('#emu-log .log-detail')?.textContent ?? ''");
+  check("a row opens to its layers' fields and its bytes", /FCS good/.test(detail) && /ZCL/.test(detail) && /cluster-specific/.test(detail) && /0000  [0-9a-f]{2} /.test(detail), detail.slice(0, 160));
+  const downloads = mkdtempSync(join(tmpdir(), "emu-dl-"));
+  await b.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads, eventsEnabled: true });
+  await p.evaluate("document.getElementById('pcap-download').click(), true");
+  let pcapFile = null;
+  for (let i = 0; i < 50 && !pcapFile; i++) {
+    await wait(100);
+    pcapFile = readdirSync(downloads).find((f) => f.endsWith(".pcap")) ?? null;
+  }
+  const pcap = pcapFile ? readFileSync(join(downloads, pcapFile)) : Buffer.alloc(0);
+  rmSync(downloads, { recursive: true, force: true });
+  const pc = readPcap(pcap);
+  const frames = await p.evaluate("parseInt(document.getElementById('st-frames').textContent.replace(/,/g, ''), 10)");
+  check("the pcap downloads with its header, linktype 195 and a good FCS in every record", pc.ok && pc.linktype === 195 && pc.records > 0 && pc.badFcs === 0 && pc.records <= frames + 50, `${pcapFile}: ${pcap.length} B, linktype ${pc.linktype}, ${pc.records} records, ${pc.badFcs} bad FCS, ${frames} frames on air; ${pc.error ?? ""}`);
+  await p.evaluate("document.getElementById('log-reset').click(), true");
+
   await p.s("Emulation.setFocusEmulationEnabled", { enabled: false });
   const other = await b.send("Target.createTarget", { url: "about:blank" });
   await b.send("Target.activateTarget", { targetId: other.targetId });
@@ -242,7 +307,27 @@ try {
   const rate = (v1 - v0) / (Date.now() - w0);
   check("visible again, emulated time follows the wall clock without a jump", v0 - h1 < 1500 && rate > 0.85 && rate < 1.15, `jump ${(v0 - h1).toFixed(0)} ms, then ×${rate.toFixed(2)}`);
 
+  if (long) {
+    await p.evaluate("(() => { const s = document.getElementById('speed'); s.value = '0'; s.dispatchEvent(new Event('change')); return true; })()");
+    const t0 = Date.now();
+    await p.until("30 min of emulated time", `${now} >= 1800000`, 20 * 60_000);
+    const lines = await p.evaluate("document.getElementById('log-count').textContent");
+    await p.evaluate("(() => { const s = document.getElementById('speed'); s.value = '1'; s.dispatchEvent(new Event('change')); return true; })()");
+    await wait(2000);
+    const l0 = await p.evaluate(now);
+    const lw = Date.now();
+    await wait(10_000);
+    const lrate = ((await p.evaluate(now)) - l0) / (Date.now() - lw);
+    const cap = await p.evaluate("document.getElementById('st-capacity').textContent");
+    check("with 30 min of log the page still holds x1.00", lrate >= 0.97, `30 min in ${((Date.now() - t0) / 1000).toFixed(0)} s of wall time, log ${lines}, then ×${lrate.toFixed(3)}, capacity ${cap}`);
+  }
+
   if (shots) {
+    await p.evaluate("(() => { const f = document.getElementById('log-follow'); f.checked = true; f.dispatchEvent(new Event('change')); return true; })()");
+    await wait(500);
+    await p.evaluate("[...document.querySelectorAll('#emu-log .log-row')].reverse().find((r) => r.classList.contains('l-zcl'))?.click(), true");
+    await wait(300);
+    await p.evaluate("(() => { const v = document.getElementById('emu-log'); const d = v.querySelector('.log-detail'); if (d) v.scrollTop = d.offsetTop + d.offsetHeight - v.clientHeight + 40; return true; })()");
     for (const [name, o] of [
       ["light", { width: 1280, height: 900, scale: 1, dark: false }],
       ["dark", { width: 1280, height: 900, scale: 1, dark: true }],
@@ -377,7 +462,7 @@ try {
   }
 
   // alone in the browser, so that nothing else runs beside it
-  for (const t of (await b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page")) await b.send("Target.closeTarget", { targetId: t.targetId });
+  for (const t of (await b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page")) await b.send("Target.closeTarget", { targetId: t.targetId }).catch(() => {});
   const bq = benchQuery ? `&${benchQuery}` : "";
   const bp = await page(b, `${origin}emulator.html?bench${bq}`);
   const bt = await bp.until("?bench ends", "document.body.dataset.bench === 'done' || document.body.dataset.bench === 'failed'", 300_000);

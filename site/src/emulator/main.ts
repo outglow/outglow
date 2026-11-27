@@ -4,9 +4,14 @@
 import { CPIS, SPEEDS, parseCatalog, readState, titleOf, writeState, type Catalog, type CatalogImage, type PageState } from "./catalog.ts";
 import type { FlashLayout } from "./boards.gen.ts";
 import { boardOf, describe, LAYOUT_NAMES, parseManifest, place, type Manifest, type Placement } from "./image.ts";
-import { LogPanel } from "./log.ts";
+import { copyText } from "./log/clipboard.ts";
+import { EntryBuilder, event, type Entry } from "./log/entries.ts";
+import { Reorder } from "./log/order.ts";
+import { LogPanel } from "./log/panel.ts";
+import { download, pcapName } from "./log/pcap.ts";
+import { parseBatch } from "./records.ts";
 import { PinsPanel } from "./pins/panel.ts";
-import type { FromWorker, ToWorker } from "./protocol.ts";
+import { NWK_KEY, O, PCAP_FRAMES, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
 import { Status, type Frame } from "./status.ts";
 import { makeView, type ImageInfo, type View } from "./view.ts";
 import { LILYGO } from "./board/lilygo.ts";
@@ -35,7 +40,29 @@ const viewHost = $("view");
 const viewTitle = $("view-title");
 const viewNote = $("view-note");
 
-const log = new LogPanel($("emu-log"), $<HTMLInputElement>("log-follow"), $<HTMLInputElement>("log-frames"), $<HTMLButtonElement>("log-clear"));
+const log = new LogPanel({
+  view: $("emu-log"),
+  follow: $<HTMLInputElement>("log-follow"),
+  clear: $<HTMLButtonElement>("log-clear"),
+  copy: $<HTMLButtonElement>("log-copy"),
+  count: $("log-count"),
+  from: $<HTMLSelectElement>("log-from"),
+  layer: $<HTMLSelectElement>("log-layer"),
+  cluster: $<HTMLSelectElement>("log-cluster"),
+  noAck: $<HTMLInputElement>("log-no-ack"),
+  noLinkStatus: $<HTMLInputElement>("log-no-ls"),
+  text: $<HTMLInputElement>("log-text"),
+  hidden: $("log-hidden"),
+  reset: $<HTMLButtonElement>("log-reset"),
+});
+const pcapBtn = $<HTMLButtonElement>("pcap-download");
+const pcapNote = $("pcap-note");
+const keyCopy = $<HTMLButtonElement>("key-copy");
+$("nwk-key").textContent = NWK_KEY;
+pcapNote.textContent = `The last ${PCAP_FRAMES.toLocaleString("en-US")} frames on air, each with its FCS, for Wireshark or tshark.`;
+let builder = new EntryBuilder();
+const reorder = new Reorder<Entry>();
+let noteSeq = -1;
 const status = new Status();
 const pins = new PinsPanel($("pins"), $("pins-head"));
 pins.onHover((pin) => view?.highlight?.(pin));
@@ -60,6 +87,7 @@ let own: Own | null = null;
 let worker: Worker | null = null;
 let view: View | null = null;
 let latest: Frame | null = null;
+let latestNow = 0;
 let paused = false;
 let generation = 0;
 
@@ -130,6 +158,14 @@ function stop(): void {
   latest = null;
   controls.disabled = true;
   pauseBtn.disabled = true;
+  pcapBtn.disabled = true;
+}
+
+function logState(m: Extract<FromWorker, { type: "state" }>): void {
+  for (const bytes of m.records) reorder.push(builder.add(parseBatch(bytes)));
+  reorder.push(m.notes.map((n: LogLine) => event(noteSeq--, n.t, n.kind, n.text)));
+  const now = m.obs[O.now] ?? 0;
+  log.add(reorder.take(now, m.paused || m.hidden));
 }
 
 async function start(): Promise<void> {
@@ -139,6 +175,8 @@ async function start(): Promise<void> {
   showError(null);
   log.clear();
   zcl.reset();
+  reorder.clear();
+  builder = new EntryBuilder();
   status.state("loading", "Loading the image…");
   let p: Prepared | null;
   try {
@@ -170,9 +208,13 @@ async function start(): Promise<void> {
     const m = e.data;
     if (m.type === "state") {
       latest = m;
-      log.add(m.lines);
+      logState(m);
       zcl.update(m.obs, m.replies);
+    } else if (m.type === "pcap") {
+      download(m.bytes as Uint8Array<ArrayBuffer>, pcapName(new Date(), latestNow));
+      pcapNote.textContent = `${m.frames.toLocaleString("en-US")} frames saved: the last ${PCAP_FRAMES.toLocaleString("en-US")} on air at most, each with its FCS.`;
     } else {
+      log.add(reorder.take(Infinity, true));
       showError(m.text);
       status.state("stopped", "Stopped");
       controls.disabled = true;
@@ -202,6 +244,7 @@ async function start(): Promise<void> {
   pauseBtn.textContent = "Pause";
   pauseBtn.disabled = false;
   controls.disabled = false;
+  pcapBtn.disabled = false;
   startBtn.textContent = "Restart";
   status.state("loading", "Starting…");
 }
@@ -274,12 +317,20 @@ cpiSel.addEventListener("change", () => {
   if (worker) void start();
 });
 coordBox.addEventListener("change", () => send({ type: "coordinator", present: coordBox.checked }));
+pcapBtn.addEventListener("click", () => send({ type: "pcap" }));
+keyCopy.addEventListener("click", () => {
+  void copyText(NWK_KEY).then((ok) => {
+    keyCopy.textContent = ok ? "Copied" : "Not copied";
+    setTimeout(() => (keyCopy.textContent = "Copy"), 1500);
+  });
+});
 document.addEventListener("visibilitychange", () => send({ type: "hidden", hidden: document.hidden }));
 
 function render(): void {
   const f = latest;
   if (f) {
     latest = null;
+    latestNow = f.obs[O.now] ?? latestNow;
     status.update(f, state.cpi);
     speed.update(f, state.cpi, state.speed);
     view?.update(f);

@@ -140,6 +140,7 @@ function fakeModule(clock: FakeClock, cap: number, joinAfter: number): Exports &
     sim_zcl_ex: () => E.ok,
     sim_zdo: () => E.ok,
     sim_ring: () => E.ok,
+    sim_pcap: () => E.ok,
     sim_records: () => {
       const v = new DataView(memory.buffer, outAt, BUF_HEAD_LEN);
       for (let i = 0; i < 12; i += 4) v.setUint32(i, 0, true);

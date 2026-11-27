@@ -101,14 +101,68 @@ body.dragging .emu-setup { outline: 2px dashed var(--accent); outline-offset: 4p
   .zcl-target #permit { margin-left: 0; }
 }
 
-.log { height: 22rem; overflow: auto; background: var(--code-bg); border-radius: .5rem; padding: .6rem .75rem; font: .78rem/1.5 var(--emu-mono); white-space: pre; }
-.log:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.log.no-frames .k-frame { display: none; }
-.log .k-frame { color: var(--muted); }
-.log .k-joined { color: var(--ok); font-weight: 600; }
-.log .k-reset, .log .k-page { color: var(--accent); }
-.log .k-stopped { color: var(--err); font-weight: 600; }
-@media (max-width: 40rem) { .log { height: 16rem; font-size: .72rem; } }
+/* the log: filters, a head of columns, rows in view only, a row opened to its fields and bytes */
+.log-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1rem; margin: 0 0 .7rem; }
+.log-filters select { font-size: .85rem; padding-block: .2rem; max-width: 13rem; }
+.log-filters .field.inline > span { font-size: .8rem; }
+.log-find { flex: 1 1 10rem; min-width: 8rem; max-width: 18rem; font: inherit; font-size: .85rem; padding: .3rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); color: var(--text); }
+.log-hidden { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.log-hidden:empty, .log-filters [hidden] { display: none; }
+.log-table { --row-cols: 5.6rem 1.8rem minmax(7rem, 11.5rem) 2.8rem minmax(0, 1fr); background: var(--code-bg); border-radius: .5rem; overflow: hidden; font: .78rem/1.5 var(--emu-mono); }
+.log-row { display: grid; grid-template-columns: var(--row-cols); gap: 0 .7rem; padding: .1rem .75rem; white-space: nowrap; }
+.log-row > span { overflow: hidden; text-overflow: ellipsis; }
+.log-row .c-t { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.log-row .c-ch { color: var(--muted); }
+.log-head { color: var(--muted); font: 600 .72rem/1.5 system-ui, sans-serif; padding-block: .4rem; border-bottom: 1px solid var(--line); }
+.log-head .c-t { color: inherit; }
+.log { position: relative; height: 24rem; overflow: auto; overscroll-behavior: contain; }
+.log:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.log-space { position: relative; }
+.log .log-row { position: absolute; left: 0; right: 0; top: 0; cursor: pointer; }
+.log .log-row:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.log .log-row[aria-selected="true"] { background: var(--accent-soft); }
+.log .log-row[aria-expanded="true"] { box-shadow: inset 3px 0 0 var(--accent); }
+.log .c-layer { font-weight: 700; font-size: .72rem; }
+.log .l-mac .c-layer { color: var(--muted); }
+.log .l-mac.ack { color: var(--muted); }
+.log .l-nwk .c-layer { color: #3f7fbf; }
+.log .l-aps .c-layer, .log .l-zdo .c-layer { color: #8a63c7; }
+.log .l-zcl .c-layer { color: var(--accent); }
+.log .l-zcl .c-text { font-weight: 600; }
+.log .l-event .c-text { color: var(--muted); font-style: italic; }
+.log .l-event.k5 .c-text { color: var(--ok); font-weight: 700; font-style: normal; }
+.log .l-event.k4 .c-text, .log .l-event.k0 .c-text { color: var(--accent); font-style: normal; }
+.log .l-event.k6 .c-text { color: var(--err); font-weight: 700; font-style: normal; }
+@media (prefers-color-scheme: dark) {
+  .log .l-nwk .c-layer { color: #7fb0e6; }
+  .log .l-aps .c-layer, .log .l-zdo .c-layer { color: #b79af0; }
+}
+.log-detail { position: absolute; left: 0; right: 0; top: 0; padding: .55rem .75rem .75rem 1.1rem; background: var(--surface); border-block: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--accent); white-space: normal; cursor: text; }
+.log-detail-head { margin: 0 0 .45rem; color: var(--muted); }
+.log-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .5rem 1.4rem; }
+.log-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .05rem .8rem; margin: 0; align-content: start; }
+.log-fields dt { color: var(--muted); }
+.log-fields dd { margin: 0; overflow-wrap: anywhere; }
+.log-fields .log-layer-name { font: 700 .72rem system-ui, sans-serif; letter-spacing: .06em; color: var(--accent); padding-bottom: .1rem; }
+.log-hex { margin: .55rem 0 0; padding: .45rem .6rem; background: var(--code-bg); border-radius: .35rem; font: inherit; white-space: pre; overflow-x: auto; }
+.log-export { display: grid; gap: .55rem; margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.log-pcap, .log-key { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .8rem; }
+.log-key code { font: .78rem var(--emu-mono); overflow-wrap: anywhere; }
+.log-key > span:first-child { font-weight: 600; }
+@media (max-width: 40rem) {
+  .log-table { font-size: .72rem; }
+  .log-row { grid-template-columns: 4.3rem minmax(0, 1fr) 2.4rem; grid-template-areas: "t who layer" ". text text"; gap: 0 .45rem; padding: .15rem .5rem; }
+  .log-row .c-t { grid-area: t; }
+  .log-row .c-who { grid-area: who; }
+  .log-row .c-layer { grid-area: layer; text-align: right; }
+  .log-row .c-text { grid-area: text; }
+  .log-row .c-ch, .log-head .c-text { display: none; }
+  .log-head { grid-template-areas: "t who layer"; }
+  .log .log-row { border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+  .log { height: 20rem; }
+  .log-filters select { max-width: 9.5rem; }
+  .log-find { max-width: none; }
+}
 
 /* a bulb, for an image of a bulb board: lit from its PWM channels on a dark wall, its channels beside it */
 .emu-view { container-type: inline-size; }

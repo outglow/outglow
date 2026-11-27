@@ -4,8 +4,16 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 
 import { API_VERSION, E, KIND, O, type Exports } from "../src/emulator/protocol.ts";
-import { lines } from "../src/emulator/records.ts";
-import { ApiError, check, instantiate, observe, pins, put, takeLog, takeRecords } from "../src/emulator/webemu.ts";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { EntryBuilder } from "../src/emulator/log/entries.ts";
+import { fcsOk, LINKTYPE_IEEE802_15_4_WITHFCS, readPcap } from "../src/emulator/log/pcap.ts";
+import { NWK_KEY, PCAP_FRAMES } from "../src/emulator/protocol.ts";
+import { frameOf } from "../src/emulator/records.ts";
+import { ApiError, check, instantiate, observe, pcapBytes, pins, put, takeLog, takeRecords } from "../src/emulator/webemu.ts";
 import { functionName, readPins, readPwm } from "../src/emulator/pins/model.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -66,6 +74,8 @@ test("the LILYGO image joins within 5 s of emulation and the records tell it", {
   const kinds: number[] = [];
   const seqs: number[] = [];
   const text: string[] = [];
+  const entries = new EntryBuilder();
+  const announce: string[] = [];
   while (x.sim_now() < 5000 && observe(x)[O.joined] !== 1) {
     check(x, x.sim_run(50), "sim_run");
     const b = takeRecords(x);
@@ -73,7 +83,10 @@ test("the LILYGO image joins within 5 s of emulation and the records tell it", {
       kinds.push(r.kind);
       seqs.push(r.seq);
     }
-    text.push(...lines(b, true).map((l) => l.text));
+    for (const e of entries.add(b)) {
+      text.push(e.text);
+      if (e.ch === 11 && e.from === "dut" && e.layer === "ZDO" && e.text.startsWith("Device_annce")) announce.push(e.text);
+    }
   }
   const o = observe(x);
   assert.equal(o[O.joined], 1, `joined by ${x.sim_now()} ms`);
@@ -86,7 +99,7 @@ test("the LILYGO image joins within 5 s of emulation and the records tell it", {
   assert.ok(seqs.every((s, i) => i === 0 || s === (seqs[i - 1] ?? 0) + 1), "records in order, none missing");
   const short = (o[O.short] ?? 0).toString(16).padStart(4, "0");
   assert.ok(text.some((l) => l.includes(`joined as 0x${short}`)), text.slice(-5).join("\n"));
-  assert.ok(text.some((l) => / ch11 dut: .*ZDO 0x0013 /.test(l)), "the device announce is decoded");
+  assert.ok(announce.length > 0, "the device announce is decoded");
 });
 
 test("a small ring keeps the last records in order and counts the lost ones", { skip }, async () => {
@@ -168,4 +181,61 @@ test("from level 254 to 64 the duty of PWM0 moves, its period stays and PA0 dims
   assert.equal(lo.pwm0.max, hi.pwm0.max);
   assert.notEqual(lo.pwm0.duty, hi.pwm0.duty);
   assert.ok(lo.pa0 < hi.pa0 / 4, `PA0 ${hi.pa0} then ${lo.pa0}`);
+});
+
+function tshark(): string | null {
+  try {
+    execFileSync("tshark", ["--version"], { stdio: "ignore" });
+    return "tshark";
+  } catch {
+    return null;
+  }
+}
+
+async function sixtySeconds(): Promise<{ pcap: Uint8Array; frames: Uint8Array[]; onAt: number }> {
+  const x = await start();
+  const frames: Uint8Array[] = [];
+  let onAt = -1;
+  while (x.sim_now() < 60_000) {
+    check(x, x.sim_run(100), "sim_run");
+    for (const r of takeRecords(x).records) if (r.kind === KIND.frame) frames.push(frameOf(r).psdu);
+    if (onAt < 0 && observe(x)[O.joined] === 1 && x.sim_now() > 10_000) {
+      check(x, x.sim_zcl(6, 1), "sim_zcl");
+      onAt = x.sim_now();
+    }
+  }
+  return { pcap: pcapBytes(x), frames, onAt };
+}
+
+test("the pcap of 60 s of the LILYGO image: header, linktype with FCS, one record per frame record, every FCS good", { skip }, async () => {
+  const { pcap, frames, onAt } = await sixtySeconds();
+  const p = readPcap(pcap);
+  assert.deepEqual(p.version, [2, 4]);
+  assert.equal(p.linktype, LINKTYPE_IEEE802_15_4_WITHFCS);
+  assert.ok(frames.length < PCAP_FRAMES, `${frames.length} frames fit the ring`);
+  assert.equal(p.records.length, frames.length, "a pcap record for each frame record of the log");
+  for (const [i, r] of p.records.entries()) {
+    assert.ok(r.data.length >= 5 && r.data.length <= 127 && r.data.length === r.origLen, `record ${i}: ${r.data.length} B`);
+    assert.ok(fcsOk(r.data), `record ${i} ends in its FCS`);
+    assert.deepEqual([...r.data], [...frames[i]!], `record ${i} is the frame of the log`);
+  }
+  assert.ok(p.records.every((r, i) => i === 0 || r.t >= p.records[i - 1]!.t), "in time order");
+  console.log(`60 s: ${p.records.length} frames, ${pcap.length} B of pcap, On sent at ${onAt.toFixed(0)} ms`);
+});
+
+const ts = tshark();
+test("tshark opens the pcap and, with NWK_KEY, decrypts the On/Off On", { skip: skip || (!ts && "tshark is not on PATH: the pcap is checked by readPcap alone") }, async () => {
+  const { pcap, frames } = await sixtySeconds();
+  const dir = mkdtempSync(join(tmpdir(), "webemu-pcap-"));
+  try {
+    const file = join(dir, "emu.pcap");
+    writeFileSync(file, pcap);
+    const key = ["-o", `uat:zigbee_pc_keys:"${NWK_KEY}","Normal","emulator"`];
+    const all = execFileSync(ts!, ["-r", file, "-T", "fields", "-e", "frame.number"], { encoding: "utf8" }).trim().split("\n");
+    assert.equal(all.length, frames.length);
+    const on = execFileSync(ts!, ["-r", file, ...key, "-Y", "zbee_aps.cluster == 0x0006 && zbee_zcl", "-V"], { encoding: "utf8" });
+    assert.match(on, /Command: On \(0x01\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

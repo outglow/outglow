@@ -47,9 +47,21 @@ export function takeLog(x: Exports): string {
   return s;
 }
 
-export function takeRecords(x: Exports): Batch {
+export function takeRecordBytes(x: Exports): Uint8Array {
   check(x, x.sim_records(), "sim_records");
-  const b = parseBatch(outBytes(x));
+  const b = outBytes(x);
+  x.out_clear();
+  return b;
+}
+
+export function takeRecords(x: Exports): Batch {
+  return parseBatch(takeRecordBytes(x));
+}
+
+/** The last frames on air as a pcap file (LINKTYPE_IEEE802_15_4_WITHFCS). */
+export function pcapBytes(x: Exports): Uint8Array {
+  check(x, x.sim_pcap(), "sim_pcap");
+  const b = outBytes(x);
   x.out_clear();
   return b;
 }

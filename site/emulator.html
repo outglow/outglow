@@ -127,11 +127,37 @@
     <section class="card emu-log" aria-labelledby="log-title">
       <div class="card-head">
         <h2 id="log-title">Log</h2>
-        <label class="check small"><input type="checkbox" id="log-frames" checked> Radio frames</label>
+        <span class="muted small" id="log-count"></span>
         <label class="check small"><input type="checkbox" id="log-follow" checked> Follow</label>
+        <button type="button" class="small" id="log-copy" title="Copy the selected lines as text, or every line shown when none is selected">Copy</button>
         <button type="button" class="small" id="log-clear">Clear</button>
       </div>
-      <div class="log" id="emu-log" role="log" aria-label="Emulation log" tabindex="0"></div>
+      <div class="log-filters" role="group" aria-label="Filters of the log">
+        <label class="field inline" for="log-from"><span>From</span><select id="log-from"></select></label>
+        <label class="field inline" for="log-layer"><span>Layer</span><select id="log-layer"></select></label>
+        <label class="field inline" for="log-cluster"><span>Cluster</span><select id="log-cluster"></select></label>
+        <label class="check small"><input type="checkbox" id="log-no-ack"> No ACKs</label>
+        <label class="check small"><input type="checkbox" id="log-no-ls"> No Link Status</label>
+        <input type="search" id="log-text" class="log-find" placeholder="Find in the log" aria-label="Find in the log">
+        <span class="log-hidden small" id="log-hidden" aria-live="polite"></span>
+        <button type="button" class="small" id="log-reset" hidden>Show all</button>
+      </div>
+      <div class="log-table">
+        <div class="log-row log-head" aria-hidden="true"><span class="c-t">Time (s)</span><span class="c-ch">Ch</span><span class="c-who">From → to</span><span class="c-layer">Layer</span><span class="c-text">What</span></div>
+        <div class="log" id="emu-log" role="listbox" aria-multiselectable="true" aria-label="Emulation log: radio frames and events" tabindex="0"></div>
+      </div>
+      <div class="log-export">
+        <div class="log-pcap">
+          <button type="button" id="pcap-download" disabled>Download pcap</button>
+          <span class="muted small" id="pcap-note">The last 10,000 frames on air, with their FCS, for Wireshark or tshark.</span>
+        </div>
+        <div class="log-key">
+          <span class="small">Network key</span>
+          <code id="nwk-key"></code>
+          <button type="button" class="small" id="key-copy">Copy</button>
+          <span class="muted small">The emulated coordinator's own test key, used by no real network: in Wireshark, Preferences → Protocols → ZigBee → Pre-configured Keys.</span>
+        </div>
+      </div>
     </section>
   </div>
 </main>
