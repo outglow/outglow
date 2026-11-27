@@ -11,6 +11,9 @@ const scope = self as unknown as Scope;
 const yieldPort = new MessageChannel();
 let runner: Runner | null = null;
 let hidden = false;
+// The speed asked for while the module still loads (the page sends it right
+// after the load), given to the runner once there is one.
+let speed = 1;
 
 function tick(): void {
   const r = runner;
@@ -34,6 +37,7 @@ async function load(m: Extract<ToWorker, { type: "load" }>): Promise<void> {
   if (m.fwlog !== null) check(x, x.sim_fwlog(m.fwlog), "sim_fwlog");
   runner = new Runner(x, (msg, transfer) => scope.postMessage(msg, transfer));
   runner.hidden = hidden;
+  runner.speed = speed;
   tick();
 }
 
@@ -44,5 +48,6 @@ scope.onmessage = (e) => {
     return;
   }
   if (m.type === "hidden") hidden = m.hidden;
+  if (m.type === "speed") speed = m.value;
   runner?.handle(m);
 };
