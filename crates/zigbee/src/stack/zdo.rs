@@ -206,7 +206,7 @@ impl<H: Hal> Core<H> {
                 let out_count = r.u8().unwrap_or(0);
                 let asked_out = r.take(2 * out_count as usize)?;
                 let ours = about == me || nwk::is_broadcast(about);
-                let any_of = |asked: &[u8], clusters: &[u16]| asked.chunks_exact(2).any(|c| clusters.contains(&u16::from_le_bytes([c[0], c[1]])));
+                let any_of = |asked: &[u8], clusters: &[u16]| asked.as_chunks::<2>().0.iter().any(|c| clusters.contains(&u16::from_le_bytes(*c)));
                 let matches = |e: &Endpoint| {
                     ours && (profile == e.profile || profile == PROFILE_WILDCARD) && (any_of(asked, e.in_clusters) || any_of(asked_out, e.out_clusters))
                 };
