@@ -1,0 +1,112 @@
+use tc32emu::{Sleep, WakeSource};
+use zbnode::{Pin, Port};
+
+use super::{SimCtx, SimDef};
+use crate::air::NodeId;
+use crate::session::{is_mac_cmd, is_zcl, is_zdo, CapFrame, Session, SessionOpts, R};
+
+pub fn def() -> SimDef {
+    SimDef {
+        name: "sleepy_sensor",
+        doc: "the Rust firmware as a sleepy end device on the TLSR8258 (the sensor image): suspend and deep sleep with retention between the deadlines of its stack, a pin that wakes it, the network kept through the deep sleeps",
+        run,
+    }
+}
+
+pub const IMAGE: &str = "target/tc32-lilygo_t_zigbee-1.00-sensor/bulb-tc32.bin";
+const BUTTON: Pin = Pin { port: Port::D, bit: 7 };
+const TEMPERATURE: u16 = 0x0402;
+const REPORT: u8 = 0x0A;
+const SAMPLE_MS: f64 = 30_000.0;
+const CONVERSION_MS: f64 = 20.0;
+const PRESS_STEP: i16 = 100;
+const SETTLE_MS: f64 = 10_000.0;
+const PRESS_AFTER_MS: f64 = 47_000.0;
+const PRESS_MS: f64 = 20.0;
+const RUN_MS: f64 = 100_000.0;
+const CLOCK_ERROR_PPM: f64 = 128.0;
+const SLEEP_SHARE_MIN: f64 = 0.999;
+const K32_TICK_MS: f64 = 1.0 / 32.768;
+
+fn value(f: &CapFrame) -> Option<i16> {
+    let z = f.zcl()?;
+    (z.payload.len() >= 5 && z.payload[..3] == [0x00, 0x00, 0x29]).then(|| i16::from_le_bytes([z.payload[3], z.payload[4]]))
+}
+
+fn near(a: f64, b: f64, tolerance: f64) -> bool {
+    (a - b).abs() <= tolerance
+}
+
+fn run(cx: &mut SimCtx) -> R<()> {
+    let img = cx.image("sensor", IMAGE);
+    let mut s = Session::new(&img, SessionOpts { cpi: cx.cpi, ..Default::default() })?;
+    let joined = s.now();
+    let announced = s.frames(0, Some(NodeId::Dut), is_zdo(0x0013, None)).len();
+    let verified = s.w.coord.has_event("verify-key");
+    cx.check(joined, "the sensor joins as a sleepy end device, announces itself once and verifies its Trust Center link key", announced == 1 && verified,
+             &format!("Device_annce {announced}, verify-key {verified}"));
+
+    s.run(SETTLE_MS)?;
+    let t0 = s.now();
+    let mark = s.mark();
+    let woke_before = s.w.wakes(NodeId::Dut).len();
+    let resets = s.w.node(NodeId::Dut).m.reset_count;
+    s.w.node_mut(NodeId::Dut).reset_activity();
+    let press = t0 + PRESS_AFTER_MS;
+    s.w.press(NodeId::Dut, BUTTON, false, press, PRESS_MS);
+    s.run(RUN_MS)?;
+    let t1 = s.now();
+
+    let wakes: Vec<(f64, u8)> = s.w.wakes(NodeId::Dut)[woke_before..].to_vec();
+    let by_timer = WakeSource::Timer.status();
+    let by_pin = WakeSource::Pin.status();
+    let mine = s.frames(mark, Some(NodeId::Dut), |_| true);
+    let reports: Vec<(f64, i16)> = mine.iter().filter(|f| is_zcl(Some(TEMPERATURE), Some(REPORT), None, Some(false), None)(f)).filter_map(|f| value(f).map(|v| (f.t0, v))).collect();
+    let pressed: Vec<&(f64, u8)> = wakes.iter().filter(|w| w.1 == by_pin).collect();
+    let sampled: Vec<(f64, i16)> = reports.iter().copied().filter(|r| !near(r.0, press, 10.0)).collect();
+    cx.say(&format!("wakes {wakes:?}"));
+    cx.say(&format!("reports {reports:?}"));
+
+    let gaps: Vec<f64> = sampled.windows(2).map(|w| w[1].0 - w[0].0).collect();
+    let tolerance = SAMPLE_MS * CLOCK_ERROR_PPM / 1e6 + 1.0;
+    let ok = sampled.len() == 3 && gaps.iter().all(|g| near(*g, SAMPLE_MS, tolerance));
+    cx.check(t1, "a report of the sampled value every 30 s, as the application's deadline gives it, within the calibration's error of the 32 k clock",
+             ok, &format!("{} sample reports, gaps {gaps:.3?} ms (30000 +- {tolerance:.2})", sampled.len()));
+
+    let timer: Vec<f64> = wakes.iter().filter(|w| w.1 == by_timer).map(|w| w.0).collect();
+    let paired = sampled.iter().all(|r| {
+        let conv = timer.iter().filter(|t| **t < r.0 && r.0 - **t < 10.0).count();
+        let sample = timer.iter().filter(|t| near(r.0 - **t, CONVERSION_MS, 5.0)).count();
+        conv == 1 && sample == 1
+    });
+    let only = wakes.iter().all(|w| w.1 == by_timer || w.1 == by_pin) && timer.len() == 2 * sampled.len();
+    cx.check(t1, "woken only by its 32 k timer, at the start of each sample and 20 ms later when the conversion is ready, and by the pin",
+             paired && only, &format!("{} timer wakes for {} samples, pin wakes {}", timer.len(), sampled.len(), pressed.len()));
+
+    let a = s.w.activity(NodeId::Dut).chip;
+    let suspend = a.slept_in(Sleep::Suspend).k32_ms;
+    let retained = a.slept_in(Sleep::Deep32k).k32_ms;
+    let share = a.sleep_ms() / (a.sleep_ms() + a.awake_ms);
+    let ok = suspend > 0.0 && near(suspend, 3.0 * CONVERSION_MS, 3.0 * 3.0) && retained > 0.0 && near(a.sleep_ms() + a.awake_ms, t1 - t0, 0.01) && share > SLEEP_SHARE_MIN;
+    cx.check(t1, "asleep but for a few milliseconds per wake: suspend through each conversion, deep sleep with 32 KB retention the rest",
+             ok, &format!("suspend {suspend:.2} ms, deep with retention {retained:.1} ms, awake {:.2} ms, asleep {share:.5} of the time", a.awake_ms));
+
+    let first = pressed.first().map(|w| w.0);
+    let next = first.and_then(|p| wakes.iter().find(|w| w.0 > p).map(|w| w.0)).unwrap_or(t1);
+    let sent = first.and_then(|p| reports.iter().find(|r| r.0 > p && r.0 < next).copied());
+    let before = sampled.iter().filter(|r| first.is_some_and(|p| r.0 < p)).last().map(|r| r.1);
+    let ok = first.is_some_and(|p| p >= press && p < press + K32_TICK_MS) && sent.is_some_and(|r| before.is_some_and(|b| r.1 == b + PRESS_STEP));
+    cx.check(t1, "a press of PD7 wakes it at once and the raised value is reported in the same wake", ok,
+             &format!("pressed at {press:.3} ms, pin wake {first:?}, report {sent:?} before the next wake at {next:.3}, value before {before:?}"));
+
+    let deep_wakes = s.w.node(NodeId::Dut).m.reset_count - resets;
+    let rejoined = mine.iter().filter(|f| is_mac_cmd(0x01)(f) || is_mac_cmd(0x07)(f) || is_zdo(0x0013, None)(f)).count();
+    let counters: Vec<u32> = mine.iter().filter_map(|f| f.nwk.as_ref().and_then(|n| n.fc)).collect();
+    let mut unique = counters.clone();
+    unique.dedup();
+    let steps = unique.windows(2).all(|w| w[1] == w[0] + 1);
+    let ok = deep_wakes as usize >= timer.len() / 2 && rejoined == 0 && steps && unique.len() >= reports.len();
+    cx.check(t1, "after each deep sleep with retention it goes on from the reset vector with its stack in SRAM: no new association or Device_annce, its NWK frame counter one apart",
+             ok, &format!("{deep_wakes} deep wakes, {rejoined} association, beacon request or Device_annce, frame counters {unique:?}"));
+    Ok(())
+}

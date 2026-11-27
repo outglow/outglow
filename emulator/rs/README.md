@@ -171,7 +171,8 @@ firmware (`board_check`), frames read by Wireshark (`wireshark`,
 `ble_wireshark`, need `tshark`), address conflicts and sleepy end devices
 behind a wall switch (`addr_conflict*`, `enddev_wallswitch*`), a node that
 sleeps (`sleepy_node`: a hand-assembled program, no image needed; see Sleep
-below).
+below) and the sensor image on it (`sleepy_sensor`, after `cargo xtask build
+--profile sensor`).
 
 Scenarios defined outside this crate can run next to these:
 `scenarios::sims::runner::main_with_extra(argv, defs)`.
@@ -445,14 +446,17 @@ starts acting on another register must add it to the mask.**
 ### Sleep
 
 What a sleeping chip does comes from public sources (the datasheet, the SDK
-headers, a disassembly of the vendor's power management library); no Outglow
-image sleeps yet and none of it is measured on a board.
+headers, a disassembly of the vendor's power management library); none of
+it is measured on a board. Of the Outglow images only the sensor's sleeps
+(`cargo xtask build --profile sensor`, a sleepy end device on the LILYGO
+T-Zigbee: `crates/bulb-tc32/src/sleep.rs`).
 
 The chip is a setting: `Config::chip`, `Chip::Tlsr8258` by default,
 `Chip::Tlsr8278` for the register block the model was first written after
 (`TC32EMU_CHIP=8258|8278`, `Config::with_chip`, `Node::with_config`). Every
-image here is an 8258 image; the Rust image and the original firmware read
-none of the registers that differ, so they run the same on either.
+image here is an 8258 image; the bulbs' Rust image and the original
+firmware read none of the registers that differ, so they run the same on
+either; the sensor image sleeps as an 8258 does and needs the default.
 
 | | 8258 | 8278 |
 |---|---|---|
@@ -515,6 +519,12 @@ hand-assembled program (calibration wait, counter read, the analog and timer
 writes in the library's order, the system timer set again after the wake, the
 radio set up again), and a node that wakes from a deep sleep with retention
 into its reset vector.
+`sleepy_sensor` runs the sensor image, our firmware, through the same: it
+joins the scenario's coordinator, then sleeps deep with 32 KB of retention
+between the deadlines of its stack and suspends through the 20 ms of each
+conversion, wakes on PD7 and reports in that wake, and goes on from its reset
+vector after every deep sleep with its stack in SRAM (no new association or
+Device_annce, one NWK frame counter after another).
 
 Not modelled: the time a wake takes (the delays of analog 0x1f and 0x20, the
 crystal start), what a suspend does to the DFIFO and PWM registers, the flash

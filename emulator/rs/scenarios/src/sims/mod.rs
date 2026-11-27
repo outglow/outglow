@@ -22,6 +22,7 @@ pub mod rust_fw;
 pub mod rust_sense;
 pub mod sense_zcl;
 pub mod sleepy_node;
+pub mod sleepy_sensor;
 pub mod rust_self_reset;
 pub mod rust_staging;
 pub mod rust_touchlink;
@@ -72,6 +73,7 @@ pub fn sims() -> Vec<SimDef> {
         rust_self_reset::def(),
         rust_staging::def(),
         sleepy_node::def(),
+        sleepy_sensor::def(),
         wireshark::def(),
         wireshark::def_ble(),
         zcl_audit::def(),
