@@ -250,8 +250,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "sleep: a sleepy end device switches its receiver off while it joins",
         file: "stack/sleep.rs",
-        old: "        joining || !matches!",
-        new: "        !matches!",
+        old: "        joining || self.tclk_step != 0 || !matches!",
+        new: "        self.tclk_step != 0 || !matches!",
+    },
+    Mutation {
+        name: "sleep: a sleepy end device switches its receiver off while it exchanges the Trust Center link key",
+        file: "stack/sleep.rs",
+        old: "        joining || self.tclk_step != 0 || !matches!",
+        new: "        joining || !matches!",
     },
     Mutation {
         name: "sleep: the receiver is not switched off for the sleep",
