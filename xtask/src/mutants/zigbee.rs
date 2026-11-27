@@ -3500,6 +3500,36 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "None::<u32>",
     },
     Mutation {
+        name: "PWR: the keep-alive and the local timeout do not come back from the record",
+        file: "stack/hibernate.rs",
+        old: "        (self.ed_timeout.keepalive_at, self.ed_timeout.kept_until) = (h.keepalive_at, h.kept_until);\n",
+        new: "",
+    },
+    Mutation {
+        name: "PWR: the lapse and the parent link failures do not come back from the record",
+        file: "stack/hibernate.rs",
+        old: "        (self.ed_timeout.lapsed, self.ed_timeout.failures) = (h.lapsed, h.parent_failures);\n",
+        new: "",
+    },
+    Mutation {
+        name: "PWR: the local timeout is not in the record",
+        file: "stack/hibernate.rs",
+        old: "            kept_until: self.ed_timeout.kept_until,\n",
+        new: "            kept_until: None,\n",
+    },
+    Mutation {
+        name: "PWR: the agreed timeout comes back as the first of the enumeration",
+        file: "stack/hibernate.rs",
+        old: "            v => Some(EndDeviceTimeout::of(v)?),",
+        new: "            _ => Some(EndDeviceTimeout::Seconds10),",
+    },
+    Mutation {
+        name: "PWR: the local timeout comes back with the flag of the keep-alive",
+        file: "stack/hibernate.rs",
+        old: "        h.kept_until = (keeping & 2 != 0).then_some(kept_until);",
+        new: "        h.kept_until = (keeping & 1 != 0).then_some(kept_until);",
+    },
+    Mutation {
         name: "join: the network is opened before the link key exchange is complete",
         file: "stack/join.rs",
         old: "        if self.steering == STEERING_JOINING && self.nib.tclk_state == 3 {",

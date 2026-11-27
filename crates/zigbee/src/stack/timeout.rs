@@ -38,6 +38,11 @@ impl EndDeviceTimeout {
     pub const fn ms(self) -> u32 {
         timeout_ms(self as u8)
     }
+
+    pub(crate) fn of(value: u8) -> Option<EndDeviceTimeout> {
+        use EndDeviceTimeout::*;
+        [Seconds10, Minutes2, Minutes4, Minutes8, Minutes16, Minutes32, Minutes64, Minutes128, Minutes256, Minutes512, Minutes1024, Minutes2048, Minutes4096, Minutes8192, Minutes16384].get(value as usize).copied()
+    }
 }
 
 pub(crate) const fn timeout_ms(value: u8) -> u32 {

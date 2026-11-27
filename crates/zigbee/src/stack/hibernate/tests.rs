@@ -20,8 +20,12 @@ fn every(v: u32, b: u8, on: bool) -> Hibernation {
         tclk_step: b ^ 6,
         tclk_tries: b ^ 7,
         parent_info: b ^ 8,
-        timeout_agreed: on,
+        timeout_agreed: on.then(|| super::EndDeviceTimeout::of(b % 15).unwrap()),
+        lapsed: on,
+        parent_failures: b ^ 9,
         announce_at: on.then_some(v ^ 4),
+        keepalive_at: on.then_some(v ^ 12),
+        kept_until: (!on).then_some(v ^ 13),
         tclk_at: v ^ 5,
         booted: v ^ 6,
         heard_at: v ^ 7,
@@ -65,12 +69,14 @@ fn a_record_with_any_octet_changed_is_none() {
 #[test]
 fn a_record_of_another_version_is_none_even_with_its_sum() {
     let e = every(7, 7, true).encode();
-    let mut b = [0u8; HIBERNATE_MAX];
-    b.copy_from_slice(e.as_slice());
-    b[0] = 2;
-    let sum = super::digest(&b[..HIBERNATE_MAX - 4]);
-    b[HIBERNATE_MAX - 4..].copy_from_slice(&sum.to_le_bytes());
-    assert_eq!(Hibernation::decode(&b), None);
+    for version in [1, super::VERSION + 1] {
+        let mut b = [0u8; HIBERNATE_MAX];
+        b.copy_from_slice(e.as_slice());
+        b[0] = version;
+        let sum = super::digest(&b[..HIBERNATE_MAX - 4]);
+        b[HIBERNATE_MAX - 4..].copy_from_slice(&sum.to_le_bytes());
+        assert_eq!(Hibernation::decode(&b), None, "version {version}, the first one without the keep-alive among them");
+    }
 }
 
 #[test]
@@ -112,4 +118,19 @@ fn the_parent_is_found_by_its_short_address_among_the_neighbours() {
     assert_eq!(got.parent, Some(ParentLink { short: 0x1234, ext: 77, lqi: 200, fc_next: 4_000, fc_seq: 3 }));
     s.core.nib.parent = 0x5555;
     assert_eq!(s.core.hibernation().parent, None);
+}
+
+#[test]
+fn a_record_with_a_timeout_out_of_the_enumeration_is_none() {
+    let e = every(0x1234_5678, 0x5A, true).encode();
+    let mut b = [0u8; HIBERNATE_MAX];
+    b.copy_from_slice(e.as_slice());
+    let at = 1 + 3 * 4 + super::PARENT_LEN + 5 + 2 + 1;
+    assert_eq!(b[at], 0x5A % 15, "the agreed timeout");
+    for (value, kept) in [(14, true), (15, false), (0xFE, false), (super::NOT_AGREED, true)] {
+        b[at] = value;
+        let sum = super::digest(&b[..HIBERNATE_MAX - 4]);
+        b[HIBERNATE_MAX - 4..].copy_from_slice(&sum.to_le_bytes());
+        assert_eq!(Hibernation::decode(&b).is_some(), kept, "{value}");
+    }
 }

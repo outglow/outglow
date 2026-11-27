@@ -1,15 +1,17 @@
 use super::nv::digest;
 use super::reporting::REPORTS;
+use super::timeout::EndDeviceTimeout;
 use super::{Core, Neighbor};
 use crate::hal::{Hal, NvItem, ResetCause};
 use crate::util::{Buffer, Reader};
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const PARENT_LEN: usize = 1 + 2 + 8 + 1 + 4 + 1;
-const TIMES: usize = 8;
+const TIMES: usize = 10;
+const NOT_AGREED: u8 = 0xFF;
 #[doc = include_str!("../../docs/hibernate-max.md")]
-pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 2 + 1 + TIMES * 4 + REPORTS * 8 + 4;
-const _: () = assert!(HIBERNATE_MAX == 188, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout, the times, the reports and the digest");
+pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REPORTS * 8 + 4;
+const _: () = assert!(HIBERNATE_MAX == 199, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the reports and the digest");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ParentLink {
@@ -38,8 +40,12 @@ pub(crate) struct Hibernation {
     pub tclk_step: u8,
     pub tclk_tries: u8,
     pub parent_info: u8,
-    pub timeout_agreed: bool,
+    pub timeout_agreed: Option<EndDeviceTimeout>,
+    pub lapsed: bool,
+    pub parent_failures: u8,
     pub announce_at: Option<u32>,
+    pub keepalive_at: Option<u32>,
+    pub kept_until: Option<u32>,
     pub tclk_at: u32,
     pub booted: u32,
     pub heard_at: u32,
@@ -64,9 +70,12 @@ impl Hibernation {
         b.u8(p.lqi);
         b.u32(p.fc_next);
         b.u8(p.fc_seq);
-        b.bytes(&[self.mac_seq, self.nwk_seq, self.aps_counter, self.zdo_seq, self.zcl_seq, self.tclk_step, self.tclk_tries, self.parent_info, self.timeout_agreed as u8]);
+        let agreed = self.timeout_agreed.map_or(NOT_AGREED, |t| t as u8);
+        b.bytes(&[self.mac_seq, self.nwk_seq, self.aps_counter, self.zdo_seq, self.zcl_seq, self.tclk_step, self.tclk_tries, self.parent_info, agreed, self.lapsed as u8, self.parent_failures]);
         b.u8(self.announce_at.is_some() as u8);
-        for v in [self.announce_at.unwrap_or(0), self.tclk_at, self.booted, self.heard_at, self.started, self.ota_at, self.report_at, self.snapshot_at] {
+        b.u8(self.keepalive_at.is_some() as u8 | (self.kept_until.is_some() as u8) << 1);
+        let (keepalive_at, kept_until) = (self.keepalive_at.unwrap_or(0), self.kept_until.unwrap_or(0));
+        for v in [self.announce_at.unwrap_or(0), self.tclk_at, self.booted, self.heard_at, self.started, self.ota_at, self.report_at, self.snapshot_at, keepalive_at, kept_until] {
             b.u32(v);
         }
         for (last, sent) in self.reports {
@@ -90,8 +99,13 @@ impl Hibernation {
         let (fc_out, aps_fc_out, tc_fc_next) = (r.u32()?, r.u32()?, r.u32()?);
         let linked = r.u8()? == 1;
         let parent = ParentLink { short: r.u16()?, ext: r.u64()?, lqi: r.u8()?, fc_next: r.u32()?, fc_seq: r.u8()? };
-        let [mac_seq, nwk_seq, aps_counter, zdo_seq, zcl_seq, tclk_step, tclk_tries, parent_info, agreed] = r.take(9)?.try_into().ok()?;
+        let [mac_seq, nwk_seq, aps_counter, zdo_seq, zcl_seq, tclk_step, tclk_tries, parent_info, agreed, lapsed, parent_failures] = r.take(11)?.try_into().ok()?;
+        let timeout_agreed = match agreed {
+            NOT_AGREED => None,
+            v => Some(EndDeviceTimeout::of(v)?),
+        };
         let announcing = r.u8()? == 1;
+        let keeping = r.u8()?;
         let announce_at = r.u32()?;
         let mut h = Hibernation {
             fc_out,
@@ -106,8 +120,12 @@ impl Hibernation {
             tclk_step,
             tclk_tries,
             parent_info,
-            timeout_agreed: agreed == 1,
+            timeout_agreed,
+            lapsed: lapsed == 1,
+            parent_failures,
             announce_at: announcing.then_some(announce_at),
+            keepalive_at: None,
+            kept_until: None,
             tclk_at: r.u32()?,
             booted: r.u32()?,
             heard_at: r.u32()?,
@@ -117,6 +135,9 @@ impl Hibernation {
             snapshot_at: r.u32()?,
             reports: [(0, 0); REPORTS],
         };
+        let (keepalive_at, kept_until) = (r.u32()?, r.u32()?);
+        h.keepalive_at = (keeping & 1 != 0).then_some(keepalive_at);
+        h.kept_until = (keeping & 2 != 0).then_some(kept_until);
         for slot in h.reports.iter_mut() {
             *slot = (r.u32()?, r.u32()?);
         }
@@ -148,7 +169,11 @@ impl<H: Hal> Core<H> {
             tclk_tries: self.tclk_tries,
             parent_info: self.nib.parent_info,
             timeout_agreed: self.ed_timeout.agreed,
+            lapsed: self.ed_timeout.lapsed,
+            parent_failures: self.ed_timeout.failures,
             announce_at: self.announce_at,
+            keepalive_at: self.ed_timeout.keepalive_at,
+            kept_until: self.ed_timeout.kept_until,
             tclk_at: self.tclk_at,
             booted: self.booted,
             heard_at: self.heard_at,
@@ -204,6 +229,8 @@ impl<H: Hal> Core<H> {
         (self.booted, self.heard_at, self.ota.at, self.report_at) = (h.booted, h.heard_at, h.ota_at, h.report_at);
         (self.diag.started, self.diag.snapshot_at) = (h.started, h.snapshot_at);
         (self.nib.parent_info, self.ed_timeout.agreed) = (h.parent_info, h.timeout_agreed);
+        (self.ed_timeout.keepalive_at, self.ed_timeout.kept_until) = (h.keepalive_at, h.kept_until);
+        (self.ed_timeout.lapsed, self.ed_timeout.failures) = (h.lapsed, h.parent_failures);
         if let (Some(p), Some(slot)) = (h.parent, self.neighbors.iter_mut().find(|n| !n.used)) {
             *slot = Neighbor { used: true, short: p.short, ext: p.ext, lqi: p.lqi, fc_next: p.fc_next, fc_seq: p.fc_seq, ..Neighbor::EMPTY };
         }

@@ -17,9 +17,14 @@ holds, and nothing else:
   not take the first frames after a wake for duplicates;
 - the step, tries and time of the exchange of the Trust Center link key and
   a pending Device_annce, so that a wake neither restarts nor forgets them;
-- `nwkParentInformation` and whether the parent agreed to the end-device
-  timeout, which are in no NV record either (`ED-05`), so that the frames
-  after a wake are marked as before it;
+- `nwkParentInformation` and the end-device timeout the parent agreed to,
+  which are in no NV record either (`ED-05`), so that the frames after a
+  wake are marked as before it, and of the keep-alive the time of the next
+  one, the end of the local timeout, whether it ran out and the parent link
+  failures in a row (`ED-06`), so that a wake neither sends a keep-alive
+  early nor forgets one, nor takes a parent that may have forgotten it for
+  one that keeps it; the 500 ms wait for an End Device Timeout Response is
+  not kept, so a response that comes after such a wake is not taken;
 - the times that run through a sleep: the start of the up-time (of the
   stack and of the diagnostics), the last frame heard, the next OTA query,
   the reporting tick, the next diagnostics snapshot, and the last value and
