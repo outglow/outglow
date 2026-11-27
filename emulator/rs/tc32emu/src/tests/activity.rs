@@ -65,7 +65,11 @@ fn wake_now(m: &mut Machine) {
 fn a_program_working_10_ms_of_every_second_is_awake_one_second_in_a_hundred() {
     let mut m = duty_machine();
     run_sliced(&mut m, 100_000, i64::MAX / 2);
+    let (sleep, since) = m.sleeping().unwrap();
+    assert_eq!(sleep, Sleep::Suspend);
+    assert!(since <= m.ms() && m.ms() - since < 990.5, "asleep since {since} ms at {} ms", m.ms());
     wake_now(&mut m);
+    assert_eq!(m.sleeping(), None);
     let a = m.activity();
     let step = CHECK * CPI;
     assert!((a.awake_cycles - 24_000_000).abs() <= 100 * step, "awake cycles {}", a.awake_cycles);
@@ -77,6 +81,9 @@ fn a_program_working_10_ms_of_every_second_is_awake_one_second_in_a_hundred() {
     assert_eq!(a.wake_count(WakeSource::Timer), 100);
     assert_eq!(m.wakes.len(), 100);
     assert!(m.wakes.iter().all(|w| w.status == WakeSource::Timer.status()));
+    let slept: Vec<f64> = m.wakes.iter().map(|w| w.ms - w.from_ms).collect();
+    assert!(m.wakes.iter().all(|w| w.sleep == Sleep::Suspend), "{:?}", m.wakes.first());
+    assert!(slept.iter().all(|ms| (ms - 990.0).abs() < 0.5), "slept {:?}", &slept[..3]);
 }
 
 #[test]

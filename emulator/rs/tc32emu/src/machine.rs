@@ -57,6 +57,8 @@ pub struct AnalogWrite {
 pub struct Wake {
     pub ms: f64,
     pub status: u8,
+    pub from_ms: f64,
+    pub sleep: Sleep,
 }
 
 #[derive(Clone)]
@@ -2197,6 +2199,14 @@ impl Machine {
         st
     }
 
+    fn sleep_kind(&self) -> Sleep {
+        Sleep::of(self.sleep_mode, self.cfg.retained(self.sleep_mode))
+    }
+
+    pub fn sleeping(&self) -> Option<(Sleep, f64)> {
+        self.asleep.map(|_| (self.sleep_kind(), self.sleep_since))
+    }
+
     pub fn sleep_until(&mut self, max_cycles: i64) {
         let left = max_cycles - self.cycles;
         let bound = match self.sleep_hook.clone() {
@@ -2212,7 +2222,8 @@ impl Machine {
             }
             self.tally.woke(st);
             let ms = self.ms();
-            self.wakes.push(Wake { ms, status: st });
+            let sleep = self.sleep_kind();
+            self.wakes.push(Wake { ms, status: st, from_ms: self.sleep_since, sleep });
             if self.has_event() {
                 let text = format!("wake: analog 0x44 = 0x{:02x} after {:.1} ms", st, self.ms() - self.sleep_since);
                 self.event(&text);
@@ -2253,7 +2264,7 @@ impl Machine {
                 }
             }
         }
-        let sleep = Sleep::of(self.sleep_mode, self.cfg.retained(self.sleep_mode));
+        let sleep = self.sleep_kind();
         self.tally.rest(Rest::Sleep(sleep, k32_on(self.cfg.chip, self.analog[0x26])), chunk);
         self.cycles += chunk;
         self.tick_base_cy += chunk;
