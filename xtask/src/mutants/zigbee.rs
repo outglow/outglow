@@ -1150,8 +1150,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a leave request for another node is obeyed",
         file: "stack/net.rs",
-        old: "                    if h.dst == self.nib.short {\n                        let now = self.hal.now_ms();\n                        self.leave_at = Some(now.wrapping_add(100));",
-        new: "                    if true {\n                        let now = self.hal.now_ms();\n                        self.leave_at = Some(now.wrapping_add(100));",
+        old: "                    match (h.dst == self.nib.short, self.obeys_leave_from(mac_src)) {",
+        new: "                    match (true, self.obeys_leave_from(mac_src)) {",
     },
     Mutation {
         name: "NWK: frames for a sleeping child sent at once",
@@ -3490,7 +3490,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: the end device timeout outlives leaving the network",
         file: "stack/join.rs",
-        old: "        self.nib = Nib::empty();\n        self.forget_parent_information();\n        self.clear_tables();",
+        old: "        self.nib = Nib::empty();\n        self.leave_parent();\n        self.clear_tables();",
         new: "        self.nib = Nib::empty();\n        self.clear_tables();",
     },
     Mutation {
@@ -3910,8 +3910,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZDO: Mgmt_Leave_req about an unknown device makes the router leave",
         file: "stack/zdo.rs",
-        old: "                if who == 0 || who == self.ext {\n                    rsp.u8(SUCCESS);",
-        new: "                if who == 0 || who == self.ext || self.child_by_ext(who).is_none() {\n                    rsp.u8(SUCCESS);",
+        old: "                if who == 0 || who == self.ext {\n                    match self.obeys_leave_from(mac_src) {",
+        new: "                if who == 0 || who == self.ext || self.child_by_ext(who).is_none() {\n                    match self.obeys_leave_from(mac_src) {",
     },
     Mutation {
         name: "ZDO: Mgmt_Leave_req about an unknown device answered with success",
@@ -4228,8 +4228,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "join: leave() leaves without telling the network",
         file: "stack/mod.rs",
-        old: "                self.leave_at = None;\n                self.send_leave();\n",
-        new: "                self.leave_at = None;\n                if self.leave_rejoin {\n                    self.send_leave();\n                }\n",
+        old: "                }\n                self.send_leave();\n                if core::mem::take(&mut self.leave_rejoin) {",
+        new: "                }\n                if self.leave_rejoin {\n                    self.send_leave();\n                }\n                if core::mem::take(&mut self.leave_rejoin) {",
     },
     Mutation {
         name: "ZDO: permit joining for 255 s lasts 255 s",
@@ -6349,5 +6349,137 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/app.rs",
         old: "self.bindings_of(ep, cluster).map(|b| if b.group { None } else { self.core.resolve(b.dst) })",
         new: "self.bindings_of(ep, cluster).map(|b| self.core.resolve(b.dst).or(Some(0)))",
+    },
+    Mutation {
+        name: "ED-10: an end device takes a Leave request from anyone",
+        file: "stack/lost.rs",
+        old: "        self.routes() || mac_src == self.nib.parent\n",
+        new: "        let _ = mac_src;\n        true\n",
+    },
+    Mutation {
+        name: "ED-10: a router takes a Leave request only from its parent",
+        file: "stack/lost.rs",
+        old: "        self.routes() || mac_src == self.nib.parent\n",
+        new: "        mac_src == self.nib.parent\n",
+    },
+    Mutation {
+        name: "ED-10: an end device waits as long as a router before it leaves",
+        file: "stack/lost.rs",
+        old: "        let wait = if self.routes() { router_ms } else { 0 };\n",
+        new: "        let wait = router_ms;\n",
+    },
+    Mutation {
+        name: "ED-10: a router leaves at once",
+        file: "stack/lost.rs",
+        old: "        let wait = if self.routes() { router_ms } else { 0 };\n",
+        new: "        let wait = if self.routes() { 0 } else { 0 };\n",
+    },
+    Mutation {
+        name: "ED-10: the rejoin flag of a Leave request is not kept",
+        file: "stack/lost.rs",
+        old: "        self.leave_rejoin = rejoin;\n",
+        new: "        self.leave_rejoin = false;\n        let _ = rejoin;\n",
+    },
+    Mutation {
+        name: "ED-10: a Leave request not from the parent is not traced",
+        file: "stack/net.rs",
+        old: "                        (true, false) => self.trace_rx(trace::RX_NOT_FROM_PARENT, h, mac_src, 0),\n",
+        new: "                        (true, false) => {}\n",
+    },
+    Mutation {
+        name: "ED-10: a Leave request goes on to remove the neighbour",
+        file: "stack/net.rs",
+        old: "                        (false, _) => {}\n                    }\n                    return;\n",
+        new: "                        (false, _) => {}\n                    }\n",
+    },
+    Mutation {
+        name: "ED-10: the parent's own Leave is no lost parent",
+        file: "stack/net.rs",
+        old: "                self.parent_leaves(h, mac_src);\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED-10: the parent leaving keeps its neighbour entry",
+        file: "stack/net.rs",
+        old: "                self.parent_leaves(h, mac_src);\n                if let Some(i) = self.neighbor_index(h.src) {",
+        new: "                self.parent_leaves(h, mac_src);\n                if let Some(i) = self.neighbor_index(h.src).filter(|_| self.routes()) {",
+    },
+    Mutation {
+        name: "ED-10: a router takes its parent's Leave for a lost parent",
+        file: "stack/lost.rs",
+        old: "        if !self.routes() && h.src == self.nib.parent && mac_src == h.src {\n",
+        new: "        if h.src == self.nib.parent && mac_src == h.src {\n",
+    },
+    Mutation {
+        name: "ED-10: any neighbour's Leave is a lost parent",
+        file: "stack/lost.rs",
+        old: "        if !self.routes() && h.src == self.nib.parent && mac_src == h.src {\n",
+        new: "        if !self.routes() && mac_src == h.src {\n",
+    },
+    Mutation {
+        name: "ED-10: the parent's Leave sent on by a neighbour is a lost parent",
+        file: "stack/lost.rs",
+        old: "        if !self.routes() && h.src == self.nib.parent && mac_src == h.src {\n",
+        new: "        if !self.routes() && h.src == self.nib.parent {\n            let _ = mac_src;\n",
+    },
+    Mutation {
+        name: "ED-10: a parent that left is waited for, not looked for in a scan",
+        file: "stack/lost.rs",
+        old: "            self.lose_parent(now, Seek::Gone);\n",
+        new: "            self.lose_parent(now, Seek::Lapsed);\n",
+    },
+    Mutation {
+        name: "ED-10: a Mgmt_Leave_req about itself is taken from anyone",
+        file: "stack/zdo.rs",
+        old: "                    match self.obeys_leave_from(mac_src) {\n",
+        new: "                    match { let _ = mac_src; true } {\n",
+    },
+    Mutation {
+        name: "ED-10: a Mgmt_Leave_req not from the parent is answered SUCCESS",
+        file: "stack/zdo.rs",
+        old: "                        false => rsp.u8(NOT_AUTHORIZED),\n",
+        new: "                        false => rsp.u8(SUCCESS),\n",
+    },
+    Mutation {
+        name: "ED-10: a Mgmt_Leave_req not from the parent is not answered",
+        file: "stack/zdo.rs",
+        old: "                        false => rsp.u8(NOT_AUTHORIZED),\n",
+        new: "                        false => return None,\n",
+    },
+    Mutation {
+        name: "ED-10: a Mgmt_Leave_req makes the device leave at once whatever its role",
+        file: "stack/zdo.rs",
+        old: "                        self.leave_after(500, flags & 0x80 != 0);\n",
+        new: "                        self.leave_after(0, flags & 0x80 != 0);\n",
+    },
+    Mutation {
+        name: "ED-10: the MAC source of a ZDO request is its NWK source",
+        file: "stack/aps.rs",
+        old: "        self.aps_deliver(app, h.src, mac_src, to, src_ep, cluster, profile, payload, unicast);\n",
+        new: "        self.aps_deliver(app, h.src, h.src, to, src_ep, cluster, profile, payload, unicast);\n",
+    },
+    Mutation {
+        name: "ED-10: an end device told to leave and rejoin marks its own Leave",
+        file: "stack/mod.rs",
+        old: "                if self.leave_rejoin && !self.routes() {\n                    self.forget_parent_information();\n                }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED-10: a router forgets its parent information before its Leave",
+        file: "stack/mod.rs",
+        old: "                if self.leave_rejoin && !self.routes() {\n",
+        new: "                if self.leave_rejoin {\n",
+    },
+    Mutation {
+        name: "ED-10: an end device leaving for good keeps its count of parent link failures",
+        file: "stack/timeout.rs",
+        old: "        (self.ed_timeout.lapsed, self.ed_timeout.failures) = (false, 0);\n",
+        new: "        self.ed_timeout.lapsed = false;\n",
+    },
+    Mutation {
+        name: "ED-10: an end device leaving for good keeps its lapse",
+        file: "stack/timeout.rs",
+        old: "        (self.ed_timeout.lapsed, self.ed_timeout.failures) = (false, 0);\n",
+        new: "        self.ed_timeout.failures = 0;\n",
     },
 ];
