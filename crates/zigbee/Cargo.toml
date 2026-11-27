@@ -43,6 +43,12 @@ power-config = []
 # Poll Control cluster.
 poll-control = ["sleepy"]
 
+# The firmware log for the website's emulator (src/fwlog.rs): the events of
+# the stack written through Platform::trace by the macro fwlog!, which
+# compiles to nothing without it. Only the image profile bulb-trace, never a
+# bulb.
+fwlog = []
+
 # Profiles: aliases without code of their own.
 profile-end-device = ["groups"]
 profile-sleepy-sensor = ["sleepy", "power-config", "poll-control"]

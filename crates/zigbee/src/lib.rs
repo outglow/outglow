@@ -7,6 +7,10 @@ use memcap as _;
 #[cfg(test)]
 extern crate std;
 
+#[doc = include_str!("../docs/fwlog.md")]
+#[cfg(any(feature = "fwlog", test, doc))]
+pub mod fwlog;
+mod fwlog_macro;
 #[doc = include_str!("../docs/hal.md")]
 pub mod hal;
 #[doc = include_str!("../docs/mac.md")]

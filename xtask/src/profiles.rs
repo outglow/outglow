@@ -48,4 +48,5 @@ pub const FEATURES: &[&str] = &[
     "power-config",
     "poll-control",
     "sense",
+    "fwlog",
 ];
