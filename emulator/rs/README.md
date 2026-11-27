@@ -155,7 +155,8 @@ whole name, and then always with the original firmware.
 
 The weekly ones (`WEEKLY` in `scenarios/src/sims/mod.rs`: `addr_conflict`,
 `_child`, `_victim`, `_channel`, `_echo`, `_multihop`, `_house`,
-`enddev_wallswitch`, `_edinit`) measured the original firmware for the
+`enddev_wallswitch`, `_edinit`, and `sensor_day_full`, the energy budget's
+whole day) measured the original firmware for the
 address conflict study, so CI runs them once a week, not every night: on the
 Rust firmware, and with `--firmware stock` as measured. What Outglow does in
 child, victim and channel the host tests of `crates/zigbee/tests/conflicts.rs`
@@ -173,7 +174,8 @@ firmware (`board_check`), frames read by Wireshark (`wireshark`,
 behind a wall switch (`addr_conflict*`, `enddev_wallswitch*`), a node that
 sleeps (`sleepy_node`: a hand-assembled program, no image needed; see Sleep
 below) and the sensor image on it (`sleepy_sensor`, after `cargo xtask build
---profile sensor`).
+--profile sensor`), and the sensor's energy budget (`sensor_day`, see Currents
+below).
 
 Scenarios defined outside this crate can run next to these:
 `scenarios::sims::runner::main_with_extra(argv, defs)`.
@@ -598,6 +600,24 @@ running, the board beside the chip) and `parse` refuses a number without a
 source. `charge(&[(entry, ms)])` sums time by current as an interval in mA·ms
 (the lowest figure given to the highest) and names, apart from the sum, every
 state that took time and has no current.
+
+`power::budget` turns the emulator's times (`budget::Times`: awake, stall,
+each sleep with pads alone and with the 32 k clock, RX on, TX mode and air
+time, the TX level, flash program and erase) into the rows the page's
+estimate has, plus the board's two regulators and the rest of the board, each
+with its interval and its charge (`Budget::of`, `table`, `summary`). A sleep
+with the 32 k clock that has no figure gets the same sleep's pad-wake figure as
+a floor, marked as an inference and kept out of the sourced sum. `life(mAh,
+floor)` gives the longest life the sourced figures allow, and a shortest one
+only when no state is missing. `sensor_day` runs the sensor image for an hour
+in each of three settings: as built (poll 5 s, report 30 s), and the ticket's
+two, a report every 5 minutes with a poll every 7.5 s or every hour, which the
+coordinator configures by Configure Reporting and Set Long Poll Interval. It
+prints the budget per day and holds the times, wakes, frame counts, flash
+writes and the chip's sourced mean current per hour to limits, the hourly poll
+to a tenth of the 7.5 s poll's receiver time or less. `sensor_day_full`
+(weekly) runs a day of each, in about a minute. The results, the battery life
+per mAh and the unknowns are in `power/energy.md`.
 
 ### zbnode
 
