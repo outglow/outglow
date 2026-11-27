@@ -8,7 +8,9 @@ name: Website (build and deploy)
 # Bluetooth images are served by the site itself (firmware/<tag>/...; release
 # assets carry no CORS headers, a browser cannot download them), and the
 # Zigbee2MQTT OTA index (ota/index.json) lists their OTA files, which
-# Zigbee2MQTT downloads from the release.
+# Zigbee2MQTT downloads from the release. The emulator page's module and
+# images (emulator/) come from the newest push to main of ci.yml, and are
+# only ever our own (cargo xtask web-assets).
 
 on:
   workflow_call:
@@ -100,6 +102,47 @@ jobs:
           git clone -q --depth 1 https://github.com/outglow/original-firmware /tmp/original
           mkdir -p site/dist/original
           cp -R /tmp/original/manifest.json /tmp/original/firmware site/dist/original/
+
+      # The emulator page (emulator.html) runs the module and our images,
+      # built from one commit by the job web-emulator of ci.yml (artifact
+      # emulator-assets): those of its newest successful push to main. When
+      # there are none, or they cannot be had (another repository's token), the
+      # page offers only a file of one's own. Before they are published they
+      # are checked again (cargo xtask web-assets): only our images, each with
+      # the manifest of that run's commit and our board tag, none with the
+      # SHA-256 of an original image or of a file of original/ above, nothing
+      # else, nothing under or pointing to original/. original/ is the
+      # flasher's, never the emulator's; a check that fails stops the deploy
+      - name: The emulator's module and images (the newest push to main of ci.yml)
+        id: emulator
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list -R outglow/outglow -w ci.yml -b main -e push -s success -L 1 --json databaseId,headSha -q '.[0] | "\(.databaseId) \(.headSha)"')
+          if [ -z "$run" ]; then
+            echo "no run of ci.yml on main yet: the emulator page without our images"
+            exit 0
+          fi
+          read -r id sha <<< "$run"
+          gh run download "$id" -R outglow/outglow -n emulator-assets -D "$RUNNER_TEMP/emulator"
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
+          echo "emulator assets from run $id, commit $sha"
+
+      - name: Only our images, of one commit, and nothing of original/
+        if: steps.emulator.outputs.commit != ''
+        env:
+          COMMIT: ${{ steps.emulator.outputs.commit }}
+        run: |
+          stock=()
+          if [ -d site/dist/original ]; then stock=(--stock site/dist/original); fi
+          rm -rf site/dist/emulator
+          cp -R "$RUNNER_TEMP/emulator" site/dist/emulator
+          cargo xtask web-assets --check site/dist/emulator --commit "$COMMIT" "${stock[@]}"
+          if grep -rIl "original/" site/dist/emulator; then
+            echo "::error::dist/emulator points to original/"
+            exit 1
+          fi
 
       - uses: actions/upload-pages-artifact@v3
         with:

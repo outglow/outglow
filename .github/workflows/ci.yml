@@ -135,36 +135,20 @@ jobs:
   # through wasm-opt -O3, with the wasm-ld and wasm-opt of the Nix shell: the
   # same module, SHA-256 for SHA-256, as `cargo xtask web` anywhere else. A
   # module that imports anything or is larger than xtask/web-size.tsv allows
-  # fails the job (`cargo xtask web --write-budget` declares the growth)
+  # fails the job (`cargo xtask web --write-budget` declares the growth).
+  # Beside it the emulator's assets for the site (WEB-16): the images of the
+  # emulator's list (EMULATOR_IMAGES of xtask/src/emu.rs) built here from
+  # this commit, put with the module into site/public/emulator with their
+  # index.json by `cargo xtask web --site --all-images`, which refuses an
+  # image of another commit or of a tree with changes; held to `cargo xtask
+  # web-assets --check` (only our images, each with the manifest of this
+  # commit and our board tag, no original firmware, nothing under or pointing
+  # to original/) and uploaded as emulator-assets, which site.yml takes from
+  # the newest successful push to main. No touchlink key: indices 0 and 15
   web-emulator:
-    name: Website's emulator (WebAssembly)
+    name: Website's emulator (WebAssembly) and its images
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/nix-shell
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            .
-            emulator/rs/web
-      - run: cargo xtask web
-      - uses: actions/upload-artifact@v4
-        with:
-          name: webemu-wasm
-          path: emulator/rs/web/pkg/webemu.wasm
-
-  # the emulator page in headless Chrome (site/test-browser/emulator.mjs) on
-  # the LILYGO T-Zigbee and dimmable images built here, each beside its trace
-  # build with the firmware log, ending in its ?bench mode: the speed
-  # of every phase at every cpi goes to the artifact emulator-speed, to see a
-  # regression from one run to the next. Information only: no speed is a
-  # threshold, and the job does not fail the run
-  web-emulator-speed:
-    name: Website's emulator in headless Chrome (speed, for information)
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/tc32-toolchain
@@ -173,14 +157,67 @@ jobs:
           workspaces: |
             .
             emulator/rs/web
-      - run: cargo xtask build --board LILYGO_T_ZigBee-1.00
-      # the trace builds for the page's firmware log, published beside them
-      - run: cargo xtask build --board LILYGO_T_ZigBee-1.00 --profile bulb-trace
-      - run: cargo xtask build && cargo xtask build --profile bulb-trace
-      - run: cargo xtask web --site
+      - name: The images of the emulator's list
+        run: |
+          cargo xtask build --board LILYGO_T_ZigBee-1.00
+          cargo xtask build --board LILYGO_T_ZigBee-1.00 --profile bulb-trace
+          cargo xtask build --board ESMLFzm_w6_Dimm-4.63
+          cargo xtask build --board ESMLFzm_w6_Dimm-4.63 --profile bulb-trace
+          cargo xtask build --board EGLO_ZM_TW-4.60
+          cargo xtask build --board EGLO_ZM_RGB_TW-4.60
+      - name: The module, and with it the images in site/public/emulator
+        run: cargo xtask web --site --all-images
+      - name: Only our images, of this commit, and nothing of original/
+        run: cargo xtask web-assets --check site/public/emulator
+      # the flasher's original firmware lies in original/ of the site; the
+      # emulator page has no code that fetches from there
+      - name: The emulator page fetches nothing from original/
+        run: |
+          if git grep -n "original/" -- site/src/emulator; then
+            echo "::error::site/src/emulator names original/, where the flasher keeps the original firmware"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webemu-wasm
+          path: emulator/rs/web/pkg/webemu.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-assets
+          path: site/public/emulator
+          if-no-files-found: error
+
+  # the emulator page in headless Chrome (site/test-browser/emulator.mjs) on
+  # the assets of the job web-emulator (the module and the images of the
+  # emulator's list, the LILYGO T-Zigbee and dimmable ones each beside its
+  # trace build with the firmware log, the dimmable one also opened as a
+  # file of one's own), ending in its ?bench mode: the speed of every phase
+  # at every cpi goes to the artifact emulator-speed, to see a regression
+  # from one run to the next. Information only: no speed is a threshold, and
+  # the job does not fail the run
+  web-emulator-speed:
+    name: Website's emulator in headless Chrome (speed, for information)
+    if: github.event_name != 'schedule'
+    needs: web-emulator
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-assets
+          path: site/public/emulator
       - name: The page and its benchmark in headless Chrome
         working-directory: site
-        run: npm ci && npm run build && node test-browser/emulator.mjs --bench "$RUNNER_TEMP/emulator-speed.json"
+        run: |
+          npm ci && npm run build
+          own="public/emulator/$(jq -r '.images[] | select(.id == "ESMLFzm_w6_Dimm-4.63") | .bin' public/emulator/index.json)"
+          node test-browser/emulator.mjs --bin "$own" --bench "$RUNNER_TEMP/emulator-speed.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
