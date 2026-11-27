@@ -584,9 +584,10 @@ fn leaving_the_network_forgets_the_children_their_frames_and_the_open_window_and
     assert_eq!(s.parent.children_stored, [crate::stack::nv::NO_CHILDREN; crate::stack::nv::CHILDREN_PARTS], "the erased store holds no child");
 }
 
-pub(crate) const TIMERS: [(&str, crate::stack::deadline::tests::Set); 3] = [
+pub(crate) const TIMERS: [(&str, crate::stack::deadline::tests::Set); 4] = [
     ("key for a child", |s, at| s.parent.key_due = Some((at, 0x00124B00_0000_9999))),
-    ("child ageing tick", |s, at| s.parent.children_checked_at = at),
+    ("silence of a child", |s, at| (s.parent.children[0].used, s.parent.children[0].heard) = (true, at.wrapping_sub(30_001))),
+    ("end of permit joining", |s, at| s.parent.permit_until = Some(at)),
     ("parent announce", |s, at| s.parent.annce_at = Some(at)),
 ];
 
@@ -606,10 +607,8 @@ fn the_children_to_poll_are_the_end_devices_in_table_order() {
         let c = &mut s.parent.children[i * 3];
         (c.used, c.short, c.capability) = (used, short, capability);
     }
-    let list = s.parent.children_to_poll();
+    s.publish_children();
+    let list = s.parent.polled;
     assert_eq!(list[..3], [0x1111, 0x4444, 0xFFFF]);
     assert!(list[3..].iter().all(|a| *a == 0xFFFF));
-    assert!(s.children_unpublished());
-    s.parent.polled = list;
-    assert!(!s.children_unpublished());
 }

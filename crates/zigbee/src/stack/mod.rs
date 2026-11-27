@@ -854,7 +854,7 @@ impl<H: Hal> Core<H> {
             addr_next: 0,
             addr_asked_at: now.wrapping_sub(ADDR_QUERY_MS),
             addr_asked_slot: 0,
-            parent: parent::Parent::new(now),
+            parent: parent::Parent::new(),
             ota: ota::Ota::new(now),
             ota_client: None,
             gp: gp::Gp::new(),
@@ -970,6 +970,7 @@ impl<H: Hal> Core<H> {
                         self.rx_signal = (meta.lqi, meta.rssi);
                         self.diag.rssi_add(meta.rssi);
                         self.on_mpdu(app, mpdu, meta.lqi, meta.end_us);
+                        self.parent.unpublished = true;
                     }
                 }
                 None => {
@@ -1304,8 +1305,10 @@ impl<H: Hal> Core<H> {
         self.routing_timers(now);
         self.net_timers(now);
         self.key_timer(now);
-        self.publish_children();
-        self.children_timer(now);
+        self.parent_timers(now);
+        if core::mem::take(&mut self.parent.unpublished) {
+            self.publish_children();
+        }
         self.frag_timers(now);
         self.gp_timers(now);
         self.ota_timers(now);

@@ -814,8 +814,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: children that stopped polling are kept",
         file: "stack/parent.rs",
-        old: "            if silent > if c.joined { c.timeout_ms() } else { UNAUTHENTICATED_MS } {",
-        new: "            if silent > if c.joined { u32::MAX } else { UNAUTHENTICATED_MS } {",
+        old: "        if self.joined {\n            self.timeout_ms()\n        } else {",
+        new: "        if self.joined {\n            0x7FFF_FFFF\n        } else {",
     },
     Mutation {
         name: "parent: joining through the bulb while the network is closed",
@@ -826,8 +826,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: a child that aged out is reported as having left",
         file: "stack/parent.rs",
-        old: "{ c.timeout_ms() } else { UNAUTHENTICATED_MS } {\n                self.remove_child(i);",
-        new: "{ c.timeout_ms() } else { UNAUTHENTICATED_MS } {\n                self.child_left(i);",
+        old: "            if c.used && now.wrapping_sub(c.heard) > c.silence_ms() {\n                self.remove_child(i);",
+        new: "            if c.used && now.wrapping_sub(c.heard) > c.silence_ms() {\n                self.child_left(i);",
     },
     Mutation {
         name: "parent: a child that leaves to rejoin is reported as having left",
@@ -1156,14 +1156,56 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: the radio is not told when the children change",
         file: "stack/parent.rs",
-        old: "        if list != self.parent.polled {\n            self.parent.polled = list;\n            self.hal.poll_children(&list[..n]);\n        }",
-        new: "        if self.parent.polled[0] == 0 {\n            self.parent.polled = list;\n            self.hal.poll_children(&list[..n]);\n        }",
+        old: "        if list != self.parent.polled {\n            self.parent.polled = list;",
+        new: "        if self.parent.polled[0] == 0 {\n            self.parent.polled = list;",
     },
     Mutation {
         name: "parent: routers among the children listed as end devices for the radio",
         file: "stack/parent.rs",
         old: "        for c in self.parent.children.iter().filter(|c| c.used && c.capability & CAP_FFD == 0) {\n            list[n] = c.short;",
         new: "        for c in self.parent.children.iter().filter(|c| c.used) {\n            list[n] = c.short;",
+    },
+    Mutation {
+        name: "parent: the silence of a child left out of the deadline",
+        file: "stack/parent.rs",
+        old: ".into_iter().flatten().chain(silent))",
+        new: ".into_iter().flatten())",
+    },
+    Mutation {
+        name: "parent: the deadline of a silent child a millisecond before it is too silent",
+        file: "stack/parent.rs",
+        old: "c.heard.wrapping_add(c.silence_ms()).wrapping_add(1));",
+        new: "c.heard.wrapping_add(c.silence_ms()));",
+    },
+    Mutation {
+        name: "parent: the end of permit joining left out of the deadline",
+        file: "stack/parent.rs",
+        old: "[p.key_due.map(|k| k.0), p.annce_at, p.permit_until]",
+        new: "[p.key_due.map(|k| k.0), p.annce_at]",
+    },
+    Mutation {
+        name: "parent: the radio not told of a child removed",
+        file: "stack/parent.rs",
+        old: "        self.publish_pending();\n        self.parent.unpublished = true;\n",
+        new: "        self.publish_pending();\n",
+    },
+    Mutation {
+        name: "parent: the radio not told of the children a frame brought",
+        file: "stack/mod.rs",
+        old: "                        self.parent.unpublished = true;\n",
+        new: "",
+    },
+    Mutation {
+        name: "parent: the radio not told of the children restored at the start",
+        file: "stack/parent.rs",
+        old: "    pub(crate) fn load_children(&mut self, now: u32) {\n        self.parent.unpublished = true;\n",
+        new: "    pub(crate) fn load_children(&mut self, now: u32) {\n",
+    },
+    Mutation {
+        name: "parent: a list not yet told to the radio is no work for a poll",
+        file: "stack/deadline.rs",
+        old: "(unsaved || opening || self.parent.unpublished)",
+        new: "(unsaved || opening)",
     },
     Mutation {
         name: "NWK: a frame under the previous key switches back to it",

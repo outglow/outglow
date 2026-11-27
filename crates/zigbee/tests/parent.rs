@@ -2018,3 +2018,41 @@ fn a_stored_child_with_an_address_or_identity_no_child_may_have_is_not_loaded() 
         assert_eq!(net.nodes[a].stack.child_count(), loaded, "{ext:X} {short:04X}");
     }
 }
+
+fn silent_child_gone_after() -> (u32, Option<Vec<u16>>) {
+    let (mut net, a, mut zed) = with_sleepy_child();
+    let h = zed.header(nwk::FRAME_CMD, net.nodes[a].short());
+    zed.nwk_send(h, &[nwk::CMD_TIMEOUT_REQUEST, 0x00, 0x00]);
+    net.run(100);
+    let polled = net.now();
+    zed.poll(&mut net, 20);
+    assert_eq!(net.nodes[a].stack.child_count(), 1);
+    net.run(10_000 - 20);
+    assert_eq!(net.nodes[a].stack.child_count(), 1, "ten seconds of silence are allowed");
+    for _ in 0..10 {
+        net.run(1);
+        if net.nodes[a].stack.child_count() == 0 {
+            return (net.now() - polled, net.air.borrow().ports[net.nodes[a].id].poll_children.clone());
+        }
+    }
+    panic!("the child is still there 10 010 ms after its poll");
+}
+
+#[test]
+fn a_child_with_a_timeout_of_ten_seconds_is_gone_the_millisecond_after_ten_seconds_of_silence_however_the_stack_is_polled() {
+    use crate::sim::leap::{under, Polling};
+    let ways = [Polling::Every, Polling::Watched, Polling::Leaping].map(|p| under(p, silent_child_gone_after).0);
+    assert!((10_001..=10_002).contains(&ways[0].0), "gone {} ms after the poll that was heard a millisecond after it was sent", ways[0].0);
+    assert_eq!(ways[0].1, Some(vec![]), "and the radio is told at once");
+    assert!(ways.iter().all(|w| *w == ways[0]), "{ways:?}");
+}
+
+#[test]
+fn the_radio_is_told_the_children_restored_at_a_start_before_any_frame_is_heard() {
+    let (mut net, a, zed) = with_sleepy_child();
+    net.power_cycle(a);
+    assert_eq!(net.air.borrow().ports[net.nodes[a].id].poll_children, None, "the radio forgot them with the power");
+    assert!(net.nodes[a].stack.wants_poll());
+    net.nodes[a].stack.poll();
+    assert_eq!(net.air.borrow().ports[net.nodes[a].id].poll_children, Some(vec![zed.short]));
+}

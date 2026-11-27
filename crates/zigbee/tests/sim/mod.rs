@@ -2408,7 +2408,9 @@ impl Net {
 
     pub fn power_cycle(&mut self, n: usize) {
         let id = self.nodes[n].id;
-        self.air.borrow_mut().ports[id].queue.clear();
+        let mut air = self.air.borrow_mut();
+        (air.ports[id].queue.clear(), air.ports[id].poll_children = None);
+        drop(air);
         let stack = Stack::new(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, self.identity);
         self.nodes[n].stack = stack;
         self.nodes[n].report();

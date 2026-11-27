@@ -77,6 +77,15 @@ impl Child {
             (_, n) => (1u32 << n.min(14)) * 60_000,
         }
     }
+
+    #[inline(always)]
+    fn silence_ms(&self) -> u32 {
+        if self.joined {
+            self.timeout_ms()
+        } else {
+            UNAUTHENTICATED_MS
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -103,27 +112,27 @@ pub(crate) struct Parent {
     pub(crate) polled: [u16; CHILDREN],
     pub(crate) indirect: [Indirect; INDIRECT],
     pub(crate) permit_until: Option<u32>,
-    pub(crate) children_checked_at: u32,
     pub(crate) key_due: Option<(u32, u64)>,
     pub(crate) annce_at: Option<u32>,
     pub(crate) annce_from: usize,
     pub(crate) allow_children: bool,
+    pub(crate) unpublished: bool,
 }
 
 impl Parent {
     #[inline(always)]
-    pub(crate) fn new(now: u32) -> Self {
+    pub(crate) fn new() -> Self {
         Parent {
             children: [Child::EMPTY; CHILDREN],
             children_stored: [NO_CHILDREN; CHILDREN_PARTS],
             polled: [0; CHILDREN],
             indirect: [Indirect::EMPTY; INDIRECT],
             permit_until: None,
-            children_checked_at: now,
             key_due: None,
             annce_at: None,
             annce_from: 0,
             allow_children: true,
+            unpublished: false,
         }
     }
 
@@ -240,13 +249,6 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn children_timer(&mut self, now: u32) {
-        if due(now, self.parent.children_checked_at) {
-            self.parent.children_checked_at = now.wrapping_add(5_000);
-            self.parent_timers(now);
-        }
-    }
-
     pub(crate) fn child_address_conflict(&mut self, i: usize, short: u16) {
         let c = self.parent.children[i];
         if c.capability & CAP_FFD == 0 {
@@ -344,6 +346,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn load_children(&mut self, now: u32) {
+        self.parent.unpublished = true;
         for k in 0..CHILDREN_PARTS {
             let mut raw = [0u8; ITEM_MAX];
             let Some(len) = self.hal.nv_load(NvItem::children(k).into(), &mut raw) else {
@@ -901,6 +904,7 @@ impl<H: Hal> Core<H> {
             }
         }
         self.publish_pending();
+        self.parent.unpublished = true;
         if c.joined {
             self.store_children();
         }
@@ -999,34 +1003,18 @@ impl<H: Hal> Core<H> {
         }
         for i in 0..CHILDREN {
             let c = self.parent.children[i];
-            if !c.used {
-                continue;
-            }
-            let silent = now.wrapping_sub(c.heard);
-            if silent > if c.joined { c.timeout_ms() } else { UNAUTHENTICATED_MS } {
+            if c.used && now.wrapping_sub(c.heard) > c.silence_ms() {
                 self.remove_child(i);
             }
         }
     }
 }
 
-impl Parent {
-    pub(crate) fn children_to_poll(&self) -> [u16; CHILDREN] {
-        let mut list = [0xFFFF; CHILDREN];
-        let sleepy = self.children.iter().filter(|c| c.used && c.capability & CAP_FFD == 0);
-        list.iter_mut().zip(sleepy).for_each(|(slot, c)| *slot = c.short);
-        list
-    }
-}
-
 impl<H: Hal> Core<H> {
     pub(crate) fn parent_deadline(&self, now: u32) -> Option<u32> {
         let p = &self.parent;
-        super::deadline::soonest(now, [p.key_due.map(|k| k.0), p.annce_at].into_iter().flatten().chain([p.children_checked_at]))
-    }
-
-    pub(crate) fn children_unpublished(&self) -> bool {
-        self.parent.children_to_poll() != self.parent.polled
+        let silent = p.children.iter().filter(|c| c.used).map(|c| c.heard.wrapping_add(c.silence_ms()).wrapping_add(1));
+        super::deadline::soonest(now, [p.key_due.map(|k| k.0), p.annce_at, p.permit_until].into_iter().flatten().chain(silent))
     }
 }
 
