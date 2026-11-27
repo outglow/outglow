@@ -1388,6 +1388,8 @@ impl<H: Hal, A: Application> Stack<H, A> {
 }
 
 mod awake;
+#[doc = include_str!("../../docs/basic.md")]
+pub mod basic;
 mod events;
 
 pub use awake::{Holder, PollRate};

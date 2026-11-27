@@ -373,10 +373,11 @@ constructs the stack, keeping
 latter, in which case no Leave is sent. Data the device keeps outside the
 stack's records is the device's to erase.
 
-The ZCL Basic command "Reset to Factory Defaults" is something else: the
-lamp serves it by resetting its own attributes and the reporting of its
-three attributes, and the node keeps its network. Another application
-serves Basic itself, or not at all.
+The ZCL Basic command "Reset to Factory Defaults" is something else, and
+the node keeps its network: on an endpoint with Basic the core puts back
+the default reports and calls
+[`reset_to_defaults`](stack::Application::reset_to_defaults), where the
+lamp resets its own attributes (see the [`basic`](stack::basic) module).
 
 # Persistence
 

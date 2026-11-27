@@ -12,7 +12,8 @@ by the application; whatever it changes takes effect in the core at once.
 - [`joined`](Cx::joined): whether the node is on its network
   ([`State::Up`](crate::stack::State::Up)).
 - [`node`](Cx::node): the [`NodeInfo`](crate::stack::NodeInfo) the stack
-  was constructed with, for the fields of a Basic cluster for example.
+  was constructed with, for the fields of a Basic cluster for example
+  ([`BasicInfo::new`](crate::stack::basic::BasicInfo::new)).
 - [`link`](Cx::link): the [`Link`](crate::stack::Link), `joined` with the
   states of searching told apart from being down.
 
@@ -92,8 +93,9 @@ The binding table is the core's (`Bind_req`, `Unbind_req`):
 - [`reset_reporting`](Cx::reset_reporting): the
   [default reports](Application::default_reports) go back to the
   configuration the application gave, also those switched off, and
-  `Tables` is stored. The configured reports are not touched. The lamp
-  calls it for the Basic command Reset to Factory Defaults.
+  `Tables` is stored. The configured reports are not touched. The core
+  does this itself for the Basic command Reset to Factory Defaults, before
+  [`reset_to_defaults`](Application::reset_to_defaults).
 
 # Groups
 

@@ -2,11 +2,12 @@ use bulb_core::command::{Command, HueDirection, PowerOnBehavior};
 
 use super::aps::{ENDPOINT, PROFILE_HA};
 use super::app::endpoints;
+use super::basic::{self, BasicInfo, PowerSource};
 use super::{diag, objects};
 #[cfg(feature = "sense")]
 use super::sense::{self, OCCUPANCY, SENSE};
 use super::{
-    Application, Attr, AttrInfo, BleMode, Core, Cx, Endpoint, LightApp, LightConfig, ReportDefault, Scene, Status, ZclCommand, BLE_WINDOW_DEFAULT_MIN,
+    Application, Attr, AttrInfo, BleMode, Core, Cx, Endpoint, LightApp, LightConfig, NodeInfo, ReportDefault, Scene, Status, ZclCommand, BLE_WINDOW_DEFAULT_MIN,
     BLE_WINDOW_MAX_MIN,
 };
 use crate::hal::Hal;
@@ -68,8 +69,6 @@ const T_U8: u8 = 0x20;
 const T_BITMAP16: u8 = 0x19;
 const T_U16: u8 = 0x21;
 const T_ENUM8: u8 = 0x30;
-const T_OCTETS: u8 = 0x41;
-const T_STRING: u8 = 0x42;
 
 const READ_ATTRIBUTES: u8 = 0x00;
 const READ_ATTRIBUTES_RSP: u8 = 0x01;
@@ -97,7 +96,7 @@ const FC_CLUSTER_RSP: u8 = 0x19;
 const TO_CLIENT: u8 = 0x08;
 pub(crate) const CLUSTER_REVISION: u16 = 0xFFFD;
 const DIAGNOSTICS_REVISION: u16 = 3;
-const ZCL_VERSION: u8 = 8;
+const GENERIC_CLASS_LIGHTING: u8 = 0x00;
 const GENERIC_TYPE_LED_BULB: u8 = 0x05;
 const MIN_LEVEL: u8 = bulb_core::LEVEL_MIN;
 pub(crate) const SCENE_NO_ON_OFF: u8 = 0x01;
@@ -106,22 +105,7 @@ pub(crate) const SCENE_NO_COLOR: u8 = 0x04;
 const SCENE_NO_STATE: u8 = 0x07;
 const DEFAULT_MOVE_RATE: u32 = 50;
 
-const ATTRIBUTES: [(u16, u16, u8); 60] = [
-    (BASIC, 0x0000, T_U8),
-    (BASIC, 0x0001, T_U8),
-    (BASIC, 0x0002, T_U8),
-    (BASIC, 0x0003, T_U8),
-    (BASIC, 0x0004, T_STRING),
-    (BASIC, 0x0005, T_STRING),
-    (BASIC, 0x0006, T_STRING),
-    (BASIC, 0x0007, T_ENUM8),
-    (BASIC, 0x0008, T_ENUM8),
-    (BASIC, 0x0009, T_ENUM8),
-    (BASIC, 0x000A, T_OCTETS),
-    (BASIC, 0x000B, T_STRING),
-    (BASIC, 0x0012, T_BOOL),
-    (BASIC, 0x4000, T_STRING),
-    (BASIC, CLUSTER_REVISION, T_U16),
+const ATTRIBUTES: [(u16, u16, u8); 45] = [
     (IDENTIFY, 0x0000, T_U16),
     (IDENTIFY, CLUSTER_REVISION, T_U16),
     (GROUPS_CLUSTER, 0x0000, T_BITMAP8),
@@ -401,6 +385,9 @@ impl<H: Hal> Core<H> {
             }
         } else if !to_client && self.core_cluster(ep, cluster) {
             Some(UNSUP_COMMAND)
+        } else if (to_client, manufacturer, cluster, cmd) == (false, None, basic::CLUSTER, basic::RESET_TO_FACTORY_DEFAULTS) {
+            held = self.reset_to_defaults(app);
+            Some(SUCCESS)
         } else {
             let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, to_client, payload: r.rest() };
             let mut cx = Cx::new(self);
@@ -923,6 +910,9 @@ impl Application for LightApp {
             }
             return;
         }
+        if cluster == BASIC {
+            return basic::attributes(each);
+        }
         for x in ATTRIBUTES.iter().filter(|x| x.0 == cluster && self.has_attribute(x.0, x.1)) {
             let reportable = light_reported(ep, cluster, x.1) || self.colour_reportable(cluster, x.1);
             each(x.1, AttrInfo { ty: x.2, writable: writable(cluster, x.1), reportable });
@@ -973,9 +963,9 @@ impl Application for LightApp {
             return Some(Status::UNSUP_COMMAND);
         }
         self.settle_counts(cx.now());
-        let queued = self.cmds.iter().filter(|c| c.is_some()).count();
+        let queued = self.queued();
         let status = self.zcl_cluster(cx, c.cluster, c.id, Reader::new(c.payload), c.seq, c.unicast, rsp);
-        if self.cmds.iter().filter(|c| c.is_some()).count() > queued {
+        if self.queued() > queued {
             cx.hold_reply();
         }
         let asks_everyone = matches!((c.cluster, c.id), (IDENTIFY, 0x01) | (GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));
@@ -1015,6 +1005,35 @@ impl Application for LightApp {
 
     fn factory_reset<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {
         self.forget();
+    }
+
+    fn reset_to_defaults<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
+        let queued = self.queued();
+        self.level_options = 0;
+        self.color_options = COLOR_OPTIONS_DEFAULT;
+        self.on_level = 0xFF;
+        self.global_scene_control = true;
+        self.on_time = 0;
+        self.off_wait = 0;
+        self.identify(cx, 0);
+        self.light.startup_color_temp = 0xFFFF;
+        if self.config.ble {
+            self.ble_mode = BleMode::On;
+            self.ble_window = BLE_WINDOW_DEFAULT_MIN;
+            self.store_settings(cx);
+        }
+        self.push_command(cx, Command::SetPowerOnBehavior(PowerOnBehavior::Previous));
+        self.push_command(cx, Command::SetStartupLevel(0xFF));
+        if self.config.color_temperature {
+            self.push_command(cx, Command::SetStartupColorTemperature(0xFFFF));
+        }
+        if self.queued() > queued {
+            cx.hold_reply();
+        }
+    }
+
+    fn basic(&self, node: &NodeInfo) -> Option<BasicInfo> {
+        Some(light_basic(node))
     }
 
     fn identify<H: Hal>(&mut self, cx: &mut Cx<'_, H>, seconds: u16) {
@@ -1061,7 +1080,15 @@ impl Application for LightApp {
     }
 }
 
+fn light_basic(node: &NodeInfo) -> BasicInfo {
+    BasicInfo { power_source: PowerSource::Mains, device_class: GENERIC_CLASS_LIGHTING, device_type: GENERIC_TYPE_LED_BULB, ..BasicInfo::new(node) }
+}
+
 impl LightApp {
+    fn queued(&self) -> usize {
+        self.cmds.iter().filter(|c| c.is_some()).count()
+    }
+
     pub(crate) fn write_options<H: Hal>(&mut self, cx: &mut Cx<'_, H>, cluster: u16, options: u8) -> bool {
         let at = Attr { ep: ENDPOINT, cluster, id: 0x000F, mfr: None };
         if !in_clusters(&self.config).contains(&cluster) || self.check(at, &[options]) != Status::SUCCESS {
@@ -1140,31 +1167,17 @@ impl LightApp {
     }
 
     fn attribute_value<H: Hal>(&mut self, cx: &mut Cx<'_, H>, cluster: u16, id: u16, out: &mut Long) {
-        let string = |out: &mut Long, s: &str| {
-            out.u8(s.len() as u8);
-            out.bytes(s.as_bytes());
-        };
         match (cluster, id) {
+            (BASIC, _) => {
+                basic::read(&light_basic(cx.node()), id, out);
+            }
             (_, CLUSTER_REVISION) => out.u16(match cluster {
                 SETTINGS => 1,
                 IDENTIFY | ON_OFF | LEVEL => 2,
                 _ => 3,
             }),
-            (BASIC, 0x0012) => out.u8(1),
             (LEVEL, 0x0002) => out.u8(1),
             (LEVEL, 0x0003) => out.u8(254),
-            (BASIC, 0x0000) => out.u8(ZCL_VERSION),
-            (BASIC, 0x0001) => out.u8(cx.node().app_version),
-            (BASIC, 0x0002) => out.u8(2),
-            (BASIC, 0x0003) => out.u8(cx.node().hw_version),
-            (BASIC, 0x0004) => string(out, cx.node().manufacturer),
-            (BASIC, 0x0005) => string(out, cx.node().model),
-            (BASIC, 0x0006) => string(out, ""),
-            (BASIC, 0x0007) => out.u8(0x01),
-            (BASIC, 0x0008) => out.u8(0x00),
-            (BASIC, 0x0009) => out.u8(GENERIC_TYPE_LED_BULB),
-            (BASIC, 0x000A | 0x000B) => out.u8(0),
-            (BASIC, 0x4000) => string(out, cx.node().sw_build),
             (IDENTIFY, 0x0000) => {
                 out.u16(self.identify_left(cx).map_or(0, seconds_left));
             }
@@ -1280,30 +1293,6 @@ impl LightApp {
                 if let Some(left) = self.identify_left(cx) {
                     header(rsp, 0x00);
                     rsp.u16(seconds_left(left));
-                }
-                SUCCESS
-            }
-            (BASIC, 0x00) => {
-                self.level_options = 0;
-                self.color_options = COLOR_OPTIONS_DEFAULT;
-                self.on_level = 0xFF;
-                self.global_scene_control = true;
-                self.on_time = 0;
-                self.off_wait = 0;
-                cx.reset_reporting();
-                self.identify(cx, 0);
-                self.light.startup_color_temp = 0xFFFF;
-                if self.config.ble {
-                    self.ble_mode = BleMode::On;
-                    self.ble_window = BLE_WINDOW_DEFAULT_MIN;
-                    self.store_settings(cx);
-                }
-                #[cfg(feature = "sense")]
-                cx.sense_reset();
-                self.push_command(cx, Command::SetPowerOnBehavior(PowerOnBehavior::Previous));
-                self.push_command(cx, Command::SetStartupLevel(0xFF));
-                if self.config.color_temperature {
-                    self.push_command(cx, Command::SetStartupColorTemperature(0xFFFF));
                 }
                 SUCCESS
             }

@@ -1,3 +1,4 @@
+use super::basic::BasicInfo;
 use super::bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode};
 use super::{zcl, Core, Event, Holder, Link, NodeInfo, PollRate, State};
 use crate::hal::{AppItem, Hal};
@@ -137,6 +138,12 @@ pub trait Application {
     fn commissioned<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _status: CommissioningStatus) {}
     #[doc = include_str!("../../docs/app-event.md")]
     fn event<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _event: Event<'_>) {}
+    #[doc = include_str!("../../docs/app-basic.md")]
+    fn basic(&self, _node: &NodeInfo) -> Option<BasicInfo> {
+        None
+    }
+    #[doc = include_str!("../../docs/app-reset-to-defaults.md")]
+    fn reset_to_defaults<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {}
 
     #[doc(hidden)]
     fn dump_state(&self, _w: &mut dyn core::fmt::Write) -> core::fmt::Result {
@@ -319,10 +326,5 @@ impl<'a, H: Hal> Cx<'a, H> {
     pub fn allow_children(&mut self, allow: bool) {
         self.core.set_allow_children(allow);
         self.core.tables_dirty = true;
-    }
-
-    #[cfg(feature = "sense")]
-    pub(crate) fn sense_reset(&mut self) {
-        self.core.sense_reset();
     }
 }

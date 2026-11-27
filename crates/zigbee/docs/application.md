@@ -64,7 +64,11 @@ The core does, for any application:
 The application does everything that is specific to the device: the
 clusters it lists, including Basic, Identify, Groups and every
 cluster-specific command. There is no Basic cluster unless the application
-serves one. Groups is served by the application too, over the group table
+serves one; the [`basic`](crate::stack::basic) module has its attributes
+and values for the application to hand it to, from the
+[`BasicInfo`](crate::stack::basic::BasicInfo) that
+[`basic`](Application::basic) gives, and the core takes Reset to Factory
+Defaults on an endpoint with Basic itself (see the hooks below). Groups is served by the application too, over the group table
 of the core, which [`Cx`](crate::stack::Cx) exposes.
 
 Everything the application is called with comes through the trait; there
@@ -508,6 +512,16 @@ All have defaults that do nothing.
   ([`Nv::nv_erase`](crate::hal::Nv::nv_erase)) just before; the application
   forgets its network-related state (scenes, for the lamp). The core clears
   its own tables after the call.
+- **[`reset_to_defaults(cx)`](Application::reset_to_defaults)**: the
+  Basic command Reset to Factory Defaults was received on an endpoint with
+  Basic. The core has put its default reports back; the application puts
+  the attributes of its clusters back to their defaults, and may hold the
+  answer with [`Cx::hold_reply`]. Networking, bindings, groups and scenes
+  stay (ZCL8 3.2.2.3.1).
+- **[`basic(node)`](Application::basic)** (default `None`): the node's
+  Basic cluster as a [`BasicInfo`](crate::stack::basic::BasicInfo), the one
+  source of its power source for the core too
+  ([`Stack::basic`](crate::stack::Stack::basic)).
 - **[`identify(cx, seconds)`](Application::identify)**: a touchlink
   initiator asks the device to identify itself for `seconds`.
 - **[`settled()`](Application::settled)** (default `true`): whether a held

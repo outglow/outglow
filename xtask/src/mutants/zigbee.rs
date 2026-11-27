@@ -646,7 +646,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: factory defaults leave the options",
         file: "stack/zcl.rs",
-        old: "                self.level_options = 0;\n                self.color_options = COLOR_OPTIONS_DEFAULT;\n                self.on_level = 0xFF;",
+        old: "        self.level_options = 0;\n        self.color_options = COLOR_OPTIONS_DEFAULT;\n        self.on_level = 0xFF;",
         new: "",
     },
     Mutation {
@@ -1473,15 +1473,15 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "Basic: ZCLVersion of an older library",
-        file: "stack/zcl.rs",
-        old: "const ZCL_VERSION: u8 = 8;",
-        new: "const ZCL_VERSION: u8 = 3;",
+        file: "stack/basic.rs",
+        old: "pub const ZCL_VERSION: u8 = 8;",
+        new: "pub const ZCL_VERSION: u8 = 3;",
     },
     Mutation {
         name: "Basic: GenericDeviceType unspecified",
         file: "stack/zcl.rs",
-        old: "            (BASIC, 0x0009) => out.u8(GENERIC_TYPE_LED_BULB),",
-        new: "            (BASIC, 0x0009) => out.u8(0xFF),",
+        old: "device_type: GENERIC_TYPE_LED_BULB,",
+        new: "device_type: 0xFF,",
     },
     Mutation {
         name: "ZCL: cluster revisions no revision of the library has",
@@ -2020,8 +2020,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: the answer to a light command goes before the light has changed",
         file: "stack/zcl.rs",
-        old: "        if self.cmds.iter().filter(|c| c.is_some()).count() > queued {",
-        new: "        if false {",
+        old: "        let status = self.zcl_cluster(cx, c.cluster, c.id, Reader::new(c.payload), c.seq, c.unicast, rsp);\n        if self.queued() > queued {",
+        new: "        let status = self.zcl_cluster(cx, c.cluster, c.id, Reader::new(c.payload), c.seq, c.unicast, rsp);\n        if false {",
     },
     Mutation {
         name: "NWK: a unicast the MAC could not deliver is not tried again",
@@ -3474,5 +3474,77 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/aps.rs",
         old: "{ e.out_clusters } else { e.in_clusters }.contains(&cluster),",
         new: "{ e.in_clusters } else { e.in_clusters }.contains(&cluster),",
+    },
+    Mutation {
+        name: "Basic: no bit for a backup battery",
+        file: "stack/basic.rs",
+        old: "if self.backup_battery { BACKUP_BATTERY } else { 0 }",
+        new: "0",
+    },
+    Mutation {
+        name: "Basic: a battery reads as mains",
+        file: "stack/basic.rs",
+        old: "            PowerSource::Battery => 0x03,",
+        new: "            PowerSource::Battery => 0x01,",
+    },
+    Mutation {
+        name: "Basic: the date code is not read",
+        file: "stack/basic.rs",
+        old: "        0x0006 => string(out, info.date_code),",
+        new: "        0x0006 => string(out, \"\"),",
+    },
+    Mutation {
+        name: "Basic: an attribute it does not have reads as one it has",
+        file: "stack/basic.rs",
+        old: "        _ => return Status::UNSUPPORTED_ATTRIBUTE,",
+        new: "        _ => out.u8(0),",
+    },
+    Mutation {
+        name: "Basic: the bulb's power source unknown",
+        file: "stack/zcl.rs",
+        old: "BasicInfo { power_source: PowerSource::Mains,",
+        new: "BasicInfo { power_source: PowerSource::Unknown,",
+    },
+    Mutation {
+        name: "Basic: the reset is the application's command",
+        file: "stack/zcl.rs",
+        old: "        } else if (to_client, manufacturer, cluster, cmd) == (false, None, basic::CLUSTER, basic::RESET_TO_FACTORY_DEFAULTS) {",
+        new: "        } else if false {",
+    },
+    Mutation {
+        name: "Basic: a manufacturer command 0x00 of Basic resets",
+        file: "stack/zcl.rs",
+        old: "(to_client, manufacturer, cluster, cmd) == (false, None, basic::CLUSTER,",
+        new: "(to_client, None::<u16>, cluster, cmd) == (false, None, basic::CLUSTER,",
+    },
+    Mutation {
+        name: "Basic: a command 0x00 of a server to the client of Basic resets",
+        file: "stack/zcl.rs",
+        old: "(to_client, manufacturer, cluster, cmd) == (false, None, basic::CLUSTER,",
+        new: "(false, manufacturer, cluster, cmd) == (false, None, basic::CLUSTER,",
+    },
+    Mutation {
+        name: "Basic: the reset leaves the default reports as they are",
+        file: "stack/basic.rs",
+        old: "        self.reset_default_reports();\n        self.tables_dirty = true;",
+        new: "        self.tables_dirty = true;",
+    },
+    Mutation {
+        name: "Basic: the reset does not store the tables",
+        file: "stack/basic.rs",
+        old: "        self.reset_default_reports();\n        self.tables_dirty = true;",
+        new: "        self.reset_default_reports();",
+    },
+    Mutation {
+        name: "Basic: the answer to the reset is not held",
+        file: "stack/basic.rs",
+        old: "        let held = cx.held();",
+        new: "        let held = false;",
+    },
+    Mutation {
+        name: "Basic: the lamp does not hold the answer to the reset",
+        file: "stack/zcl.rs",
+        old: "        if self.queued() > queued {\n            cx.hold_reply();\n        }\n    }\n\n    fn basic(",
+        new: "    }\n\n    fn basic(",
     },
 ];
