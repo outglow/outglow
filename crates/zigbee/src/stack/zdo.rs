@@ -6,6 +6,11 @@ use crate::mac;
 use crate::nwk;
 use crate::util::{pack, Buf, Reader};
 
+fn node_endpoints(app: &impl Application) -> impl Iterator<Item = Endpoint> + '_ {
+    let after_the_last = |index: usize| index.checked_sub(1).is_none_or(|last| app.endpoint(last).is_some());
+    (0..).map_while(move |index| app.endpoint(index).or_else(|| after_the_last(index).then_some(super::gp::GP_DESCRIPTOR)))
+}
+
 const SUCCESS: u8 = 0x00;
 const INVALID_REQUEST: u8 = 0x80;
 const DEVICE_NOT_FOUND: u8 = 0x81;
@@ -155,21 +160,14 @@ impl<H: Hal> Core<H> {
                     ACTIVE_EP_REQ => {
                         rsp.u8(SUCCESS);
                         rsp.u16(me);
-                        rsp.u8(1 + endpoints(app).count() as u8);
-                        for e in endpoints(app) {
+                        rsp.u8(node_endpoints(app).count() as u8);
+                        for e in node_endpoints(app) {
                             rsp.u8(e.id);
                         }
-                        rsp.u8(super::gp::GP_ENDPOINT);
                     }
                     _ => {
                         let endpoint = r.u8()?;
-                        if endpoint == super::gp::GP_ENDPOINT {
-                            rsp.u8(SUCCESS);
-                            rsp.u16(me);
-                            self.gp_simple_descriptor(rsp);
-                            return Some(());
-                        }
-                        let Some(e) = endpoints(app).find(|e| e.id == endpoint) else {
+                        let Some(e) = node_endpoints(app).find(|e| e.id == endpoint) else {
                             if !unicast {
                                 return None;
                             }
@@ -199,18 +197,21 @@ impl<H: Hal> Core<H> {
                 let profile = r.u16()?;
                 let count = r.u8()?;
                 let asked = r.take(2 * count as usize)?;
+                let out_count = r.u8().unwrap_or(0);
+                let asked_out = r.take(2 * out_count as usize)?;
                 let ours = about == me || nwk::is_broadcast(about);
+                let any_of = |asked: &[u8], clusters: &[u16]| asked.chunks_exact(2).any(|c| clusters.contains(&u16::from_le_bytes([c[0], c[1]])));
                 let matches = |e: &Endpoint| {
-                    ours && (profile == e.profile || profile == PROFILE_WILDCARD) && asked.chunks_exact(2).any(|c| e.in_clusters.contains(&u16::from_le_bytes([c[0], c[1]])))
+                    ours && (profile == e.profile || profile == PROFILE_WILDCARD) && (any_of(asked, e.in_clusters) || any_of(asked_out, e.out_clusters))
                 };
-                let matched = endpoints(app).filter(matches).count();
+                let matched = node_endpoints(app).filter(matches).count();
                 if matched == 0 && !unicast {
                     return None;
                 }
                 rsp.u8(SUCCESS);
                 rsp.u16(me);
                 rsp.u8(matched as u8);
-                for e in endpoints(app).filter(matches) {
+                for e in node_endpoints(app).filter(matches) {
                     rsp.u8(e.id);
                 }
             }

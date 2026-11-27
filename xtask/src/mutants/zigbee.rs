@@ -2320,8 +2320,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZDO: simple descriptor errors sent in answer to broadcasts",
         file: "stack/zdo.rs",
-        old: "                        let Some(e) = endpoints(app).find(|e| e.id == endpoint) else {\n                            if !unicast {\n                                return None;\n                            }\n",
-        new: "                        let Some(e) = endpoints(app).find(|e| e.id == endpoint) else {\n",
+        old: "                        let Some(e) = node_endpoints(app).find(|e| e.id == endpoint) else {\n                            if !unicast {\n                                return None;\n                            }\n",
+        new: "                        let Some(e) = node_endpoints(app).find(|e| e.id == endpoint) else {\n",
     },
     Mutation {
         name: "APS: Remove Device naming the router itself is ignored",
@@ -2928,5 +2928,35 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/ota.rs",
         old: "        if self.ota_client.is_none() || !due(now, self.ota.at) {",
         new: "        if !due(now, self.ota.at) {",
+    },
+    Mutation {
+        name: "ZDO: Match_Desc ignores the output clusters asked for",
+        file: "stack/zdo.rs",
+        old: "(any_of(asked, e.in_clusters) || any_of(asked_out, e.out_clusters))",
+        new: "any_of(asked, e.in_clusters)",
+    },
+    Mutation {
+        name: "ZDO: Match_Desc matches the output clusters asked for against the input clusters",
+        file: "stack/zdo.rs",
+        old: "any_of(asked_out, e.out_clusters)",
+        new: "any_of(asked_out, e.in_clusters)",
+    },
+    Mutation {
+        name: "ZDO: Match_Desc answers a request whose output clusters are cut short",
+        file: "stack/zdo.rs",
+        old: "                let asked_out = r.take(2 * out_count as usize)?;",
+        new: "                let asked_out = r.take(2 * out_count as usize).unwrap_or(&[]);",
+    },
+    Mutation {
+        name: "ZDO: Match_Desc drops a request without the count of output clusters",
+        file: "stack/zdo.rs",
+        old: "                let out_count = r.u8().unwrap_or(0);",
+        new: "                let out_count = r.u8()?;",
+    },
+    Mutation {
+        name: "ZDO: the Green Power endpoint is not among the node's endpoints",
+        file: "stack/zdo.rs",
+        old: "app.endpoint(index).or_else(|| after_the_last(index).then_some(super::gp::GP_DESCRIPTOR))",
+        new: "app.endpoint(index).or_else(|| None.filter(|_| after_the_last(index)))",
     },
 ];

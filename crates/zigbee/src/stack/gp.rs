@@ -1,5 +1,5 @@
 use super::frag::SINGLE_MAX;
-use super::Core;
+use super::{Core, Endpoint};
 use crate::aes::Aes128;
 use crate::crypto;
 use crate::hal::{Hal, NvItem};
@@ -12,6 +12,8 @@ pub(crate) const PROFILE_GP: u16 = 0xA1E0;
 pub(crate) const CLUSTER_GP: u16 = 0x0021;
 pub(crate) const DEVICE_PROXY_BASIC: u16 = 0x0061;
 pub(crate) const PROXIES: usize = 5;
+pub(crate) const GP_DESCRIPTOR: Endpoint =
+    Endpoint { id: GP_ENDPOINT, profile: PROFILE_GP, device_id: DEVICE_PROXY_BASIC, device_version: 0, in_clusters: &[], out_clusters: &[CLUSTER_GP] };
 const SINKS: usize = 2;
 const SINK_GROUPS: usize = 2;
 
@@ -1195,17 +1197,6 @@ impl<H: Hal> Core<H> {
             }
             _ => Some(UNSUP_COMMAND),
         }
-    }
-
-    pub(crate) fn gp_simple_descriptor(&self, rsp: &mut Buf) {
-        rsp.u8(10);
-        rsp.u8(GP_ENDPOINT);
-        rsp.u16(PROFILE_GP);
-        rsp.u16(DEVICE_PROXY_BASIC);
-        rsp.u8(0);
-        rsp.u8(0);
-        rsp.u8(1);
-        rsp.u16(CLUSTER_GP);
     }
 
     pub(crate) fn store_proxy(&mut self, i: usize) {

@@ -928,3 +928,41 @@ fn the_ota_client_asks_from_the_endpoint_with_the_ota_cluster_under_its_profile_
     assert_eq!((rig.net.coord.match_requests, rig.net.coord.ota_asked_from), (0, None), "no endpoint lists it");
     assert_eq!(states, BTreeSet::from(["Idle".to_string()]), "the client never starts");
 }
+
+fn match_desc(me: [u8; 2], profile: u16, ins: &[u16], outs: &[u16]) -> Vec<u8> {
+    let list = |c: &[u16]| [&[c.len() as u8][..], &c.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>()].concat();
+    [&me[..], &profile.to_le_bytes(), &list(ins), &list(outs)].concat()
+}
+
+#[test]
+fn zdo_describes_endpoints_of_two_profiles_and_matches_their_input_and_output_clusters() {
+    let mut rig = Rig::joined(Profiles::default());
+    let me = rig.short().to_le_bytes();
+    let ok = |eps: &[u8]| [&[0x00, me[0], me[1], eps.len() as u8][..], eps].concat();
+    assert_eq!(rig.zdo(0x0005, &me), ok(&[EP, EP_SE, EP_NO_GROUPS, 242]), "Active_EP_rsp: the application's endpoints and Green Power's");
+    let simple = |rig: &mut Rig<Profiles>, ep: u8| rig.zdo(0x0004, &[me[0], me[1], ep])[3..].to_vec();
+    assert_eq!(simple(&mut rig, EP_SE), [18, EP_SE, 0x09, 0x01, 0x01, 0x05, 1, 3, 0x01, 0xFC, 0x04, 0x00, 0x02, 0x07, 2, 0x06, 0x00, 0x19, 0x00], "Simple_Desc_rsp of endpoint 6, profile 0x0109");
+    assert_eq!(simple(&mut rig, EP_NO_GROUPS), [8 + 2, EP_NO_GROUPS, 0x04, 0x01, 0x00, 0x01, 0, 1, 0x01, 0xFC, 0]);
+    assert_eq!(simple(&mut rig, 242), [10, 242, 0xE0, 0xA1, 0x61, 0x00, 0, 0, 1, 0x21, 0x00], "Green Power's, from the same description");
+    let asked = |rig: &mut Rig<Profiles>, profile: u16, ins: &[u16], outs: &[u16]| rig.zdo(0x0006, &match_desc(me, profile, ins, outs));
+    assert_eq!(asked(&mut rig, SE, &[CLUSTER], &[]), ok(&[EP_SE]), "an input cluster under the profile of endpoint 6");
+    assert_eq!(asked(&mut rig, HA, &[CLUSTER], &[]), ok(&[EP, EP_NO_GROUPS]));
+    assert_eq!(asked(&mut rig, WILDCARD, &[CLUSTER], &[]), ok(&[EP, EP_SE, EP_NO_GROUPS]));
+    assert_eq!(asked(&mut rig, WILDCARD, &[METERING], &[]), ok(&[EP_SE]));
+    assert_eq!(asked(&mut rig, WILDCARD, &[], &[0x0019]), ok(&[EP_SE]), "an output cluster, matched against the output clusters");
+    assert_eq!(asked(&mut rig, HA, &[], &[OTHER_CLUSTER]), ok(&[EP]));
+    assert_eq!(asked(&mut rig, WILDCARD, &[METERING], &[OTHER_CLUSTER]), ok(&[EP, EP_SE]), "either list, each endpoint once");
+    assert_eq!(asked(&mut rig, WILDCARD, &[OTHER_CLUSTER], &[CLUSTER]), ok(&[]), "neither list against the other");
+    assert_eq!(asked(&mut rig, 0xA1E0, &[], &[0x0021]), ok(&[242]), "Green Power's output cluster");
+    assert_eq!(asked(&mut rig, 0xA1E0, &[0x0021], &[]), ok(&[]));
+    assert_eq!(asked(&mut rig, 0x0108, &[CLUSTER], &[0x0019]), ok(&[]), "a profile the node does not have");
+    let short = rig.short();
+    let answered = |rig: &Rig<Profiles>| rig.net.coord.zdo_rx.iter().filter(|(s, c, _)| *s == short && *c == 0x8006).count();
+    let before = answered(&rig);
+    let cut = [&match_desc(me, WILDCARD, &[CLUSTER], &[])[..7], &[2, 0x19, 0x00]].concat();
+    rig.net.coord.zdo(short, 0x0006, &cut);
+    rig.run(100);
+    assert_eq!(answered(&rig), before, "an output list cut short is not answered");
+    let without = match_desc(me, SE, &[CLUSTER], &[]);
+    assert_eq!(rig.zdo(0x0006, &without[..without.len() - 1]), ok(&[EP_SE]), "a request without the count of output clusters is");
+}

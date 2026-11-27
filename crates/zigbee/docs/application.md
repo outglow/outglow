@@ -30,7 +30,12 @@ The core does, for any application:
   [`read`](Application::read) and sends the report to the bindings of the
   endpoint and cluster. See [Reporting](#reporting).
 - **ZDO.** `Active_EP_rsp`, `Simple_Desc_rsp`, `Match_Desc_rsp` and the check
-  of `Bind_req` are built from [`endpoint`](Application::endpoint).
+  of `Bind_req` are built from [`endpoint`](Application::endpoint);
+  the first three from the application's endpoints followed by the core's
+  Green Power endpoint 242, described the same way. `Match_Desc_req`
+  matches an endpoint of its profile (or any, under the wildcard) when one
+  of the input clusters it asks for is among the endpoint's input clusters
+  or one of the output clusters it asks for among its output clusters.
 - **APS delivery**, by the profile of each endpoint. A frame of the
   endpoint's own profile or of the wildcard profile (0xFFFF) goes to that
   endpoint; one to endpoint 0xFF to every endpoint of its profile whose
