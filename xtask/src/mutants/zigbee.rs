@@ -4547,7 +4547,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZDO: the Green Power endpoint is not among the node's endpoints",
         file: "stack/zdo.rs",
-        old: "app.endpoint(index).or_else(|| after_the_last(index).then_some(super::gp::GP_DESCRIPTOR))",
+        old: "app.endpoint(index).or_else(|| super::gp::GP_DESCRIPTOR.filter(|_| after_the_last(index)))",
         new: "app.endpoint(index).or_else(|| None.filter(|_| after_the_last(index)))",
     },
     Mutation {

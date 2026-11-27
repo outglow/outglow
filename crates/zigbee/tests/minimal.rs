@@ -1,13 +1,16 @@
 use crate::sim::*;
-use zigbee::hal::trace;
+use zigbee::hal::{trace, NvItem};
 use zigbee::mac::{self, Addr, Role};
 use zigbee::nwk;
 use zigbee::stack::{limits, State};
 
 const AWAKE: Role = Role::EndDevice { rx_on_when_idle: true };
 const NODE_DESC_REQ: u16 = 0x0002;
+const SIMPLE_DESC_REQ: u16 = 0x0004;
+const ACTIVE_EP_REQ: u16 = 0x0005;
 const MGMT_RTG_REQ: u16 = 0x0032;
 const SUCCESS: u8 = 0x00;
+const NOT_ACTIVE: u8 = 0x83;
 const NOT_SUPPORTED: u8 = 0x84;
 
 fn end_device_of_the_coordinator(net: &mut Net) -> usize {
@@ -122,4 +125,37 @@ fn the_node_descriptor_of_an_end_device_is_no_router_s_and_its_routing_table_is_
         true => assert_eq!(rtg, [SUCCESS, 0, 0, 0]),
         false => assert_eq!(rtg, [NOT_SUPPORTED]),
     }
+}
+
+#[test]
+fn an_end_device_has_endpoint_242_and_keeps_pairings_exactly_with_the_feature_and_takes_no_device_frame_either_way() {
+    let proxy = cfg!(feature = "green-power-proxy");
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let (ed, se) = (net.nodes[n].id, net.nodes[n].short());
+    let a = se.to_le_bytes();
+    let active = ask(&mut net, se, ACTIVE_EP_REQ, &a);
+    assert_eq!(active[3..].contains(&242), proxy, "Active_EP_rsp {active:02X?}");
+    let simple = ask(&mut net, se, SIMPLE_DESC_REQ, &[a[0], a[1], 242]);
+    assert_eq!(simple[0], if proxy { SUCCESS } else { NOT_ACTIVE }, "Simple_Desc_rsp {simple:02X?}");
+    net.coord.gp_pairing(0x0171_2345, true, 2, 0x4321, 0, None, 0);
+    net.run(500);
+    let records = |net: &Net| {
+        let gp: Vec<u8> = (0..5).map(|i| NvItem::proxy(i) as u8).chain([NvItem::GpKeys as u8]).collect();
+        net.air.borrow().ports[ed].nv.keys().filter(|k| gp.contains(k)).count()
+    };
+    assert_eq!(records(&net) > 0, proxy, "the records of the proxy");
+    net.coord.zcl_rx.clear();
+    net.coord.gp_unicast(se, 0x19, 0x0B, &[0x08, 0]);
+    net.run(300);
+    let answered = net.coord.zcl_rx.iter().any(|(s, c, _)| *s == se && *c == 0x0021);
+    assert_eq!(answered, proxy, "a Proxy Table Request to endpoint 242");
+    net.coord.gp_commissioning_mode(true, true);
+    net.run(100);
+    let t = net.now();
+    let mut gpd = Gpd::new(&net.air, 0x0171_2345, None);
+    gpd.send(0xE0, &[0x02, 0x81, 0x00]);
+    net.run(1_000);
+    assert_eq!(net.sent_by(ed, t), Vec::<Vec<u8>>::new(), "nothing sent for a device frame");
+    assert!(net.air.borrow().timed.iter().all(|f| f.0 != ed), "nothing sent at a time for a device");
 }

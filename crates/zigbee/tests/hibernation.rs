@@ -7,8 +7,9 @@ use zigbee::{mac, nwk};
 
 const DEVICE_ANNCE: u16 = 0x0013;
 const CHILD_RECORDS: u32 = if cfg!(feature = "parent") { 3 } else { 0 };
-const COLD_LOADS: u32 = 12 + CHILD_RECORDS;
-const WAKE_LOADS: u32 = 12 + CHILD_RECORDS;
+const PROXY_RECORDS: u32 = if cfg!(feature = "green-power-proxy") { 6 } else { 0 };
+const COLD_LOADS: u32 = 6 + CHILD_RECORDS + PROXY_RECORDS;
+const WAKE_LOADS: u32 = 6 + CHILD_RECORDS + PROXY_RECORDS;
 
 fn port<T>(rig: &Rig, f: impl FnOnce(&crate::sim::Port) -> T) -> T {
     f(&rig.net.air.borrow().ports[rig.port])

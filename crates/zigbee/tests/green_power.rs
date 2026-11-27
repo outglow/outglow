@@ -1072,31 +1072,6 @@ fn a_zigbee_device_with_the_address_of_an_alias_is_told_to_take_another() {
 }
 
 #[test]
-fn a_bulb_whose_address_is_announced_for_an_alias_takes_another() {
-    let mut net = Net::new();
-    let n = net.join_node();
-    let short = net.nodes[n].short();
-    let ext = net.air.borrow().ports[net.nodes[n].id].ext;
-    let mut annce = short.to_le_bytes().to_vec();
-    annce.extend_from_slice(&[0xFF; 8]);
-    annce.push(0x00);
-    net.coord.zdo(0xFFFD, 0x0013, &annce);
-    net.run(2_000);
-    let now = net.nodes[n].short();
-    assert_ne!(now, short);
-    assert_eq!(net.coord.devices.iter().find(|d| d.ext == ext).unwrap().short, now, "announced under the new address");
-    let seq = net.coord.zcl(now, 0x0006, 0x01, 0x00, &[]);
-    net.run(200);
-    assert_eq!(net.coord.last_zcl(now, 0x0006, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x00, 0x00]);
-    let mut annce = (now + 1).to_le_bytes().to_vec();
-    annce.extend_from_slice(&[0xFF; 8]);
-    annce.push(0x00);
-    net.coord.zdo(0xFFFD, 0x0013, &annce);
-    net.run(2_000);
-    assert_eq!(net.nodes[n].short(), now);
-}
-
-#[test]
 fn a_proxy_table_too_long_for_a_frame_is_read_entry_by_entry_and_in_order() {
     let mut net = Net::new();
     let n = net.join_node();

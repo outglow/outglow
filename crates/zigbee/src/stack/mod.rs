@@ -6,7 +6,7 @@ pub mod blackbox;
 mod ble_diag;
 mod diag;
 mod frag;
-mod gp;
+#[cfg_attr(not(feature = "green-power-proxy"), path = "gp_off.rs")] mod gp;
 mod join;
 #[cfg(all(test, feature = "router"))]
 mod link_eval;

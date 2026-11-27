@@ -388,7 +388,11 @@ fn a_command_the_application_does_not_know_gets_the_default_response_of_the_core
 fn zdo_describes_the_endpoints_of_the_application() {
     let mut rig = Rig::joined(Minimal { value: 0 });
     let me = rig.short().to_le_bytes();
-    assert_eq!(rig.zdo(0x0005, &me), [0x00, me[0], me[1], 2, EP, 242], "Active_EP_rsp: the endpoint and Green Power's");
+    let active = match cfg!(feature = "green-power-proxy") {
+        true => vec![0x00, me[0], me[1], 2, EP, 242],
+        false => vec![0x00, me[0], me[1], 1, EP],
+    };
+    assert_eq!(rig.zdo(0x0005, &me), active, "Active_EP_rsp: the endpoint and Green Power's with the feature");
     let mut simple = me.to_vec();
     simple.push(EP);
     assert_eq!(rig.zdo(0x0004, &simple), [0x00, me[0], me[1], 12, EP, 0x04, 0x01, 0x02, 0x03, 2, 1, 0x01, 0xFC, 1, 0x06, 0x00], "Simple_Desc_rsp");
@@ -1014,11 +1018,15 @@ fn zdo_describes_endpoints_of_two_profiles_and_matches_their_input_and_output_cl
     let mut rig = Rig::joined(Profiles::default());
     let me = rig.short().to_le_bytes();
     let ok = |eps: &[u8]| [&[0x00, me[0], me[1], eps.len() as u8][..], eps].concat();
-    assert_eq!(rig.zdo(0x0005, &me), ok(&[EP, EP_SE, EP_NO_GROUPS, 242]), "Active_EP_rsp: the application's endpoints and Green Power's");
+    let green_power: &[u8] = if cfg!(feature = "green-power-proxy") { &[242] } else { &[] };
+    assert_eq!(rig.zdo(0x0005, &me), ok(&[&[EP, EP_SE, EP_NO_GROUPS][..], green_power].concat()), "Active_EP_rsp: the application's endpoints and Green Power's with the feature");
     let simple = |rig: &mut Rig<Profiles>, ep: u8| rig.zdo(0x0004, &[me[0], me[1], ep])[3..].to_vec();
     assert_eq!(simple(&mut rig, EP_SE), [18, EP_SE, 0x09, 0x01, 0x01, 0x05, 1, 3, 0x01, 0xFC, 0x04, 0x00, 0x02, 0x07, 2, 0x06, 0x00, 0x19, 0x00], "Simple_Desc_rsp of endpoint 6, profile 0x0109");
     assert_eq!(simple(&mut rig, EP_NO_GROUPS), [8 + 2, EP_NO_GROUPS, 0x04, 0x01, 0x00, 0x01, 0, 1, 0x01, 0xFC, 0]);
-    assert_eq!(simple(&mut rig, 242), [10, 242, 0xE0, 0xA1, 0x61, 0x00, 0, 0, 1, 0x21, 0x00], "Green Power's, from the same description");
+    match cfg!(feature = "green-power-proxy") {
+        true => assert_eq!(simple(&mut rig, 242), [10, 242, 0xE0, 0xA1, 0x61, 0x00, 0, 0, 1, 0x21, 0x00], "Green Power's, from the same description"),
+        false => assert_eq!(simple(&mut rig, 242), [0], "no endpoint 242 without the feature"),
+    }
     let asked = |rig: &mut Rig<Profiles>, profile: u16, ins: &[u16], outs: &[u16]| rig.zdo(0x0006, &match_desc(me, profile, ins, outs));
     assert_eq!(asked(&mut rig, SE, &[CLUSTER], &[]), ok(&[EP_SE]), "an input cluster under the profile of endpoint 6");
     assert_eq!(asked(&mut rig, HA, &[CLUSTER], &[]), ok(&[EP, EP_NO_GROUPS]));
@@ -1028,7 +1036,7 @@ fn zdo_describes_endpoints_of_two_profiles_and_matches_their_input_and_output_cl
     assert_eq!(asked(&mut rig, HA, &[], &[OTHER_CLUSTER]), ok(&[EP]));
     assert_eq!(asked(&mut rig, WILDCARD, &[METERING], &[OTHER_CLUSTER]), ok(&[EP, EP_SE]), "either list, each endpoint once");
     assert_eq!(asked(&mut rig, WILDCARD, &[OTHER_CLUSTER], &[CLUSTER]), ok(&[]), "neither list against the other");
-    assert_eq!(asked(&mut rig, 0xA1E0, &[], &[0x0021]), ok(&[242]), "Green Power's output cluster");
+    assert_eq!(asked(&mut rig, 0xA1E0, &[], &[0x0021]), ok(green_power), "Green Power's output cluster");
     assert_eq!(asked(&mut rig, 0xA1E0, &[0x0021], &[]), ok(&[]));
     assert_eq!(asked(&mut rig, 0x0108, &[CLUSTER], &[0x0019]), ok(&[]), "a profile the node does not have");
     let short = rig.short();

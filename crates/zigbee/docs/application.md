@@ -32,7 +32,8 @@ The core does, for any application:
 - **ZDO.** `Active_EP_rsp`, `Simple_Desc_rsp`, `Match_Desc_rsp` and the check
   of `Bind_req` are built from [`endpoint`](Application::endpoint);
   the first three from the application's endpoints followed by the core's
-  Green Power endpoint 242, described the same way. `Match_Desc_req`
+  Green Power endpoint 242 (with the feature `green-power-proxy`),
+  described the same way. `Match_Desc_req`
   matches an endpoint of its profile (or any, under the wildcard) when one
   of the input clusters it asks for is among the endpoint's input clusters
   or one of the output clusters it asks for among its output clusters.
@@ -58,7 +59,7 @@ The core does, for any application:
   never writable. The lamp puts the counters of the Outglow bulb's BLE
   stack there, on endpoint 1 ([`BleCounters`](crate::stack::BleCounters)).
   The OTA Upgrade client, touchlink and the Green Power proxy (endpoint
-  242) are the core's as well.
+  242, with the feature `green-power-proxy`) are the core's as well.
 
 The application does everything that is specific to the device: the
 clusters it lists, including Basic, Identify, Groups and every
@@ -365,7 +366,8 @@ frame, and should be cheap to produce.
 `index`-th endpoint, counting from 0, or `None` past the last one. The core
 asks for 0, 1, 2, … until the first `None`, so the indices must have no
 gaps; the endpoint ids need not be consecutive. They are the device's endpoints in `Active_EP_rsp`
-(followed by the Green Power endpoint 242, which the core adds),
+(followed by the Green Power endpoint 242, which the core adds with the
+feature `green-power-proxy`),
 `Simple_Desc_rsp` and `Match_Desc_rsp`; a frame to an endpoint id that is
 not among them is dropped, and a `Bind_req` for one is answered
 `INVALID_EP`. Within an endpoint, `in_clusters` decides which clusters

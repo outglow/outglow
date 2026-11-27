@@ -59,11 +59,12 @@ association with the receiver on.** On this branch the role changes:
   and as its routing table stays empty it removes no route;
 - the Green Power proxy, which BDB 3.0.1 clause 6.10 asks of a coordinator
   and a router only: an end device takes no Green Power device frame off the
-  air, so it tunnels nothing to a sink and answers no device. Its endpoint
-  242 is still described and still takes the commands of a sink (entering
-  commissioning mode, a response to send on), and the proxy's timers still
-  run to end what those start; leaving the endpoint and the timers out of an
-  end device is the `green-power-proxy` feature (CFG-13);
+  air, so it tunnels nothing to a sink and answers no device. Built with
+  the feature `green-power-proxy` (which `router` enables), an end device
+  still describes its endpoint 242 and takes the commands of a sink there
+  (entering commissioning mode, a response to send on, a pairing), and the
+  proxy's timers run to end what those start; built without it, the
+  endpoint, the commands and the timers are gone together (CFG-13, below);
 - broadcasts (R22 3.6.5). An end device sends each broadcast of its own,
   the `Device_annce` and the `Mgmt_Permit_Joining_req` among them, once, as
   a MAC unicast to its parent, which sends it on, and queues no
@@ -210,7 +211,8 @@ their dependency would switch code on in a device that did not ask for it.
 **Most of these features gate no code yet.** They were declared ahead of the
 code so that consumers can name what they use. `router` holds routing
 (below) and sizes the tables, `parent` holds the role of a parent of end
-devices (below), `sleepy` holds
+devices (below), `green-power-proxy` holds the Green Power proxy (below),
+`sleepy` holds
 the configuration window and the fast polling, and `power-config` adds the
 module [`power_config`](crate::stack::power_config); for the rest a build
 with the feature and one without contain the same stack. The column "will
@@ -220,7 +222,7 @@ gate" is the plan.
 |---|---|---|
 | `router` | `green-power-proxy` | gates (CFG-16): `Role::Router`, mesh routing, route discovery, frames held for a route, Link Status and the ageing of neighbours, rebroadcasting with passive acknowledgements, `Mgmt_Rtg` |
 | `parent` | `router` | gates (CFG-15): end-device and router children, indirect (held) frames, their association, rejoin, timeout and ageing, `Parent_annce`, the children's NV records |
-| `green-power-proxy` | | the Green Power proxy (basic), endpoint 242 |
+| `green-power-proxy` | | gates (CFG-13): the Green Power proxy (basic), endpoint 242, its timers and its six NV records |
 | `touchlink-target` | | the touchlink target (inter-PAN commissioning) |
 | `touchlink-initiator` | | nothing: a reserved name, the stack has no touchlink initiator |
 | `ota-client` | | the client of the OTA Upgrade cluster 0x0019 |
@@ -259,9 +261,46 @@ compiled; in its place `routing_off.rs` keeps the calls `net.rs` makes:
   map 2 ([`limits`](crate::stack::limits)).
 
 The diagnostics keep their counters of routing (they stay 0) and their four
-pages of neighbours (the pages past the table are empty). The Green Power
-proxy is not gated yet (CFG-13): its tables and timers are still in the
-stack of an end device.
+pages of neighbours (the pages past the table are empty). Without `router`
+the Green Power proxy is there only when the build names
+`green-power-proxy` itself, and then takes no device frame off the air (see
+the role above).
+
+## Without `green-power-proxy`
+
+BDB 3.0.1 clause 6.10 asks the Green Power proxy basic of a coordinator and
+a router, so `router` enables the feature and only an end device can be
+built without it. What the proxy does is not compiled; in its place
+`gp_off.rs` keeps the calls of the core:
+
+- a Green Power device frame is not taken off the air, as by an end device
+  with the feature (only a router hands it to the proxy): it goes on to the
+  NWK layer, which refuses its protocol version, so nothing is tunnelled to
+  a sink, no device is answered and nothing is sent at a set time
+  (`transmit_at`);
+- endpoint 242 is not described: `Active_EP_rsp` lists the application's
+  endpoints only, `Simple_Desc_req` for 242 is answered `NOT_ACTIVE` and
+  `Match_Desc_req` for the Green Power cluster finds nothing; a frame of a
+  sink to endpoint 242 (commissioning mode, pairing, response, Proxy Table
+  Request) is dropped unanswered, as a frame to an endpoint the device does
+  not have;
+- so nothing can set a deadline of the proxy, and it has no timers;
+- a `Device_annce` with the IEEE address `0xFFFFFFFFFFFFFFFF` (a proxy
+  announcing a Green Power alias) at the device's own address is still an
+  address conflict, and the device takes another address, since a proxy
+  elsewhere in the network may give a device that alias;
+- the proxy table, the frames seen, the queue for devices and the
+  notifications waiting are not in RAM (920 octets), and the constant
+  `PROXIES` of [`limits`](crate::stack::limits) is 0;
+- the records `NvItem::Proxy0` to `Proxy4` and `GpKeys` keep their numbers
+  but are neither read nor written.
+
+A device that ran an image with the feature and gets one without it leaves
+its pairings in NV until it leaves the network (`nv_erase`); going back, the
+image with the feature reads them again with the frame counters of the
+devices. A counter only grows, so a stale entry can at most refuse frames
+whose counter is not above the one it kept, and a pairing that no longer
+holds is removed by its sink with a GP Pairing.
 
 ## Without `parent`
 

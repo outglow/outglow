@@ -8,7 +8,7 @@ use crate::util::{pack, Buf, Reader};
 
 fn node_endpoints(app: &impl Application) -> impl Iterator<Item = Endpoint> + '_ {
     let after_the_last = |index: usize| index.checked_sub(1).is_none_or(|last| app.endpoint(last).is_some());
-    (0..).map_while(move |index| app.endpoint(index).or_else(|| after_the_last(index).then_some(super::gp::GP_DESCRIPTOR)))
+    (0..).map_while(move |index| app.endpoint(index).or_else(|| super::gp::GP_DESCRIPTOR.filter(|_| after_the_last(index))))
 }
 
 pub(crate) const SUCCESS: u8 = 0x00;

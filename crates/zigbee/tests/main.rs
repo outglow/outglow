@@ -22,6 +22,7 @@ mod end_device_sleepy;
 mod fragments;
 mod fuzz;
 mod frames;
+#[cfg(feature = "green-power-proxy")]
 mod green_power;
 mod hal_defaults;
 mod hibernation;

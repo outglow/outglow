@@ -74,6 +74,22 @@ const WITHOUT_THE_PARENT: usize = 0;
 #[cfg(not(feature = "parent"))]
 const WITHOUT_THE_PARENT: usize = 5056;
 
+#[cfg(feature = "green-power-proxy")]
+mod proxy {
+    pub const GP: usize = 920;
+    pub const PROXIES: (usize, usize) = (96, 5);
+    pub const TX: usize = 72;
+    pub const WITHOUT_THE_PROXY: usize = 0;
+}
+#[cfg(not(feature = "green-power-proxy"))]
+mod proxy {
+    pub const GP: usize = 0;
+    pub const PROXIES: (usize, usize) = (0, 0);
+    pub const TX: usize = 0;
+    pub const WITHOUT_THE_PROXY: usize = 920;
+}
+use proxy::*;
+
 const WITHOUT_THE_ROUTER_S_TABLES: usize = (80 - BTT) * 8;
 
 const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
@@ -97,9 +113,9 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
     ("stack.core.parent.polled", 2, CHILDREN.1),
     ("stack.core.parent.indirect", INDIRECT, CHILDREN.2),
     ("stack.core.ota", 64, 1),
-    ("stack.core.gp", 920, 1),
-    ("stack.core.gp.proxies", 96, 5),
-    ("stack.core.gp.tx", 72, 1),
+    ("stack.core.gp", GP, 1),
+    ("stack.core.gp.proxies", PROXIES.0, PROXIES.1),
+    ("stack.core.gp.tx", TX, 1),
     ("stack.core.touchlink", 32, 1),
     ("stack.core.reports", 24, 14),
     ("stack.core.deferred", 18, 1),
@@ -112,8 +128,8 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
 ];
 
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 14608 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER, 14536 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER),
-    ("stack.core", 14224 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER, 14152 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER),
+    ("stack", 14608 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY, 14536 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY),
+    ("stack.core", 14224 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY, 14152 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", PARENT.0, PARENT.1),

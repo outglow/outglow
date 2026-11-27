@@ -12,8 +12,8 @@ pub(crate) const PROFILE_GP: u16 = 0xA1E0;
 pub(crate) const CLUSTER_GP: u16 = 0x0021;
 pub(crate) const DEVICE_PROXY_BASIC: u16 = 0x0061;
 pub(crate) use super::limits::PROXIES;
-pub(crate) const GP_DESCRIPTOR: Endpoint =
-    Endpoint { id: GP_ENDPOINT, profile: PROFILE_GP, device_id: DEVICE_PROXY_BASIC, device_version: 0, in_clusters: &[], out_clusters: &[CLUSTER_GP] };
+pub(crate) const GP_DESCRIPTOR: Option<Endpoint> =
+    Some(Endpoint { id: GP_ENDPOINT, profile: PROFILE_GP, device_id: DEVICE_PROXY_BASIC, device_version: 0, in_clusters: &[], out_clusters: &[CLUSTER_GP] });
 use super::limits::SINKS;
 use super::limits::SINK_GROUPS;
 

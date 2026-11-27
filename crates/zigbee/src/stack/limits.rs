@@ -71,7 +71,10 @@ pub const CANDIDATES: usize = or(set::CANDIDATES, role::CANDIDATES);
 
 pub const INDIRECT_PER_CHILD: usize = 4;
 pub const PENDING_SHORTS: usize = CHILDREN + INDIRECT;
+#[cfg(feature = "green-power-proxy")]
 pub const PROXIES: usize = 5;
+#[cfg(not(feature = "green-power-proxy"))]
+pub const PROXIES: usize = 0;
 pub const SINKS: usize = 2;
 pub const SINK_GROUPS: usize = 2;
 pub const GP_SEEN: usize = 4;
