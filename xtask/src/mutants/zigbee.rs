@@ -2,6 +2,42 @@ use super::Mutation;
 
 pub const MUTATIONS: &[Mutation] = &[
     Mutation {
+        name: "HAL parts: an absent OTA storage takes an image",
+        file: "hal.rs",
+        old: "        fn ota_begin(_: &mut H, _: u32) -> bool {\n            false\n",
+        new: "        fn ota_begin(_: &mut H, _: u32) -> bool {\n            true\n",
+    },
+    Mutation {
+        name: "HAL parts: an absent OTA storage resumes an image",
+        file: "hal.rs",
+        old: "        fn ota_resume(_: &mut H, _: u32) -> bool {\n            false\n",
+        new: "        fn ota_resume(_: &mut H, _: u32) -> bool {\n            true\n",
+    },
+    Mutation {
+        name: "HAL parts: an absent noise radio is asked for the noise",
+        file: "hal.rs",
+        old: "        fn measures_noise(_: &H) -> bool {\n            false\n",
+        new: "        fn measures_noise(_: &H) -> bool {\n            true\n",
+    },
+    Mutation {
+        name: "HAL parts: a present noise radio is never asked",
+        file: "hal.rs",
+        old: "        fn measures_noise(hal: &H) -> bool {\n            hal.measures_noise()\n",
+        new: "        fn measures_noise(_hal: &H) -> bool {\n            false\n",
+    },
+    Mutation {
+        name: "HAL parts: the receiver of a present sleepy radio is not switched",
+        file: "hal.rs",
+        old: "            hal.receiver(on)\n",
+        new: "            let _ = (hal, on);\n",
+    },
+    Mutation {
+        name: "HAL parts: the OTA storage of a present part is not asked",
+        file: "hal.rs",
+        old: "            hal.ota_begin(size)\n",
+        new: "            let _ = (hal, size);\n            false\n",
+    },
+    Mutation {
         name: "util: a deadline half the range of the clock ahead is due",
         file: "util.rs",
         old: "    now.wrapping_sub(at) as i32 >= 0",
