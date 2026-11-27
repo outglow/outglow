@@ -344,8 +344,8 @@ can tell when it next needs a poll without a mutable HAL.
 It returns `Some` exactly when `black_box` does.
 
 [`ZclObserver::zcl_received`](hal::ZclObserver::zcl_received) is called for every ZCL frame received for
-endpoint 1, before the stack handles it; frames to other endpoints do not
-reach it. The firmware feeds its BLE
+the application's first endpoint (the lamp's endpoint 1), before the stack
+handles it; frames to other endpoints do not reach it. The firmware feeds its BLE
 diagnostics from it. An empty body is valid.
 
 # A minimal HAL

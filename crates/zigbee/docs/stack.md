@@ -415,7 +415,9 @@ development: one call per network frame sent, relayed, held or dropped.
 
 # OTA
 
-The stack is a client of the OTA Upgrade cluster (ZCL8 chapter 11). It needs
+The stack is a client of the OTA Upgrade cluster (ZCL8 chapter 11), on the
+first endpoint of the application whose output clusters list it (the lamp's
+endpoint 1; without one there is no client). It needs
 no call from the device: once joined, 30 s after start and then once a day, it looks for
 an OTA server (the coordinator first, then a broadcast `Match_Desc_req`) and
 asks for a newer image for [`NodeInfo::manufacturer_code`](stack::NodeInfo::manufacturer_code),

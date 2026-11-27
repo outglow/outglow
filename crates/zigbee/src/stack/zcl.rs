@@ -311,8 +311,8 @@ fn device_id(config: &LightConfig) -> u16 {
     }
 }
 
-pub(crate) fn diag_reportable(ep: u8, id: u16, mfr: bool) -> bool {
-    ep == ENDPOINT && diag::attribute(mfr, id).is_some_and(|a| a.number().is_some())
+pub(crate) fn diag_reportable(id: u16, mfr: bool) -> bool {
+    diag::attribute(mfr, id).is_some_and(|a| a.number().is_some())
 }
 
 fn remaining_tenths(now: u32, until: Option<u32>) -> u16 {
@@ -361,7 +361,7 @@ impl<H: Hal> Core<H> {
         let (Some(seq), Some(cmd)) = (r.u8(), r.u8()) else {
             return;
         };
-        if ep == ENDPOINT {
+        if app.endpoint(0).is_some_and(|first| first.id == ep) {
             let (lqi, rssi) = self.rx_signal;
             self.hal.zcl_received(src, cluster, cmd, fc, lqi, rssi);
         }
@@ -373,7 +373,7 @@ impl<H: Hal> Core<H> {
         }
         let mut rsp = Long::new();
         let mut held = false;
-        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && ep == ENDPOINT;
+        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);
         let ours = diag_mfr || manufacturer.is_some_and(|code| app.manufacturer(ep, cluster, code));
         #[cfg(feature = "sense")]
         let ours = ours
@@ -506,7 +506,7 @@ impl<H: Hal> Core<H> {
 
     fn reportable_at(&self, app: &impl Application, c: Ctx, cluster: u16, id: u16) -> bool {
         if cluster == DIAGNOSTICS {
-            return diag_reportable(c.ep, id, c.mfr.is_some());
+            return diag_reportable(id, c.mfr.is_some());
         }
         #[cfg(feature = "sense")]
         if self.sense_cluster(c.ep, cluster) {

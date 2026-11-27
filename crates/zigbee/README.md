@@ -26,9 +26,9 @@ is:
   Groups, Basic and a few clusters of the Outglow product), is part of the
   crate and the default type parameter; its commands and state come from
   the `bulb-core` crate, which this crate depends on whatever the
-  application. Group delivery, the OTA client, touchlink, parts of
-  Diagnostics and three report slots are tied to endpoint 1; the
-  [`stack::Application`] page lists exactly what.
+  application. The core picks the endpoints for touchlink, the OTA client
+  and Diagnostics from the application's list; the [`stack::Application`]
+  page lists which, and what still assumes the lamp.
 - **Router only.** The stack joins as a router and behaves as one. The
   end-device role, including battery-powered sleepy devices, is in progress:
   [`mac::Role`] already exists but changes only what the device says about

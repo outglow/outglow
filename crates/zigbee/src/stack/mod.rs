@@ -622,6 +622,7 @@ pub struct Core<H: Hal> {
     pub(crate) addr_asked_slot: u8,
     pub(crate) parent: parent::Parent,
     pub(crate) ota: ota::Ota,
+    pub(crate) ota_client: Option<(u8, u16)>,
     pub(crate) gp: gp::Gp,
     pub(crate) conflict: (u16, u32),
     pub(crate) conflict_due: Option<u32>,
@@ -839,6 +840,7 @@ impl<H: Hal> Core<H> {
             addr_asked_slot: 0,
             parent: parent::Parent::new(now),
             ota: ota::Ota::new(now),
+            ota_client: None,
             gp: gp::Gp::new(),
             conflict: (0xFFFF, now),
             conflict_due: None,
@@ -877,6 +879,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn restore(&mut self, app: &mut impl Application, now: u32) {
+        self.ota_client = app::endpoints(app).find(|e| e.out_clusters.contains(&ota::OTA)).map(|e| (e.id, e.profile));
         self.report_defaults = app.default_reports();
         self.reset_default_reports();
         self.load_counters();

@@ -779,7 +779,9 @@ pub struct Coord {
     pub ota_endpoint: u8,
     pub ota_hidden: bool,
     pub ota_asked_on: Option<u8>,
+    pub ota_asked_from: Option<(u8, u16)>,
     pub match_requests: u32,
+    pub match_profiles: Vec<u16>,
     pub ota_wait: (u32, u32),
     pub ota_upgrade_time: Option<u32>,
     pub aps_acks: u32,
@@ -864,7 +866,9 @@ impl Coord {
             ota_endpoint: 1,
             ota_hidden: false,
             ota_asked_on: None,
+            ota_asked_from: None,
             match_requests: 0,
+            match_profiles: vec![],
             ota_wait: (0, 0),
             ota_upgrade_time: Some(0),
             aps_acks: 0,
@@ -1469,6 +1473,7 @@ impl Coord {
                     self.zdo_rx.push((src, cluster, payload));
                 } else if cluster == 0x0019 {
                     self.ota_asked_on = Some(p[1]);
+                    self.ota_asked_from = Some((p[6], profile));
                     self.on_ota(src, &payload);
                 } else {
                     self.zcl_rx.push((src, cluster, payload));
@@ -1738,6 +1743,7 @@ impl Coord {
         match cluster {
             0x0006 => {
                 self.match_requests += 1;
+                self.match_profiles.push(u16::from_le_bytes([p[3], p[4]]));
                 assert!(self.match_requests < 1_000, "a flood of match descriptor requests");
                 if self.ota_hidden {
                     return;

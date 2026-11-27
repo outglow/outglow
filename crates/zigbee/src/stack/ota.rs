@@ -1,4 +1,4 @@
-use super::aps::{ENDPOINT, PROFILE_HA, PROFILE_ZDO};
+use super::aps::PROFILE_ZDO;
 use super::Core;
 use crate::hal::{Hal, NvItem};
 use crate::nwk;
@@ -120,8 +120,8 @@ impl<H: Hal> Core<H> {
         f.u8(self.ota.seq);
         f.u8(cmd);
         f.bytes(payload);
-        if let Some((server, ep)) = self.ota.server {
-            self.aps_data(server, ep, OTA, PROFILE_HA, ENDPOINT, f.as_slice());
+        if let (Some((server, ep)), Some((me, profile))) = (self.ota.server, self.ota_client) {
+            self.aps_data(server, ep, OTA, profile, me, f.as_slice());
         }
     }
 
@@ -150,10 +150,13 @@ impl<H: Hal> Core<H> {
     }
 
     fn ota_discover(&mut self, dst: u16) {
+        let Some((_, profile)) = self.ota_client else {
+            return;
+        };
         let seq = self.zdo_seq.wrapping_add(1);
         self.zdo_seq = seq;
-        let (d, o) = (dst.to_le_bytes(), OTA.to_le_bytes());
-        self.aps_data(dst, 0, 0x0006, PROFILE_ZDO, 0, &[seq, d[0], d[1], 0x04, 0x01, 1, o[0], o[1], 0]);
+        let (d, p, o) = (dst.to_le_bytes(), profile.to_le_bytes(), OTA.to_le_bytes());
+        self.aps_data(dst, 0, 0x0006, PROFILE_ZDO, 0, &[seq, d[0], d[1], p[0], p[1], 1, o[0], o[1], 0]);
     }
 
     pub(crate) fn ota_server_found(&mut self, src: u16, endpoint: u8) {
@@ -188,7 +191,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn ota_timers(&mut self, now: u32) {
-        if !due(now, self.ota.at) {
+        if self.ota_client.is_none() || !due(now, self.ota.at) {
             return;
         }
         match self.ota.state {

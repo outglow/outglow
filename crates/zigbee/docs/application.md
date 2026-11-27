@@ -385,7 +385,8 @@ with a code for which it returns `false` is answered with `UNSUP_COMMAND`
 and reaches neither the global commands nor
 [`command`](Application::command). (The core itself claims its own
 manufacturer code, [`NodeInfo::manufacturer_code`](crate::stack::NodeInfo::manufacturer_code), for Diagnostics on
-endpoint 1, and for the motion sensing cluster with the `sense` feature.)
+every endpoint that lists it, and for the motion sensing cluster with the
+`sense` feature.)
 
 ## Values
 
@@ -554,8 +555,8 @@ eleven.
 # What still assumes the lamp
 
 The core no longer names the lamp's clusters for delivery, ZDO or the
-global commands, but some of it still does on this branch, all on the fixed
-endpoint 1:
+global commands, nor the lamp's endpoint 1, but some of it still assumes
+the lamp on this branch:
 
 - **Reports taking their values at the lamp's first state.** The
   configured reports take the present values once, at the first
@@ -564,13 +565,6 @@ endpoint 1:
   reports start from 0 after a restart.
 - **Groups.** The group table has no endpoint: a node in a group has every
   endpoint with the Groups cluster in it, whichever endpoint added it.
-- **OTA.** The OTA client sends its requests from endpoint 1.
-- **Touchlink** reports endpoint 1 and the device id of the application's
-  endpoint 1 (0xFFFF if it has none).
-- **Diagnostics.** Its manufacturer-specific attributes, its command and
-  its reporting are on endpoint 1 only.
-  [`ZclObserver::zcl_received`](crate::hal::ZclObserver::zcl_received) is
-  called only for frames to endpoint 1.
 - **Motion sensing.** With the `sense` feature, [`NodeInfo`](crate::stack::NodeInfo)
   has the product's field `sense`, and the core serves the motion sensing
   clusters on endpoint 1.
@@ -580,5 +574,22 @@ endpoint 1:
 - **`bulb-core`.** The crate depends on it for the lamp's command and state
   types, whatever the application.
 
-A device with its own application therefore gives its main endpoint the
-id 1 if it wants groups, OTA and touchlink to line up with it.
+# The endpoints the core picks
+
+Where the core needs one endpoint of the application, it picks it from the
+list [`endpoint`](Application::endpoint) gives:
+
+- **The first endpoint** (index 0) is the one touchlink reports in its scan
+  and device information responses (its id, profile, device id and
+  version; endpoint 1, profile 0x0104, device 0xFFFF, version 1 for an
+  application without endpoints), and the one whose received frames
+  [`ZclObserver::zcl_received`](crate::hal::ZclObserver::zcl_received) is
+  told of.
+- **The OTA client** is the first endpoint whose output clusters list OTA
+  Upgrade (0x0019), as the core found it at construction: the client looks
+  for the server with a `Match_Desc_req` of that endpoint's profile and
+  sends its requests from that endpoint under that profile. An application
+  without such an endpoint has no OTA client: it never asks for an image.
+- **Diagnostics** is served, its manufacturer-specific attributes and its
+  command included, and reported on every endpoint whose input clusters
+  list it.

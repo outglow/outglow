@@ -1,4 +1,4 @@
-use super::{Application, Core, Cx, State};
+use super::{Application, Core, Cx, Endpoint, State};
 use crate::aes::Aes128;
 use crate::hal::Hal;
 use crate::mac::{self, Addr};
@@ -67,8 +67,10 @@ const DEFAULT_IDENTIFY_S: u16 = 3;
 const LINK_INITIATOR: u8 = 0x10;
 const PRIMARY_CHANNELS: [u8; 4] = [11, 15, 20, 25];
 
-fn device_id(app: &impl Application) -> u16 {
-    super::app::endpoints(app).find(|e| e.id == super::aps::ENDPOINT).map_or(0xFFFF, |e| e.device_id)
+const NO_ENDPOINT: Endpoint = Endpoint { id: 1, profile: super::aps::PROFILE_HA, device_id: 0xFFFF, device_version: 1, in_clusters: &[], out_clusters: &[] };
+
+fn sub_device(app: &impl Application) -> Endpoint {
+    app.endpoint(0).unwrap_or(NO_ENDPOINT)
 }
 
 impl<H: Hal> Core<H> {
@@ -128,10 +130,11 @@ impl<H: Hal> Core<H> {
             f.u16(self.nib.short);
             f.u8(1);
             f.u8(0);
-            f.u8(super::aps::ENDPOINT);
-            f.u16(super::aps::PROFILE_HA);
-            f.u16(device_id(app));
-            f.u8(1);
+            let e = sub_device(app);
+            f.u8(e.id);
+            f.u16(e.profile);
+            f.u16(e.device_id);
+            f.u8(e.device_version);
             f.u8(0);
             self.mac_transmit(f.as_slice());
             return Some(());
@@ -150,10 +153,11 @@ impl<H: Hal> Core<H> {
                 f.u8((start == 0) as u8);
                 if start == 0 {
                     f.u64(self.ext);
-                    f.u8(super::aps::ENDPOINT);
-                    f.u16(super::aps::PROFILE_HA);
-                    f.u16(device_id(app));
-                    f.u8(1);
+                    let e = sub_device(app);
+                    f.u8(e.id);
+                    f.u16(e.profile);
+                    f.u16(e.device_id);
+                    f.u8(e.device_version);
                     f.u8(0);
                     f.u8(0);
                 }

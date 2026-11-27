@@ -70,8 +70,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "DIAG: any manufacturer code reads our attributes",
         file: "stack/zcl.rs",
-        old: "        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && ep == ENDPOINT;",
-        new: "        let diag_mfr = manufacturer.is_some() && cluster == DIAGNOSTICS && ep == ENDPOINT;",
+        old: "        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);",
+        new: "        let diag_mfr = manufacturer.is_some() && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);",
+    },
+    Mutation {
+        name: "DIAG: its manufacturer-specific frames are taken on an endpoint without Diagnostics",
+        file: "stack/zcl.rs",
+        old: "        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);",
+        new: "        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS;",
     },
     Mutation {
         name: "DIAG: the clear command ignored",
@@ -2880,5 +2886,47 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/mod.rs",
         old: "            if !app.ready() {\n                break;\n            }\n",
         new: "",
+    },
+    Mutation {
+        name: "application: the received frames of every endpoint are told to the HAL",
+        file: "stack/zcl.rs",
+        old: "        if app.endpoint(0).is_some_and(|first| first.id == ep) {",
+        new: "        if true {",
+    },
+    Mutation {
+        name: "touchlink: a scan is answered with the placeholder endpoint",
+        file: "stack/touchlink.rs",
+        old: "            let e = sub_device(app);\n            f.u8(e.id);",
+        new: "            let e = NO_ENDPOINT;\n            f.u8(e.id);",
+    },
+    Mutation {
+        name: "touchlink: the device information is that of the placeholder endpoint",
+        file: "stack/touchlink.rs",
+        old: "                    let e = sub_device(app);\n",
+        new: "                    let e = NO_ENDPOINT;\n",
+    },
+    Mutation {
+        name: "OTA: the client is the first endpoint, whatever its output clusters",
+        file: "stack/mod.rs",
+        old: ".find(|e| e.out_clusters.contains(&ota::OTA))",
+        new: ".find(|_| true)",
+    },
+    Mutation {
+        name: "OTA: the client asks from endpoint 1 under the Home Automation profile",
+        file: "stack/ota.rs",
+        old: "            self.aps_data(server, ep, OTA, profile, me, f.as_slice());",
+        new: "            self.aps_data(server, ep, OTA, 0x0104, 1, f.as_slice());",
+    },
+    Mutation {
+        name: "OTA: the server is looked for under the Home Automation profile",
+        file: "stack/ota.rs",
+        old: "&[seq, d[0], d[1], p[0], p[1], 1, o[0], o[1], 0]",
+        new: "&[seq, d[0], d[1], 0x04, 0x01, 1, o[0], o[1], 0]",
+    },
+    Mutation {
+        name: "OTA: a node without an endpoint with the OTA cluster runs the client all the same",
+        file: "stack/ota.rs",
+        old: "        if self.ota_client.is_none() || !due(now, self.ota.at) {",
+        new: "        if !due(now, self.ota.at) {",
     },
 ];

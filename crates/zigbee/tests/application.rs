@@ -1,4 +1,5 @@
 use crate::sim::*;
+use std::collections::BTreeSet;
 use zigbee::hal::{Hal, NvItem};
 use zigbee::mac::{self, Addr};
 use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, ReportDefault, Stack, State, Status, ZclCommand};
@@ -483,10 +484,13 @@ fn a_cluster_of_the_core_on_the_applications_endpoint_is_served_by_the_core_alon
     assert_eq!(rig.zdo(0x0004, &[me[0], me[1], EP])[4..], [EP, 0x04, 0x01, 0x02, 0x03, 2, 2, 0x01, 0xFC, 0x05, 0x0B, 1, 0x06, 0x00], "the application lists Diagnostics");
     assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x00, &[0x00, 0x00, 0xFD, 0xFF]), [(EP, vec![0x18, 0x01, 0x00, 0x00, 0x00, T_U16, 1, 0, 0xFD, 0xFF, 0x00, T_U16, 3, 0])], "resets and the revision");
     assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x02, &[0x00, 0x00, T_U16, 9, 0]), [(EP, vec![0x18, 0x04, 0x88, 0x00, 0x00])], "read only, whatever the application says");
-    assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x06, &[0x00, 0x00, 0x00, T_U16, 1, 0, 9, 0, 1, 0]), [(EP, vec![0x18, 0x07, 0x8C, 0x00, 0x00, 0x00])], "reported from the first endpoint only");
+    assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x06, &[0x00, 0x00, 0x00, T_U16, 1, 0, 9, 0, 1, 0]), [(EP, vec![0x18, 0x07, 0x00])], "reportable on the endpoint that lists it");
     assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x0C, &[0x00, 0x00, 0x02]), [(EP, vec![0x18, 0x0D, 0x00, 0x00, 0x00, T_U16, 0x01, 0x00, T_U16])], "its own attributes");
     assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x00, 0x11, &[0x00, 0x08]), [(EP, vec![0x18, 0x12, 0x01])], "no commands but under the manufacturer code of the node");
     assert_eq!(rig.asked(EP, DIAGNOSTICS, 0x01, SET, &[1, 0]), [(EP, vec![0x18, 0x0B, SET, 0x81])]);
+    let seq = rig.send(EP, DIAGNOSTICS, &[0x05, 0x41, 0x11], 0x00, &[]);
+    rig.run(100);
+    assert_eq!(rig.answers(DIAGNOSTICS, 3, seq), [(EP, vec![0x1C, 0x41, 0x11, seq, 0x0B, 0x00, 0x00])], "its command under the node's manufacturer code");
     let app = rig.stack.app();
     assert!(app.read.is_empty() && app.written.is_empty() && app.commands.is_empty() && app.value == 0, "the application was not asked");
 }
@@ -871,4 +875,56 @@ fn a_held_answer_and_a_report_go_out_under_the_profile_of_their_endpoint() {
     let rx = &rig.net.coord;
     let reports: Vec<(u8, u16)> = rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).zip(rx.zcl_rx_profile.iter()).filter(|(((_, c, f), _), _)| *c == CLUSTER && f.get(2) == Some(&0x0A)).map(|((_, ep), p)| (*ep, *p)).collect();
     assert_eq!(reports, [(EP_SE, SE)]);
+}
+
+impl<A: Application> Rig<A> {
+    fn touchlink_answers(&mut self) -> Vec<(u8, Vec<u8>)> {
+        let from = 0x00AA_BBCC_DDEE_FF01;
+        let port = (0..self.net.air.borrow().ports.len()).find(|p| self.net.air.borrow().ports[*p].ext == from).unwrap();
+        let mut out = vec![];
+        while let Some((mpdu, _)) = self.net.air.borrow_mut().ports[port].queue.pop_front() {
+            let (h, off) = mac::Header::parse(&mpdu).unwrap();
+            let p = &mpdu[off..];
+            if h.dst == Addr::Ext(from) && p[0] & 3 == 3 {
+                out.push((p[9], p[10..].to_vec()));
+            }
+        }
+        out
+    }
+}
+
+#[test]
+fn touchlink_tells_of_the_first_endpoint_and_the_hook_of_received_frames_hears_that_endpoint() {
+    let mut rig = Rig::joined(Profiles::default());
+    rig.interpan(None, 0x00, &[0x05, 0x12]);
+    let scan = rig.touchlink_answers();
+    assert_eq!(scan[0].0, 0x01);
+    assert_eq!(scan[0].1[27..], [1, 0, EP, 0x04, 0x01, 0x02, 0x03, 2, 0], "one sub-device: endpoint 5, its profile, device and version");
+    rig.interpan(Some(EXT), 0x02, &[0]);
+    let info = rig.touchlink_answers();
+    assert_eq!(info[0].0, 0x03);
+    assert_eq!(info[0].1[15..], [EP, 0x04, 0x01, 0x02, 0x03, 2, 0, 0], "Device Information Response");
+    rig.net.air.borrow_mut().ports[rig.port].zcl_received.clear();
+    rig.asked_as(SE, EP_SE, CLUSTER, 0x00, 0x00, &[0x10, 0x00]);
+    rig.asked_as(HA, EP, CLUSTER, 0x00, 0x00, &[0x10, 0x00]);
+    let heard: Vec<(u16, u8)> = rig.net.air.borrow().ports[rig.port].zcl_received.iter().map(|r| (r.1, r.2)).collect();
+    assert_eq!(heard, [(CLUSTER, 0x00)], "the frame to the first endpoint only");
+    let seq = rig.send(EP, DIAGNOSTICS, &[0x05, 0x41, 0x11], 0x00, &[]);
+    rig.run(100);
+    assert_eq!(rig.answers(DIAGNOSTICS, 3, seq), [(EP, vec![0x1C, 0x41, 0x11, seq, 0x0B, 0x00, 0x81])], "Diagnostics under the node's code on an endpoint that does not list it");
+}
+
+#[test]
+fn the_ota_client_asks_from_the_endpoint_with_the_ota_cluster_under_its_profile_and_without_one_asks_nothing() {
+    let mut rig = Rig::joined(Profiles::default());
+    rig.run(40_000);
+    assert_eq!((rig.net.coord.match_profiles.first(), rig.net.coord.ota_asked_from), (Some(&SE), Some((EP_SE, SE))), "endpoint 6 lists the OTA cluster among its output clusters");
+    let mut rig = Rig::joined(Minimal { value: 0 });
+    let mut states = BTreeSet::new();
+    for _ in 0..40_000 {
+        rig.run(1);
+        states.insert(format!("{:?}", rig.stack.ota_state()));
+    }
+    assert_eq!((rig.net.coord.match_requests, rig.net.coord.ota_asked_from), (0, None), "no endpoint lists it");
+    assert_eq!(states, BTreeSet::from(["Idle".to_string()]), "the client never starts");
 }
