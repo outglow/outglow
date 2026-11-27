@@ -5,7 +5,9 @@ use zigbee::stack::power_config::{self as pc, size, Battery, BatteryProfile};
 use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, NodeInfo, ReportDefault, Status, ZclCommand};
 use zigbee::util::{due, Long};
 
+use crate::adc::{self, Sense};
 use crate::board::BOARD;
+use crate::sleep::Pin;
 
 pub const EP: u8 = 1;
 pub const BASIC: u16 = basic::CLUSTER;
@@ -70,21 +72,26 @@ pub trait BatteryVoltage {
     fn millivolts(&mut self) -> Option<u16>;
 }
 
-pub struct StandIn;
+pub const LI_ION_BEHIND_LDO: BatteryProfile = BatteryProfile { size: size::OTHER, quantity: 1, rated_100mv: 37, empty_mv: 3_000, full_mv: 3_300 };
+pub const TWO_AA: BatteryProfile = BatteryProfile { size: size::AA, quantity: 2, rated_100mv: 30, empty_mv: 2_000, full_mv: 3_000 };
 
-impl StandIn {
-    pub const MILLIVOLTS: u16 = 2_800;
+#[doc = include_str!("../docs/sensor-battery.md")]
+pub struct TZigbee;
+
+impl TZigbee {
+    pub const SENSE: Sense = Sense::new(Pin { port: 1, bit: 6 });
+    pub const BOARD: &'static str = "LILYGO_T_ZigBee-1.00";
 }
 
-impl BatteryVoltage for StandIn {
-    const PROFILE: BatteryProfile = BatteryProfile { size: size::AA, quantity: 2, rated_100mv: 30, empty_mv: 2_000, full_mv: 3_000 };
+impl BatteryVoltage for TZigbee {
+    const PROFILE: BatteryProfile = LI_ION_BEHIND_LDO;
 
     fn millivolts(&mut self) -> Option<u16> {
-        Some(StandIn::MILLIVOLTS)
+        adc::millivolts(Self::SENSE)
     }
 }
 
-pub struct Sensor<B: BatteryVoltage = StandIn> {
+pub struct Sensor<B: BatteryVoltage> {
     pub value: i16,
     pub sample_at: u32,
     pub ready_at: Option<u32>,
@@ -219,12 +226,16 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
 pub mod image {
     use zigbee::stack::{run, Stack};
 
-    use super::{Sensor, StandIn, NODE};
+    use super::{Sensor, TZigbee, NODE};
+    use crate::board::{str_eq, BOARD};
     use crate::cell::TakeOnce;
     use crate::zb::Tc32Hal;
     use crate::{board, radio, sleep};
 
-    type Node = Stack<Tc32Hal, Sensor<StandIn>>;
+    type Node = Stack<Tc32Hal, Sensor<TZigbee>>;
+
+    #[cfg(not(test))]
+    const _: () = assert!(str_eq(BOARD.name, TZigbee::BOARD), "the sensor image knows the battery of the LILYGO T-Zigbee only");
 
     static STACK: TakeOnce<Option<Node>> = TakeOnce::new();
 
@@ -242,7 +253,7 @@ pub mod image {
         board::watchdog_start(crate::WATCHDOG_MS);
         radio::init();
         let slot = STACK.take_with(|| None).expect("the sensor's stack is taken once");
-        run(Stack::with_in(slot, Tc32Hal::new(), NODE, |now| Sensor::new(now, StandIn)))
+        run(Stack::with_in(slot, Tc32Hal::new(), NODE, |now| Sensor::new(now, TZigbee)))
     }
 
     fn resume() -> ! {

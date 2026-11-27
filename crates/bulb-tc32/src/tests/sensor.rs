@@ -5,6 +5,20 @@ use std::cell::Cell;
 use std::rc::Rc;
 use zigbee::stack::Stack;
 
+struct StandIn;
+
+impl StandIn {
+    const MILLIVOLTS: u16 = 2_800;
+}
+
+impl BatteryVoltage for StandIn {
+    const PROFILE: BatteryProfile = TWO_AA;
+
+    fn millivolts(&mut self) -> Option<u16> {
+        Some(StandIn::MILLIVOLTS)
+    }
+}
+
 struct Probe(Rc<Cell<Option<u16>>>);
 
 impl BatteryVoltage for Probe {
@@ -29,7 +43,7 @@ fn listed<B: BatteryVoltage>(s: &Sensor<B>, ep: u8, cluster: u16, mfr: Option<u1
     seen
 }
 
-fn stand_in() -> Stack<Tc32Hal, Sensor> {
+fn stand_in() -> Stack<Tc32Hal, Sensor<StandIn>> {
     crate::tests::reset_statics();
     Stack::with(Tc32Hal::new(), NODE, |now| Sensor::new(now, StandIn))
 }
@@ -102,6 +116,41 @@ fn the_stand_in_battery_is_measured_at_the_start_and_reads_as_two_aa_cells_at_80
     assert_eq!(read(&mut stack, POWER, pc::BATTERY_PERCENTAGE_REMAINING), [160]);
     assert_eq!(read(&mut stack, POWER, pc::BATTERY_SIZE), [size::AA]);
     assert_eq!(read(&mut stack, POWER, pc::BATTERY_QUANTITY), [2]);
+}
+
+fn supply(code: &Rc<Cell<u16>>) {
+    let code = code.clone();
+    sim::with(|c| {
+        c.on(move |c, op| {
+            if op == sim::Op::W8(crate::reg::ANA_ADDR, 0xf7) {
+                c.set_analog(0xf7, code.get() as u8);
+                c.set_analog(0xf8, 0x80 | (code.get() >> 8) as u8);
+            }
+        })
+    });
+}
+
+#[test]
+fn on_the_t_zigbee_the_battery_is_the_supply_read_from_pb6_one_li_ion_cell_behind_the_3v3_regulator() {
+    let _s = sim::session();
+    let code = Rc::new(Cell::new(2_876));
+    supply(&code);
+    crate::tests::reset_statics();
+    let mut stack = Stack::with(Tc32Hal::new(), NODE, |now| Sensor::new(now, TZigbee));
+    assert_eq!(TZigbee::SENSE, Sense { pin: Pin { port: 1, bit: 6 }, input: 7 });
+    assert_eq!(stack.app().battery.millivolts(), Some(3_300), "measured at the start");
+    assert_eq!(read(&mut stack, POWER, pc::BATTERY_VOLTAGE), [33]);
+    assert_eq!(read(&mut stack, POWER, pc::BATTERY_PERCENTAGE_REMAINING), [200], "regulated: as full as the chip can tell");
+    assert_eq!(read(&mut stack, POWER, pc::BATTERY_SIZE), [size::OTHER]);
+    assert_eq!(read(&mut stack, POWER, pc::BATTERY_QUANTITY), [1]);
+    assert_eq!(read(&mut stack, POWER, pc::BATTERY_RATED_VOLTAGE), [37]);
+    code.set(2_702);
+    stack.with_app(|app, cx| app.restore(cx, false));
+    assert_eq!(stack.app().battery.millivolts(), Some(3_100), "the cell below the regulator's dropout");
+    assert_eq!(read(&mut stack, POWER, pc::BATTERY_VOLTAGE), [31]);
+    assert_eq!(read(&mut stack, POWER, pc::BATTERY_PERCENTAGE_REMAINING), [66]);
+    let pb = crate::reg::gpio(1);
+    assert_eq!(sim::with(|c| (c.peek8(pb + 2) & 0x40, c.peek8(pb + 3) & 0x40, c.analog(0xfc))), (0x40, 0, 0xe5), "PB6 an input and low again, the ADC off");
 }
 
 #[test]
