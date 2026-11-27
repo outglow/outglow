@@ -5,9 +5,12 @@ use zigbee::stack::State;
 
 const ON_OFF: u16 = 0x0006;
 const LEVEL: u16 = 0x0008;
+#[cfg(feature = "diagnostics")]
 const DIAG: u16 = 0x0B05;
 const ANALOG_INPUT: u16 = 0x000C;
+#[cfg(feature = "diagnostics")]
 const APS_UNAUTHORIZED_KEY: u16 = 0x0114;
+#[cfg(feature = "diagnostics")]
 const APS_DECRYPT_FAILURES: u16 = 0x0116;
 
 fn bulb() -> (Net, usize, u16) {
@@ -21,6 +24,7 @@ fn ext_of(net: &Net, n: usize) -> u64 {
     net.air.borrow().ports[net.nodes[n].id].ext
 }
 
+#[cfg(feature = "diagnostics")]
 fn counter(net: &mut Net, short: u16, id: u16) -> u16 {
     let seq = net.coord.zcl(short, DIAG, 0x00, 0x00, &id.to_le_bytes());
     net.run(60);
@@ -118,6 +122,7 @@ fn a_fragment_that_is_broadcast_or_aps_secured_is_dropped() {
     }
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn aps_secured_data_needs_the_trust_center_its_address_and_the_data_key() {
     let (mut net, _, short) = bulb();

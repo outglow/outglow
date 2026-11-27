@@ -267,7 +267,8 @@ code so that consumers can name what they use. `router` holds routing
 (below) and sizes the tables, `parent` holds the role of a parent of end
 devices (below), `green-power-proxy` holds the Green Power proxy (below),
 `blackbox` holds the frame recorder (below), `fragmentation` the APS
-fragmentation (below), `sleepy` holds
+fragmentation (below), `diagnostics` the counters, the event log and their
+records (below), `sleepy` holds
 the configuration window and the fast polling, `power-config` adds the
 module [`power_config`](crate::stack::power_config) and `poll-control` the
 module [`poll_control`](crate::stack::poll_control); for the rest a build
@@ -284,7 +285,7 @@ gate" is the plan.
 | `ota-client` | | the client of the OTA Upgrade cluster 0x0019 |
 | `fragmentation` | | gates (CFG-11): APS fragmentation in both directions, its three buffers of 250 octets, and with it the size of the largest ASDU (250 octets, one frame of 80 without) |
 | `groups` | | the group table, the APS group filter, the Groups cluster |
-| `diagnostics` | | counters, the event log, the snapshot in NV |
+| `diagnostics` | | gates (CFG-14): the 46 counters, the event log, the copy in RAM for a restart, the records `Diagnostics` and `Boot`, the Diagnostics cluster 0x0B05 and the public readers of the counters |
 | `blackbox` | `diagnostics` | gates (CFG-10): the frame recorder, its seven calls from the core and the manufacturer-specific attributes of its pages in the Diagnostics cluster |
 | `sleepy` | | polling the parent and sleeping |
 | `power-config` | | the Power Configuration cluster (ZCL-07): the module [`power_config`](crate::stack::power_config), which a battery application serves; the core holds none of its state, so without the feature nothing changes |
@@ -358,6 +359,52 @@ image with the feature reads them again with the frame counters of the
 devices. A counter only grows, so a stale entry can at most refuse frames
 whose counter is not above the one it kept, and a pairing that no longer
 holds is removed by its sink with a GP Pairing.
+
+## Without `diagnostics`
+
+ZCL rev. 8 clause 3.15 makes the Diagnostics cluster optional and BDB 3.0.1
+does not ask for it. Without the feature `diag_off.rs` takes the place of
+`diag.rs`:
+
+- no counter is kept and no event logged: the calls of the core
+  (`self.diag.add`, `log_event`, the hooks of the start, of each NV write
+  and of the timers) do nothing. The firmware log of the feature `fwlog`
+  still gets every event;
+- nothing is copied to RAM for a restart (`RETAIN_MAX` is 0), and the
+  records `NvItem::Diagnostics` and `NvItem::Boot` keep their numbers but
+  are neither read nor written: a start writes the frame counters alone, a
+  device that listens writes no hourly snapshot, and a sleepy end device
+  (PWR-08) writes its counters without the snapshot. A device that goes
+  back to an image with the feature reads the old snapshot as an older
+  state of its counters;
+- the application of the lamp does not list cluster 0x0B05; an application
+  that lists it anyway gets an empty cluster from the core (only
+  `ClusterRevision`, and its own manufacturer-specific attributes);
+- `Core::resets`, `reset_cause`, `mac_counters`, `event`, `event_seq`,
+  `last_signal`, `diag_counters`, `log_identify`,
+  `keep_for_restart` and `sync_hardware_counters`, and the types
+  `LoggedEvent`, `MacCounters`, `DIAG_COUNTERS_MAX` and
+  `DIAG_EVENTS_LEN`, exist only with the feature. The firmware's BLE
+  diagnostics read them, so its feature `ble` enables `zigbee/diagnostics`;
+  `Cx::event`, `count`, `relays_lost` and `mac_retries_x100` stay and do
+  nothing or answer 0, `Cx::uptime_s` still counts, and
+  `Core::neighbor_counts` (the live neighbours, an end device's parent and
+  the routers it heard among them) is in every build;
+- what is not diagnostics stays in every image: the way to the radio
+  (`Core::mac_transmit`) with the delivery samples the cost of a link is
+  computed from (R22 3.6.3.1), the attempts of the last transmission, the
+  nine counters of `Core::stats` (two of them answer `Mgmt_NWK_Update_req`)
+  and the frame counters' writes (R22 4.3.4).
+
+The seam of the NV writes of the diagnostics is `Core::store_counters_at_boot`
+(the counters of a start, with the `Boot` record), `store_with_diagnostics`
+(the counters of a sleepy end device, with the snapshot), `store_diagnostics`
+and `diag_keep`, in `diag.rs` and `diag_off.rs`.
+
+On the sleepy sensor (`cargo xtask build --profile sensor`): flash
+91 004 -> 82 380 B, static RAM 5 788 -> 4 676 B, the stack's static
+2 800 -> 2 176 B and the firmware's buffer for a restart
+(`bulb_tc32::zb::RETAINED`) 484 -> 12 B. The bulb keeps the feature.
 
 ## Without `fragmentation`
 

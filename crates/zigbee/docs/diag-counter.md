@@ -6,7 +6,7 @@ retains over a restart, cleared with the others by the Diagnostics command
 of the node's manufacturer code. They are the manufacturer-specific
 attributes 0x5012 (`First`) and 0x5013 (`Second`) of Diagnostics on
 endpoint 1, type uint32, and in the counters of
-[`diag_counters`](crate::stack::Core::diag_counters).
+`diag_counters`.
 
 They are there because the Diagnostics snapshot of the firmware in the
 field has these two places (the Outglow bulb counted the radio lent to BLE

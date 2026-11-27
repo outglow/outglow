@@ -77,6 +77,7 @@ fn the_milliseconds_keep_the_remainder_of_the_ticks() {
     assert_ne!(hal.random(), hal.random());
 }
 
+#[cfg(not(feature = "sensor"))]
 #[test]
 fn retained_data_survives_once_and_only_intact() {
     let _s = sim::session();
@@ -346,6 +347,7 @@ fn activating_a_zigbee_download_releases_the_staging_area_or_restarts_into_it() 
     staging::release(Owner::Zigbee);
 }
 
+#[cfg(not(feature = "sensor"))]
 #[test]
 fn retained_data_is_cut_to_its_maximum_and_refused_when_longer_than_the_buffer() {
     let _s = sim::session();

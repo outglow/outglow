@@ -542,8 +542,8 @@ fn the_echo_of_its_own_broadcast_is_not_an_address_conflict() {
     net.run(2_000);
     let annce = broadcasts_by(&net, router, 0, se).into_iter().find(|(_, _, p)| is_device_annce(p));
     assert!(annce.is_some(), "its parent sent its Device_annce on, where it heard it");
-    let conflicts = (0..30).filter_map(|i| net.nodes[n].stack.event(i)).filter(|e| e.kind == zigbee::stack::ev::CONFLICT).count();
-    assert_eq!(conflicts, 0);
+    #[cfg(feature = "diagnostics")]
+    assert_eq!((0..30).filter_map(|i| net.nodes[n].stack.event(i)).filter(|e| e.kind == zigbee::stack::ev::CONFLICT).count(), 0);
     let reported = net.nwk_sent_by(ed, 0).into_iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_NETWORK_STATUS)).count();
     assert_eq!(reported, 0, "no conflict reported");
     assert_eq!(net.nodes[n].short(), se);

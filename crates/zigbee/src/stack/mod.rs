@@ -4,7 +4,7 @@ mod aps;
 pub mod bdb;
 #[cfg_attr(not(feature = "blackbox"), path = "blackbox_off.rs")] pub mod blackbox;
 mod ble_diag;
-mod diag;
+#[cfg_attr(not(feature = "diagnostics"), path = "diag_off.rs")] mod diag;
 #[cfg_attr(not(feature = "fragmentation"), path = "frag_off.rs")] mod frag;
 #[cfg_attr(not(feature = "green-power-proxy"), path = "gp_off.rs")] mod gp;
 mod join;
@@ -44,7 +44,10 @@ pub use app::{Application, Attr, AttrInfo, Cx, DiagCounter, Endpoint, ReportDefa
 pub use ble_diag::{ble_ev, BleCounters};
 pub use bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode, Start};
 pub use deadline::MAX_SLEEP_MS;
-pub use diag::{ev, LoggedEvent, MacCounters, NeighborCounts, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
+pub use diag::ev;
+pub use net::NeighborCounts;
+#[cfg(feature = "diagnostics")]
+pub use diag::{LoggedEvent, MacCounters, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
 pub use timeout::EndDeviceTimeout;
 pub use zcl::LightSettings;
@@ -244,8 +247,10 @@ pub(crate) struct Neighbor {
     pub fc_next: u32,
     pub fc_seq: u8,
     pub failures: u8,
+    #[cfg(any(feature = "router", feature = "diagnostics"))]
     pub listed: bool,
     pub relays: bool,
+    #[cfg(any(feature = "router", feature = "diagnostics"))]
     pub stales: u8,
     pub rx: u16,
     pub rssi_avg: i8,
@@ -272,7 +277,7 @@ const DELIVERY_SHIFT: u32 = 7;
 const DELIVERY_MARGIN: u16 = 3932;
 #[cfg(any(feature = "router", feature = "blackbox"))]
 pub(crate) const HEARD_SAMPLES: u8 = 8;
-#[cfg(any(feature = "router", feature = "blackbox"))]
+#[cfg(feature = "blackbox")]
 pub(crate) const UNKNOWN_HEARD: u8 = 0xFF;
 
 pub(crate) fn toward(p: u16, got: bool, shift: u32) -> u16 {
@@ -317,6 +322,7 @@ impl Neighbor {
         self.attempts >= DELIVERY_SAMPLES
     }
 
+    #[cfg(any(feature = "router", feature = "diagnostics"))]
     pub(crate) fn link_cost(&self) -> u8 {
         if self.measured() {
             self.cost
@@ -330,7 +336,7 @@ impl Neighbor {
         self.heard_n >= HEARD_SAMPLES
     }
 
-    #[cfg(any(feature = "router", feature = "blackbox"))]
+    #[cfg(feature = "blackbox")]
     pub(crate) fn heard_percent(&self) -> u8 {
         match self.heard_known() {
             true => ((self.heard as u32 * 100 + 32767) / 65535) as u8,
@@ -351,8 +357,10 @@ impl Neighbor {
             fc_next: 0,
             fc_seq: 0,
             failures: 0,
+            #[cfg(any(feature = "router", feature = "diagnostics"))]
             listed: false,
             relays: false,
+            #[cfg(any(feature = "router", feature = "diagnostics"))]
             stales: 0,
             rx: 0,
             rssi_avg: 0,

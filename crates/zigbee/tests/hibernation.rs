@@ -7,8 +7,9 @@ use zigbee::{mac, nwk};
 
 const DEVICE_ANNCE: u16 = 0x0013;
 const END_DEVICE_RECORD: u32 = 1;
-const COLD_LOADS: u32 = 6 + END_DEVICE_RECORD;
-const WAKE_LOADS: u32 = 6 + END_DEVICE_RECORD;
+const DIAGNOSTICS_RECORDS: u32 = if cfg!(feature = "diagnostics") { 2 } else { 0 };
+const COLD_LOADS: u32 = 4 + DIAGNOSTICS_RECORDS + END_DEVICE_RECORD;
+const WAKE_LOADS: u32 = 4 + DIAGNOSTICS_RECORDS + END_DEVICE_RECORD;
 
 fn port<T>(rig: &Rig, f: impl FnOnce(&crate::sim::Port) -> T) -> T {
     f(&rig.net.air.borrow().ports[rig.port])
@@ -85,11 +86,14 @@ fn assert_quiet(rig: &Rig, since: u32, written: usize) {
 fn a_hundred_wakes_that_keep_the_memory_but_lose_the_radio_store_nothing_and_count_on_by_one() {
     let mut rig = Rig::joined();
     rig.net.air.borrow_mut().ports[rig.port].deep_loses_radio = true;
-    let (since, written, resets) = (rig.now(), port(&rig, |p| p.nv_written.len()), rig.stack.resets());
+    let (since, written) = (rig.now(), port(&rig, |p| p.nv_written.len()));
+    #[cfg(feature = "diagnostics")]
+    let resets = rig.stack.resets();
     for _ in 0..100 {
         report_once(&mut rig, false);
     }
     assert_quiet(&rig, since, written);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(rig.stack.resets(), resets);
     let radio = port(&rig, |p| (p.channel, p.pan, p.short, p.rx_on));
     let listening = !cfg!(feature = "sleepy");
@@ -99,13 +103,17 @@ fn a_hundred_wakes_that_keep_the_memory_but_lose_the_radio_store_nothing_and_cou
 #[test]
 fn a_hundred_wakes_that_lose_the_memory_go_on_from_the_hibernation_record_as_if_they_kept_it() {
     let mut rig = Rig::joined();
-    let (since, written, resets) = (rig.now(), port(&rig, |p| p.nv_written.len()), rig.stack.resets());
+    let (since, written) = (rig.now(), port(&rig, |p| p.nv_written.len()));
+    #[cfg(feature = "diagnostics")]
+    let resets = rig.stack.resets();
     let hibernates = port(&rig, |p| p.hibernates);
     for _ in 0..100 {
         report_once(&mut rig, true);
     }
     assert_quiet(&rig, since, written);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(rig.stack.resets(), resets, "no start counted");
+    #[cfg(feature = "diagnostics")]
     assert_eq!(rig.stack.reset_cause(), ResetCause::Wake);
     assert!(port(&rig, |p| p.hibernates) - hibernates >= 200, "a record before every deep sleep and none kept after a wake");
 }
@@ -116,7 +124,9 @@ fn a_wake_without_a_valid_record_is_a_reset_and_the_next_wake_is_quiet_again() {
         let mut rig = Rig::joined();
         report_once(&mut rig, true);
         sleep_deep(&mut rig);
-        let (since, writes, resets) = (rig.now(), port(&rig, |p| p.nv_writes), rig.stack.resets().0);
+        let (since, writes) = (rig.now(), port(&rig, |p| p.nv_writes));
+        #[cfg(feature = "diagnostics")]
+        let resets = rig.stack.resets().0;
         let last = *nwk_counters(&rig, 0).last().unwrap();
         let reserved = port(&rig, |p| u32::from_le_bytes(p.nv[&NvItem::Counters.id().get()][..4].try_into().unwrap()));
         {
@@ -126,7 +136,8 @@ fn a_wake_without_a_valid_record_is_a_reset_and_the_next_wake_is_quiet_again() {
             air.ports[rig.port].hibernated = Some(record);
         }
         restart(&mut rig, ResetCause::Wake);
-        assert_eq!(port(&rig, |p| p.nv_writes), writes + 2, "the counters with the start, and the diagnostics of a start that was no power-on");
+        assert_eq!(port(&rig, |p| p.nv_writes), writes + if cfg!(feature = "diagnostics") { 2 } else { 1 }, "the counters with the start, and with the feature the diagnostics of a start that was no power-on");
+        #[cfg(feature = "diagnostics")]
         assert_eq!(rig.stack.resets().0, resets + 1);
         rig.run(1_000);
         report_once(&mut rig, false);

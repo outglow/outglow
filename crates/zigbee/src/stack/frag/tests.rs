@@ -23,11 +23,14 @@ fn addressing(counter: u8) -> super::Addressing {
 #[test]
 fn a_long_answer_waits_for_the_one_being_sent_and_a_third_is_counted_as_failed() {
     let mut s = Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
+    #[cfg(feature = "diagnostics")]
     let fail = crate::stack::diag::k::APS_TX_UCAST_FAIL;
     s.send_fragmented(addressing(1), &[1; 100], false);
     s.send_fragmented(addressing(2), &[2; 100], false);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[fail], 0);
     s.send_fragmented(addressing(3), &[3; 100], false);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[fail], 1, "no room for a third");
     assert_eq!((s.frag.tx.a.counter, s.frag.next.a.counter), (1, 2));
     s.on_fragment_ack(0x0000, 1, 0, 1);
@@ -38,6 +41,7 @@ fn a_long_answer_waits_for_the_one_being_sent_and_a_third_is_counted_as_failed()
     for at in [2_600, 4_200, 5_800, 7_400] {
         s.frag_timers(at);
     }
+    #[cfg(feature = "diagnostics")]
     assert_eq!((s.frag.tx.a.counter, s.diag.n[fail]), (4, 2), "the next starts when the second fails");
 }
 

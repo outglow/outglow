@@ -15,6 +15,12 @@ const BTT_KEEP_MS: u32 = 2_000;
 const ROUTER_COMMANDS: [u8; 5] =
     [nwk::CMD_ROUTE_REQUEST, nwk::CMD_ROUTE_REPLY, nwk::CMD_REJOIN_REQUEST, nwk::CMD_LINK_STATUS, nwk::CMD_TIMEOUT_REQUEST];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct NeighborCounts {
+    pub routers: u8,
+    pub end_devices: u8,
+}
+
 pub(super) fn is_route_request(h: &Header, payload: &[u8]) -> bool {
     h.frame_type == nwk::FRAME_CMD && payload.first() == Some(&nwk::CMD_ROUTE_REQUEST)
 }
@@ -198,6 +204,11 @@ impl<H: Hal> Core<H> {
             self.diag.add(k::CHANNEL_ACCESS_FAILURES);
         }
         status
+    }
+
+    pub fn neighbor_counts(&self) -> NeighborCounts {
+        let end_devices = self.end_devices().count();
+        NeighborCounts { routers: self.live_neighbors().min(255) as u8, end_devices: end_devices.min(255) as u8 }
     }
 
     pub(crate) fn live_neighbors(&self) -> usize {

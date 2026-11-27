@@ -302,6 +302,7 @@ fn a_child_removed_takes_its_frames_and_its_share_of_broadcasts_with_it() {
     assert_eq!(used, [false, false, true, true, true, false]);
     assert_eq!(s.parent.indirect[4].due, 1 << 5);
     assert!(!s.parent.children[2].used);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[crate::stack::diag::k::CHILD_MOVED], 1);
 }
 

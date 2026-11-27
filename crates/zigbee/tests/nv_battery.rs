@@ -109,7 +109,8 @@ fn a_bound_reached_on_a_battery_stores_the_counters_with_the_snapshot_in_one_wri
         report(&mut rig);
         rig.net.run(1);
     }
-    assert_eq!(written(&rig)[before..], [COUNTERS, DIAGNOSTICS], "one pair");
+    let pair: &[_] = if cfg!(feature = "diagnostics") { &[COUNTERS, DIAGNOSTICS] } else { &[COUNTERS] };
+    assert_eq!(written(&rig)[before..], *pair, "one write, with the snapshot of the diagnostics when there are any");
     assert_eq!(port(&rig, |p| p.nv_writes), writes + 1);
     let counters = nwk_counters(&rig, since);
     let last = *counters.last().unwrap();

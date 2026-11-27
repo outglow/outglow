@@ -34,7 +34,7 @@ crate-type = ["staticlib"]
 default = ["ble", "sense", "zigbee/profile-router-light"]
 # Bluetooth LE next to Zigbee: the stock bulb's profile for the AwoX app and
 # for updates over BLE (the profile bulb-noble leaves it out).
-ble = ["dep:ble"]
+ble = ["dep:ble", "zigbee/diagnostics"]
 # Diagnostics: a ring in SRAM (ZB_TRACE) with what became of every frame
 # the stack handled, what kept the radio from 802.15.4 and the events of the
 # firmware log (zigbee/fwlog: states, neighbours, routes, keys, NV, ZCL,

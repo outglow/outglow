@@ -397,10 +397,12 @@ impl<H: Hal> Core<H> {
         self.routing.routes.iter().filter(|r| r.status != ROUTE_FREE)
     }
 
+    #[cfg(feature = "diagnostics")]
     pub(super) fn route_to(&self, dst: u16) -> Option<(u16, bool)> {
         self.routing.routes.iter().find(|r| r.status == ROUTE_ACTIVE && r.dst == dst).map(|r| (r.next, r.many_to_one))
     }
 
+    #[cfg(feature = "diagnostics")]
     pub(super) fn routes_in_use(&self) -> usize {
         self.routes_used().count()
     }

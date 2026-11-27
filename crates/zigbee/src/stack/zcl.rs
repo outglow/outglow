@@ -23,11 +23,31 @@ pub(crate) const DIAGNOSTICS: u16 = 0x0B05;
 pub(crate) const TOUCHLINK: u16 = 0x1000;
 pub(crate) const SETTINGS: u16 = 0xFC5F;
 
-const CLUSTERS: [u16; 8] = [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, DIAGNOSTICS, TOUCHLINK];
-const CLUSTERS_TW: [u16; 9] = [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, COLOR, DIAGNOSTICS, TOUCHLINK];
-const CLUSTERS_BLE: [u16; 9] = [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, DIAGNOSTICS, TOUCHLINK, SETTINGS];
-const CLUSTERS_TW_BLE: [u16; 10] =
-    [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, COLOR, DIAGNOSTICS, TOUCHLINK, SETTINGS];
+const fn served<const N: usize>(all: [u16; N]) -> ([u16; N], usize) {
+    let mut out = [0u16; N];
+    let (mut i, mut n) = (0, 0);
+    while i < N {
+        if all[i] != DIAGNOSTICS || diag::SERVED {
+            out[n] = all[i];
+            n += 1;
+        }
+        i += 1;
+    }
+    (out, n)
+}
+
+const LIST: ([u16; 8], usize) = served([BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, DIAGNOSTICS, TOUCHLINK]);
+const LIST_TW: ([u16; 9], usize) = served([BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, COLOR, DIAGNOSTICS, TOUCHLINK]);
+const LIST_BLE: ([u16; 9], usize) = served([BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, DIAGNOSTICS, TOUCHLINK, SETTINGS]);
+const LIST_TW_BLE: ([u16; 10], usize) = served([BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, COLOR, DIAGNOSTICS, TOUCHLINK, SETTINGS]);
+static CLUSTERS_ALL: [u16; 8] = LIST.0;
+static CLUSTERS_TW_ALL: [u16; 9] = LIST_TW.0;
+static CLUSTERS_BLE_ALL: [u16; 9] = LIST_BLE.0;
+static CLUSTERS_TW_BLE_ALL: [u16; 10] = LIST_TW_BLE.0;
+const CLUSTERS: &[u16] = CLUSTERS_ALL.split_at(LIST.1).0;
+const CLUSTERS_TW: &[u16] = CLUSTERS_TW_ALL.split_at(LIST_TW.1).0;
+const CLUSTERS_BLE: &[u16] = CLUSTERS_BLE_ALL.split_at(LIST_BLE.1).0;
+const CLUSTERS_TW_BLE: &[u16] = CLUSTERS_TW_BLE_ALL.split_at(LIST_TW_BLE.1).0;
 pub(crate) const COLOR_OPTIONS_DEFAULT: u8 = EXECUTE_IF_OFF;
 const COUPLE_COLOR_TEMP: u8 = 0x02;
 const LEVEL_OPTIONS_CT: u8 = 0x03;
@@ -177,7 +197,7 @@ pub(crate) fn report_record(f: &mut Long, (attr, ty, value): (u16, u8, u32)) {
     put_number(f, ty, value);
 }
 
-fn put_number(out: &mut Long, ty: u8, v: u32) {
+pub(crate) fn put_number(out: &mut Long, ty: u8, v: u32) {
     let n = match ty {
         0x08 | 0x10 | 0x18 | 0x20 | 0x28 | 0x30 => 1,
         0x09 | 0x19 | 0x21 | 0x29 | 0x31 => 2,
@@ -269,10 +289,10 @@ const OUT_CLUSTERS: [u16; 1] = [super::ota::OTA];
 
 pub(crate) const fn in_clusters(color_temperature: bool, ble: bool) -> &'static [u16] {
     match (color_temperature, ble) {
-        (false, false) => &CLUSTERS,
-        (true, false) => &CLUSTERS_TW,
-        (false, true) => &CLUSTERS_BLE,
-        (true, true) => &CLUSTERS_TW_BLE,
+        (false, false) => CLUSTERS,
+        (true, false) => CLUSTERS_TW,
+        (false, true) => CLUSTERS_BLE,
+        (true, true) => CLUSTERS_TW_BLE,
     }
 }
 
@@ -492,21 +512,6 @@ impl<H: Hal> Core<H> {
             return diag_reportable(id, c.mfr.is_some()) || app_diag(app, c, id).is_some_and(|a| a.reportable);
         }
         attribute_of(app, c.attr(cluster, id)).is_some_and(|a| a.reportable)
-    }
-
-    fn diag_attribute(&mut self, attr: diag::Attr, out: &mut Long) {
-        match attr {
-            diag::Attr::Octets(src) => {
-                let mut b = [0u8; 64];
-                let n = self.diag_bytes(src, &mut b);
-                out.u8(n as u8);
-                out.bytes(&b[..n]);
-            }
-            diag::Attr::Number(ty, src) => {
-                let v = self.diag_value(src);
-                put_number(out, ty, v);
-            }
-        }
     }
 
     fn value_of(&mut self, app: &mut impl Application, c: Ctx, cluster: u16, id: u16, out: &mut Long) {

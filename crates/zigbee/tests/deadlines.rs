@@ -7,6 +7,7 @@ use zigbee::util::Buf;
 use crate::sim::leap::{under, with_deadlines_late_by, Polling};
 use crate::sim::*;
 
+#[cfg(feature = "fragmentation")]
 const BASIC: u16 = 0x0000;
 const IDENTIFY: u16 = 0x0003;
 const GROUPS: u16 = 0x0004;
@@ -15,7 +16,7 @@ const ON_OFF: u16 = 0x0006;
 const ANALOG_INPUT: u16 = 0x000C;
 const LEVEL: u16 = 0x0008;
 const COLOR: u16 = 0x0300;
-#[cfg(feature = "router")]
+#[cfg(all(feature = "router", feature = "diagnostics"))]
 const DIAGNOSTICS: u16 = 0x0B05;
 const MFG: u16 = 0x1141;
 const IMAGE_TYPE: u16 = 0x0390;
@@ -189,7 +190,7 @@ fn a_network_key_that_never_comes_is_waited_for_the_same_however_the_stack_is_po
     every_way(a_key_that_never_comes);
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 fn a_parent_with_children() -> Net {
     let (mut net, n, short) = joined();
     net.coord.permit(254);
@@ -214,7 +215,7 @@ fn a_parent_with_children() -> Net {
     net
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_parent_keeps_frames_for_its_children_and_announces_them_the_same_however_it_is_polled() {
     every_way(a_parent_with_children);
@@ -264,6 +265,7 @@ fn an_update_is_downloaded_block_by_block_at_the_same_times_however_the_stack_is
     every_way(an_update_over_the_air);
 }
 
+#[cfg(feature = "fragmentation")]
 fn long_frames_in_fragments() -> Net {
     let (mut net, _, short) = joined();
     let request: Vec<u8> = (0..60u16).flat_map(|i| (0x1000 + i).to_le_bytes()).collect();
@@ -569,7 +571,7 @@ fn a_link_key_is_asked_for_again_and_given_up_at_the_same_times_however_the_stac
     every_way(a_link_key_nobody_gives);
 }
 
-#[cfg(feature = "router")]
+#[cfg(all(feature = "router", feature = "diagnostics"))]
 fn ticks_out_of_step() -> Net {
     let (mut net, n, short) = joined();
     net.power_cycle(n);
@@ -588,13 +590,13 @@ fn ticks_out_of_step() -> Net {
     net
 }
 
-#[cfg(feature = "router")]
+#[cfg(all(feature = "router", feature = "diagnostics"))]
 #[test]
 fn the_ticks_of_a_bulb_that_have_drifted_apart_each_come_at_the_same_time_however_it_is_polled() {
     every_way(ticks_out_of_step);
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 fn a_mesh_of_three() -> Net {
     let mut net = Net::new();
     let a = net.add_node();
@@ -621,12 +623,13 @@ fn a_mesh_of_three() -> Net {
     net
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn routes_held_frames_and_rebroadcasts_of_a_mesh_are_the_same_however_the_stacks_are_polled() {
     every_way(a_mesh_of_three);
 }
 
+#[cfg(feature = "diagnostics")]
 fn half_an_hour_of_nothing() -> Net {
     let mut net = Net::new();
     net.run(7);
@@ -645,6 +648,7 @@ fn half_an_hour_of_nothing() -> Net {
     net
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn half_an_hour_of_an_idle_bulb_is_the_same_however_it_is_polled_and_all_but_one_poll_in_eight_hundred_is_left_out() {
     let (_, skipped) = every_way(half_an_hour_of_nothing);
@@ -728,6 +732,7 @@ fn a_timed_off_turns_off_on_the_tenth_and_its_guard_ends_the_same_however_the_st
     every_way(a_timed_off_and_its_guard);
 }
 
+#[cfg(feature = "diagnostics")]
 fn reported_at(net: &mut Net, short: u16, cluster: u16) -> u32 {
     let count = |net: &Net| net.coord.zcl_rx.iter().filter(|(s, c, f)| *s == short && *c == cluster && f[2] == 0x0A).count();
     let before = count(net);
@@ -740,6 +745,7 @@ fn reported_at(net: &mut Net, short: u16, cluster: u16) -> u32 {
     panic!("no report of {cluster:#06x} within an hour");
 }
 
+#[cfg(feature = "diagnostics")]
 fn a_report_at_its_minimum_and_maximum_interval() -> Net {
     let (mut net, n, short) = joined();
     bind(&mut net, n, short, LEVEL);
@@ -756,12 +762,14 @@ fn a_report_at_its_minimum_and_maximum_interval() -> Net {
     net
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_report_waits_for_its_minimum_interval_and_comes_at_its_maximum_however_the_stack_is_polled() {
     let (_, skipped) = every_way(a_report_at_its_minimum_and_maximum_interval);
     assert!(skipped > 3_000_000, "{skipped} polls left out of an hour");
 }
 
+#[cfg(feature = "diagnostics")]
 fn a_bulb_asked_for_no_copy_of_its_diagnostics_and_no_noise() -> Net {
     let mut net = Net::new();
     let n = net.add_node();
@@ -786,11 +794,13 @@ fn a_bulb_asked_for_no_copy_of_its_diagnostics_and_no_noise() -> Net {
     net
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_hal_without_a_period_gets_a_copy_of_the_diagnostics_only_before_a_restart_however_the_stack_is_polled() {
     every_way(a_bulb_asked_for_no_copy_of_its_diagnostics_and_no_noise);
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_hal_that_asks_for_a_copy_every_quarter_second_gets_one_every_quarter_second() {
     let mut net = Net::new();
@@ -807,6 +817,7 @@ fn a_hal_that_asks_for_a_copy_every_quarter_second_gets_one_every_quarter_second
     assert!(net.nodes[n].stack.next_deadline(now).is_some_and(|at| at.wrapping_sub(now) <= 250));
 }
 
+#[cfg(feature = "diagnostics")]
 fn idle_with_noise(measures: bool) -> u64 {
     let (_, skipped) = under(Polling::Leaping, || {
         let mut net = Net::new();
@@ -822,6 +833,7 @@ fn idle_with_noise(measures: bool) -> u64 {
     skipped
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_hal_that_cannot_measure_the_noise_is_not_woken_to_try_again_every_second() {
     let (busy, none) = (idle_with_noise(true), idle_with_noise(false));

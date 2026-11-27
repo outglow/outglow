@@ -389,7 +389,7 @@ Memory that keeps its contents over a reset that is not a power cut (a
 
 - [`Retain::retain`](hal::Retain::retain) stores `data`, at most
   [`RETAIN_MAX`](crate::stack::RETAIN_MAX) octets. The stack calls it before
-  a restart it knows of (from [`keep_for_restart`](crate::stack::Core::keep_for_restart) and
+  a restart it knows of (from `keep_for_restart` and
   before [`OtaStorage::ota_activate`](hal::OtaStorage::ota_activate)) and, while joined, every
   [`Retain::retain_every_ms`](hal::Retain::retain_every_ms) milliseconds when the HAL gives a period,
   so that the counters and the event log survive a reset nobody announces (a

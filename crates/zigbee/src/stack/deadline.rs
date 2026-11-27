@@ -75,6 +75,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn timers_fresh(&mut self, now: u32) {
         self.diag_fresh(now);
+        self.box_fresh(now);
         self.report_at = fresh(now, self.report_at, TICK_MS);
         self.ota.at = fresh(now, self.ota.at, OTA_WAIT_MS);
         self.poll_fresh(now);

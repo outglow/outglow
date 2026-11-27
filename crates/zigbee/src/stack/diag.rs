@@ -1,7 +1,7 @@
 use super::blackbox;
 use super::Core;
 use crate::hal::{Hal, HalCounters, NvItem, ResetCause};
-use crate::util::{due, fresh, pack, Reader};
+use crate::util::{due, fresh, pack, Long, Reader};
 
 pub(crate) mod k {
     pub const PERSISTENT_WRITES: usize = 0;
@@ -84,6 +84,8 @@ pub(crate) const SNAPSHOT_LEN: usize = 1 + {
 };
 
 pub(crate) const CMD_CLEAR: u8 = 0x00;
+pub(crate) const COUNTERS: usize = k::COUNT;
+pub(crate) const SERVED: bool = true;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Src {
@@ -198,12 +200,6 @@ pub struct MacCounters {
     pub tx_ucast: u32,
     pub tx_ucast_retries: u32,
     pub tx_ucast_failures: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct NeighborCounts {
-    pub routers: u8,
-    pub end_devices: u8,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -695,6 +691,21 @@ impl<H: Hal> Core<H> {
         }
     }
 
+    pub(crate) fn diag_attribute(&mut self, attr: Attr, out: &mut Long) {
+        match attr {
+            Attr::Octets(src) => {
+                let mut b = [0u8; 64];
+                let n = self.diag_bytes(src, &mut b);
+                out.u8(n as u8);
+                out.bytes(&b[..n]);
+            }
+            Attr::Number(ty, src) => {
+                let v = self.diag_value(src);
+                super::zcl::put_number(out, ty, v);
+            }
+        }
+    }
+
     pub(crate) fn diag_bytes(&mut self, src: Octets, out: &mut [u8; 64]) -> usize {
         match src {
             Octets::ExtPan => {
@@ -794,11 +805,6 @@ impl<H: Hal> Core<H> {
 
     pub fn resets(&self) -> (u16, u16) {
         (self.diag.resets, self.diag.watchdog_resets)
-    }
-
-    pub fn neighbor_counts(&self) -> NeighborCounts {
-        let end_devices = self.end_devices().count();
-        NeighborCounts { routers: self.live_neighbors().min(255) as u8, end_devices: end_devices.min(255) as u8 }
     }
 
     pub fn last_signal(&self) -> (u8, i8) {
@@ -902,7 +908,6 @@ impl<H: Hal> Core<H> {
         let d = &mut self.diag;
         (d.noise_at, d.snapshot_at) = (fresh(now, d.noise_at, NOISE_MS), fresh(now, d.snapshot_at, SNAPSHOT_MS));
         d.retained_at = if due(now, d.retained_at) { d.retained_at } else { now };
-        self.box_fresh(now);
     }
 
     fn retain_due_at(&self) -> Option<u32> {

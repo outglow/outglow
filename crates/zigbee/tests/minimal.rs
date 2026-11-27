@@ -15,6 +15,7 @@ const NOT_SUPPORTED: u8 = 0x84;
 const DIAGNOSTICS: u16 = 0x0B05;
 const MFR: u16 = 0x1141;
 const UNSUPPORTED_ATTRIBUTE: u8 = 0x86;
+const UNSUP_COMMAND: u8 = 0x81;
 const BASIC: u16 = 0x0000;
 const READ_ATTRIBUTES: u8 = 0x00;
 const READ_ATTRIBUTES_RSP: u8 = 0x01;
@@ -175,6 +176,11 @@ fn the_pages_of_the_black_box_are_attributes_of_the_diagnostics_exactly_with_the
     let short = net.nodes[n].short();
     let seq = net.coord.zcl_mfr(short, DIAGNOSTICS, 0x00, MFR, 0x00, &[0x00, 0x60]);
     net.run(300);
+    if !cfg!(feature = "diagnostics") {
+        let rsp = net.coord.last_zcl_mfr(short, DIAGNOSTICS, 0x0B).expect("a Default Response");
+        assert_eq!((rsp[3], &rsp[5..]), (seq, &[0x00, UNSUP_COMMAND][..]), "no Diagnostics cluster, so no command of its manufacturer, without the feature diagnostics");
+        return;
+    }
     let rsp = net.coord.last_zcl_mfr(short, DIAGNOSTICS, 0x01).expect("a Read Attributes Response");
     assert_eq!((rsp[3], &rsp[5..7]), (seq, &[0x00, 0x60][..]));
     match cfg!(feature = "blackbox") {
@@ -218,4 +224,36 @@ fn a_read_of_thirty_attributes_is_answered_in_full_with_fragments_and_in_one_fra
         true => assert_eq!(records.len(), 30),
         false => assert_eq!((records.len(), rsp.len()), (15, 78), "as many whole records as the 80 octets of one frame hold"),
     }
+}
+
+#[test]
+fn a_start_and_an_hour_write_the_records_of_the_diagnostics_exactly_with_the_feature() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let id = net.nodes[n].id;
+    net.air.borrow_mut().ports[id].nv_written.clear();
+    net.power_cycle(n);
+    net.run(3_000);
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+    let started: Vec<u8> = net.air.borrow().ports[id].nv_written.iter().copied().filter(|&r| r == NvItem::Counters as u8 || r == NvItem::Boot as u8 || r == NvItem::Diagnostics as u8).collect();
+    match cfg!(feature = "diagnostics") {
+        true => assert_eq!(started, [NvItem::Counters as u8, NvItem::Boot as u8], "the counters with the Boot record"),
+        false => assert_eq!(started, [NvItem::Counters as u8], "the counters alone"),
+    }
+    net.air.borrow_mut().ports[id].nv_written.clear();
+    net.run(3_600_000);
+    let snapshots = net.air.borrow().ports[id].nv_written.iter().filter(|&&r| r == NvItem::Diagnostics as u8).count();
+    assert_eq!(snapshots > 0, cfg!(feature = "diagnostics"), "the hourly snapshot of a device that listens");
+}
+
+#[test]
+fn the_simple_descriptor_lists_the_diagnostics_exactly_with_the_feature() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let se = net.nodes[n].short();
+    let a = se.to_le_bytes();
+    let desc = ask(&mut net, se, SIMPLE_DESC_REQ, &[a[0], a[1], 1]);
+    let inputs = desc[10] as usize;
+    let clusters: Vec<u16> = desc[11..11 + 2 * inputs].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    assert_eq!(clusters.contains(&DIAGNOSTICS), cfg!(feature = "diagnostics"), "{clusters:04x?}");
 }

@@ -74,10 +74,12 @@ impl<H: Hal> Core<H> {
         Some(self.nib.parent)
     }
 
+    #[cfg(feature = "diagnostics")]
     pub(super) fn route_to(&self, _dst: u16) -> Option<(u16, bool)> {
         None
     }
 
+    #[cfg(feature = "diagnostics")]
     pub(super) fn routes_in_use(&self) -> usize {
         0
     }

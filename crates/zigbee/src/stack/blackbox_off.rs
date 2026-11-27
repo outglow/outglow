@@ -22,6 +22,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn box_timers(&mut self, _now: u32) {}
 
+    #[cfg(feature = "diagnostics")]
     pub(crate) fn box_page(&mut self, _page: u16, _out: &mut [u8; 64]) -> usize {
         0
     }

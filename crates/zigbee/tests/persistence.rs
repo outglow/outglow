@@ -2,15 +2,16 @@ use crate::sim::*;
 use zigbee::stack::State;
 
 const BASIC: u16 = 0x0000;
-const DIAG: u16 = 0x0B05;
-const MFR: u16 = 0x1141;
 
-fn frame_counter(net: &mut Net, short: u16) -> u32 {
-    let seq = net.coord.zcl_mfr(short, DIAG, 0x00, MFR, 0x00, &0x5035u16.to_le_bytes());
-    net.run(50);
-    let rsp = net.coord.last_zcl_mfr(short, DIAG, 0x01).unwrap();
-    assert_eq!(rsp[..9], [0x1C, 0x41, 0x11, seq, 0x01, 0x35, 0x50, 0x00, 0x23]);
-    u32::from_le_bytes([rsp[9], rsp[10], rsp[11], rsp[12]])
+fn frame_counter(net: &Net, n: usize) -> u32 {
+    let sent = net.sent_by(net.nodes[n].id, 0);
+    let counters = sent.iter().filter_map(|mpdu| {
+        let (mh, off) = zigbee::mac::Header::parse(mpdu)?;
+        let payload = &mpdu[off..];
+        let (h, hl) = zigbee::nwk::Header::parse(payload).filter(|_| mh.frame_type == zigbee::mac::FRAME_DATA)?;
+        zigbee::nwk::parse_aux(payload, hl).filter(|_| h.security).map(|aux| aux.counter)
+    });
+    counters.max().expect("a secured frame sent")
 }
 
 fn aps_counters(net: &Net, n: usize, since: u32) -> Vec<u32> {
@@ -36,7 +37,7 @@ fn frame_counters_used_past_the_stored_step_are_never_used_again_after_a_power_c
     assert!(before.len() >= 1050, "{} secured answers", before.len());
     let last_aps = *before.last().unwrap();
     assert!(last_aps > 1024);
-    let last_nwk = frame_counter(&mut net, short);
+    let last_nwk = frame_counter(&net, n);
     assert!(last_nwk > 1100);
     net.power_cycle(n);
     net.run(3_000);
@@ -46,7 +47,7 @@ fn frame_counters_used_past_the_stored_step_are_never_used_again_after_a_power_c
     net.run(200);
     let after = aps_counters(&net, n, t);
     assert!(after[0] > last_aps, "APS frame counter {} after {last_aps}", after[0]);
-    assert!(frame_counter(&mut net, short) > last_nwk);
+    assert!(frame_counter(&net, n) > last_nwk);
 }
 
 #[cfg(feature = "router")]

@@ -51,7 +51,7 @@ fn a_configuration_kept_for_an_attribute_that_is_not_reportable_sends_nothing() 
     assert!(reported(&mut stack(), Report { cluster: 0x0300, attr: 0x0003, ..on_level }), "one that is reportable is sent when its time is up");
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn the_objects_show_the_frames_lost_the_retries_and_whether_end_devices_may_join() {
     use crate::stack::diag::k;

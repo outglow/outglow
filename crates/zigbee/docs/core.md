@@ -19,5 +19,5 @@ The public methods fall into four groups: where the stack is in the network
 [`Core::is_on_a_network`], [`Core::join_link_key_type`],
 [`Core::tclk_attempts`], see the [`bdb`](crate::stack::bdb) module), leaving
 ([`Core::leave`]), and diagnostics ([`Core::uptime_s`],
-[`Core::mac_counters`], [`Core::event`] and the others listed in the
+`Core::mac_counters`, `Core::event` and the others listed in the
 documentation of the [`stack`](self) module).

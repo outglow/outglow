@@ -9,6 +9,7 @@ const DIAG: u16 = 0x0B05;
 const MFR: u16 = 0x1141;
 const ANALOG_INPUT: u16 = 0x000C;
 const ANALOG_OUTPUT: u16 = 0x000D;
+#[cfg(feature = "fragmentation")]
 const BINARY_OUTPUT: u16 = 0x0010;
 
 const RESETS: u16 = 0x0000;
@@ -884,6 +885,7 @@ fn the_black_box_keeps_the_unicasts_per_neighbor_the_frames_sent_and_rows() {
     assert_eq!(&rsp[5..], &[past as u8, (past >> 8) as u8, 0x86]);
 }
 
+#[cfg(feature = "fragmentation")]
 fn counters_snapshot(net: &mut Net, n: usize) -> Vec<(u16, u8, i64)> {
     let mut b = [0u8; zigbee::stack::DIAG_COUNTERS_MAX];
     let len = net.nodes[n].stack.diag_counters(&mut b);
@@ -904,6 +906,7 @@ fn counters_snapshot(net: &mut Net, n: usize) -> Vec<(u16, u8, i64)> {
     out
 }
 
+#[cfg(feature = "fragmentation")]
 fn read_all(net: &mut Net, short: u16, ids: &[u16]) -> HashMap<u16, (u8, Vec<u8>)> {
     let mut out = HashMap::new();
     for chunk in ids.chunks(8) {

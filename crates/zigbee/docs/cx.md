@@ -107,7 +107,7 @@ The binding table is the core's (`Bind_req`, `Unbind_req`):
 
 - [`event`](Cx::event): writes an event to the core's event log (the
   manufacturer-specific Diagnostics attributes 0x5058 to 0x505D and
-  [`Core::event`](crate::stack::Core::event)), of a kind the application
+  `Core::event`), of a kind the application
   chooses, with two arguments, timed by the core. The kinds of the core are
   in [`ev`](crate::stack::ev); the lamp's BLE events are 15 to 17
   ([`ble_ev`](crate::stack::ble_ev)), and an application keeps clear of

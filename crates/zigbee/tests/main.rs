@@ -3,7 +3,7 @@ use memcap as _;
 
 mod sim;
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 type Bulb = zigbee::stack::LightApp;
 
 mod app_events;
@@ -18,6 +18,7 @@ mod colour;
 mod commissioning;
 mod conflicts;
 mod deadlines;
+#[cfg(feature = "diagnostics")]
 mod diagnostics;
 mod end_device;
 mod end_device_sleepy;
@@ -40,7 +41,7 @@ mod neighbors;
 mod network;
 mod nv;
 mod nv_battery;
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 mod nv_snapshot;
 #[cfg(feature = "router")]
 mod nwk_commands;

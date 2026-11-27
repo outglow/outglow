@@ -94,6 +94,12 @@ mod proxy {
 }
 use proxy::*;
 
+#[cfg(feature = "diagnostics")]
+const DIAG: (usize, usize, usize) = (636, 46, 12);
+#[cfg(not(feature = "diagnostics"))]
+const DIAG: (usize, usize, usize) = (12, 0, 0);
+const WITHOUT_THE_DIAGNOSTICS: usize = 636 - DIAG.0;
+
 #[cfg(feature = "fragmentation")]
 const FRAG: (usize, usize) = (840, 820);
 #[cfg(not(feature = "fragmentation"))]
@@ -131,17 +137,17 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 34] = [
     ("stack.core.touchlink", 32, 1),
     ("stack.core.reports", 24, 14),
     ("stack.core.deferred", 18, 1),
-    ("stack.core.diag", 636, 1),
-    ("stack.core.diag.n", 4, 46),
-    ("stack.core.diag.events", 12, 30),
+    ("stack.core.diag", DIAG.0, 1),
+    ("stack.core.diag.n", 4, DIAG.1),
+    ("stack.core.diag.events", DIAG.2, 30),
     ("stack.core.awake", AWAKE, 1),
     ("stack.core.window", WINDOW, 1),
     ("stack.core.poll", POLL, 1),
 ];
 
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 7] = [
-    ("stack", 14736 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.0, 14656 + AWAKE + POLL + WINDOW + CLIENT.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.1),
-    ("stack.core", 14352 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.0, 14272 + AWAKE + POLL + WINDOW + CLIENT.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.1),
+    ("stack", 14736 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.0 - WITHOUT_THE_DIAGNOSTICS, 14656 + AWAKE + POLL + WINDOW + CLIENT.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.1 - WITHOUT_THE_DIAGNOSTICS),
+    ("stack.core", 14352 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.0 - WITHOUT_THE_DIAGNOSTICS, 14272 + AWAKE + POLL + WINDOW + CLIENT.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.1 - WITHOUT_THE_DIAGNOSTICS),
     ("stack.core.client", CLIENT.0, CLIENT.1),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
@@ -210,6 +216,6 @@ fn the_statics_beside_the_stack_are_pinned_to_the_octet() {
     assert_eq!(size_of::<zigbee::BlackBox>(), if cfg!(feature = "blackbox") { BLACK_BOX } else { 0 });
     #[cfg(feature = "blackbox")]
     assert_eq!(zigbee::stack::blackbox::BOX_LEN, 24 + NEIGHBORS.1 * 36 + 64 * 16 + 360 * 12);
-    assert_eq!(12 + zigbee::stack::RETAIN_MAX, 483);
+    assert_eq!(12 + zigbee::stack::RETAIN_MAX, if cfg!(feature = "diagnostics") { 483 } else { 12 });
 }
 

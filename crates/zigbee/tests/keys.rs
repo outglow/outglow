@@ -152,6 +152,7 @@ fn a_trust_center_link_key_outside_the_exchange_starts_no_verification() {
     assert_eq!(commands, 0, "no Verify-Key");
 }
 
+#[cfg(feature = "diagnostics")]
 fn nwk_fc_failures(net: &mut Net, short: u16) -> u16 {
     let seq = net.coord.zcl(short, 0x0B05, 0x00, 0x00, &0x0112u16.to_le_bytes());
     net.run(60);
@@ -160,6 +161,7 @@ fn nwk_fc_failures(net: &mut Net, short: u16) -> u16 {
     u16::from_le_bytes([rsp[7], rsp[8]])
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_new_network_key_does_not_forget_the_frame_counters_heard_under_the_current_one() {
     let mut net = Net::new();
@@ -225,6 +227,7 @@ fn in_a_trust_center_rejoin_a_key_sent_in_the_name_of_another_device_is_refused(
     assert!(net.coord.last_zcl(short, 0x0006, 0x01).is_some(), "with the key it had");
 }
 
+#[cfg(feature = "diagnostics")]
 fn fc_failures(net: &mut Net, short: u16) -> u16 {
     let seq = net.coord.zcl(short, 0x0B05, 0x00, 0x00, &0x0112u16.to_le_bytes());
     net.run(60);
@@ -233,6 +236,7 @@ fn fc_failures(net: &mut Net, short: u16) -> u16 {
     u16::from_le_bytes([rsp[7], rsp[8]])
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_new_network_key_forgets_the_frame_counters_only_of_devices_last_heard_under_its_number() {
     let mut net = Net::new();
@@ -253,7 +257,7 @@ fn a_new_network_key_forgets_the_frame_counters_only_of_devices_last_heard_under
     assert_eq!(fc_failures(&mut net, short), before + 1, "still a replay under the key it was heard with");
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_new_network_key_keeps_a_childs_frame_counter_heard_under_another_number() {
     let mut net = Net::new();

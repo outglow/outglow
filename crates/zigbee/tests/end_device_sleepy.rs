@@ -14,6 +14,7 @@ const ON: u8 = 0x01;
 const OFF: u8 = 0x00;
 const ANSWER_POLL_MS: u32 = 100;
 const WINDOW_MS: u32 = 50;
+#[cfg(feature = "fragmentation")]
 const PERSISTENCE_MS: u32 = 7_500;
 const WINDOW_AFTER_JOINING_MS: u32 = 600_000;
 

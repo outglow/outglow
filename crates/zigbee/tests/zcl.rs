@@ -66,6 +66,7 @@ fn read(net: &mut Net, short: u16, cluster: u16, ids: &[u16]) -> Vec<(u16, u8, V
     read_records(&rsp[3..])
 }
 
+#[cfg(feature = "fragmentation")]
 fn s(text: &str) -> Vec<u8> {
     let mut v = vec![0x42, text.len() as u8];
     v.extend_from_slice(text.as_bytes());
@@ -146,6 +147,7 @@ fn every_attribute_of_the_light_clusters_has_its_type_and_value() {
     );
     assert_eq!(read(&mut net, short, LEVEL, &[0x4000]), vec![ok(0x4000, &[0x20, 0xFF])], "the previous level at power-on");
     assert_eq!(read(&mut net, short, TOUCHLINK, &[0xFFFD, 0x0000]), vec![ok(0xFFFD, &[0x21, 3, 0]), missing(0)]);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(read(&mut net, short, DIAG, &[0xFFFD]), vec![ok(0xFFFD, &[0x21, 3, 0])]);
 }
 
@@ -218,7 +220,7 @@ fn the_commands_each_cluster_receives_and_generates() {
         (TOUCHLINK, vec![1, 0x41, 0x42], vec![1, 0x41, 0x42]),
         (DIAG, vec![1], vec![1]),
     ];
-    for (cluster, received, generated) in all {
+    for (cluster, received, generated) in all.into_iter().filter(|a| a.0 != DIAG || cfg!(feature = "diagnostics")) {
         assert_eq!(discover_commands(&mut net, short, cluster, false, 0, 0xFF), received, "{cluster:#06x} received");
         assert_eq!(discover_commands(&mut net, short, cluster, true, 0, 0xFF), generated, "{cluster:#06x} generated");
     }
@@ -235,7 +237,7 @@ fn the_commands_each_cluster_receives_and_generates() {
 #[test]
 fn the_manufacturer_commands_are_the_diagnostics_clear_and_no_others() {
     let (mut net, _, short) = bulb_with(IDENTITY_BLE);
-    for (cluster, received) in [(DIAG, vec![1, 0x00]), (SETTINGS, vec![1])] {
+    for (cluster, received) in [(DIAG, vec![1, 0x00]), (SETTINGS, vec![1])].into_iter().filter(|a| a.0 != DIAG || cfg!(feature = "diagnostics")) {
         let seq = net.coord.zcl_mfr(short, cluster, 0x00, MFR, 0x11, &[0, 0xFF]);
         net.run(100);
         let rsp = net.coord.last_zcl_mfr(short, cluster, 0x12).unwrap();
@@ -288,9 +290,11 @@ fn a_zcl_frame_cut_short_is_dropped() {
 #[test]
 fn a_cluster_command_for_the_diagnostics_other_than_clear_and_one_for_an_object_endpoint_are_unsupported() {
     let (mut net, _, short) = bulb_with(IDENTITY);
-    let seq = net.coord.zcl_mfr(short, DIAG, 0x01, MFR, 0x01, &[]);
-    net.run(100);
-    assert_eq!(net.coord.last_zcl_mfr(short, DIAG, 0x0B).unwrap(), vec![0x1C, 0x41, 0x11, seq, 0x0B, 0x01, 0x81]);
+    if cfg!(feature = "diagnostics") {
+        let seq = net.coord.zcl_mfr(short, DIAG, 0x01, MFR, 0x01, &[]);
+        net.run(100);
+        assert_eq!(net.coord.last_zcl_mfr(short, DIAG, 0x0B).unwrap(), vec![0x1C, 0x41, 0x11, seq, 0x0B, 0x01, 0x81]);
+    }
     for ep in [2u8, 7, 8] {
         let cluster = match ep {
             7 => 0x0010,
@@ -372,6 +376,7 @@ fn read_reporting_configuration_of_what_is_not_reported() {
         global(&mut net, short, ON_OFF, 0x08, &[0x01, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
         Some(vec![0x09, 0x8C, 0x01, 0x00, 0x00, 0x8C, 0x00, 0x00, 0x40, 0x86, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0, 0, 0x10, 0x0E])
     );
+    #[cfg(feature = "diagnostics")]
     assert_eq!(
         global(&mut net, short, DIAG, 0x08, &[0x00, 0x00, 0x01]),
         Some(vec![0x09, 0x00, 0x00, 0x00, 0x01, 0x23, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0]),
@@ -553,7 +558,10 @@ fn the_light_endpoint_serves_the_clusters_of_its_variant() {
         if tw {
             want.push(COLOR);
         }
-        want.extend_from_slice(&[DIAG, TOUCHLINK]);
+        if cfg!(feature = "diagnostics") {
+            want.push(DIAG);
+        }
+        want.push(TOUCHLINK);
         if ble {
             want.push(SETTINGS);
         }
@@ -595,8 +603,11 @@ fn the_attributes_of_an_object_can_be_discovered() {
 #[test]
 fn writes_to_the_diagnostics_and_to_objects_answer_what_is_wrong() {
     let (mut net, _, short) = bulb_with(IDENTITY);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(global(&mut net, short, DIAG, 0x02, &[0x00, 0x00, 0x21, 1, 0]), Some(vec![0x04, 0x88, 0x00, 0x00]));
+    #[cfg(feature = "diagnostics")]
     assert_eq!(global(&mut net, short, DIAG, 0x02, &[0x00, 0x00, 0x20, 1]), Some(vec![0x04, 0x8D, 0x00, 0x00]));
+    #[cfg(feature = "diagnostics")]
     assert_eq!(global(&mut net, short, DIAG, 0x02, &[0x99, 0x00, 0x20, 1]), Some(vec![0x04, 0x86, 0x99, 0x00]));
     let seq = net.coord.zcl_ep(short, 7, 0x0010, 0x00, 0x02, &[0x99, 0x00, 0x10, 1]);
     net.run(100);
@@ -746,12 +757,14 @@ fn a_read_answers_as_many_attributes_as_fit_in_the_longest_answer() {
         assert_eq!(rsp.len(), 3 + 3 * answered, "{asked} asked");
         assert!(rsp[3..].chunks(3).enumerate().all(|(i, r)| r == [(0x2000 + i as u16) as u8, 0x20, 0x86]));
     }
-    let seq = net.coord.zcl_mfr(short, DIAG, 0x00, MFR, 0x00, &[0x50, 0x50, 0x51, 0x50, 0x52, 0x50, 0x53, 0x50]);
-    net.run(300);
-    let rsp = net.coord.last_zcl_mfr(short, DIAG, 0x01).unwrap();
-    assert_eq!(rsp[3], seq);
-    let records = read_records(&rsp[5..]);
-    assert_eq!(records.iter().map(|r| r.0).collect::<Vec<u16>>(), vec![0x5050, 0x5051, 0x5052], "room for three pages of 65 bytes; a fourth is left for the next read");
+    if cfg!(feature = "diagnostics") {
+        let seq = net.coord.zcl_mfr(short, DIAG, 0x00, MFR, 0x00, &[0x50, 0x50, 0x51, 0x50, 0x52, 0x50, 0x53, 0x50]);
+        net.run(300);
+        let rsp = net.coord.last_zcl_mfr(short, DIAG, 0x01).unwrap();
+        assert_eq!(rsp[3], seq);
+        let records = read_records(&rsp[5..]);
+        assert_eq!(records.iter().map(|r| r.0).collect::<Vec<u16>>(), vec![0x5050, 0x5051, 0x5052], "room for three pages of 65 bytes; a fourth is left for the next read");
+    }
 }
 
 #[test]

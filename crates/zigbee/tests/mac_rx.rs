@@ -1,8 +1,10 @@
 use crate::sim::*;
 use zigbee::stack::State;
 
+#[cfg(feature = "diagnostics")]
 const DIAG: u16 = 0x0B05;
 
+#[cfg(feature = "diagnostics")]
 fn counter(net: &mut Net, short: u16, id: u16) -> u32 {
     let seq = net.coord.zcl(short, DIAG, 0x00, 0x00, &id.to_le_bytes());
     net.run(60);
@@ -20,6 +22,7 @@ fn inject(net: &mut Net, n: usize, mpdu: &[u8]) {
     net.run(20);
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_frame_whose_mac_header_does_not_parse_is_a_validation_drop() {
     let mut net = Net::new();
@@ -45,6 +48,7 @@ fn mac_secured_frames_acknowledgements_and_reserved_frame_types_are_ignored() {
     assert_eq!(net.nodes[n].stack.state(), State::Up);
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn data_frames_for_another_pan_or_from_an_extended_address_are_not_taken() {
     let mut net = Net::new();
@@ -128,7 +132,7 @@ fn a_read_sent_on_another_pan_is_not_answered() {
     assert_eq!(net.coord.last_zcl(short, 0x0006, 0x01).unwrap()[1], seq);
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_report_to_a_sleepy_child_counts_as_an_aps_unicast_sent() {
     let mut net = Net::new();

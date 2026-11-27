@@ -41,9 +41,10 @@ fn the_cluster_is_on_the_endpoint_of_firmware_with_ble_only() {
     net.coord.zdo(short, 0x0004, &[s[0], s[1], 1]);
     net.run(50);
     let desc = net.coord.last_zdo(short, 0x8004).unwrap();
-    assert_eq!(desc[11], 9);
-    assert_eq!(&desc[12 + 16..12 + 18], &[0x5F, 0xFC]);
-    assert_eq!(&desc[12 + 18..], &[1, 0x19, 0x00]);
+    assert_eq!(desc[11] as usize, 8 + DIAGNOSTICS_LISTED);
+    let last = 12 + 2 * (desc[11] as usize - 1);
+    assert_eq!(&desc[last..last + 2], &[0x5F, 0xFC]);
+    assert_eq!(&desc[last + 2..], &[1, 0x19, 0x00]);
 
     let mut net = Net::new();
     let n = net.join_node();

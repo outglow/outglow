@@ -843,7 +843,7 @@ fn the_diagnostic_counters_go_on_from_the_stored_ones() {
             "{bulb}"
         );
         assert!(mac.rx_ucast > 1000 && mac.tx_ucast > 1000, "{bulb}: counters of a bulb that has worked");
-        assert_eq!(r.net.nodes[r.n].stack.resets(), (RESETS_STORED + 1, WATCHDOG_RESETS_STORED), "{bulb}");
+                assert_eq!(r.net.nodes[r.n].stack.resets(), (RESETS_STORED + 1, WATCHDOG_RESETS_STORED), "{bulb}");
         r.net.run(2_000);
         assert_eq!(read(&mut r.net, r.short, 1, DIAGNOSTICS, 0x0000), vec![T_U16, RESETS_STORED as u8 + 1, 0], "{bulb}");
         let writes = u16_at(&snapshot, DIAGNOSTICS_WRITES) + 1;

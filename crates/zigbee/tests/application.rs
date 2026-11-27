@@ -486,6 +486,7 @@ fn the_application_is_asked_about_its_manufacturer_codes_its_commands_and_its_va
     assert_eq!(rig.stack.app().written, [(Attr { ep: EP, cluster: CLUSTER, id: SETPOINT, mfr: None }, vec![3, 0])]);
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_cluster_of_the_core_on_the_applications_endpoint_is_served_by_the_core_alone() {
     let mut rig = Rig::joined(Recorder::default());
@@ -672,7 +673,7 @@ fn an_application_without_deadlines_of_its_own_is_polled_only_for_those_of_the_c
     let mut rig = Rig::joined(Minimal { value: 1 });
     rig.run(2_000);
     let asked = polls_asked_for(&mut rig, 3_000);
-    assert!((1..30).contains(&asked), "{asked} polls in three seconds");
+    assert!((DIAGNOSTICS_LISTED as u32..30).contains(&asked), "{asked} polls in three seconds");
     let mut state = String::new();
     rig.stack.dump_state(&mut state).unwrap();
     assert!(state.lines().any(|l| l.starts_with("report_at ")));

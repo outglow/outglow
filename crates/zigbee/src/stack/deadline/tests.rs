@@ -15,6 +15,7 @@ pub(crate) type Bulb = Stack<Scripted>;
 pub(crate) type Set = fn(&mut Bulb, u32);
 
 const FAR: u32 = 100_000;
+pub(crate) const QUIET: u32 = if cfg!(feature = "diagnostics") { 60_000 } else { FAR };
 const ON_OFF: usize = 0;
 const LEVEL: usize = 1;
 const COLOR_TEMP: usize = 2;
@@ -166,6 +167,7 @@ fn the_soonest_time_is_counted_from_now_across_the_wrap_of_the_clock() {
     assert_eq!(soonest(0, [0x8000_0000]), Some(0));
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_quiet_joined_stack_waits_for_the_noise_measurement_of_its_diagnostics() {
     for now in STARTS {
@@ -224,7 +226,7 @@ fn a_touchlink_transaction_ends_at_its_time_in_a_stack_not_joined_too() {
 fn the_timer_of_joining_means_nothing_to_a_joined_stack() {
     let mut s = quiet(1_000);
     s.timer = 1_200;
-    assert_eq!(s.next_deadline(1_000), Some(61_000));
+    assert_eq!(s.next_deadline(1_000), Some(1_000 + QUIET));
     assert_eq!(s.join_deadline(1_000), Some(1_200));
 }
 
@@ -292,7 +294,7 @@ fn a_table_entry_not_in_use_has_no_deadline() {
     (s.tclk_step, s.tclk_at) = (0, 1_100);
     assert_eq!(s.net_deadline(1_000), None);
     assert_eq!(s.tclk_deadline(1_000), None);
-    assert_eq!(s.next_deadline(1_000), Some(61_000));
+    assert_eq!(s.next_deadline(1_000), Some(1_000 + QUIET));
 }
 
 fn report(min_s: u16, max_s: u16, pending: bool) -> Report {
@@ -565,7 +567,8 @@ fn thirty_days_joined_leaping_from_deadline_to_deadline_wake_the_stack_only_at_t
             wakes += 1;
             assert_eq!(s.state, State::Up);
         }
-        assert!((2_600_000..3_000_000).contains(&wakes), "{wakes} wake-ups in thirty days from {start}, nearly all of them the retries of a noise floor this HAL never measures");
+        let expected = if cfg!(feature = "diagnostics") { 2_600_000..3_000_000 } else { 300_000..400_000 };
+        assert!(expected.contains(&wakes), "{wakes} wake-ups in thirty days from {start}, nearly all of them the retries of a noise floor this HAL never measures");
     }
 }
 
@@ -583,8 +586,9 @@ fn thirty_days_off_the_network_leave_no_timer_of_a_joined_stack_on_the_wrong_sid
         let back = now;
         s.hal.now = back;
         s.core.resume(back);
+        #[cfg(feature = "diagnostics")]
         assert_eq!(s.diag.noise_at, back, "the noise is measured at once, not in nineteen days");
-        assert_eq!((s.diag_deadline(back), s.report_at, s.ota.at), (Some(back), back, back), "from {start}");
+        assert_eq!((s.diag_deadline(back), s.report_at, s.ota.at), (cfg!(feature = "diagnostics").then_some(back), back, back), "from {start}");
         assert!(s.next_deadline(back).is_some_and(|at| at.wrapping_sub(back) < 1_000));
     }
 }

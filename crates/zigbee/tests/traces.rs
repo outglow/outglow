@@ -39,6 +39,7 @@ fn what_the_bulb_sends_and_drops_is_traced_with_who_it_was_for() {
     assert!(t.iter().all(|e| e.kind != trace::RX_DROP), "a broadcast seen twice is no drop to trace: {t:?}");
 }
 
+#[cfg(feature = "diagnostics")]
 fn mfr_counter(net: &mut Net, short: u16, id: u16) -> u32 {
     let seq = net.coord.zcl_mfr(short, 0x0B05, 0x00, 0x1141, 0x00, &id.to_le_bytes());
     net.run(60);
@@ -47,6 +48,7 @@ fn mfr_counter(net: &mut Net, short: u16, id: u16) -> u32 {
     rsp[9..].iter().rev().fold(0u32, |a, b| a << 8 | *b as u32)
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_replayed_frame_for_another_device_counts_as_a_duplicate_relay_drop_and_one_for_the_bulb_does_not() {
     let mut net = Net::new();

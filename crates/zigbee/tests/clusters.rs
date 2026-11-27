@@ -122,10 +122,14 @@ fn the_tunable_white_bulb_is_a_color_temperature_light() {
     net.run(50);
     assert_eq!(
         net.coord.last_zdo(short, 0x8004).unwrap(),
-        vec![
-            seq, 0x00, s[0], s[1], 28, 1, 0x04, 0x01, 0x0C, 0x01, 1, 9, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00,
-            0x06, 0x00, 0x08, 0x00, 0x00, 0x03, 0x05, 0x0B, 0x00, 0x10, 1, 0x19, 0x00
-        ]
+        without_absent_diagnostics(
+            vec![
+                seq, 0x00, s[0], s[1], 28, 1, 0x04, 0x01, 0x0C, 0x01, 1, 9, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00,
+                0x06, 0x00, 0x08, 0x00, 0x00, 0x03, 0x05, 0x0B, 0x00, 0x10, 1, 0x19, 0x00
+            ],
+            4,
+            11
+        )
     );
     let seq = net.coord.zcl(short, COLOR, 0x00, 0x00, &[0x07, 0x00, 0x08, 0x00, 0x0A, 0x40, 0x0B, 0x40, 0x0C, 0x40]);
     net.run(50);
@@ -640,11 +644,15 @@ fn the_endpoint_shows_its_limits_its_signal_and_that_it_is_a_touchlink_target() 
     assert_eq!(read(&mut net, short, LEVEL, 0x0002), vec![0x00, 0x20, 1]);
     assert_eq!(read(&mut net, short, LEVEL, 0x0003), vec![0x00, 0x20, 254]);
     assert_eq!(read(&mut net, short, 0x0000, 0x0012), vec![0x00, 0x10, 1]);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(read(&mut net, short, 0x0B05, 0x011C), vec![0x00, 0x20, 255]);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(read(&mut net, short, 0x0B05, 0x011D), vec![0x00, 0x28, (-15i8) as u8]);
     let (pc, pn) = (0, net.nodes[n].id);
     net.link(pc, pn, 100);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(read(&mut net, short, 0x0B05, 0x011C), vec![0x00, 0x20, 100]);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(read(&mut net, short, 0x0B05, 0x011D), vec![0x00, 0x28, (-67i8) as u8]);
     assert_eq!(read(&mut net, short, 0x1000, 0xFFFD), vec![0x00, 0x21, 3, 0]);
     let seq = net.coord.zcl(short, 0x1000, 0x01, 0x41, &[0]);
@@ -1010,7 +1018,7 @@ fn the_basic_cluster_says_which_zcl_this_is_and_has_the_attributes_a_light_must_
         vec![0x18, seq, 0x0D, 0, 0x05, 0x00, 0x42, 0x06, 0x00, 0x42, 0x07, 0x00, 0x30, 0x08, 0x00, 0x30, 0x09, 0x00, 0x30, 0x0A, 0x00, 0x41, 0x0B, 0x00, 0x42]
     );
     for (cluster, revision) in
-        [(0x0000u16, 3u8), (IDENTIFY, 2), (GROUPS, 3), (SCENES, 3), (ON_OFF, 2), (LEVEL, 2), (COLOR, 3), (0x0B05, 3), (0x1000, 3)]
+        [(0x0000u16, 3u8), (IDENTIFY, 2), (GROUPS, 3), (SCENES, 3), (ON_OFF, 2), (LEVEL, 2), (COLOR, 3), (0x0B05, 3), (0x1000, 3)].into_iter().filter(|c| c.0 != 0x0B05 || cfg!(feature = "diagnostics"))
     {
         assert_eq!(read(&mut net, short, cluster, 0xFFFD), vec![0x00, 0x21, revision, 0], "cluster {cluster:#06x}");
     }

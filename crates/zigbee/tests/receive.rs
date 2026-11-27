@@ -3,8 +3,10 @@ use zigbee::mac::{self, Addr};
 use zigbee::nwk;
 use zigbee::util::Buf;
 
+#[cfg(feature = "diagnostics")]
 const DIAG: u16 = 0x0B05;
 
+#[cfg(feature = "diagnostics")]
 fn counter(net: &mut Net, short: u16, id: u16) -> u16 {
     let seq = net.coord.zcl(short, DIAG, 0x00, 0x00, &id.to_le_bytes());
     net.run(60);
@@ -13,6 +15,7 @@ fn counter(net: &mut Net, short: u16, id: u16) -> u16 {
     u16::from_le_bytes([rsp[7], rsp[8]])
 }
 
+#[cfg(feature = "diagnostics")]
 fn raw(net: &mut Net, to: u16, nwk_bytes: &[u8]) {
     let mut f = Buf::new();
     mac::Header { frame_type: mac::FRAME_DATA, security: false, pending: false, ack_request: true, seq: 0x77, dst_pan: PAN, dst: Addr::Short(to), src_pan: PAN, src: Addr::Short(0x0000) }
@@ -22,6 +25,7 @@ fn raw(net: &mut Net, to: u16, nwk_bytes: &[u8]) {
     net.run(20);
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn a_nwk_frame_without_a_whole_header_or_auxiliary_header_is_dropped_as_invalid() {
     let mut net = Net::new();

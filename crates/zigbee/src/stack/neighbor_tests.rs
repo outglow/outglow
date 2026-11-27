@@ -103,9 +103,11 @@ fn the_first_link_status_only_starts_the_count_and_each_period_after_it_is_one_h
     assert_eq!((n.ls.seen, n.heard_n), (true, 0));
     heard_every(&mut n, &[15_000; 7], false);
     assert!(!n.heard_known());
+    #[cfg(feature = "blackbox")]
     assert_eq!(n.heard_percent(), super::UNKNOWN_HEARD);
     heard_every(&mut n, &[15_000], false);
     assert_eq!((n.heard_n, n.ls.hits, n.heard), (8, 8, 65535));
+    #[cfg(feature = "blackbox")]
     assert_eq!(n.heard_percent(), 100);
 }
 
@@ -115,6 +117,7 @@ fn a_gap_of_several_periods_counts_the_missing_ones_and_a_short_one_counts_nothi
     n.link_status_heard(0, false);
     heard_every(&mut n, &[45_000, 3_000, 15_000, 30_000, 15_000, 15_000], false);
     assert_eq!((n.heard_n, n.ls.hits, n.heard), (8, 5, 40959), "two lost, one early ignored, one lost");
+    #[cfg(feature = "blackbox")]
     assert_eq!(n.heard_percent(), 62, "62.5 % rounded to the nearest");
     heard_every(&mut n, &[15_000], false);
     let up = toward_n(40959, true, 1);
@@ -201,10 +204,12 @@ fn a_neighbour_gone_stale_forgets_its_measured_delivery_and_the_link_status_hear
     n.delivery_sample(12, false);
     n.link_status_heard(0, false);
     heard_every(&mut n, &[15_000; 8], false);
+    #[cfg(feature = "blackbox")]
     assert_eq!((n.measured(), n.link_cost(), n.heard_percent()), (true, 7, 100));
     n.forget_link();
     assert!(!n.measured() && n.delivery == 0 && n.cost == 0);
     assert_eq!(n.link_cost(), 1, "from the LQI");
+    #[cfg(feature = "blackbox")]
     assert_eq!(n.heard_percent(), super::UNKNOWN_HEARD);
     n.link_status_heard(200_000, false);
     assert_eq!((n.ls.seen, n.heard_n), (true, 0), "the gap of its absence counts no link status lost");

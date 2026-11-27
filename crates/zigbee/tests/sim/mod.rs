@@ -83,6 +83,21 @@ pub struct OtaFile {
     pub data: Vec<u8>,
 }
 
+pub const DIAGNOSTICS_LISTED: usize = (zigbee::stack::RETAIN_MAX != 0) as usize;
+
+pub fn without_absent_diagnostics(mut desc: Vec<u8>, len_at: usize, count_at: usize) -> Vec<u8> {
+    if DIAGNOSTICS_LISTED == 0 {
+        let first = count_at + 1;
+        let n = desc[count_at] as usize;
+        if let Some(i) = (0..n).map(|i| first + 2 * i).find(|&i| desc[i..i + 2] == [0x05, 0x0B]) {
+            desc.drain(i..i + 2);
+            desc[len_at] -= 2;
+            desc[count_at] -= 1;
+        }
+    }
+    desc
+}
+
 pub const IDENTITY: Identity = Identity {
     manufacturer: "AwoX",
     model: "ESMLFzm_w6_Dimm",

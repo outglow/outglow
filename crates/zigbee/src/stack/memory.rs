@@ -51,7 +51,7 @@ impl<H: Hal> Stack<H> {
         ("stack.core.reports", size_of::<Report>(), REPORTS),
         ("stack.core.deferred", size_of::<Option<Deferred>>(), 1),
         ("stack.core.diag", size_of::<diag::Diag>(), 1),
-        ("stack.core.diag.n", size_of::<u32>(), diag::k::COUNT),
+        ("stack.core.diag.n", size_of::<u32>(), diag::COUNTERS),
         ("stack.core.diag.events", size_of::<diag::Event>(), diag::EVENTS),
         ("stack.core.awake", size_of::<super::awake::Awake>(), 1),
         ("stack.core.window", size_of::<super::window::Window>(), 1),

@@ -407,21 +407,23 @@ first and announces itself 50 ms after the Rejoin Response.
 
 # Diagnostics
 
-The stack counts what it does and can show it three ways.
+With the feature `diagnostics` the stack counts what it does and can show it
+three ways (without it only `Core::stats`, `Core::neighbor_counts` and
+`Core::uptime_s` are there).
 
 - **To the device.** [`Core::stats`](stack::Core) (a [`Stats`](stack::Stats) of plain counters),
-  [`Core::mac_counters`](stack::Core::mac_counters), [`Core::neighbor_counts`](stack::Core::neighbor_counts), [`Core::last_signal`](stack::Core::last_signal),
-  [`Core::uptime_s`](stack::Core::uptime_s), [`Core::reset_cause`](stack::Core::reset_cause), [`Core::resets`](stack::Core::resets), and the event
-  log: [`Core::event`](stack::Core::event) returns the `i`-th newest of the last 30 events (kinds
-  in [`ev`](stack::ev)). [`Core::diag_counters`](stack::Core::diag_counters) serialises all counters into a buffer
-  of at least [`DIAG_COUNTERS_MAX`](stack::DIAG_COUNTERS_MAX) octets.
+  `Core::mac_counters`, [`Core::neighbor_counts`](stack::Core::neighbor_counts), `Core::last_signal`,
+  [`Core::uptime_s`](stack::Core::uptime_s), `Core::reset_cause`, `Core::resets`, and the event
+  log: `Core::event` returns the `i`-th newest of the last 30 events (kinds
+  in [`ev`](stack::ev)). `Core::diag_counters` serialises all counters into a buffer
+  of at least `DIAG_COUNTERS_MAX` octets.
 - **To the network.** The ZCL Diagnostics cluster (0x0B05) with its standard
   counters, and manufacturer-specific attributes for the neighbour table,
   the event log, the noise floor and the black box.
 - **Across resets.** Counters and the event log are handed to
   [`Retain`](crate::hal::Retain) every second and read back after a reset
   that was not a power-on; a snapshot of the counters goes to NV after 30
-  minutes and then hourly. [`Core::keep_for_restart`](stack::Core::keep_for_restart) hands them over at
+  minutes and then hourly. `Core::keep_for_restart` hands them over at
   once, for a device about to reset itself.
 
 The **black box** ([`BlackBox`](crate::BlackBox)) is a recorder in memory the

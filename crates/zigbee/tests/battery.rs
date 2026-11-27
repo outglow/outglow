@@ -370,8 +370,10 @@ fn the_default_report_of_the_percentage_starts_with_a_binding() {
     leap(&mut rig, 13 * HOUR_MS);
     assert_eq!(reports(&rig), Vec::<Vec<(u16, u32)>>::new(), "no binding, no report");
     let p = [0x00, PERCENTAGE.id as u8, (PERCENTAGE.id >> 8) as u8];
-    let config = rig.asked(EP, POWER, 0x00, 0x08, &p);
-    assert_eq!(config, [(EP, vec![0x18, 0x09, 0x00, 0x00, 0x21, 0x00, T_U8, 0x10, 0x0E, 0xC0, 0xA8, 0x02])], "3600, 43200, 2");
+    let seq = rig.send(EP, POWER, &[0x00], 0x08, &p);
+    rig.run(10_000);
+    let config: Vec<(u8, Vec<u8>)> = rig.answers(POWER, 1, seq).into_iter().map(|(ep, f)| (ep, [&f[..1], &f[2..]].concat())).collect();
+    assert_eq!(config, [(EP, vec![0x18, 0x09, 0x00, 0x00, 0x21, 0x00, T_U8, 0x10, 0x0E, 0xC0, 0xA8, 0x02])], "3600, 43200, 2, answered at the next poll of the parent");
     assert_eq!(rig.bind_to(EP, POWER), 0x00);
     leap(&mut rig, 12 * HOUR_MS + 60_000);
     assert_eq!(reported(&rig, pc::BATTERY_PERCENTAGE_REMAINING), [160], "its periodic report, without Configure Reporting");

@@ -1,4 +1,5 @@
 use super::super::address_tests::{Scripted, IDENTITY};
+#[cfg(feature = "diagnostics")]
 use super::super::diag::k;
 use crate::stack::{Stack, State};
 #[cfg(feature = "router")]
@@ -30,6 +31,7 @@ fn a_new_neighbour_in_a_full_table_takes_the_place_of_the_first_of_the_oldest() 
     s.neighbor_heard(0x2222, 0x00124B00_0000_2222, 200, 7, 0);
     assert_eq!((s.neighbors[5].short, s.neighbors[5].ext), (0x2222, 0x00124B00_0000_2222));
     assert_eq!(s.neighbors.iter().filter(|n| n.short == 0x1009 || n.short == 0x100C).count(), 2);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::NEIGHBOR_REMOVED], 1);
 }
 
@@ -77,11 +79,14 @@ fn a_neighbour_goes_stale_after_the_age_limit_and_is_forgotten_after_forty_link_
     s.neighbors[1].confirmed = false;
     s.age_neighbors();
     assert_eq!((s.neighbors[0].age, s.neighbors[0].out_cost), (AGE_LIMIT, 3));
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::NEIGHBOR_STALE], 0);
     s.age_neighbors();
     assert_eq!((s.neighbors[0].age, s.neighbors[0].out_cost, s.neighbors[0].stales), (AGE_LIMIT + 1, 0, 1));
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::NEIGHBOR_STALE], crate::stack::NEIGHBORS as u32 - 1, "only confirmed ones go stale");
     s.age_neighbors();
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::NEIGHBOR_STALE], crate::stack::NEIGHBORS as u32 - 1, "once");
     for n in s.neighbors.iter_mut() {
         n.age = super::super::routing::NEIGHBOR_FORGET - 1;
@@ -92,6 +97,7 @@ fn a_neighbour_goes_stale_after_the_age_limit_and_is_forgotten_after_forty_link_
     s.age_neighbors();
     assert_eq!(s.neighbors.iter().filter(|n| n.used).count(), 1);
     assert!(s.neighbors[2].used);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::NEIGHBOR_REMOVED], crate::stack::NEIGHBORS as u32 - 1);
 }
 
@@ -205,6 +211,7 @@ fn a_conflicting_address_of_a_neighbour_is_forgotten_everywhere() {
     s.routing.routes[0].dst = 0x1000;
     s.address_conflict_resolve(0x1000);
     assert!(!s.neighbors[0].used && !s.neighbors[3].used && s.neighbors[1].used);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::NEIGHBOR_REMOVED], 2);
     assert_eq!((s.addr_map[1], s.addr_map[0]), ((0x77, 0xFFFF), (0xD, 0x3000)));
     assert_eq!(s.routing.routes[0].status, super::super::routing::ROUTE_FREE);
@@ -216,9 +223,11 @@ fn a_network_status_about_a_conflict_is_taken_only_with_its_address_and_forgets_
     let mut s = up();
     let h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0xFFFD, 0x1001, 30, 1);
     s.on_nwk_command(&h, 0x1001, &[crate::nwk::CMD_NETWORK_STATUS, crate::nwk::STATUS_ADDRESS_CONFLICT, 0x00]);
+    #[cfg(feature = "diagnostics")]
     assert!(s.neighbors[0].used && s.diag.status_rx == 0, "too short");
     s.on_nwk_command(&h, 0x1001, &[crate::nwk::CMD_NETWORK_STATUS, crate::nwk::STATUS_ADDRESS_CONFLICT, 0x00, 0x10]);
     assert!(!s.neighbors[0].used);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.status_rx, 1);
     assert_eq!(s.conflict.0, 0x1000);
 }
@@ -402,16 +411,18 @@ fn a_full_hold_gives_up_the_frame_waiting_for_a_route_that_expires_first_never_o
     s.hold(&data_from(0x0042), &[1]);
     assert_eq!(s.routing.held[1].header.dst, 0x5000, "the second, the first waiting for a route");
     assert_eq!(s.routing.held[0].header.dst, 0x5000);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::BUFFER_ALLOCATE_FAILURES], 1);
     for e in s.routing.held.iter_mut() {
         e.left = 1;
     }
     s.hold(&data_from(0x0042), &[2]);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::BUFFER_ALLOCATE_FAILURES], 2, "no room");
     assert!(s.routing.held.iter().all(|e| e.len != 1 || e.payload[0] != 2));
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_held_frame_that_failed_is_counted_by_whose_it_was_and_why() {
     let b = k::BUFFER_ALLOCATE_FAILURES;
@@ -604,12 +615,12 @@ fn relay_status(s: &mut Stack<Scripted>, dst: u16, status: u8) {
     s.relay(h, 0x1000, &[crate::nwk::CMD_NETWORK_STATUS, status, 0x00, 0x50]);
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 fn relay_counts(s: &Stack<Scripted>) -> [u32; 3] {
     [s.diag.n[k::RELAYED_UCAST], s.diag.n[k::RELAY_DROP_MAC_FAIL], s.diag.n[k::RELAY_DROP_NO_ROUTE]]
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_network_status_passed_on_takes_its_route_or_another_router_and_a_link_failure_for_a_child_drops_the_route_it_tells_of() {
     let mut s = relaying();
@@ -778,7 +789,7 @@ fn a_frame_from_an_end_device_that_is_no_child_tells_it_to_rejoin_unless_it_is_a
     }
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_frame_kept_for_a_sleepy_child_counts_as_sent_only_when_it_is_the_bulbs_own_data() {
     for (frame_type, src, counted) in [(crate::nwk::FRAME_DATA, 0x0042, true), (crate::nwk::FRAME_DATA, 0x3000, false), (crate::nwk::FRAME_CMD, 0x0042, false)] {
@@ -792,7 +803,7 @@ fn a_frame_kept_for_a_sleepy_child_counts_as_sent_only_when_it_is_the_bulbs_own_
     }
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_source_routed_frame_that_fails_is_counted_by_why_and_reported_unless_it_is_a_status_itself() {
     let full = k::RELAY_DROP_QUEUE_FULL;
@@ -822,6 +833,7 @@ fn a_source_routed_frame_that_fails_is_counted_by_why_and_reported_unless_it_is_
     }
     let mut s = relaying();
     s.send_to(0x1002, &crate::nwk::Header::new(crate::nwk::FRAME_DATA, 0x5000, 0x3000, 5, 1), &[0x00], 2);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::RELAYED_UCAST], 1);
 }
 
@@ -839,6 +851,7 @@ fn a_network_status_of_a_missing_route_or_a_failed_link_drops_the_route_it_tells
         let h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0x0042, 0x1001, 5, 1);
         s.on_nwk_command(&h, 0x1001, &[crate::nwk::CMD_NETWORK_STATUS, status, 0x00, 0x50]);
         assert_eq!(s.routing.routes[0].status == super::super::routing::ROUTE_FREE, dropped, "{status:02X}");
+        #[cfg(feature = "diagnostics")]
         assert_eq!(s.diag.last_status_rx, status);
     }
 }
@@ -925,14 +938,14 @@ fn a_route_reply_is_taken_only_when_addressed_to_the_bulb_and_a_link_status_also
     assert_eq!(s.neighbors[1].age, 0);
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 struct Tried {
     counts: [u32; 4],
     to: Vec<u16>,
     held: bool,
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 fn try_route(s: &mut Stack<Scripted>, frame_type: u8, src: u16, discover: u8, payload: &[u8], retries: u8) -> Tried {
     let mut h = crate::nwk::Header::new(frame_type, 0x5000, src, 5, 1);
     h.discover = discover;
@@ -944,7 +957,7 @@ fn try_route(s: &mut Stack<Scripted>, frame_type: u8, src: u16, discover: u8, pa
     }
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 fn routed(many_to_one: bool, deaf: &[u16]) -> Stack<Scripted> {
     let mut s = relaying();
     route(&mut s, 0, 0x5000, 0x1002, many_to_one, 0);
@@ -953,7 +966,7 @@ fn routed(many_to_one: bool, deaf: &[u16]) -> Stack<Scripted> {
     s
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_route_record_that_fails_is_dropped_and_another_command_waits_for_a_new_route() {
     let mut s = routed(false, &[0x1002]);
@@ -973,7 +986,7 @@ fn a_route_record_that_fails_is_dropped_and_another_command_waits_for_a_new_rout
     assert_eq!(t.counts, [0, 0, 0, 0]);
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_many_to_one_route_whose_hop_failed_goes_through_another_router() {
     let mut s = routed(true, &[]);
@@ -988,7 +1001,7 @@ fn a_many_to_one_route_whose_hop_failed_goes_through_another_router() {
     assert_eq!(t.to, std::vec![0x1002], "not a many-to-one route");
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn relayed_data_that_fails_on_a_many_to_one_route_is_reported_and_sent_through_another_router() {
     let mut s = routed(true, &[0x1002]);
@@ -1009,7 +1022,7 @@ fn relayed_data_that_fails_on_a_many_to_one_route_is_reported_and_sent_through_a
     assert_eq!((t.counts, t.held), ([0, 0, 0, 0], true), "the bulb's own waits for a new route");
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn relayed_data_that_fails_is_reported_to_its_source_and_counted_by_why() {
     let mut s = routed(false, &[0x1002]);
@@ -1061,6 +1074,7 @@ fn an_empty_command_from_an_end_device_that_is_no_child_is_no_rejoin_request_wha
 fn frames_that_cannot_be_read_are_dropped() {
     let mut s = relaying();
     s.core.on_nwk(&mut s.app, 0x1000, true, &[0x08], 200);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], 1, "no header");
     let mut f = crate::util::Buf::new();
     let mut h = crate::nwk::Header::new(crate::nwk::FRAME_DATA, 0x0042, 0x1000, 5, 1);
@@ -1068,6 +1082,7 @@ fn frames_that_cannot_be_read_are_dropped() {
     h.write(&mut f);
     f.bytes(&[0x28, 0x01]);
     s.core.on_nwk(&mut s.app, 0x1000, true, f.as_slice(), 200);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], 2, "no whole auxiliary header");
     let h = crate::nwk::Header::new(3, 0x0042, 0x1000, 5, 1);
     heard(&mut s, h, 1, &[0x01, 0x02]);
@@ -1085,7 +1100,7 @@ fn a_frame_too_long_to_send_is_left_unsent() {
     assert_eq!(s.hal.sent.len(), 1);
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn relayed_data_that_fails_and_may_discover_waits_for_a_new_route() {
     let mut s = routed(false, &[0x1002]);
@@ -1233,7 +1248,7 @@ fn a_broadcast_lost_to_a_busy_channel_goes_out_again_with_its_retry() {
     assert_eq!(s.hal.sent[1][9..17], s.hal.sent[0][9..17], "the same NWK frame");
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_frame_for_a_child_not_yet_joined_is_not_passed_on() {
     let mut s = relaying();
@@ -1244,7 +1259,7 @@ fn a_frame_for_a_child_not_yet_joined_is_not_passed_on() {
     assert_eq!((t.to, t.counts), (Vec::new(), [0, 0, 0, 0]));
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_child_not_yet_joined_hides_neither_a_route_nor_a_neighbour_with_its_address() {
     for neighbour in [false, true] {
@@ -1265,7 +1280,7 @@ fn a_child_not_yet_joined_hides_neither_a_route_nor_a_neighbour_with_its_address
     }
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_frame_that_fails_with_retries_left_is_held_for_a_retry() {
     let mut s = routed(false, &[0x1002]);
@@ -1274,7 +1289,7 @@ fn a_frame_that_fails_with_retries_left_is_held_for_a_retry() {
     assert_eq!((s.routing.held[0].left, s.routing.held[0].next), (2, super::super::routing::ROUTED));
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn relayed_data_on_a_many_to_one_route_with_no_other_router_is_dropped() {
     let mut s = routed(true, &[0x1002]);
@@ -1285,7 +1300,7 @@ fn relayed_data_on_a_many_to_one_route_with_no_other_router_is_dropped() {
     assert_eq!((t.to, t.counts), (std::vec![0x1002], [0, 1, 0, 0]));
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn relayed_data_with_no_route_and_no_discovery_is_reported_and_other_frames_are_dropped() {
     let mut s = relaying();
@@ -1494,7 +1509,7 @@ fn a_frame_relayed_on_a_busy_channel_keeps_the_route_and_reports_no_link_failure
     assert_eq!(statuses, 0, "a network status (link failure) went back to the source");
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_frame_lost_to_a_busy_channel_is_counted_by_whose_it_was_and_starts_no_route_discovery() {
     let cases: [(u8, u16, u8, [u32; 4], u32); 4] = [
@@ -1509,6 +1524,7 @@ fn a_frame_lost_to_a_busy_channel_is_counted_by_whose_it_was_and_starts_no_route
         let t = try_route(&mut s, frame_type, src, discover, &[0x7F], 0);
         let at = (frame_type, src, discover);
         assert_eq!((t.to, t.counts, t.held), (std::vec![0x1002], counts, false), "{at:?}");
+        #[cfg(feature = "diagnostics")]
         assert_eq!((s.diag.n[k::APS_TX_UCAST_FAIL], s.routing.routes[0].status), (aps_failed, super::super::ROUTE_ACTIVE), "{at:?}");
     }
 }
@@ -1520,10 +1536,11 @@ fn a_source_routed_frame_lost_to_a_busy_channel_is_not_reported_as_a_failed_rout
     route(&mut s, 0, 0x5000, 0x1002, false, 0);
     s.hal.busy = true;
     s.send_to(0x1002, &crate::nwk::Header::new(crate::nwk::FRAME_DATA, 0x5000, 0x3000, 5, 1), &[0x00], 0);
+    #[cfg(feature = "diagnostics")]
     assert_eq!((s.hal.sent.len(), s.diag.n[k::RELAY_DROP_MAC_FAIL], s.routing.routes[0].status), (1, 1, super::super::ROUTE_ACTIVE));
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_network_status_lost_to_a_busy_channel_keeps_its_route_and_takes_no_other_router() {
     for status in [crate::nwk::STATUS_NO_ROUTE, crate::nwk::STATUS_MANY_TO_ONE_FAILURE] {
@@ -1563,7 +1580,7 @@ fn a_frame_sent_unacknowledged_before_the_channel_went_busy_counts_against_its_l
     assert_eq!(s.neighbors[1].failures, 1);
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_frame_lost_to_a_busy_channel_with_no_room_to_wait_for_a_retry_counts_as_a_full_queue() {
     let full = |s: &mut Stack<Scripted>| {
@@ -1631,7 +1648,7 @@ fn a_routing_entry_not_in_use_has_no_deadline_and_neither_has_a_route_not_under_
     (r.bcast[0].at, r.held[0].at, r.discoveries[0].expires, r.routes[0].at) = (1_100, 1_100, 1_100, 1_100);
     (r.routes[15].status, r.routes[15].at) = (super::super::ROUTE_ACTIVE, 1_100u32.wrapping_sub(super::super::routing::DISCOVERY_MS));
     assert_eq!(s.routing_deadline(1_000), Some(101_000));
-    assert_eq!(s.next_deadline(1_000), Some(61_000));
+    assert_eq!(s.next_deadline(1_000), Some(1_000 + super::super::deadline::tests::QUIET));
 }
 
 const AWAKE: crate::mac::Role = crate::mac::Role::EndDevice { rx_on_when_idle: true };
@@ -1662,6 +1679,7 @@ fn an_end_device_sends_every_unicast_to_its_parent_and_asks_for_no_route() {
         let (h, _) = crate::nwk::Header::parse(&s.hal.sent[0][9..]).unwrap();
         assert_eq!((h.dst, h.src, h.discover), (dst, 0x0042, 1), "the final destination, and the parent may discover a route");
         assert!(s.routing.held.iter().all(|e| !e.used) && s.routing.routes.iter().all(|r| r.status == super::super::routing::ROUTE_FREE), "{dst:04X}");
+        #[cfg(feature = "diagnostics")]
         assert_eq!(s.diag.n[k::ROUTE_DISC_INITIATED], 0, "{dst:04X}");
     }
     let mut s = relaying();
@@ -1684,14 +1702,17 @@ fn a_frame_the_parent_does_not_acknowledge_is_given_up_at_once_and_counted_when_
     }
     assert_eq!(mac_dsts(&s), [PARENT, PARENT], "no retry of its own and no route asked for");
     assert!(s.routing.held.iter().all(|e| !e.used));
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::APS_TX_UCAST_FAIL], 1, "the data, not the command");
     assert_eq!(s.neighbors[3].failures, 2, "the parent's link failed twice");
     let mut s = end_device();
     s.nwk_data(0x0000, &[0x40, 0x01]);
+    #[cfg(feature = "diagnostics")]
     assert_eq!((s.diag.n[k::APS_TX_UCAST_FAIL], s.diag.n[k::APS_TX_UCAST_SUCCESS]), (0, 1), "acknowledged");
     let mut s = end_device();
     s.hal.busy = true;
     s.nwk_data(0x0000, &[0x40, 0x01]);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::APS_TX_UCAST_FAIL], 1, "the channel busy");
 }
 
@@ -1713,6 +1734,7 @@ fn an_end_device_passes_on_no_unicast_for_another_and_drops_it() {
     for (mut s, relayed) in [(end_device(), false), (relaying(), true)] {
         heard(&mut s, crate::nwk::Header::new(crate::nwk::FRAME_DATA, 0x1002, 0x2222, 5, 9), 1, &[0x40]);
         assert_eq!((!s.hal.sent.is_empty(), s.stats.relayed), (relayed, relayed as u32), "{:?}", s.role());
+        #[cfg(feature = "diagnostics")]
         assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], !relayed as u32, "{:?}", s.role());
     }
 }
@@ -1738,9 +1760,11 @@ fn an_end_device_drops_a_frame_marked_as_sent_by_an_end_device_and_tells_nobody_
         h.end_device_initiator = true;
         heard(&mut s, h, 2, &[0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
         assert_eq!(s.hal.sent.len() > 1, taken, "a broadcast: {:?}", s.role());
+        #[cfg(feature = "diagnostics")]
         assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], 2 * !taken as u32, "{:?}", s.role());
         assert_eq!(s.neighbors[0].rx, 2 * taken as u16, "not even heard: {:?}", s.role());
         s.core.on_nwk(&mut s.app, 0x1000, true, &unsecured(), 200);
+        #[cfg(feature = "diagnostics")]
         assert_eq!(s.diag.n[k::PACKET_VALIDATE_DROPS], 3 * !taken as u32, "an unsecured one: {:?}", s.role());
     }
 }
@@ -1815,6 +1839,7 @@ fn an_end_device_hands_its_broadcast_to_its_parent_once_and_keeps_a_record_of_it
             s.net_timers(now);
         }
         assert_eq!(s.hal.sent.len(), 1, "{role:?}");
+        #[cfg(feature = "diagnostics")]
         assert_eq!((s.diag.n[k::APS_TX_BCAST], s.diag.n[k::APS_TX_UCAST_SUCCESS], s.diag.n[k::APS_MAC_RETRIES]), (1, 0, 0), "a broadcast, not a unicast: {role:?}");
     }
     let mut s = relaying();
@@ -1829,6 +1854,7 @@ fn a_broadcast_its_parent_does_not_acknowledge_is_a_parent_link_failure_and_no_f
     s.hal.deaf = std::vec![PARENT];
     s.nwk_data(0xFFFD, &[0x08, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x01]);
     assert_eq!(mac_dsts(&s), [PARENT]);
+    #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[k::APS_TX_UCAST_FAIL], 0);
     assert_eq!(s.parent_link_failures(), 1);
 }
@@ -1875,4 +1901,21 @@ fn an_end_device_leaves_through_its_parent() {
         let (h, _) = crate::nwk::Header::parse(&s.hal.sent[0][9..]).unwrap();
         assert_eq!(h.dst, 0xFFFD, "{:?}", s.role());
     }
+}
+
+#[cfg(feature = "router")]
+#[test]
+fn sixteen_unicasts_a_neighbour_never_acknowledges_measure_its_link_with_or_without_the_diagnostics() {
+    let mut s = stack();
+    fill(&mut s);
+    s.hal.deaf = [0x1000].to_vec();
+    s.hal.attempts = 1;
+    let mpdu = [0x61, 0x88, 1, 0x34, 0x12, 0x00, 0x10, 0x00, 0x00, 0x48];
+    for i in 0..16 {
+        assert!(!s.neighbors[0].measured(), "not yet after {i}");
+        assert_eq!(s.mac_transmit(&mpdu), crate::hal::TxStatus::NoAck);
+    }
+    let n = s.neighbors[0];
+    assert_eq!((n.measured(), n.delivery, n.cost, n.fails, n.tx), (true, 0, crate::nwk::cost_from_delivery(0), 16, 16));
+    assert_eq!(s.diag.last_attempts, 1);
 }
