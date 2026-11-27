@@ -273,6 +273,7 @@ fn the_link_key_exchange_resumes_only_after_the_rejoin() {
     assert!(exchange.iter().all(|&at| at > announced[0] && announced[0] > rejoined[0].0), "the rejoin, the Device_annce, then the exchange: {:?} {announced:?} {exchange:?}", rejoined[0].0);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_router_resumes_at_once_without_a_rejoin() {
     let mut net = Net::new();

@@ -1,6 +1,6 @@
 use std::{format, println, string::String, vec, vec::Vec};
 
-use super::super::LINK_STATUS_MS;
+use super::super::routing::LINK_STATUS_MS;
 use super::{ideal, Candidate, Estimator, Params, Rng, MAC_ATTEMPTS};
 use crate::nwk;
 

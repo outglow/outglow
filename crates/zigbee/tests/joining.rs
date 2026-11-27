@@ -20,6 +20,7 @@ fn waiting_for_the_response(net: &mut Net, n: usize) {
     net.run_until(30_000, "association sent", |net| net.nodes[n].stack.state() == State::AssocWait);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_association_request_the_announcement_and_the_rejoin_request_carry_the_capability_of_the_role() {
     use zigbee::mac::{self, Role};
@@ -246,6 +247,7 @@ fn a_search_for_the_network_passes_over_beacons_of_another_network() {
     assert_eq!((net.nodes[n].stack.channel(), net.nodes[n].stack.pan_id()), (11, PAN), "not on the other network's channel");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_search_after_silence_that_finds_the_network_under_a_newer_pan_asks_to_rejoin_and_unanswered_returns_to_its_own() {
     let mut net = Net::new();
@@ -295,6 +297,7 @@ fn a_search_after_silence_that_finds_the_network_under_a_newer_pan_asks_to_rejoi
     assert_eq!((s.channel(), s.pan_id()), (11, PAN), "and nothing of the newer PAN stored");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_search_after_silence_that_finds_the_network_on_its_channel_does_not_rejoin() {
     let mut net = Net::new();

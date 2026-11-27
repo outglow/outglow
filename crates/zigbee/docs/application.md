@@ -148,6 +148,7 @@ NWK (secured with the record's network key) and MAC headers and queues it.
 #     fn reset_cause(&mut self) -> ResetCause { ResetCause::PowerOn }
 #     fn counters(&mut self) -> HalCounters { HalCounters::default() }
 # }
+# #[cfg(feature = "router")]
 # const NODE: NodeInfo = NodeInfo {
 #     manufacturer: "Example", model: "host-node", sw_build: "0.1.0", manufacturer_code: 0xFFFF,
 #     app_version: 1, hw_version: 1, image_type: 0x0001, file_version: 1,
@@ -258,6 +259,10 @@ impl Application for Setpoint {
     }
 }
 
+# #[cfg(not(feature = "router"))]
+# fn main() {}
+# #[cfg(feature = "router")]
+# fn main() {
 let mut hal = Host::default();
 hal.records.insert(NvItem::Network as u8, network_record());
 let mut stack = Stack::with(hal, NODE, |_now| Setpoint { value: 20 });
@@ -285,6 +290,7 @@ stack.app_mut().value = 30;
 from_coordinator(&mut stack.hal, EP, CLUSTER, &[0x00, 0x06, 0x00, 0x10, 0x00]);
 stack.step();
 assert_eq!(answers(&mut stack.hal), [[0x18, 0x06, 0x01, 0x10, 0x00, 0x00, T_U16, 30, 0]]);
+# }
 ```
 
 `answers` (hidden as well) decrypts what the stack sent and keeps the ZCL

@@ -8,12 +8,12 @@ mod diag;
 mod frag;
 mod gp;
 mod join;
-#[cfg(test)]
+#[cfg(all(test, feature = "router"))]
 mod link_eval;
 mod lost;
 #[cfg(test)]
 pub(crate) mod address_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "router"))]
 mod neighbor_tests;
 mod net;
 mod nv;
@@ -26,6 +26,10 @@ mod parent;
 mod parent;
 mod poll;
 mod reporting;
+#[cfg(feature = "router")]
+mod routing;
+#[cfg(not(feature = "router"))]
+#[path = "routing_off.rs"]
 mod routing;
 mod timeout;
 mod touchlink;
@@ -71,9 +75,7 @@ pub use limits::INDIRECT_PER_CHILD;
 pub use limits::PENDING_SHORTS;
 const _: () = assert!(PENDING_SHORTS == CHILDREN + INDIRECT, "a short address for every child and every frame kept");
 pub const RETAIN_MAX: usize = diag::SNAPSHOT_LEN + diag::EVENTS_LEN;
-pub(crate) const MAX_NWK_PAYLOAD: usize = 90;
 
-pub(crate) const LINK_STATUS_MS: u32 = 15_000;
 pub(crate) const AGE_LIMIT: u8 = 3;
 const SILENCE_MS: u32 = 180_000;
 const ADDR_QUERY_MS: u32 = 10_000;
@@ -255,28 +257,19 @@ pub(crate) struct Neighbor {
     pub cost: u8,
     pub confirmed: bool,
     pub acked_at: u32,
-    pub ls_at: u32,
-    pub ls_seen: bool,
-    pub ls_gaps: [u16; 2],
-    pub ls_cycles: u8,
+    #[cfg(feature = "router")]
+    pub ls: routing::LinkStatus,
     pub heard: u16,
     pub heard_n: u8,
-    pub heard_hits: u8,
 }
 
 pub(crate) const DELIVERY_SAMPLES: u8 = 16;
 const DELIVERY_SHIFT: u32 = 7;
 const DELIVERY_MARGIN: u16 = 3932;
 pub(crate) const HEARD_SAMPLES: u8 = 8;
-const HEARD_SHIFT: u32 = 4;
-const LS_WINDOW: u8 = 16;
-pub(crate) const LS_MIN_GAP_MS: u32 = LINK_STATUS_MS * 3 / 4;
-const _: () = assert!(LINK_STATUS_MS <= u16::MAX as u32, "a gap kept in a u16 of milliseconds");
-const LS_MISSED_MAX: u32 = 16;
-pub(crate) const ACTIVE_MS: u32 = 60_000;
 pub(crate) const UNKNOWN_HEARD: u8 = 0xFF;
 
-fn toward(p: u16, got: bool, shift: u32) -> u16 {
+pub(crate) fn toward(p: u16, got: bool, shift: u32) -> u16 {
     let p = p as i32;
     let d = if got { 65535 } else { 0 } - p;
     let half = 1 << (shift - 1);
@@ -318,28 +311,11 @@ impl Neighbor {
         self.attempts >= DELIVERY_SAMPLES
     }
 
-    pub(crate) fn forget_link(&mut self) {
-        (self.delivery, self.delivered, self.attempts, self.cost) = (0, 0, 0, 0);
-        (self.heard, self.heard_n, self.heard_hits, self.ls_seen) = (0, 0, 0, false);
-    }
-
     pub(crate) fn link_cost(&self) -> u8 {
         if self.measured() {
             self.cost
         } else {
             nwk::cost_from_lqi(self.lqi).max(self.out_cost)
-        }
-    }
-
-    fn heard_sample(&mut self, got: bool) {
-        if self.heard_n < HEARD_SAMPLES {
-            self.heard_n += 1;
-            self.heard_hits += got as u8;
-            if self.heard_n == HEARD_SAMPLES {
-                self.heard = (self.heard_hits as u32 * 65535 / HEARD_SAMPLES as u32) as u16;
-            }
-        } else {
-            self.heard = toward(self.heard, got, HEARD_SHIFT);
         }
     }
 
@@ -351,37 +327,6 @@ impl Neighbor {
         match self.heard_known() {
             true => ((self.heard as u32 * 100 + 32767) / 65535) as u8,
             false => UNKNOWN_HEARD,
-        }
-    }
-
-    pub(crate) fn link_status_period(&self) -> u32 {
-        self.ls_gaps.iter().copied().filter(|&g| g != 0).min().map_or(LINK_STATUS_MS, u32::from)
-    }
-
-    pub(crate) fn link_status_heard(&mut self, now: u32, idle: bool) {
-        let gap = now.wrapping_sub(self.ls_at);
-        let seen = self.ls_seen;
-        (self.ls_seen, self.ls_at) = (true, now);
-        if !seen {
-            return;
-        }
-        if (LS_MIN_GAP_MS..=LINK_STATUS_MS).contains(&gap) {
-            let g = self.ls_gaps[0];
-            self.ls_gaps[0] = if g == 0 { gap as u16 } else { g.min(gap as u16) };
-        }
-        self.ls_cycles += 1;
-        if self.ls_cycles == LS_WINDOW {
-            (self.ls_cycles, self.ls_gaps) = (0, [0, self.ls_gaps[0]]);
-        }
-        let period = self.link_status_period();
-        let cycles = (gap + period / 2) / period;
-        if cycles == 0 {
-            return;
-        }
-        (1..cycles.min(LS_MISSED_MAX)).for_each(|_| self.heard_sample(false));
-        self.heard_sample(true);
-        if idle && self.heard_known() && self.measured() {
-            (self.delivery, self.cost) = (self.heard, nwk::cost_from_delivery(self.heard));
         }
     }
 }
@@ -413,18 +358,16 @@ impl Neighbor {
             cost: 0,
             confirmed: false,
             acked_at: 0,
-            ls_at: 0,
-            ls_seen: false,
-            ls_gaps: [0; 2],
-            ls_cycles: 0,
+            #[cfg(feature = "router")]
+            ls: routing::LinkStatus::EMPTY,
             heard: 0,
             heard_n: 0,
-            heard_hits: 0,
         };
 }
 
-pub(crate) const ROUTE_FREE: u8 = 0;
+#[cfg(any(feature = "router", feature = "fwlog", test, doc))]
 pub(crate) const ROUTE_ACTIVE: u8 = 1;
+#[cfg(any(feature = "router", feature = "fwlog", test, doc))]
 pub(crate) const ROUTE_DISCOVERY: u8 = 2;
 
 #[derive(Debug, Clone, Copy)]

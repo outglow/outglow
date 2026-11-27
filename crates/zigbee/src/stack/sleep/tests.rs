@@ -104,11 +104,11 @@ fn off_a_network_with_nothing_planned_the_stack_waits_for_ever() {
 
 #[test]
 fn only_a_sleepy_end_device_sleeps_deep() {
-    assert_eq!(deep_sleep_from_ms(Role::Router), None);
+    assert!(Role::ROUTER.into_iter().all(|router| deep_sleep_from_ms(router).is_none()));
     assert_eq!(deep_sleep_from_ms(AWAKE), None);
     assert_eq!(deep_sleep_from_ms(SLEEPY), Some(100));
     for now in [5_000, u32::MAX - 10] {
-        for role in [Role::Router, AWAKE] {
+        for role in Role::ROUTER.into_iter().chain([AWAKE]) {
             for idle in [Idle::Busy, Idle::Until(now), Idle::Until(now.wrapping_add(1 << 29)), Idle::Forever] {
                 assert_eq!(depth(role, idle, now), Depth::Light, "{role:?} {idle:?}");
             }

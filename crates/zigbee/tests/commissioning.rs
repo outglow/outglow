@@ -262,6 +262,7 @@ fn the_join_link_key_type_tells_default_distributed_and_install_code_apart() {
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn being_on_a_network_outlives_a_restart_but_the_join_link_key_type_does_not() {
     let mut r = Rig::waiting();

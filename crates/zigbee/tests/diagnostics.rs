@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::sim::*;
-use zigbee::hal::{ResetCause, TxStatus};
+use zigbee::hal::ResetCause;
 use zigbee::nwk;
 
 const ON_OFF: u16 = 0x0006;
@@ -17,23 +17,35 @@ const MAC_RX_BCAST: u16 = 0x0100;
 const MAC_RX_UCAST: u16 = 0x0102;
 const MAC_TX_UCAST: u16 = 0x0103;
 const MAC_TX_UCAST_RETRY: u16 = 0x0104;
+#[cfg(feature = "router")]
 const MAC_TX_UCAST_FAIL: u16 = 0x0105;
 const APS_RX_UCAST: u16 = 0x0108;
 const APS_TX_UCAST_SUCCESS: u16 = 0x0109;
+#[cfg(feature = "router")]
 const ROUTE_DISC: u16 = 0x010C;
+#[cfg(feature = "router")]
 const NWK_FC_FAILURE: u16 = 0x0112;
+#[cfg(feature = "router")]
 const BUFFER_FAILURES: u16 = 0x0117;
+#[cfg(feature = "router")]
 const RELAYED_UCAST: u16 = 0x0118;
 const AVERAGE_RETRIES: u16 = 0x011B;
 const UPTIME: u16 = 0x5000;
 const CAUSE: u16 = 0x5001;
 const WATCHDOG_RESETS: u16 = 0x5002;
+#[cfg(feature = "router")]
 const NEIGHBORS: u16 = 0x5003;
+#[cfg(feature = "router")]
 const RELAY_QUEUE_FULL: u16 = 0x5005;
+#[cfg(feature = "router")]
 const RELAY_NO_ROUTE: u16 = 0x5006;
+#[cfg(feature = "router")]
 const RELAY_MAC_FAIL: u16 = 0x5007;
+#[cfg(feature = "router")]
 const RELAY_DUPLICATE: u16 = 0x5008;
+#[cfg(feature = "router")]
 const NWK_STATUS_SENT: u16 = 0x5009;
+#[cfg(feature = "router")]
 const BCAST_QUEUE_FULL: u16 = 0x500B;
 
 fn value_len(ty: u8, rest: &[u8]) -> usize {
@@ -132,7 +144,8 @@ fn peer(net: &mut Net, n: usize, short: u16) -> Zed {
     z
 }
 
-fn data_through(z: &mut Zed, dst: u16, discover: u8) -> TxStatus {
+#[cfg(feature = "router")]
+fn data_through(z: &mut Zed, dst: u16, discover: u8) -> zigbee::hal::TxStatus {
     let mut h = z.header(nwk::FRAME_DATA, dst);
     h.discover = discover;
     let seq = h.seq;
@@ -255,6 +268,7 @@ fn mac_retries_are_counted_per_transmission_and_per_aps_message() {
     assert_eq!(pv, (pv * 100.0).round() / 100.0, "hundredths");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn relayed_frames_are_counted_and_so_are_those_lost_by_cause() {
     let mut net = Net::new();
@@ -583,6 +597,7 @@ fn an_analog_input_is_reported_through_the_binding_of_its_endpoint() {
     assert!(net.coord.last_zcl_ep(short, 1, ANALOG_INPUT, 0x0A).is_none());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_network_tables_and_the_event_log_can_be_read() {
     let mut net = Net::new();
@@ -692,6 +707,7 @@ fn the_link_cost_comes_from_the_measured_delivery_once_there_is_enough() {
     assert_eq!(mfr1(&mut net, sb, 0x5021), 1);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_neighbour_back_from_a_power_cut_long_enough_to_go_stale_is_measured_anew_from_its_lqi() {
     let mut net = Net::new();
@@ -745,6 +761,7 @@ fn the_initial_link_cost_follows_the_lqi_table() {
     }
 }
 
+#[cfg(feature = "router")]
 fn stale_events(net: &mut Net, short: u16) -> Vec<u16> {
     let mut out = Vec::new();
     for page in 0x5058..=0x505Du16 {
@@ -758,6 +775,7 @@ fn stale_events(net: &mut Net, short: u16) -> Vec<u16> {
     out
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_neighbor_never_confirmed_by_a_link_status_does_not_go_stale() {
     let mut net = Net::new();
@@ -800,6 +818,7 @@ fn black_box(net: &mut Net, short: u16) -> Vec<u8> {
     blob
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_black_box_keeps_the_unicasts_per_neighbor_the_frames_sent_and_rows() {
     let mut net = Net::new();
@@ -1319,6 +1338,7 @@ fn the_network_status_figures_follow_the_statuses_heard() {
     assert_eq!([0x5024, 0x5025].map(|a| number(&after[&a].1)), [1, 0x09]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_busy_channel_is_a_channel_access_failure() {
     let mut net = Net::new();
@@ -1344,6 +1364,7 @@ fn without_a_black_box_its_pages_are_empty() {
     assert_eq!(r[&0x6000], (0x41, vec![0]));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_black_box_lays_its_parts_out_one_after_the_other_and_says_what_each_frame_was() {
     let mut net = Net::new();
@@ -1390,6 +1411,7 @@ fn a_frame_passed_on_for_another_device_is_marked_relayed_in_the_black_box() {
     assert!(relayed.iter().all(|e| u16::from_le_bytes([e[8], e[9]]) != sa));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_black_box_keeps_each_unicasts_attempts_and_outcome_oldest_first() {
     let mut net = Net::new();

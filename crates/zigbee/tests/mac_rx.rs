@@ -58,6 +58,7 @@ fn data_frames_for_another_pan_or_from_an_extended_address_are_not_taken() {
     assert_eq!(net.nodes[n].stack.state(), State::Up);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_data_request_without_a_source_address_is_answered_by_nothing() {
     let mut net = Net::new();
@@ -71,10 +72,12 @@ fn a_data_request_without_a_source_address_is_answered_by_nothing() {
     assert!(sent.iter().all(|f| f[0] & 7 != 1 || f[5..7] == [0xFF, 0xFF]), "no frame for anyone in particular: {sent:02x?}");
 }
 
+#[cfg(feature = "router")]
 fn beacons_from(net: &Net, n: usize, since: u32) -> usize {
     net.sent_by(net.nodes[n].id, since).iter().filter(|f| f[0] & 7 == 0).count()
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn two_beacon_requests_close_together_get_one_beacon() {
     let mut net = Net::new();

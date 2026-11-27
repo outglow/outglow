@@ -614,6 +614,7 @@ fn fuzz(seed: u64, steps: u64, jump_days: u64) {
     std::eprintln!("seed {seed}: {} frames, {} ms run, {} ms jumped, {} address changes, {} frames the simulated coordinator could not parse", w.frames, w.net.now().wrapping_sub(start), jumped, w.changes, w.net.coord.harness_panics);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_stream_of_odd_frames_leaves_every_bulb_in_the_network_reachable_and_its_counters_rising() {
     for seed in [1u64, 2] {
@@ -925,6 +926,7 @@ fn all_answer(w: &mut World) -> Vec<bool> {
     (0..3).map(|n| answers(w, n)).collect()
 }
 
+#[cfg(feature = "router")]
 fn unsecured_nwk(mac_src: u16, mac_dst: u16, mut h: nwk::Header, payload: &[u8]) -> Vec<u8> {
     h.security = false;
     let mut f = Buf::new();
@@ -1271,6 +1273,7 @@ fn one_unsecured_rejoin_in_the_name_of_a_router_out_of_range_cuts_it_off_from_no
     assert_eq!(healthy(&mut a).0, vec![true; 3], "and after a reload of a");
 }
 
+#[cfg(feature = "router")]
 fn garbage_secured(dst: u16, src: u16, key_seq: u8, counter: u32) -> Vec<u8> {
     let mut f = Buf::new();
     mac::Header { frame_type: mac::FRAME_DATA, security: false, pending: false, ack_request: true, seq: 3, dst_pan: PAN, dst: Addr::Short(dst), src_pan: PAN, src: Addr::Short(src) }.write(&mut f);
@@ -1280,6 +1283,7 @@ fn garbage_secured(dst: u16, src: u16, key_seq: u8, counter: u32) -> Vec<u8> {
     f.as_slice().to_vec()
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn five_undecryptable_frames_then_a_quiet_neighbour_do_not_let_an_outsider_take_a_bulb_off_its_network() {
     let mut w = world();
@@ -1327,6 +1331,7 @@ fn five_undecryptable_frames_then_a_quiet_neighbour_do_not_let_an_outsider_take_
     assert!(answers(&mut w, 2), "and answers");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_outsider_answering_a_trust_center_rejoin_leaves_the_bulb_on_its_stored_network() {
     let mut w = world();
@@ -1390,6 +1395,7 @@ fn many_long_big() {
     assert!(bad.is_empty(), "failing seeds {bad:?}");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn one_unsecured_rejoin_in_a_neighbours_name_leaves_its_router_relaying_every_frame_for_it() {
     let mut w = world();
@@ -1407,6 +1413,7 @@ fn one_unsecured_rejoin_in_a_neighbours_name_leaves_its_router_relaying_every_fr
     assert!(answers(&mut w, 1), "an hour after one unsecured rejoin request in b's name, b (behind a) answers the coordinator");
 }
 
+#[cfg(feature = "router")]
 fn outsider_pan_then(answer: bool, update_id: u8) -> (State, u16, u16, bool) {
     let mut w = world();
     let zp = w.zport;
@@ -1456,18 +1463,21 @@ fn outsider_pan_then(answer: bool, update_id: u8) -> (State, u16, u16, bool) {
     (st, pan, short, answers(&mut w, 2))
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_outsider_answering_an_unsecured_rejoin_from_another_pan_leaves_the_bulb_on_its_own_pan() {
     let sc = world().shorts[2];
     assert_eq!(outsider_pan_then(true, 1), (State::Up, PAN, sc, true));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_outsider_beacon_from_another_pan_during_an_unsecured_rejoin_leaves_the_bulb_on_its_own_pan() {
     let sc = world().shorts[2];
     assert_eq!(outsider_pan_then(false, 0x7F), (State::Up, PAN, sc, true));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_beacon_of_our_network_under_another_pan_without_a_newer_update_id_is_not_rejoined() {
     let sc = world().shorts[2];

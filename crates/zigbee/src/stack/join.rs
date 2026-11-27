@@ -33,18 +33,20 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn routes(&self) -> bool {
-        self.node.role == Role::Router
+        self.node.role.routes()
     }
 
     pub(crate) fn listens(&self) -> bool {
-        matches!(self.node.role, Role::Router | Role::EndDevice { rx_on_when_idle: true })
+        self.node.role.listens()
     }
 
     pub(crate) fn takes_broadcast(&self, dst: u16) -> bool {
-        matches!(
-            (dst, self.node.role),
-            (nwk::BROADCAST_ALL, _) | (nwk::BROADCAST_RX_ON, Role::Router | Role::EndDevice { rx_on_when_idle: true }) | (nwk::BROADCAST_ROUTERS, Role::Router)
-        )
+        match dst {
+            nwk::BROADCAST_ALL => true,
+            nwk::BROADCAST_RX_ON => self.listens(),
+            nwk::BROADCAST_ROUTERS => self.routes(),
+            _ => false,
+        }
     }
 
     pub(crate) fn capability(&self) -> u8 {

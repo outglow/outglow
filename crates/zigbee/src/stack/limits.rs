@@ -18,16 +18,16 @@ mod role {
 
 #[cfg(not(feature = "router"))]
 mod role {
-    pub const NEIGHBORS: usize = 16;
-    pub const ROUTES: usize = 16;
-    pub const DISCOVERIES: usize = 6;
+    pub const NEIGHBORS: usize = 4;
+    pub const ROUTES: usize = 0;
+    pub const DISCOVERIES: usize = 0;
     pub const BTT: usize = 9;
-    pub const HELD: usize = 10;
-    pub const BCAST: usize = 8;
-    pub const APS_DUPS: usize = 16;
+    pub const HELD: usize = 0;
+    pub const BCAST: usize = 0;
+    pub const APS_DUPS: usize = 4;
     pub const GROUPS: usize = 8;
     pub const BINDINGS: usize = 8;
-    pub const ADDR_MAP: usize = 4;
+    pub const ADDR_MAP: usize = 2;
     pub const CANDIDATES: usize = 4;
     pub use super::children::{CHILDREN, INDIRECT};
 }
@@ -91,6 +91,7 @@ const _: () = assert!(TABLES_LEN <= super::nv::ITEM_MAX, "groups, bindings and t
 const _: () = assert!(1 + SCENE_LEN * super::SCENES <= super::nv::ITEM_MAX, "the scenes fit the record NvItem::Scenes");
 const _: () = assert!(PROXIES <= 5, "five records (NvItem::proxy) hold the proxy table");
 const _: () = assert!(INDIRECT <= u8::MAX as usize, "the frames kept for one child are counted in a u8");
+const _: () = assert!(cfg!(feature = "router") || ROUTES + DISCOVERIES + HELD + BCAST == 0, "without the feature router there is no routing table, no discovery and no frame held or queued for others");
 const _: () = assert!(cfg!(feature = "parent") || CHILDREN + INDIRECT == 0, "without the feature parent there are no children and no frames kept for them");
 
 #[cfg(feature = "profile-router-light")]

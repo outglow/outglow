@@ -140,6 +140,7 @@ fn leaving_the_network_brings_ble_back() {
     assert_eq!(net.nodes[n].stack.ble_mode(), BleMode::On, "and nothing of the setting is stored");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn reset_to_factory_defaults_brings_ble_back() {
     let (mut net, n, short) = ble_bulb();

@@ -1,5 +1,5 @@
 use super::super::address_tests::{Scripted, IDENTITY};
-use super::{Transaction, NETWORK_START_REQUEST, NETWORK_UPDATE_REQUEST, SCAN_REQUEST};
+use super::{Transaction, NETWORK_UPDATE_REQUEST, SCAN_REQUEST};
 use crate::mac::{self, Addr};
 use crate::stack::{Stack, State, NO_TRUST_CENTER};
 extern crate std;
@@ -77,6 +77,7 @@ fn a_command_after_the_transactions_lifetime_is_ignored_before_any_timer_runs() 
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_network_start_makes_up_an_odd_extended_pan_from_the_bulbs_and_needs_a_short_address_below_0xfff8() {
     let start = |short: u16| {
@@ -90,7 +91,7 @@ fn a_network_start_makes_up_an_odd_extended_pan_from_the_bulbs_and_needs_a_short
     };
     let mut s = stack(std::vec![0, 0x1111_2222, 0x3333_4444]);
     in_transaction(&mut s);
-    interpan(&mut s, NETWORK_START_REQUEST, &start(0xFFF7));
+    interpan(&mut s, super::NETWORK_START_REQUEST, &start(0xFFF7));
     let f = s.hal.sent.last().unwrap().clone();
     let tail = &f[f.len() - 13..];
     let ext = (s.ext ^ 0x1111_2222_3333_4444) | 1;
@@ -98,11 +99,12 @@ fn a_network_start_makes_up_an_odd_extended_pan_from_the_bulbs_and_needs_a_short
     assert_eq!(tail[1..9], ext.to_le_bytes());
     let mut s = stack(std::vec![0, 0x1111_2222, 0x3333_4444]);
     in_transaction(&mut s);
-    interpan(&mut s, NETWORK_START_REQUEST, &start(0xFFF8));
+    interpan(&mut s, super::NETWORK_START_REQUEST, &start(0xFFF8));
     let f = s.hal.sent.last().unwrap().clone();
     assert_eq!(f[f.len() - 13], 1, "a reserved address");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_network_start_without_a_pan_makes_one_up_below_0xfff1_and_takes_none_of_0xffff() {
     let start = |pan: u16| {
@@ -117,7 +119,7 @@ fn a_network_start_without_a_pan_makes_one_up_below_0xfff1_and_takes_none_of_0xf
     for (pan, random, status, chosen) in [(0u16, 0xFFF0 + 9, 0u8, 10u16), (0xFFFE, 0, 0, 0xFFFE), (0xFFFF, 0, 1, 0xFFFF)] {
         let mut s = stack(std::vec![0, random]);
         in_transaction(&mut s);
-        interpan(&mut s, NETWORK_START_REQUEST, &start(pan));
+        interpan(&mut s, super::NETWORK_START_REQUEST, &start(pan));
         let f = s.hal.sent.last().unwrap().clone();
         let tail = &f[f.len() - 13..];
         assert_eq!((tail[0], u16::from_le_bytes([tail[11], tail[12]])), (status, chosen), "{pan:04X}");

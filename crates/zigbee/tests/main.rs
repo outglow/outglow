@@ -31,11 +31,13 @@ mod light_bursts;
 mod light_model;
 mod mac_rx;
 mod memory;
+mod minimal;
 mod neighbors;
 mod network;
 mod nv;
 #[cfg(feature = "parent")]
 mod nv_snapshot;
+#[cfg(feature = "router")]
 mod nwk_commands;
 mod objects;
 mod ota;
@@ -53,6 +55,7 @@ mod sleepy_radio;
 mod start_up;
 mod steering;
 mod touchlink;
+#[cfg(feature = "router")]
 mod traces;
 mod util;
 mod zcl;

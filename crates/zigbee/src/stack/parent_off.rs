@@ -67,6 +67,7 @@ impl<H: Hal> Core<H> {
         false
     }
 
+    #[cfg(feature = "router")]
     pub(crate) fn child_joined(&self, _short: u16) -> bool {
         false
     }
@@ -75,10 +76,12 @@ impl<H: Hal> Core<H> {
         None
     }
 
+    #[cfg(feature = "router")]
     pub(crate) fn end_device_ext(&self, _short: u16) -> Option<u64> {
         None
     }
 
+    #[cfg(feature = "router")]
     pub(crate) fn router_child(&self, _short: u16) -> Option<usize> {
         None
     }
@@ -163,6 +166,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn dismiss_child(&mut self, _i: usize, _options: u8) {}
 
+    #[cfg(feature = "router")]
     pub(crate) fn broadcast_to_sleepy(&mut self, _h: &Header, _payload: &[u8]) {}
 
     pub(crate) fn hold_for_child(&mut self, _short: u16, _frame: &Buf) {}
@@ -180,5 +184,6 @@ impl<H: Hal> Core<H> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[cfg(feature = "router")]
     pub(crate) const TIMERS: [(&str, crate::stack::deadline::tests::Set); 0] = [];
 }

@@ -15,6 +15,10 @@ const BTT_KEEP_MS: u32 = 2_000;
 const ROUTER_COMMANDS: [u8; 5] =
     [nwk::CMD_ROUTE_REQUEST, nwk::CMD_ROUTE_REPLY, nwk::CMD_REJOIN_REQUEST, nwk::CMD_LINK_STATUS, nwk::CMD_TIMEOUT_REQUEST];
 
+pub(super) fn is_route_request(h: &Header, payload: &[u8]) -> bool {
+    h.frame_type == nwk::FRAME_CMD && payload.first() == Some(&nwk::CMD_ROUTE_REQUEST)
+}
+
 impl<H: Hal> Core<H> {
     pub(super) fn trace(&mut self, kind: u8, detail: u8, h: &Header, peer: u16, aux: u32) {
         self.hal.trace(Trace { kind, detail, seq: h.seq, src: h.src, peer, aux });
@@ -414,7 +418,7 @@ impl<H: Hal> Core<H> {
                 self.neighbors[i].relays = true;
             }
         }
-        if super::routing::is_route_request(&h, payload) {
+        if is_route_request(&h, payload) {
             self.on_route_request(&h, mac_src, lqi, payload, now);
         } else if nwk::is_broadcast(h.dst) {
             if !self.takes_broadcast(h.dst) {

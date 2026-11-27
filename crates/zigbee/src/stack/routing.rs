@@ -1,12 +1,16 @@
 use super::diag::k;
+use super::net::is_route_request;
 use super::zdo::SUCCESS;
 use super::join::RESUME_LINK_STATUS_MS;
-use super::{Application, Core, Neighbor, AGE_LIMIT, ROUTE_ACTIVE, ROUTE_DISCOVERY, ROUTE_FREE, BCAST, DISCOVERIES, HELD, LINK_STATUS_MS, MAX_NWK_PAYLOAD, ROUTES};
+use super::{Application, Core, Neighbor, AGE_LIMIT, BCAST, DISCOVERIES, HEARD_SAMPLES, HELD, ROUTES, ROUTE_ACTIVE, ROUTE_DISCOVERY};
 use crate::hal::{trace, Hal, TxStatus};
 use crate::mac;
 use crate::nwk::{self, Header};
 use crate::util::{due, elapsed, pack, Buf, Reader};
 
+pub(crate) const MAX_NWK_PAYLOAD: usize = 90;
+pub(crate) const LINK_STATUS_MS: u32 = 15_000;
+pub(crate) const ROUTE_FREE: u8 = 0;
 pub(super) const BROADCAST_RETRY_MS: u32 = 150;
 pub(super) const BROADCAST_RETRIES: u8 = 1;
 pub(super) const RREQ_INITIAL_RETRIES: u8 = 3;
@@ -25,12 +29,78 @@ pub(super) const NWK_RETRIES: u8 = LINK_FAILURES - 1;
 pub(super) const NWK_RETRY_MIN_MS: u32 = 8;
 pub(super) const NWK_RETRY_SPREAD_MS: u32 = 40;
 
-pub(super) fn is_route_request(h: &Header, payload: &[u8]) -> bool {
-    h.frame_type == nwk::FRAME_CMD && payload.first() == Some(&nwk::CMD_ROUTE_REQUEST)
-}
-
 pub(super) fn about_of(payload: &[u8]) -> Option<u16> {
     Some(u16::from_le_bytes([*payload.get(2)?, *payload.get(3)?]))
+}
+
+pub(crate) const HEARD_SHIFT: u32 = 4;
+pub(crate) const LS_WINDOW: u8 = 16;
+pub(crate) const LS_MIN_GAP_MS: u32 = LINK_STATUS_MS * 3 / 4;
+const _: () = assert!(LINK_STATUS_MS <= u16::MAX as u32, "a gap kept in a u16 of milliseconds");
+pub(crate) const LS_MISSED_MAX: u32 = 16;
+pub(crate) const ACTIVE_MS: u32 = 60_000;
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LinkStatus {
+    pub at: u32,
+    pub seen: bool,
+    pub gaps: [u16; 2],
+    pub cycles: u8,
+    pub hits: u8,
+}
+
+impl LinkStatus {
+    pub(crate) const EMPTY: LinkStatus = LinkStatus { at: 0, seen: false, gaps: [0; 2], cycles: 0, hits: 0 };
+}
+
+impl Neighbor {
+    pub(crate) fn forget_link(&mut self) {
+        (self.delivery, self.delivered, self.attempts, self.cost) = (0, 0, 0, 0);
+        (self.heard, self.heard_n, self.ls.hits, self.ls.seen) = (0, 0, 0, false);
+    }
+
+    pub(crate) fn heard_sample(&mut self, got: bool) {
+        if self.heard_n < HEARD_SAMPLES {
+            self.heard_n += 1;
+            self.ls.hits += got as u8;
+            if self.heard_n == HEARD_SAMPLES {
+                self.heard = (self.ls.hits as u32 * 65535 / HEARD_SAMPLES as u32) as u16;
+            }
+        } else {
+            self.heard = super::toward(self.heard, got, HEARD_SHIFT);
+        }
+    }
+
+    pub(crate) fn link_status_period(&self) -> u32 {
+        self.ls.gaps.iter().copied().filter(|&g| g != 0).min().map_or(LINK_STATUS_MS, u32::from)
+    }
+
+    pub(crate) fn link_status_heard(&mut self, now: u32, idle: bool) {
+        let gap = now.wrapping_sub(self.ls.at);
+        let seen = self.ls.seen;
+        (self.ls.seen, self.ls.at) = (true, now);
+        if !seen {
+            return;
+        }
+        if (LS_MIN_GAP_MS..=LINK_STATUS_MS).contains(&gap) {
+            let g = self.ls.gaps[0];
+            self.ls.gaps[0] = if g == 0 { gap as u16 } else { g.min(gap as u16) };
+        }
+        self.ls.cycles += 1;
+        if self.ls.cycles == LS_WINDOW {
+            (self.ls.cycles, self.ls.gaps) = (0, [0, self.ls.gaps[0]]);
+        }
+        let period = self.link_status_period();
+        let cycles = (gap + period / 2) / period;
+        if cycles == 0 {
+            return;
+        }
+        (1..cycles.min(LS_MISSED_MAX)).for_each(|_| self.heard_sample(false));
+        self.heard_sample(true);
+        if idle && self.heard_known() && self.measured() {
+            (self.delivery, self.cost) = (self.heard, nwk::cost_from_delivery(self.heard));
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -908,7 +978,7 @@ impl<H: Hal> Core<H> {
             let now = self.hal.now_ms();
             let idle = src != 0x0000
                 && !self.routes_through(src)
-                && elapsed(now, self.neighbors[i].acked_at) >= super::ACTIVE_MS;
+                && elapsed(now, self.neighbors[i].acked_at) >= ACTIVE_MS;
             self.neighbors[i].link_status_heard(now, idle);
         }
         let mut r = Reader::new(&p[2..]); crate::fwlog!(self.hal, link(p.get(2..).map_or(0, |l| l.as_chunks::<3>().0.iter().find(|e| u16::from_le_bytes([e[0], e[1]]) == self.nib.short).map_or(0, |e| e[2] & 7)), self.neighbors[i].lqi, src, if self.neighbors[i].measured() { self.neighbors[i].cost } else { 0 }, nwk::cost_from_lqi(self.neighbors[i].lqi)));
@@ -1063,5 +1133,28 @@ impl<H: Hal> Core<H> {
         let discoveries = r.discoveries.iter().filter(|d| d.used).map(|d| d.expires);
         let ticks = [r.link_status_at, r.age_at].into_iter().filter(|_| self.routes());
         super::deadline::soonest(now, ticks.chain(queued).chain(routes).chain(discoveries))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::super::Core;
+    use crate::hal::Hal;
+
+    pub(crate) const TIMERS: [(&str, crate::stack::deadline::tests::Set); 6] = [
+        ("link status", |s, at| s.routing.link_status_at = at),
+        ("neighbour ageing", |s, at| s.routing.age_at = at),
+        ("broadcast retry", |s, at| (s.routing.bcast[7].used, s.routing.bcast[7].left, s.routing.bcast[7].at) = (true, 1, at)),
+        ("held frame", |s, at| (s.routing.held[9].used, s.routing.held[9].at) = (true, at)),
+        ("route discovery entry", |s, at| (s.routing.discoveries[5].used, s.routing.discoveries[5].expires) = (true, at)),
+        ("route discovery", |s, at| (s.routing.routes[15].status, s.routing.routes[15].at) = (super::super::ROUTE_DISCOVERY, at.wrapping_sub(super::DISCOVERY_MS))),
+    ];
+
+    pub(crate) fn link_status_at<H: Hal>(s: &mut Core<H>, at: u32) {
+        s.routing.link_status_at = at;
+    }
+
+    pub(crate) fn age_at<H: Hal>(s: &mut Core<H>, at: u32) {
+        s.routing.age_at = at;
     }
 }

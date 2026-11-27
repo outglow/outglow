@@ -1,5 +1,5 @@
 use crate::sim::*;
-use zigbee::stack::{Stack, State};
+use zigbee::stack::State;
 
 const BASIC: u16 = 0x0000;
 const DIAG: u16 = 0x0B05;
@@ -49,6 +49,7 @@ fn frame_counters_used_past_the_stored_step_are_never_used_again_after_a_power_c
     assert!(frame_counter(&mut net, short) > last_nwk);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_stack_made_in_place_comes_back_up_like_one_made_by_value() {
     let mut net = Net::new();
@@ -56,7 +57,7 @@ fn a_stack_made_in_place_comes_back_up_like_one_made_by_value() {
     let short = net.nodes[n].short();
     let id = net.nodes[n].id;
     let mut slot = None;
-    let made = Stack::new_in(&mut slot, SimHal { air: net.air.clone(), id, bx: Box::new(zigbee::BlackBox::EMPTY) }, IDENTITY);
+    let made = zigbee::stack::Stack::new_in(&mut slot, SimHal { air: net.air.clone(), id, bx: Box::new(zigbee::BlackBox::EMPTY) }, IDENTITY);
     assert_eq!((made.state(), made.short_address(), made.pan_id()), (State::Up, short, PAN));
     net.nodes[n].stack = slot.take().unwrap();
     net.run(1_000);

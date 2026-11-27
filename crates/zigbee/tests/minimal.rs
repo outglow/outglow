@@ -1,0 +1,125 @@
+use crate::sim::*;
+use zigbee::hal::trace;
+use zigbee::mac::{self, Addr, Role};
+use zigbee::nwk;
+use zigbee::stack::{limits, State};
+
+const AWAKE: Role = Role::EndDevice { rx_on_when_idle: true };
+const NODE_DESC_REQ: u16 = 0x0002;
+const MGMT_RTG_REQ: u16 = 0x0032;
+const SUCCESS: u8 = 0x00;
+const NOT_SUPPORTED: u8 = 0x84;
+
+fn end_device_of_the_coordinator(net: &mut Net) -> usize {
+    let n = net.add_end_device(AWAKE);
+    let (id, coord) = (net.nodes[n].id, net.coord.id);
+    net.link(id, coord, 255);
+    let ext = net.air.borrow().ports[id].ext;
+    net.run_until(20_000, "end device joined the coordinator", |net| {
+        net.nodes[n].stack.state() == State::Up && net.coord.devices.iter().any(|d| d.ext == ext && d.announced && d.verified)
+    });
+    n
+}
+
+fn nwk_commands_by(net: &Net, port: usize, since: u32) -> Vec<(nwk::Header, Vec<u8>)> {
+    net.nwk_sent_by(port, since).into_iter().filter(|(_, h, _)| h.frame_type == nwk::FRAME_CMD).map(|(_, h, p)| (h, p)).collect()
+}
+
+fn ask(net: &mut Net, short: u16, cluster: u16, payload: &[u8]) -> Vec<u8> {
+    net.coord.zdo_rx.clear();
+    let seq = net.coord.zdo(short, cluster, payload);
+    net.run(300);
+    let rsp = net.coord.last_zdo(short, cluster | 0x8000).expect("an answer");
+    assert_eq!(rsp[0], seq);
+    rsp[1..].to_vec()
+}
+
+#[test]
+fn a_stack_without_the_feature_router_has_no_tables_of_a_router_or_a_parent() {
+    let router = cfg!(feature = "router");
+    let parent = cfg!(feature = "parent");
+    assert_eq!(Role::ROUTER.is_some(), router);
+    assert_eq!([limits::ROUTES, limits::DISCOVERIES, limits::HELD, limits::BCAST].iter().all(|&n| n == 0), !router);
+    assert_eq!(limits::CHILDREN + limits::INDIRECT + limits::PENDING_SHORTS == 0, !parent);
+    if !router {
+        assert_eq!((limits::NEIGHBORS, limits::APS_DUPS, limits::ADDR_MAP, limits::BTT), (4, 4, 2, 9), "the sizes of an end device");
+    }
+}
+
+#[test]
+fn an_end_device_sends_no_link_status_and_answers_no_beacon_request() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let ed = net.nodes[n].id;
+    let t = net.now();
+    net.run(60_000);
+    let stranger = net.air.borrow_mut().add_port(0x00124B00_0000_5555);
+    let mut f = zigbee::util::Buf::new();
+    mac::Header { frame_type: mac::FRAME_CMD, security: false, pending: false, ack_request: false, seq: 0x31, dst_pan: 0xFFFF, dst: Addr::Short(0xFFFF), src_pan: 0xFFFF, src: Addr::None }
+        .write(&mut f);
+    f.u8(mac::CMD_BEACON_REQ);
+    net.air.borrow_mut().transmit(stranger, f.as_slice());
+    net.run(1_000);
+    let beacons = net.sent_by(ed, t).iter().filter(|f| mac::Header::parse(f).is_some_and(|(h, _)| h.frame_type == mac::FRAME_BEACON)).count();
+    let link_status = nwk_commands_by(&net, ed, t).iter().filter(|(_, p)| p.first() == Some(&nwk::CMD_LINK_STATUS)).count();
+    assert_eq!((beacons, link_status), (0, 0));
+    assert_eq!(net.air.borrow().ports[ed].poll_children, None, "no children handed to the radio");
+}
+
+#[test]
+fn an_end_device_neither_answers_nor_passes_on_a_route_request() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let (ed, se) = (net.nodes[n].id, net.nodes[n].short());
+    let t = net.now();
+    let a = se.to_le_bytes();
+    net.coord.nwk_command(0xFFFC, 30, &[nwk::CMD_ROUTE_REQUEST, 0x00, 0x77, a[0], a[1], 0]);
+    net.coord.nwk_command(0xFFFC, 30, &[nwk::CMD_ROUTE_REQUEST, 0x00, 0x78, 0x89, 0x67, 0]);
+    net.run(2_000);
+    assert_eq!(nwk_commands_by(&net, ed, t), []);
+}
+
+#[test]
+fn an_end_device_does_not_repeat_a_broadcast() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let ed = net.nodes[n].id;
+    let t = net.now();
+    for dst in [0xFFFF, 0xFFFD, 0xFFFC] {
+        net.coord.zcl(dst, 0x0006, 0x01, 0x02, &[]);
+        net.run(1_000);
+    }
+    let repeated: Vec<_> = net.nwk_sent_by(ed, t).into_iter().filter(|(_, h, _)| h.src == 0x0000).collect();
+    assert_eq!(repeated, []);
+}
+
+#[test]
+fn a_unicast_for_another_address_is_dropped() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let (ed, se) = (net.nodes[n].id, net.nodes[n].short());
+    let t = net.now();
+    let traced = net.air.borrow().ports[ed].traces.len();
+    let aps = net.coord.aps_frame(0x40, 1, 0x0006, 0x0104, 1, &[0x00, 0x56, 0x00, 0x00, 0x00]);
+    let h = net.coord.header(nwk::FRAME_DATA, 0x6789, 30);
+    net.coord.nwk_send(h, &aps, Some(se));
+    net.run(2_000);
+    assert_eq!(net.nwk_sent_by(ed, t).into_iter().filter(|(_, h, _)| !nwk::is_broadcast(h.dst)).count(), 0, "nothing passed on");
+    let dropped = net.air.borrow().ports[ed].traces[traced..].iter().filter(|e| (e.kind, e.detail) == (trace::RX_DROP, trace::RX_FOR_ANOTHER)).count();
+    assert_eq!(dropped, 1);
+}
+
+#[test]
+fn the_node_descriptor_of_an_end_device_is_no_router_s_and_its_routing_table_is_answered_by_the_feature() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let se = net.nodes[n].short();
+    let a = se.to_le_bytes();
+    let desc = ask(&mut net, se, NODE_DESC_REQ, &a);
+    assert_eq!((desc[0], desc[3] & 0x07, desc[5] & mac::CAP_FFD), (SUCCESS, 0x02, 0), "logical type end device, no FFD bit");
+    let rtg = ask(&mut net, se, MGMT_RTG_REQ, &[0]);
+    match cfg!(feature = "router") {
+        true => assert_eq!(rtg, [SUCCESS, 0, 0, 0]),
+        false => assert_eq!(rtg, [NOT_SUPPORTED]),
+    }
+}

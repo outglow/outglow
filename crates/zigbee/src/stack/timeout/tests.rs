@@ -39,6 +39,7 @@ fn answer(s: &mut Stack<Scripted>, mac_src: u16, src: u16, p: &[u8]) {
     s.on_timeout_response(&h, mac_src, p);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_end_device_asks_its_parent_for_its_timeout_with_both_addresses_a_radius_of_one_and_an_acknowledgement() {
     for (timeout, value) in [(EndDeviceTimeout::DEFAULT, 8), (EndDeviceTimeout::Seconds10, 0), (EndDeviceTimeout::Minutes16384, 14)] {
@@ -58,6 +59,7 @@ fn an_end_device_asks_its_parent_for_its_timeout_with_both_addresses_a_radius_of
     assert!(s.hal.sent.is_empty() && s.ed_timeout.wait.is_none(), "a router asks nobody");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn every_parent_information_of_a_successful_response_is_kept_and_marks_the_frames_after_it() {
     for info in 0x00..=0x07u8 {
@@ -236,6 +238,7 @@ fn the_keepalive_is_a_data_poll_when_bit_0_is_set_otherwise_a_timeout_request_ot
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_keepalive_armed_for_now_goes_out_before_the_period() {
     let mut s = agreed(0x01, EndDeviceTimeout::Seconds10);
@@ -379,6 +382,7 @@ fn a_data_poll_heard_after_the_local_timeout_keeps_the_place_again() {
     assert_eq!((s.parent_may_have_forgotten(), s.ed_timeout.kept_until), (false, Some(14_333)), "3.6.10.4: the parent knows it after a data poll");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_router_never_waits_for_a_rejoin() {
     let mut r = as_role(Role::Router);
@@ -387,6 +391,7 @@ fn a_router_never_waits_for_a_rejoin() {
     assert!(r.hal.sent.is_empty());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_restart_arms_the_keepalive_for_at_once() {
     let mut s = end_device();

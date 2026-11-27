@@ -26,7 +26,7 @@ pub(crate) const CHILD_ADDRESSES: core::ops::Range<u16> = 0x0001..0xFFF8;
 const INDIRECT_MS: u32 = 7_680;
 const DEFAULT_TIMEOUT: u8 = 8;
 const UNAUTHENTICATED_MS: u32 = 30_000;
-const ROUTER_CHILD_MS: u32 = (super::AGE_LIMIT as u32 + 1) * super::LINK_STATUS_MS;
+const ROUTER_CHILD_MS: u32 = (super::AGE_LIMIT as u32 + 1) * super::routing::LINK_STATUS_MS;
 const _: () = assert!((1u32 << 14) * 60_000 < super::MAX_SLEEP_MS && ROUTER_CHILD_MS < super::MAX_SLEEP_MS, "the longest silence of a child is a deadline the stack sees");
 
 const KEY_DELAY_MS: u32 = 50;

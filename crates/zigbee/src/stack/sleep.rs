@@ -12,9 +12,9 @@ pub enum Idle {
 const SLEEPY_DEEP_FROM_MS: u32 = 100;
 #[doc = include_str!("../../docs/deep-sleep-from-ms.md")]
 pub const fn deep_sleep_from_ms(role: Role) -> Option<u32> {
-    match role {
-        Role::EndDevice { rx_on_when_idle: false } => Some(SLEEPY_DEEP_FROM_MS),
-        Role::EndDevice { rx_on_when_idle: true } | Role::Router => None,
+    match role.listens() {
+        false => Some(SLEEPY_DEEP_FROM_MS),
+        true => None,
     }
 }
 #[doc = include_str!("../../docs/depth-fn.md")]

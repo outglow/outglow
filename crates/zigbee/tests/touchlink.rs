@@ -2,8 +2,7 @@ use bulb_core::command::Command;
 use crate::sim::*;
 use zigbee::aes::Aes128;
 use zigbee::mac::{self, Addr};
-use zigbee::nwk;
-use zigbee::stack::{Identity, State};
+use zigbee::stack::State;
 use zigbee::util::Buf;
 
 const INITIATOR: u64 = 0x00AA_BBCC_DDEE_FF01;
@@ -327,6 +326,7 @@ fn reset_to_factory_new_takes_the_bulb_off_a_touchlink_network() {
     assert_eq!(net.nodes[n].stack.state(), State::Down, "nothing of the network is left");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_network_update_moves_the_bulb_to_the_networks_new_channel() {
     let mut net = Net::new();
@@ -422,6 +422,7 @@ fn start_request(response_id: u32) -> Vec<u8> {
     p
 }
 
+#[cfg(feature = "router")]
 fn secured_with(frame: &[u8], key: &[u8; 16]) -> bool {
     let Some((mh, off)) = mac::Header::parse(frame) else {
         return false;
@@ -430,16 +431,17 @@ fn secured_with(frame: &[u8], key: &[u8; 16]) -> bool {
         return false;
     }
     let p = &frame[off..];
-    let Some((h, hl)) = nwk::Header::parse(p) else {
+    let Some((h, hl)) = zigbee::nwk::Header::parse(p) else {
         return false;
     };
-    let Some(aux) = nwk::parse_aux(p, hl) else {
+    let Some(aux) = zigbee::nwk::parse_aux(p, hl) else {
         return false;
     };
     let mut copy = p.to_vec();
-    h.security && nwk::unsecure(&Aes128::new(key), &aux, &mut copy, hl).is_some()
+    h.security && zigbee::nwk::unsecure(&Aes128::new(key), &aux, &mut copy, hl).is_some()
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_join_request_moves_the_bulb_to_the_initiators_network() {
     for key_index in [0u8, 15] {
@@ -528,17 +530,17 @@ fn a_new_bulb_starts_a_network_for_the_initiator_and_admits_devices_to_it() {
         air.ports[remote.id].pan = pan;
         air.ports[remote.id].short = 0x0002;
     }
-    let mut h = remote.header(nwk::FRAME_CMD, 0x0001);
+    let mut h = remote.header(zigbee::nwk::FRAME_CMD, 0x0001);
     h.radius = 1;
     let cap = remote.capability();
-    remote.nwk_send(h, &[nwk::CMD_REJOIN_REQUEST, cap]);
+    remote.nwk_send(h, &[zigbee::nwk::CMD_REJOIN_REQUEST, cap]);
     net.run(100);
     remote.poll(&mut net, 20);
-    assert!(remote.rx.iter().any(|(_, p)| p[0] == nwk::CMD_REJOIN_RESPONSE && p[3] == 0));
+    assert!(remote.rx.iter().any(|(_, p)| p[0] == zigbee::nwk::CMD_REJOIN_RESPONSE && p[3] == 0));
     assert_eq!(net.nodes[n].stack.child_count(), 1);
     let mut permit = vec![0x00, 0x00, 0x36, 0x00, 0x00, 0x00, 0x00, 0x77, 0x01, 60, 1];
     permit[7] = 0x55;
-    let h = remote.header(nwk::FRAME_DATA, 0x0001);
+    let h = remote.header(zigbee::nwk::FRAME_DATA, 0x0001);
     remote.nwk_send(h, &permit);
     net.run(100);
     let mut lamp = Zed::new(&net.air, false);
@@ -548,6 +550,7 @@ fn a_new_bulb_starts_a_network_for_the_initiator_and_admits_devices_to_it() {
     assert_eq!(net.nodes[n].stack.child_count(), 2);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_network_without_a_trust_center_takes_no_network_key_update() {
     let mut net = Net::new();
@@ -565,10 +568,10 @@ fn a_network_without_a_trust_center_takes_no_network_key_update() {
     aps.push(1);
     aps.extend_from_slice(&[0; 8]);
     aps.extend_from_slice(&[0xFF; 8]);
-    let h = rogue.header(nwk::FRAME_DATA, 0xFFFF);
+    let h = rogue.header(zigbee::nwk::FRAME_DATA, 0xFFFF);
     rogue.nwk_send(h, &aps);
     net.run(500);
-    let h = rogue.header(nwk::FRAME_DATA, 0xFFFD);
+    let h = rogue.header(zigbee::nwk::FRAME_DATA, 0xFFFD);
     rogue.nwk_send(h, &[0x09, 0x34, 0x09, 1]);
     let t = net.now() + 100;
     net.run(20_000);
@@ -578,11 +581,12 @@ fn a_network_without_a_trust_center_takes_no_network_key_update() {
     assert!(nwk_frames.iter().all(|f| secured_with(f, &NEW_KEY)));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_build_that_was_given_the_master_key_offers_and_accepts_it() {
     let master: [u8; 16] = core::array::from_fn(|i| 0x70 + i as u8);
     let mut net = Net::new();
-    net.identity = Identity { touchlink_master_key: Some(master), ..IDENTITY };
+    net.identity = zigbee::stack::Identity { touchlink_master_key: Some(master), ..IDENTITY };
     net.coord.permit_join = false;
     let n = net.add_node();
     let ext = net.air.borrow().ports[net.nodes[n].id].ext;

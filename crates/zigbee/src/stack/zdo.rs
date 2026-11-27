@@ -47,9 +47,9 @@ const STACK_REVISION: u16 = 22;
 const MAX_FRAME: u16 = 82;
 
 fn logical_type(role: mac::Role) -> u8 {
-    match role {
-        mac::Role::Router => 0x01,
-        mac::Role::EndDevice { .. } => 0x02,
+    match role.routes() {
+        true => 0x01,
+        false => 0x02,
     }
 }
 

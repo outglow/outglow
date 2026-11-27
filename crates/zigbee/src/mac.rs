@@ -22,15 +22,36 @@ pub const CAPABILITY_ALLOCATE_ADDRESS: u8 = 0x80;
 #[doc = include_str!("../docs/features.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
+    #[cfg(feature = "router")]
     Router,
     EndDevice { rx_on_when_idle: bool },
 }
 
+impl Role {
+    #[cfg(feature = "router")]
+    pub const ROUTER: Option<Role> = Some(Role::Router);
+    #[cfg(not(feature = "router"))]
+    pub const ROUTER: Option<Role> = None;
+
+    pub const fn routes(self) -> bool {
+        match self {
+            #[cfg(feature = "router")]
+            Role::Router => true,
+            Role::EndDevice { .. } => false,
+        }
+    }
+
+    pub const fn listens(self) -> bool {
+        match self {
+            #[cfg(feature = "router")]
+            Role::Router => true,
+            Role::EndDevice { rx_on_when_idle } => rx_on_when_idle,
+        }
+    }
+}
+
 pub fn capability(role: Role, mains_powered: bool) -> u8 {
-    let (routes, rx_on_when_idle) = match role {
-        Role::Router => (true, true),
-        Role::EndDevice { rx_on_when_idle } => (false, rx_on_when_idle),
-    };
+    let (routes, rx_on_when_idle) = (role.routes(), role.listens());
     [(routes, CAP_FFD), (mains_powered, CAP_MAINS), (rx_on_when_idle, CAP_RX_ON), (true, CAPABILITY_ALLOCATE_ADDRESS)]
         .iter()
         .filter(|(set, _)| *set)
@@ -213,9 +234,9 @@ impl Beacon {
     }
 
     pub fn room_for(&self, role: Role) -> bool {
-        match role {
-            Role::Router => self.router_capacity,
-            Role::EndDevice { .. } => self.end_device_capacity,
+        match role.routes() {
+            true => self.router_capacity,
+            false => self.end_device_capacity,
         }
     }
 }
@@ -225,11 +246,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_router_role_is_there_exactly_with_the_feature_router() {
+        assert_eq!(Role::ROUTER, cfg!(feature = "router").then_some(Role::ROUTER).flatten());
+        assert_eq!(Role::ROUTER.is_some(), cfg!(feature = "router"));
+        assert!(Role::ROUTER.into_iter().all(|r| r.routes() && r.listens()));
+        assert!(!Role::EndDevice { rx_on_when_idle: true }.routes() && Role::EndDevice { rx_on_when_idle: true }.listens());
+        assert!(!Role::EndDevice { rx_on_when_idle: false }.routes() && !Role::EndDevice { rx_on_when_idle: false }.listens());
+    }
+
+    #[test]
     fn capability_information_follows_the_role_and_the_power_source() {
         let sleepy = Role::EndDevice { rx_on_when_idle: false };
         let awake = Role::EndDevice { rx_on_when_idle: true };
+        let routers = Role::ROUTER.into_iter().flat_map(|router| [(router, true, 0x8E), (router, false, 0x8A)]);
         for (role, mains_powered, byte) in
-            [(Role::Router, true, 0x8E), (Role::Router, false, 0x8A), (awake, true, 0x8C), (awake, false, 0x88), (sleepy, true, 0x84), (sleepy, false, 0x80)]
+            routers.chain([(awake, true, 0x8C), (awake, false, 0x88), (sleepy, true, 0x84), (sleepy, false, 0x80)])
         {
             assert_eq!(capability(role, mains_powered), byte, "{role:?} {mains_powered}");
         }
@@ -254,7 +285,9 @@ mod tests {
         };
         for (router_capacity, end_device_capacity) in [(false, false), (true, false), (false, true), (true, true)] {
             let b = beacon(router_capacity, end_device_capacity);
-            assert_eq!(b.room_for(Role::Router), router_capacity);
+            if let Some(router) = Role::ROUTER {
+                assert_eq!(b.room_for(router), router_capacity);
+            }
             assert_eq!((b.room_for(awake), b.room_for(sleepy)), (end_device_capacity, end_device_capacity));
         }
     }
@@ -265,15 +298,17 @@ mod tests {
         let awake = Role::EndDevice { rx_on_when_idle: true };
         let bits = |role, mains_powered, mask: u8| capability(role, mains_powered) & mask;
         for mains_powered in [false, true] {
-            assert_eq!(bits(Role::Router, mains_powered, CAP_FFD), 0x02);
-            assert_eq!(bits(Role::Router, mains_powered, CAP_RX_ON), 0x08);
+            if let Some(router) = Role::ROUTER {
+                assert_eq!(bits(router, mains_powered, CAP_FFD), 0x02);
+                assert_eq!(bits(router, mains_powered, CAP_RX_ON), 0x08);
+            }
             for role in [sleepy, awake] {
                 assert_eq!(bits(role, mains_powered, CAP_FFD), 0x00);
             }
             assert_eq!(bits(awake, mains_powered, CAP_RX_ON), 0x08);
             assert_eq!(bits(sleepy, mains_powered, CAP_RX_ON), 0x00);
         }
-        for role in [Role::Router, sleepy, awake] {
+        for role in Role::ROUTER.into_iter().chain([sleepy, awake]) {
             assert_eq!(bits(role, true, CAP_MAINS), 0x04);
             assert_eq!(bits(role, false, CAP_MAINS), 0x00);
             for mains_powered in [false, true] {

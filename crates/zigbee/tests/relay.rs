@@ -10,6 +10,7 @@ fn far_router(net: &mut Net, n: usize, short: u16) -> Zed {
     z
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_route_record_passed_on_gets_the_relay_added_and_one_without_a_count_is_dropped() {
     let mut net = Net::new();
@@ -32,6 +33,7 @@ fn a_route_record_passed_on_gets_the_relay_added_and_one_without_a_count_is_drop
     assert_eq!(net.coord.route_records, vec![(0x4444, vec![0x3001, 0x3002, me])]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_broadcast_is_passed_on_with_one_hop_less_and_not_at_all_at_the_end_of_its_radius() {
     for (radius, passed_on) in [(1u8, false), (2, true)] {
@@ -58,6 +60,7 @@ fn a_broadcast_is_passed_on_with_one_hop_less_and_not_at_all_at_the_end_of_its_r
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_route_record_passed_on_may_fill_the_largest_payload_and_one_without_room_for_the_relay_is_dropped() {
     let mut net = Net::new();
@@ -85,6 +88,7 @@ fn a_route_record_passed_on_may_fill_the_largest_payload_and_one_without_room_fo
     }
 }
 
+#[cfg(feature = "router")]
 fn status_via(net: &mut Net, bulb: u16, dst: u16, status: u8) {
     let mut h = net.coord.header(nwk::FRAME_CMD, dst, 5);
     h.src_ext = None;
@@ -92,6 +96,7 @@ fn status_via(net: &mut Net, bulb: u16, dst: u16, status: u8) {
     net.run(200);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_network_status_passed_on_goes_to_its_router_or_another_and_is_dropped_without_one() {
     let mut net = Net::new();
@@ -155,6 +160,7 @@ fn a_source_routed_frame_whose_index_points_at_another_relay_is_dropped() {
     assert!(net.sent_by(net.nodes[n].id, t).iter().all(|f| f[5..7] != [0x44, 0x44]));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_many_to_one_failure_status_another_router_does_not_take_or_with_no_other_router_is_dropped() {
     let mut net = Net::new();
@@ -175,6 +181,7 @@ fn a_many_to_one_failure_status_another_router_does_not_take_or_with_no_other_ro
     assert!(net.sent_by(port, t).iter().all(|f| f[5..7] == [0xFF, 0xFF] || f[5..7] == [0x00, 0x00] && f[0] & 7 != 1), "no other router: dropped");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_frame_without_a_payload_is_passed_on_as_it_is() {
     let mut net = Net::new();
@@ -190,6 +197,7 @@ fn a_frame_without_a_payload_is_passed_on_as_it_is() {
     assert_eq!(net.sent_by(port, t).iter().filter(|f| f[5..7] == [0x44, 0x44]).count(), 1, "no payload");
 }
 
+#[cfg(feature = "router")]
 fn route_request(z: &mut Zed, id: u8, cost: u8, radius: u8) -> u8 {
     let mut h = z.header(nwk::FRAME_CMD, 0xFFFC);
     h.src = 0x2000;
@@ -199,6 +207,7 @@ fn route_request(z: &mut Zed, id: u8, cost: u8, radius: u8) -> u8 {
     h.seq
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_cheaper_copy_of_a_route_request_replaces_the_one_waiting_and_one_at_the_end_of_its_radius_is_not_passed_on() {
     let mut net = Net::new();

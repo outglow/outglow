@@ -40,12 +40,14 @@ fn end_device() -> Stack<Scripted> {
     Stack::new(scripted, crate::stack::Identity { role: AWAKE, mains_powered: true, ..IDENTITY })
 }
 
+#[cfg(feature = "router")]
 fn with_room(short: u16, lqi: u8, router_capacity: bool, end_device_capacity: bool) -> Candidate {
     let mut c = candidate(short, lqi, router_capacity, 1);
     c.beacon.end_device_capacity = end_device_capacity;
     c
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_end_device_ranks_candidates_by_their_room_for_end_devices_and_a_router_by_their_room_for_routers() {
     let mut s = end_device();
@@ -60,6 +62,7 @@ fn an_end_device_ranks_candidates_by_their_room_for_end_devices_and_a_router_by_
     assert_eq!(order(&s), [3, 2, 1]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_scan_of_an_end_device_takes_only_beacons_with_room_for_end_devices_and_one_of_a_router_only_those_with_room_for_routers() {
     for (router_capacity, end_device_capacity) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -75,6 +78,7 @@ fn a_scan_of_an_end_device_takes_only_beacons_with_room_for_end_devices_and_one_
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn candidates_are_ranked_by_room_for_routers_and_a_good_link_then_by_link_quality() {
     let mut s = stack();
@@ -92,6 +96,7 @@ fn candidates_are_ranked_by_room_for_routers_and_a_good_link_then_by_link_qualit
     assert_eq!(s.scan_found[0].unwrap().lqi, 160);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn for_a_rejoin_the_shallowest_router_comes_first() {
     let mut s = stack();
@@ -130,6 +135,7 @@ fn a_bulb_that_is_not_up_answers_no_mac_command() {
     assert_eq!(s.nib.short, 0x1234, "an association response while not waiting for one is no address");
 }
 
+#[cfg(feature = "router")]
 fn beacon(permit_join: bool, router_capacity: bool, stack_profile: u8, pan: u16) -> Candidate {
     let mut c = candidate(0x0001, 200, router_capacity, 1);
     c.beacon.permit_join = permit_join;
@@ -138,6 +144,7 @@ fn beacon(permit_join: bool, router_capacity: bool, stack_profile: u8, pan: u16)
     c
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_scan_takes_only_beacons_of_zigbee_pro_routers_that_let_it_in() {
     let mut s = stack();
@@ -158,6 +165,7 @@ fn a_scan_takes_only_beacons_of_zigbee_pro_routers_that_let_it_in() {
     }
 }
 
+#[cfg(feature = "router")]
 fn assoc_rsp(s: &mut Stack<Scripted>, src: crate::mac::Addr, short: u16) {
     let h = crate::mac::Header {
         frame_type: crate::mac::FRAME_CMD,
@@ -174,6 +182,7 @@ fn assoc_rsp(s: &mut Stack<Scripted>, src: crate::mac::Addr, short: u16) {
     s.on_mac_command(&h, &[crate::mac::CMD_ASSOC_RSP, a[0], a[1], 0x00]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_association_starts_the_tables_anew_with_the_parent_as_the_one_confirmed_neighbour() {
     let mut s = stack();
@@ -191,7 +200,7 @@ fn an_association_starts_the_tables_anew_with_the_parent_as_the_one_confirmed_ne
     assert_eq!((s.state, s.nib.short), (crate::stack::State::WaitKey, 0x1234));
     let n = s.neighbors[0];
     assert_eq!((n.used, n.short, n.ext, n.lqi, n.age, n.confirmed), (true, 0x0000, 0x00124B00_0000_0001, 180, 0, true));
-    assert!(!s.neighbors[3].used && s.routing.routes[2].status == crate::stack::ROUTE_FREE && !s.routing.discoveries[1].used);
+    assert!(!s.neighbors[3].used && s.routing.routes[2].status == crate::stack::routing::ROUTE_FREE && !s.routing.discoveries[1].used);
     assert!(!s.seen[4].used && !s.aps_dups[2].used && !s.routing.held[1].used && !s.routing.bcast[2].used);
     let mut s = stack();
     s.state = crate::stack::State::AssocWait;
@@ -596,6 +605,7 @@ fn a_resumed_end_device_does_not_announce_the_end_devices_in_its_table() {
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_end_device_has_no_deadline_for_link_status_or_the_ageing_of_neighbours() {
     let mut s = end_device();
@@ -606,6 +616,7 @@ fn an_end_device_has_no_deadline_for_link_status_or_the_ageing_of_neighbours() {
     assert!(s.routing_deadline(1_000).is_some());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn each_role_takes_the_broadcasts_of_its_kind_of_device() {
     use crate::mac::Role;

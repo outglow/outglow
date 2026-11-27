@@ -13,6 +13,7 @@ fn neighbor(net: &mut Net, n: usize, short: u16) -> Zed {
     z
 }
 
+#[cfg(feature = "router")]
 fn readdress(z: &mut Zed, short: u16) {
     z.short = short;
     z.air.borrow_mut().ports[z.id].short = short;
@@ -27,6 +28,7 @@ fn conflicts(net: &Net) -> Vec<(u16, u16)> {
         .collect()
 }
 
+#[cfg(feature = "router")]
 fn neighbor_table(net: &mut Net, n: usize) -> Vec<(u16, u64)> {
     let short = net.nodes[n].short();
     let mut out = Vec::new();
@@ -47,6 +49,7 @@ fn neighbor_table(net: &mut Net, n: usize) -> Vec<(u16, u64)> {
     }
 }
 
+#[cfg(feature = "router")]
 fn toggle_through(net: &mut Net, via: u16, z: &mut Zed, dst: u16) -> bool {
     z.drain();
     z.rx.clear();
@@ -58,6 +61,7 @@ fn toggle_through(net: &mut Net, via: u16, z: &mut Zed, dst: u16) -> bool {
     z.rx.iter().any(|(h, p)| h.dst == dst && h.src == 0x0000 && p.ends_with(&[0x01, 0x42, 0x02]))
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_neighbouring_router_that_takes_a_new_address_is_reached_under_it() {
     let mut net = Net::new();

@@ -731,6 +731,7 @@ fn the_colour_mode_is_reportable_on_a_colour_light_only() {
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_read_answers_as_many_attributes_as_fit_in_the_longest_answer() {
     let (mut net, _, short) = bulb_with(IDENTITY);

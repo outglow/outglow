@@ -101,6 +101,7 @@ fn two_parents(net: &mut Net, n: usize) -> (usize, usize) {
     (near, far)
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_parent_without_room_for_end_devices_is_not_asked() {
     let mut net = Net::new();
@@ -427,6 +428,7 @@ fn an_end_device_sends_no_route_record_to_a_concentrator() {
     assert!(net.coord.last_zcl(se, 0x0006, 0x01).is_some());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_end_device_is_no_green_power_proxy() {
     let mut net = Net::new();

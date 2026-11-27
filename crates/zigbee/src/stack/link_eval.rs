@@ -1,7 +1,8 @@
 extern crate std;
 use std::{boxed::Box, format, println, string::String, vec::Vec};
 
-use super::{Neighbor, AGE_LIMIT, LINK_STATUS_MS};
+use super::routing::LINK_STATUS_MS;
+use super::{Neighbor, AGE_LIMIT};
 
 struct Rng(u64);
 

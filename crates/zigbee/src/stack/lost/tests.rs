@@ -45,6 +45,7 @@ fn a_poll_is_counted_only_on_the_network() {
     assert_eq!(s.core.parent_link_failures(), 0);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_router_never_takes_its_parent_for_lost() {
     let mut s = end_device(1_000);

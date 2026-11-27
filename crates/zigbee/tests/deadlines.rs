@@ -15,6 +15,7 @@ const ON_OFF: u16 = 0x0006;
 const ANALOG_INPUT: u16 = 0x000C;
 const LEVEL: u16 = 0x0008;
 const COLOR: u16 = 0x0300;
+#[cfg(feature = "router")]
 const DIAGNOSTICS: u16 = 0x0B05;
 const MFG: u16 = 0x1141;
 const IMAGE_TYPE: u16 = 0x0390;
@@ -420,6 +421,7 @@ fn transitions_identify_timed_off_scenes_and_reports_are_the_same_however_the_st
     every_way(a_light_in_use);
 }
 
+#[cfg(feature = "router")]
 fn a_network_that_falls_silent() -> Net {
     let (mut net, n, short) = joined();
     net.coord.permit_join = false;
@@ -442,6 +444,7 @@ fn a_network_that_falls_silent() -> Net {
     net
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_rejoin_and_the_search_after_three_silent_minutes_are_the_same_however_the_stack_is_polled() {
     every_way(a_network_that_falls_silent);
@@ -563,6 +566,7 @@ fn a_link_key_is_asked_for_again_and_given_up_at_the_same_times_however_the_stac
     every_way(a_link_key_nobody_gives);
 }
 
+#[cfg(feature = "router")]
 fn ticks_out_of_step() -> Net {
     let (mut net, n, short) = joined();
     net.power_cycle(n);
@@ -581,6 +585,7 @@ fn ticks_out_of_step() -> Net {
     net
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_ticks_of_a_bulb_that_have_drifted_apart_each_come_at_the_same_time_however_it_is_polled() {
     every_way(ticks_out_of_step);

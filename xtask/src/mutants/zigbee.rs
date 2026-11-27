@@ -244,8 +244,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "sleep: an end device with its receiver on sleeps deep",
         file: "stack/sleep.rs",
-        old: "        Role::EndDevice { rx_on_when_idle: true } | Role::Router => None,",
-        new: "        Role::EndDevice { rx_on_when_idle: true } => Some(SLEEPY_DEEP_FROM_MS),\n        Role::Router => None,",
+        old: "        true => None,",
+        new: "        true => Some(SLEEPY_DEEP_FROM_MS),",
     },
     Mutation {
         name: "sleep: a sleepy end device switches its receiver off while it joins",
@@ -2679,8 +2679,8 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "NWK: a neighbour gone stale keeps the Link Status heard before it went",
-        file: "stack/mod.rs",
-        old: "        (self.heard, self.heard_n, self.heard_hits, self.ls_seen) = (0, 0, 0, false);\n",
+        file: "stack/routing.rs",
+        old: "        (self.heard, self.heard_n, self.ls.hits, self.ls.seen) = (0, 0, 0, false);\n",
         new: "",
     },
     Mutation {
@@ -3076,7 +3076,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: an end device is taken for a router",
         file: "stack/join.rs",
-        old: "        self.node.role == Role::Router\n",
+        old: "        self.node.role.routes()\n",
         new: "        true\n",
     },
     Mutation {
@@ -3334,19 +3334,19 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: an end device takes the broadcasts for routers",
         file: "stack/join.rs",
-        old: " | (nwk::BROADCAST_ROUTERS, Role::Router)",
-        new: " | (nwk::BROADCAST_ROUTERS, _)",
+        old: "            nwk::BROADCAST_ROUTERS => self.routes(),",
+        new: "            nwk::BROADCAST_ROUTERS => true,",
     },
     Mutation {
         name: "ED: a sleepy end device takes the broadcasts for devices that listen",
         file: "stack/join.rs",
-        old: "(nwk::BROADCAST_RX_ON, Role::Router | Role::EndDevice { rx_on_when_idle: true })",
-        new: "(nwk::BROADCAST_RX_ON, _)",
+        old: "            nwk::BROADCAST_RX_ON => self.listens(),",
+        new: "            nwk::BROADCAST_RX_ON => true,",
     },
     Mutation {
         name: "ED: a sleepy end device counts as listening",
         file: "stack/join.rs",
-        old: "        matches!(self.node.role, Role::Router | Role::EndDevice { rx_on_when_idle: true })\n",
+        old: "        self.node.role.listens()\n",
         new: "        true\n",
     },
     Mutation {
@@ -4216,14 +4216,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "MAC: a beacon's room for an end device read from its router capacity",
         file: "mac.rs",
-        old: "            Role::EndDevice { .. } => self.end_device_capacity,",
-        new: "            Role::EndDevice { .. } => self.router_capacity,",
+        old: "            false => self.end_device_capacity,",
+        new: "            false => self.router_capacity,",
     },
     Mutation {
         name: "MAC: a beacon's room for a router read from its end device capacity",
         file: "mac.rs",
-        old: "            Role::Router => self.router_capacity,\n            Role::EndDevice { .. } => self.end_device_capacity,",
-        new: "            Role::Router => self.end_device_capacity,\n            Role::EndDevice { .. } => self.end_device_capacity,",
+        old: "            true => self.router_capacity,\n            false => self.end_device_capacity,",
+        new: "            true => self.end_device_capacity,\n            false => self.end_device_capacity,",
     },
     Mutation {
         name: "join: leave() leaves without telling the network",
@@ -4282,14 +4282,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "role: an end device says it is a full function device",
         file: "mac.rs",
-        old: "        Role::EndDevice { rx_on_when_idle } => (false, rx_on_when_idle),",
-        new: "        Role::EndDevice { rx_on_when_idle } => (true, rx_on_when_idle),",
+        old: "            Role::EndDevice { .. } => false,\n        }\n    }\n\n    pub const fn listens",
+        new: "            Role::EndDevice { .. } => true,\n        }\n    }\n\n    pub const fn listens",
     },
     Mutation {
         name: "role: an end device always says its receiver stays on",
         file: "mac.rs",
-        old: "        Role::EndDevice { rx_on_when_idle } => (false, rx_on_when_idle),",
-        new: "        Role::EndDevice { .. } => (false, true),",
+        old: "            Role::EndDevice { rx_on_when_idle } => rx_on_when_idle,",
+        new: "            Role::EndDevice { .. } => true,",
     },
     Mutation {
         name: "role: the power source bit is always mains",
@@ -4300,8 +4300,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "role: the node descriptor of an end device says router",
         file: "stack/zdo.rs",
-        old: "        mac::Role::EndDevice { .. } => 0x02,",
-        new: "        mac::Role::EndDevice { .. } => 0x01,",
+        old: "        false => 0x02,",
+        new: "        false => 0x01,",
     },
     Mutation {
         name: "role: the node descriptor carries the router's capability whatever the role",
@@ -5689,5 +5689,23 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/aps.rs",
         old: "                        false => self.on_remove_device(ext),",
         new: "                        false => {}",
+    },
+    Mutation {
+        name: "CFG-16: a router takes itself for an end device",
+        file: "mac.rs",
+        old: "            Role::Router => true,\n            Role::EndDevice { .. } => false,",
+        new: "            Role::Router => false,\n            Role::EndDevice { .. } => false,",
+    },
+    Mutation {
+        name: "CFG-16: a router takes itself for a device whose receiver is off",
+        file: "mac.rs",
+        old: "            Role::Router => true,\n            Role::EndDevice { rx_on_when_idle } => rx_on_when_idle,",
+        new: "            Role::Router => false,\n            Role::EndDevice { rx_on_when_idle } => rx_on_when_idle,",
+    },
+    Mutation {
+        name: "CFG-16: a broadcast to a reserved address is taken",
+        file: "stack/join.rs",
+        old: "            nwk::BROADCAST_ROUTERS => self.routes(),\n            _ => false,",
+        new: "            nwk::BROADCAST_ROUTERS => self.routes(),\n            _ => true,",
     },
 ];

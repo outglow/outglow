@@ -139,6 +139,7 @@ fn every_command_in_the_window_extends_it_up_to_the_limit() {
     assert_eq!(rig.fast_until(), None);
 }
 
+#[cfg(feature = "router")]
 #[cfg(feature = "sleepy")]
 #[test]
 fn a_device_that_listens_has_no_window() {

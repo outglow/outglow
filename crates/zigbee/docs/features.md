@@ -9,7 +9,10 @@ this device need.
 A device states its role in [`NodeInfo::role`](crate::stack::NodeInfo):
 
 - `Role::Router` — a router: it relays frames, takes part in route
-  discovery, sends Link Status and may be the parent of end devices.
+  discovery, sends Link Status and may be the parent of end devices. The
+  variant exists only with the feature `router` (CFG-16): a stack built
+  without it cannot be given the role, and [`Role::ROUTER`] says whether
+  the build has one.
 - `Role::EndDevice { rx_on_when_idle }` — an end device, with its receiver
   on while idle (`true`) or switched off between polls of its parent
   (`false`, a sleepy device).
@@ -205,8 +208,9 @@ crates of a build may depend on this one too, and with a non-empty default
 their dependency would switch code on in a device that did not ask for it.
 
 **Most of these features gate no code yet.** They were declared ahead of the
-code so that consumers can name what they use. `router` sizes the tables,
-`parent` holds the role of a parent of end devices (below), `sleepy` holds
+code so that consumers can name what they use. `router` holds routing
+(below) and sizes the tables, `parent` holds the role of a parent of end
+devices (below), `sleepy` holds
 the configuration window and the fast polling, and `power-config` adds the
 module [`power_config`](crate::stack::power_config); for the rest a build
 with the feature and one without contain the same stack. The column "will
@@ -214,7 +218,7 @@ gate" is the plan.
 
 | Feature | Enables | Will gate |
 |---|---|---|
-| `router` | `green-power-proxy` | mesh routing, route discovery, Link Status, rebroadcasting |
+| `router` | `green-power-proxy` | gates (CFG-16): `Role::Router`, mesh routing, route discovery, frames held for a route, Link Status and the ageing of neighbours, rebroadcasting with passive acknowledgements, `Mgmt_Rtg` |
 | `parent` | `router` | gates (CFG-15): end-device and router children, indirect (held) frames, their association, rejoin, timeout and ageing, `Parent_annce`, the children's NV records |
 | `green-power-proxy` | | the Green Power proxy (basic), endpoint 242 |
 | `touchlink-target` | | the touchlink target (inter-PAN commissioning) |
@@ -232,6 +236,32 @@ Features only add code. A stack with no feature is meant to become an end
 device with its receiver always on; there is no `end-device` feature. `router`
 enables `green-power-proxy` because a Zigbee 3.0 router has to be a Green
 Power proxy (BDB 3.0.1 clause 6.10), not because the code needs it.
+
+## Without `router`
+
+The stack is an end device and nothing else: `Role` has only
+`EndDevice`, so every question the core asks about the role
+([`Role::routes`], [`Role::listens`]) is answered when it is compiled and
+the branches of a router are not in the image. What routes is not
+compiled; in its place `routing_off.rs` keeps the calls `net.rs` makes:
+
+- a unicast goes to the parent (R22 3.6.3.3; the next hop is always
+  `nwkParentInformation`'s parent), a broadcast too (3.6.5), and nothing
+  waits for a route or a retry above the MAC;
+- a frame for another address is dropped, a Route Request, Route Reply and
+  Link Status are not taken, a broadcast is delivered and not passed on,
+  and no Link Status is sent and no neighbour aged (3.6.3.4);
+- `Mgmt_Rtg_req` is answered `NOT_SUPPORTED` (BDB 3.0.1 clause 6.6 does not
+  ask for it);
+- the routing table, the discoveries, the held frames and the broadcast
+  queue are not in RAM, nor the record of each neighbour's Link Status; the
+  neighbour table has 4 entries, the APS duplicate table 4 and the address
+  map 2 ([`limits`](crate::stack::limits)).
+
+The diagnostics keep their counters of routing (they stay 0) and their four
+pages of neighbours (the pages past the table are empty). The Green Power
+proxy is not gated yet (CFG-13): its tables and timers are still in the
+stack of an end device.
 
 ## Without `parent`
 

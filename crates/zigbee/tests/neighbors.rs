@@ -1,9 +1,12 @@
 use crate::sim::*;
 use zigbee::nwk;
 
+#[cfg(feature = "router")]
 const DIAG: u16 = 0x0B05;
+#[cfg(feature = "router")]
 const NEIGHBOR_REMOVED: u16 = 0x010E;
 
+#[cfg(feature = "router")]
 fn counter(net: &mut Net, short: u16, id: u16) -> u16 {
     let seq = net.coord.zcl(short, DIAG, 0x00, 0x00, &id.to_le_bytes());
     net.run(60);
@@ -21,6 +24,7 @@ fn router(net: &mut Net, n: usize, short: u16) -> Zed {
     z
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_full_neighbour_table_gives_up_the_stalest_router_for_a_new_one() {
     let mut net = Net::new();
@@ -42,6 +46,7 @@ fn a_full_neighbour_table_gives_up_the_stalest_router_for_a_new_one() {
     assert_eq!((lqi[0], lqi[2]), (seq, 16));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_router_not_heard_for_forty_link_status_periods_is_forgotten() {
     let mut net = Net::new();

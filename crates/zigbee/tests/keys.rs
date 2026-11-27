@@ -27,6 +27,7 @@ fn frames_under_an_unknown_key_make_the_bulb_rejoin_thirty_seconds_after_the_las
     assert_eq!(rejoin - last_read, 30_001 + 141, "the first moment more than thirty seconds after, then a scan of its channel");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_bulb_that_hears_nothing_for_three_minutes_looks_for_its_network_the_moment_after() {
     let mut net = Net::new();
@@ -47,6 +48,7 @@ fn a_bulb_that_hears_nothing_for_three_minutes_looks_for_its_network_the_moment_
     assert_eq!(scan - last_read, 180_001);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn link_status_goes_every_fourteen_to_fifteen_seconds() {
     let mut net = Net::new();
@@ -178,6 +180,7 @@ fn a_new_network_key_does_not_forget_the_frame_counters_heard_under_the_current_
     assert_eq!(nwk_fc_failures(&mut net, short), failures + 1, "the old frame is still a replay");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn in_a_trust_center_rejoin_a_key_sent_in_the_name_of_another_device_is_refused() {
     let mut net = Net::new();

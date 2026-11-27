@@ -2,7 +2,7 @@ use super::super::address_tests::{Scripted, IDENTITY};
 use super::super::join::STEERING_OPEN_DUE;
 use super::super::touchlink::Transaction;
 use super::super::reporting::DEFAULT_REPORTS;
-use super::super::{Application, Attr, Deferred, Identity, Report, APS_DUPS, BTT, KEY_MISSED_MS, NO_TRUST_CENTER, SILENCE_MS};
+use super::super::{Application, Attr, Deferred, Identity, Report, NO_TRUST_CENTER};
 use super::soonest;
 use crate::stack::{Stack, State};
 use bulb_core::command::Command;
@@ -32,7 +32,9 @@ pub(crate) fn quiet_as(now: u32, identity: Identity, black_box: bool) -> Bulb {
     let far = now.wrapping_add(FAR);
     s.state = State::Up;
     s.timer = now;
-    (s.routing.link_status_at, s.routing.age_at, s.report_at, s.ota.at) = (far, far, far, far);
+    (s.report_at, s.ota.at) = (far, far);
+    super::super::routing::tests::link_status_at(&mut s, far);
+    super::super::routing::tests::age_at(&mut s, far);
     s.reports[LEVEL].last = s.app.light.level as u32;
     s.reports[COLOR_TEMP].last = s.app.light.color_temp as u32;
     s.reports.iter_mut().for_each(|r| r.pending = false);
@@ -91,6 +93,7 @@ pub(crate) fn earlier_of_two(start: fn(u32) -> Bulb, timers: &[(&str, Set)]) {
     }
 }
 
+#[cfg(feature = "router")]
 const TIMERS: [(&str, Set); 21] = [
     ("leave", |s, at| s.leave_at = Some(at)),
     ("channel change", |s, at| s.channel_at = Some((at, 20))),
@@ -98,13 +101,13 @@ const TIMERS: [(&str, Set); 21] = [
     ("device announce", |s, at| s.announce_at = Some(at)),
     ("beacon", |s, at| s.beacon_at = Some(at)),
     ("rejoin response wait", |s, at| s.rejoin_wait = Some((true, at, 0x0000, 0))),
-    ("silence", |s, at| s.heard_at = at.wrapping_sub(SILENCE_MS + 1)),
+    ("silence", |s, at| s.heard_at = at.wrapping_sub(super::super::SILENCE_MS + 1)),
     ("address conflict report", |s, at| (s.conflict, s.conflict_due) = ((0x1234, at.wrapping_add(5_000)), Some(at))),
-    ("frames under an unknown key", |s, at| (s.unknown_key_frames, s.heard_at) = (5, at.wrapping_sub(KEY_MISSED_MS + 1))),
+    ("frames under an unknown key", |s, at| (s.unknown_key_frames, s.heard_at) = (5, at.wrapping_sub(super::super::KEY_MISSED_MS + 1))),
     ("PAN conflict report quiet time", |s, at| s.pan_report_at = Some(at)),
     ("address conflict memory", |s, at| s.conflict = (0x1234, at)),
-    ("broadcast transaction", |s, at| (s.seen[BTT - 1].used, s.seen[BTT - 1].expires) = (true, at)),
-    ("APS duplicate", |s, at| (s.aps_dups[APS_DUPS - 1].used, s.aps_dups[APS_DUPS - 1].expires) = (true, at)),
+    ("broadcast transaction", |s, at| (s.seen[super::super::BTT - 1].used, s.seen[super::super::BTT - 1].expires) = (true, at)),
+    ("APS duplicate", |s, at| (s.aps_dups[super::super::APS_DUPS - 1].used, s.aps_dups[super::super::APS_DUPS - 1].expires) = (true, at)),
     ("OTA", |s, at| s.ota.at = at),
     ("link key exchange", |s, at| (s.tclk_step, s.tclk_at) = (1, at)),
     ("end device timeout response", |s, at| s.ed_timeout.wait = Some(at)),
@@ -125,6 +128,7 @@ const TIMERS: [(&str, Set); 21] = [
     ("touchlink transaction", |s, at| s.touchlink = Some(Transaction { id: 1, initiator: 2, until: at, response: 3, pan: 4 })),
 ];
 
+#[cfg(feature = "router")]
 const APPLICATION: [(&str, Set); 1] = [("identify", |s, at| s.app.identify_until = Some(at))];
 
 const TRANSITIONS: [(&str, Set); 2] = [("level transition", |s, at| s.app.level_until = Some(at)), ("colour transition", |s, at| s.app.color_until = Some(at))];
@@ -137,8 +141,9 @@ const WAITS: [(&str, Set); 5] = [
     ("network key", |s, at| (s.state, s.timer) = (State::WaitKey, at)),
 ];
 
+#[cfg(feature = "router")]
 fn joined_timers() -> Vec<(&'static str, Set)> {
-    let modules = [&super::super::net::tests::TIMERS[..], &super::super::parent::tests::TIMERS[..], &super::super::gp::tests::TIMERS[..]];
+    let modules = [&super::super::routing::tests::TIMERS[..], &super::super::parent::tests::TIMERS[..], &super::super::gp::tests::TIMERS[..]];
     TIMERS.iter().chain(APPLICATION.iter()).chain(TRANSITIONS.iter()).chain(modules.into_iter().flatten()).copied().collect()
 }
 
@@ -171,6 +176,7 @@ fn a_quiet_joined_stack_waits_for_the_noise_measurement_of_its_diagnostics() {
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn every_timer_of_a_joined_stack_is_its_deadline_and_a_poll_before_it_changes_nothing() {
     for (name, set) in TIMERS.iter().chain(APPLICATION.iter()).chain(TRANSITIONS.iter()) {
@@ -178,6 +184,7 @@ fn every_timer_of_a_joined_stack_is_its_deadline_and_a_poll_before_it_changes_no
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_earlier_of_two_timers_is_the_deadline() {
     earlier_of_two(quiet, &joined_timers());
@@ -192,7 +199,8 @@ fn a_stack_not_joined_waits_for_its_one_timer_whatever_the_timers_of_a_joined_on
                 let mut s = quiet(now);
                 s.state = State::Down;
                 s.timer = now.wrapping_add(900);
-                (s.routing.link_status_at, s.leave_at, s.app.identify_until) = (now, Some(now), Some(now));
+                (s.leave_at, s.app.identify_until) = (Some(now), Some(now));
+                super::super::routing::tests::link_status_at(&mut s, now);
                 (s.app.light.on, s.app.on_time, s.app.tenths_since) = (true, 1, now.wrapping_sub(100));
                 s
             },
@@ -222,6 +230,7 @@ fn the_timer_of_joining_means_nothing_to_a_joined_stack() {
     assert_eq!(s.join_deadline(1_000), Some(1_200));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_deadlines_of_a_module_with_nothing_waiting_are_none() {
     let s = quiet(1_000);
@@ -536,6 +545,7 @@ fn after_a_jump_of_the_clock_every_deadline_gone_by_is_met_once_and_a_periodic_r
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn thirty_days_joined_leaping_from_deadline_to_deadline_wake_the_stack_only_at_them() {
     for start in STARTS {

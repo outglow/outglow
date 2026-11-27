@@ -187,6 +187,7 @@ use zigbee::mac::Role;
 use zigbee::stack::{Identity, OtaState, State};
 use zigbee::{LightStack, Stack};
 
+# #[cfg(feature = "router")]
 const IDENTITY: Identity = Identity {
     manufacturer: "Example",
     model: "host-lamp",
@@ -246,6 +247,10 @@ impl Lamp {
     }
 }
 
+# #[cfg(not(feature = "router"))]
+# fn main() {}
+# #[cfg(feature = "router")]
+# fn main() {
 let mut slot: Option<LightStack<Host>> = None;
 let stack = Stack::new_in(&mut slot, Host::default(), IDENTITY);
 let mut lamp = Lamp { on: true, level: 254 };
@@ -264,6 +269,7 @@ assert_eq!(stack.state(), State::Scan);
 assert_eq!(stack.short_address(), 0xFFFF);
 assert_eq!(stack.ota_state(), OtaState::Idle);
 assert_eq!(stack.hal.sent, 8);
+# }
 ```
 
 In that second of simulated time the stack sent eight beacon requests, one

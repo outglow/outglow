@@ -29,6 +29,34 @@ const POLL: usize = 24;
 #[cfg(not(feature = "sleepy"))]
 const POLL: usize = 0;
 
+#[cfg(feature = "router")]
+mod role {
+    pub const NEIGHBORS: (usize, usize) = (64, 16);
+    pub const ROUTING: usize = 3448;
+    pub const ROUTES: (usize, usize) = (12, 16);
+    pub const DISCOVERIES: (usize, usize) = (12, 6);
+    pub const HELD: (usize, usize) = (176, 10);
+    pub const BCAST: (usize, usize) = (176, 8);
+    pub const APS_DUPS: usize = 16;
+    pub const ADDR_MAP: usize = 4;
+    pub const BLACK_BOX: usize = 5976;
+    pub const WITHOUT_THE_ROUTER: usize = 0;
+}
+#[cfg(not(feature = "router"))]
+mod role {
+    pub const NEIGHBORS: (usize, usize) = (48, 4);
+    pub const ROUTING: usize = 0;
+    pub const ROUTES: (usize, usize) = (0, 0);
+    pub const DISCOVERIES: (usize, usize) = (0, 0);
+    pub const HELD: (usize, usize) = (0, 0);
+    pub const BCAST: (usize, usize) = (0, 0);
+    pub const APS_DUPS: usize = 4;
+    pub const ADDR_MAP: usize = 2;
+    pub const BLACK_BOX: usize = 5544;
+    pub const WITHOUT_THE_ROUTER: usize = 4408;
+}
+use role::*;
+
 #[cfg(feature = "parent")]
 const CHILDREN: (usize, usize, usize) = (40, 32, 24);
 #[cfg(not(feature = "parent"))]
@@ -54,17 +82,17 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
     ("stack.app.cmds", 12, 8),
     ("stack.core.nib", 96, 1),
     ("stack.core.scan_found", 32, 4),
-    ("stack.core.neighbors", 64, 16),
-    ("stack.core.routing", 3448, 1),
-    ("stack.core.routing.routes", 12, 16),
-    ("stack.core.routing.discoveries", 12, 6),
-    ("stack.core.routing.held", 176, 10),
-    ("stack.core.routing.bcast", 176, 8),
+    ("stack.core.neighbors", NEIGHBORS.0, NEIGHBORS.1),
+    ("stack.core.routing", ROUTING, 1),
+    ("stack.core.routing.routes", ROUTES.0, ROUTES.1),
+    ("stack.core.routing.discoveries", DISCOVERIES.0, DISCOVERIES.1),
+    ("stack.core.routing.held", HELD.0, HELD.1),
+    ("stack.core.routing.bcast", BCAST.0, BCAST.1),
     ("stack.core.seen", 8, BTT),
-    ("stack.core.aps_dups", 8, 16),
+    ("stack.core.aps_dups", 8, APS_DUPS),
     ("stack.core.groups", 2, 8),
     ("stack.core.bindings", 16, 8),
-    ("stack.core.addr_map", 16, 4),
+    ("stack.core.addr_map", 16, ADDR_MAP),
     ("stack.core.parent.children", CHILDREN.0, CHILDREN.1),
     ("stack.core.parent.polled", 2, CHILDREN.1),
     ("stack.core.parent.indirect", INDIRECT, CHILDREN.2),
@@ -84,8 +112,8 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
 ];
 
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 14608 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT, 14536 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT),
-    ("stack.core", 14224 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT, 14152 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT),
+    ("stack", 14608 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER, 14536 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER),
+    ("stack.core", 14224 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER, 14152 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", PARENT.0, PARENT.1),
@@ -150,8 +178,8 @@ fn the_parts_of_the_core_fit_in_it() {
 
 #[test]
 fn the_statics_beside_the_stack_are_pinned_to_the_octet() {
-    assert_eq!(size_of::<zigbee::BlackBox>(), 5976);
-    assert_eq!(zigbee::stack::blackbox::BOX_LEN, 24 + 16 * 36 + 64 * 16 + 360 * 12);
+    assert_eq!(size_of::<zigbee::BlackBox>(), BLACK_BOX);
+    assert_eq!(zigbee::stack::blackbox::BOX_LEN, 24 + NEIGHBORS.1 * 36 + 64 * 16 + 360 * 12);
     assert_eq!(12 + zigbee::stack::RETAIN_MAX, 483);
 }
 

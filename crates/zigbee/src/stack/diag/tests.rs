@@ -125,6 +125,7 @@ fn a_frame_sent_after_attempts_on_a_busy_channel_counts_as_sent() {
     assert_eq!((s.diag.n[k::MAC_TX_UCAST], s.diag.n[k::MAC_TX_UCAST_RETRY], s.diag.n[k::CHANNEL_ACCESS_FAILURES]), (1, 2, 1));
 }
 
+#[cfg(feature = "router")]
 fn with_neighbors() -> Stack<Scripted> {
     let mut s = Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: Some(std::boxed::Box::new(crate::BlackBox::EMPTY)) }, IDENTITY);
     for (i, short) in [0x0000u16, 0x1000, 0x1001, 0x1002, 0x1003, 0x1004].into_iter().enumerate() {
@@ -138,10 +139,12 @@ fn with_neighbors() -> Stack<Scripted> {
     s
 }
 
+#[cfg(feature = "router")]
 fn route(s: &mut Stack<Scripted>, i: usize, dst: u16, next: u16, status: u8, many_to_one: bool) {
     s.routing.routes[i] = crate::stack::Route { status, dst, next, many_to_one, no_cache: false, record_due: false, at: 0 };
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_way_to_the_coordinator_is_the_active_route_the_frames_take_or_else_a_live_neighbour() {
     let mut s = with_neighbors();
@@ -153,7 +156,7 @@ fn the_way_to_the_coordinator_is_the_active_route_the_frames_take_or_else_a_live
     assert_eq!(s.coordinator_route(), (0x1001, s.neighbors[2].link_cost(), true), "the many-to-one route wins over the coordinator heard directly");
     s.neighbors[2].used = false;
     assert_eq!(s.coordinator_route(), (0x1001, 0, true), "a next hop that is no neighbour has no cost");
-    s.routing.routes[2].status = crate::stack::ROUTE_FREE;
+    s.routing.routes[2].status = crate::stack::routing::ROUTE_FREE;
     assert_eq!(s.coordinator_route().0, 0x0000);
     s.neighbors[0].age = crate::stack::AGE_LIMIT;
     assert_eq!(s.coordinator_route().0, 0x0000);
@@ -164,6 +167,7 @@ fn the_way_to_the_coordinator_is_the_active_route_the_frames_take_or_else_a_live
     assert_eq!(s.coordinator_route(), (0xFFFF, 0, false));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_black_box_row_has_the_coordinators_link_measured_and_the_stale_neighbours() {
     let mut s = with_neighbors();
@@ -192,6 +196,7 @@ fn a_black_box_row_has_the_coordinators_link_measured_and_the_stale_neighbours()
     assert_eq!((r[8] & 0x18, r[9], r[10]), (0x08 | 0x10, 0xC8, 2));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_hop_that_is_no_address_is_not_measured_even_by_a_neighbour_listed_under_it() {
     let mut s = with_neighbors();

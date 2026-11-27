@@ -36,6 +36,7 @@ fn ask(net: &mut Net, dst: u16, cluster: u16, payload: &[u8]) -> Option<Vec<u8>>
     Some(rsp[1..].to_vec())
 }
 
+#[cfg(feature = "router")]
 fn ask_a_sleeper(net: &mut Net, dst: u16, cluster: u16, payload: &[u8]) -> Option<Vec<u8>> {
     net.coord.zdo_rx.clear();
     let seq = net.coord.zdo(dst, cluster, payload);
@@ -91,6 +92,7 @@ fn the_power_descriptor_is_mains_powered_always_on() {
     assert_eq!(ask(&mut net, short, POWER_DESC_REQ, &s), Some(vec![0x00, s[0], s[1], 0x10, 0xC1]));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_node_descriptor_is_a_router_with_the_r22_stack_revision() {
     let (mut net, _, short) = bulb();
@@ -101,6 +103,7 @@ fn the_node_descriptor_is_a_router_with_the_r22_stack_revision() {
     );
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_node_descriptor_of_an_end_device_has_the_end_device_logical_type_and_the_capability_of_its_role() {
     use zigbee::mac::Role;
@@ -218,6 +221,7 @@ fn a_group_binding_is_listed_with_the_group_address_mode() {
     assert_eq!(ask(&mut net, short, MGMT_BIND_REQ, &[1]), Some(vec![0x00, 1, 1, 0]));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn reports_to_a_binding_with_an_unknown_address_ask_for_it_and_follow_the_answer() {
     let (mut net, n, short) = bulb();
@@ -376,6 +380,7 @@ fn a_parent_announce_cut_short_or_naming_strangers_is_not_answered() {
     assert!(net.coord.zdo_rx.iter().all(|(s, c, _)| *s != short || *c != 0x801F));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn reports_to_a_neighbouring_router_go_straight_to_its_address() {
     let mut net = Net::new();
@@ -424,6 +429,7 @@ fn an_aps_unicast_in_a_nwk_broadcast_counts_as_a_broadcast() {
     assert!(net.coord.zdo_rx.iter().all(|(s, c, _)| *s != short || *c != 0x8002), "about another device: no answer to a broadcast");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn mgmt_rtg_counts_and_lists_the_routes_in_use_with_their_flags() {
     let (mut net, _, short) = bulb();

@@ -12,6 +12,7 @@ const SETPOINT: u16 = 0x0010;
 const T_U16: u8 = 0x21;
 const CODE: u16 = 0x1234;
 pub(crate) const EXT: u64 = 0xA4C1_3800_0000_0055;
+#[cfg(feature = "router")]
 const TABLES_APPLICATION_BYTES: usize = 1 + 8 * 2 + 8 * 12 + 3 * 6;
 
 const DIAGNOSTICS: u16 = 0x0B05;
@@ -273,6 +274,7 @@ impl<A: Application> Rig<A> {
         self.zdo(0x0021, &p)[0]
     }
 
+    #[cfg(feature = "router")]
     pub(crate) fn reports(&self) -> Vec<(u8, Vec<u8>)> {
         self.reports_of(CLUSTER)
     }
@@ -313,6 +315,7 @@ impl<A: Application> Rig<A> {
         self.run(20);
     }
 
+    #[cfg(feature = "router")]
     pub(crate) fn touchlink_identify(&mut self, seconds: u16) {
         self.interpan(None, 0x00, &[0x05, 0x12]);
         self.interpan(Some(EXT), 0x06, &seconds.to_le_bytes());
@@ -342,6 +345,7 @@ fn one_attribute_on_endpoint_5_is_read_written_and_discovered_by_the_global_comm
     assert_eq!(rig.zcl(0x00, 0x13, &[0x00, 0x08]), [[EP, 0x18, 0x14, 0x01]], "Discover Commands Generated");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_application_built_in_place_comes_back_up_on_its_network_and_a_stack_in_the_slot_is_kept() {
     let mut rig = Rig::joined(Minimal { value: 9 });
@@ -401,6 +405,7 @@ fn zdo_describes_the_endpoints_of_the_application() {
     assert_eq!(rig.bind(EP), 0x00);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_attribute_the_application_calls_reportable_is_reported_from_its_value() {
     let mut rig = Rig::joined(Minimal { value: 5 });
@@ -495,6 +500,7 @@ fn a_cluster_of_the_core_on_the_applications_endpoint_is_served_by_the_core_alon
     assert!(app.read.is_empty() && app.written.is_empty() && app.commands.is_empty() && app.value == 0, "the application was not asked");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_application_is_told_of_ticks_a_restart_a_touchlink_identify_and_a_leave() {
     let mut rig = Rig::new(Recorder { bytes: [0xA1, 0xB2, 0xC3], ..Recorder::default() });
@@ -528,6 +534,7 @@ fn the_application_is_told_of_ticks_a_restart_a_touchlink_identify_and_a_leave()
     assert_eq!((rig.stack.state() == State::Up, rig.stack.app().resets), (false, 1));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_application_without_the_optional_hooks_restarts_identifies_and_leaves_all_the_same() {
     let mut rig = Rig::joined(Minimal { value: 3 });
@@ -547,13 +554,16 @@ fn an_application_without_the_optional_hooks_restarts_identifies_and_leaves_all_
     assert_eq!(rig.stack.app().value, 5);
 }
 
+#[cfg(feature = "router")]
 #[derive(Default)]
 struct Keeper {
     loaded: Vec<Option<Vec<u8>>>,
 }
 
+#[cfg(feature = "router")]
 const KEPT: [AppItem; 2] = [AppItem::new(5), AppItem::new(0xC8)];
 
+#[cfg(feature = "router")]
 impl Application for Keeper {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {
         ENDPOINTS.get(index).copied()
@@ -582,6 +592,7 @@ impl Application for Keeper {
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_application_keeps_records_of_its_own_under_the_numbers_it_chose() {
     let mut rig = Rig::joined(Keeper::default());
@@ -723,12 +734,15 @@ fn on_off_on_endpoint_1_is_reported_only_when_the_application_says_so() {
     assert_eq!(rig.reports_of(OTHER_CLUSTER), [(1, vec![0x00, 0x00, 0x10, 1])], "configured, it is reported like any other");
 }
 
+#[cfg(feature = "router")]
 struct Defaulted {
     value: u16,
 }
 
+#[cfg(feature = "router")]
 static SETPOINT_REPORT: [ReportDefault; 1] = [ReportDefault::new(Attr { ep: EP, cluster: CLUSTER, id: SETPOINT, mfr: None }, 1, 3600, 2)];
 
+#[cfg(feature = "router")]
 impl Application for Defaulted {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {
         ENDPOINTS.get(index).copied()
@@ -755,6 +769,7 @@ impl Application for Defaulted {
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_default_report_of_the_application_is_made_from_the_start_on_any_endpoint_and_kept_across_restarts() {
     let mut rig = Rig::joined(Defaulted { value: 10 });

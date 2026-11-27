@@ -14,29 +14,28 @@ byte the same.
 
 | Constant | Table | With `router` | Without |
 |---|---|---|---|
-| `NEIGHBORS` | neighbour table | 16 | 16 |
-| `ROUTES` | routing table | 16 | 16 |
-| `DISCOVERIES` | route discoveries in progress | 6 | 6 |
+| `NEIGHBORS` | neighbour table | 16 | 4 |
+| `ROUTES` | routing table | 16 | 0 |
+| `DISCOVERIES` | route discoveries in progress | 6 | 0 |
 | `BTT` | broadcast transaction table | 80 | 9 |
-| `HELD` | unicast frames held for a route | 10 | 10 |
-| `BCAST` | broadcasts waiting to be relayed | 8 | 8 |
-| `APS_DUPS` | APS duplicate rejection | 16 | 16 |
+| `HELD` | unicast frames held for a route | 10 | 0 |
+| `BCAST` | broadcasts waiting to be relayed | 8 | 0 |
+| `APS_DUPS` | APS duplicate rejection | 16 | 4 |
 | `GROUPS` | group table | 8 | 8 |
 | `BINDINGS` | binding table | 8 | 8 |
-| `ADDR_MAP` | address map | 4 | 4 |
+| `ADDR_MAP` | address map | 4 | 2 |
 | `CHILDREN` | children (end devices) | 32 with `parent`, 0 without | 0 |
 | `INDIRECT` | frames kept for children | 24 with `parent`, 0 without | 0 |
 | `CANDIDATES` | parents found by a scan | 4 | 4 |
 
-Without `router` the stack is still the router of today: the feature gates
-no code yet. So only the broadcast transaction table is smaller, to the 9
-entries BDB 3.0.1, 6.6 recommends for a node that is not a sleepy end
-device. The others keep the router's values until the end-device role has
-code of its own: the diagnostics list exactly four pages of four
-neighbours and the black box keeps a row per neighbour, and the tests of
-the code shared by every role fill the address map and the APS duplicate
-table. The values proposed for an end device (4 neighbours, 4 APS
-duplicates, 2 address map entries) are to be set with that code.
+Without `router` the stack is an end device (CFG-16): it has no routing
+table, no discoveries, no held frames and no broadcast queue (a build that
+sets one of them above 0 stops), and the values of an end device: a
+neighbour table of 4 (its parent and a few routers heard while it looks for
+one; a multiple of the four neighbours of a diagnostics page), 4 APS
+duplicates, 2 address map entries, and the 9 entries of the broadcast
+transaction table BDB 3.0.1, 6.6 recommends for a node that is not a sleepy
+end device.
 
 Fixed, whatever the role (the features that drop the code drop the tables):
 `INDIRECT_PER_CHILD` 4, `PROXIES` 5, `SINKS` 2, `SINK_GROUPS` 2, `GP_SEEN`

@@ -154,7 +154,10 @@ pub(crate) const IDENTITY: Identity = Identity {
     file_version: 1,
     touchlink_master_key: None,
     install_code: None,
-    role: crate::mac::Role::Router,
+    role: match crate::mac::Role::ROUTER {
+        Some(router) => router,
+        None => crate::mac::Role::EndDevice { rx_on_when_idle: true },
+    },
     mains_powered: true,
     ble: false,
 };

@@ -328,7 +328,7 @@ pub(crate) const MANUFACTURER: [(u16, Attr); 57] = [
     (0x505C, Attr::Octets(Octets::EventPage(4))),
     (0x505D, Attr::Octets(Octets::EventPage(5))),
 ];
-const _: () = assert!(NEIGHBOR_PAGES == 4 && EVENT_PAGES == 6, "the attribute table lists every page");
+const _: () = assert!(NEIGHBOR_PAGES <= 4 && EVENT_PAGES == 6, "the attribute table lists every page");
 
 const COUNTERS_MFR: usize = 21;
 const COUNTERS_VERSION: u8 = 1;
@@ -755,7 +755,7 @@ impl<H: Hal> Core<H> {
             Octets::NeighborPage(p) => {
                 let mut n = 0;
                 let from = p as usize * NEIGHBORS_PER_PAGE;
-                for nb in self.neighbors[from..from + NEIGHBORS_PER_PAGE].iter() {
+                for nb in self.neighbors.iter().skip(from).take(NEIGHBORS_PER_PAGE) {
                     let o = &mut out[n..n + NEIGHBOR_ENTRY];
                     let child = nb.ext != 0 && self.child_by_ext(nb.ext).is_some();
                     o[0..2].copy_from_slice(&nb.short.to_le_bytes());

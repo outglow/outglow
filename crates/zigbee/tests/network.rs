@@ -1,12 +1,12 @@
 use bulb_core::command::Command;
 use crate::sim::*;
-use zigbee::hal::TxStatus;
 use zigbee::nwk;
 use zigbee::stack::State;
 
 const ON_OFF: u16 = 0x0006;
 const LEVEL: u16 = 0x0008;
 
+#[cfg(feature = "router")]
 #[test]
 fn joins_announces_and_exchanges_the_link_key() {
     let mut net = Net::new();
@@ -61,6 +61,7 @@ fn scans_all_channels_to_find_the_network() {
     assert_eq!(net.nodes[n].stack.channel(), 24);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn on_off_and_level_commands_reach_the_light_and_are_answered() {
     let mut net = Net::new();
@@ -165,6 +166,7 @@ fn writes_startup_attributes_and_rejects_read_only_ones() {
     );
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn interview_descriptors() {
     let mut net = Net::new();
@@ -287,6 +289,7 @@ fn groups_receive_group_casts() {
     assert!(!net.nodes[a].on);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn state_survives_a_power_cycle() {
     let mut net = Net::new();
@@ -449,6 +452,7 @@ fn follows_a_channel_change() {
     assert_eq!(net.nodes[n].stack.channel(), 20);
 }
 
+#[cfg(feature = "router")]
 fn line() -> (Net, usize, usize) {
     let mut net = Net::new();
     let a = net.join_node();
@@ -460,6 +464,7 @@ fn line() -> (Net, usize, usize) {
     (net, a, b)
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn relays_broadcasts_to_nodes_out_of_range() {
     let (mut net, a, b) = line();
@@ -471,6 +476,7 @@ fn relays_broadcasts_to_nodes_out_of_range() {
     assert_eq!(net.nodes[a].commands.iter().filter(|c| **c == Command::Off).count(), 1);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn discovers_routes_in_both_directions() {
     let (mut net, a, b) = line();
@@ -492,6 +498,7 @@ fn discovers_routes_in_both_directions() {
     assert!(entries.iter().any(|e| e[..2] == sb.to_le_bytes() && e[2] & 7 == 0 && e[3..] == sb.to_le_bytes()));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn many_to_one_route_and_route_record_then_source_routing() {
     let (mut net, a, b) = line();
@@ -514,6 +521,7 @@ fn many_to_one_route_and_route_record_then_source_routing() {
     assert_eq!(net.coord.last_zcl(sb, ON_OFF, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x01, 0x00]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn route_repairs_after_the_relay_disappears() {
     let mut net = Net::new();
@@ -571,6 +579,7 @@ fn a_network_key_sent_in_the_clear_is_refused() {
     assert!(!net.sent_by(net.nodes[n].id, 0).iter().any(|f| f[0] & 7 == 1), "no NWK frame was ever sent with that key");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn three_hops_route_discovery_and_a_two_relay_source_route() {
     let mut net = Net::new();
@@ -597,6 +606,7 @@ fn three_hops_route_discovery_and_a_two_relay_source_route() {
     assert_eq!(net.coord.last_zcl(sc, ON_OFF, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x01, 0x00]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn link_status_lists_live_neighbors_with_both_costs() {
     let mut net = Net::new();
@@ -675,6 +685,7 @@ fn energy_scan_reports_the_level_of_every_requested_channel() {
     assert_eq!(net.coord.last_zcl(short, ON_OFF, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x00, 0x00]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn leave_with_rejoin_brings_the_bulb_back_under_its_key() {
     let mut net = Net::new();
@@ -696,6 +707,7 @@ fn leave_with_rejoin_brings_the_bulb_back_under_its_key() {
     assert_eq!(net.nodes[n].stack.state(), State::Up);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_network_key_change_missed_while_off_is_recovered_through_the_trust_center() {
     let mut net = Net::new();
@@ -949,6 +961,7 @@ fn encrypted_data_is_taken_once_and_only_from_the_trust_center() {
     assert_eq!(net.nodes[n].commands.len(), before, "encrypted data from a device that is not the Trust Center is dropped");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_refused_rejoin_changes_nothing() {
     let mut net = Net::new();
@@ -1099,6 +1112,7 @@ fn device_behind(net: &mut Net, n: usize) -> Zed {
     other
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn frames_under_the_previous_network_key_are_still_read() {
     let mut net = Net::new();
@@ -1131,6 +1145,7 @@ fn frames_under_the_previous_network_key_are_still_read() {
     assert_eq!(net.coord.zcl_rx.iter().filter(|(s, _, _)| *s == other.short).count(), 3);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_key_sequence_number_that_comes_round_again_starts_its_counters_anew() {
     let mut net = Net::new();
@@ -1219,6 +1234,7 @@ fn a_replayed_transport_key_does_not_bring_an_old_key_back() {
     assert_eq!(net.coord.mic_failures, 0);
 }
 
+#[cfg(feature = "router")]
 fn pan_update(update_id: u8, pan: u16) -> Vec<u8> {
     let mut p = vec![nwk::CMD_NETWORK_UPDATE, 0x01];
     p.extend_from_slice(&EXT_PAN.to_le_bytes());
@@ -1227,6 +1243,7 @@ fn pan_update(update_id: u8, pan: u16) -> Vec<u8> {
     p
 }
 
+#[cfg(feature = "router")]
 fn beacon_of(net: &mut Net, n: usize) -> zigbee::mac::Beacon {
     let id = net.nodes[n].id;
     let t = net.now();
@@ -1239,6 +1256,7 @@ fn beacon_of(net: &mut Net, n: usize) -> zigbee::mac::Beacon {
     zigbee::mac::Beacon::parse(&h, &beacon[off..]).unwrap()
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_new_pan_identifier_is_taken_once_the_update_has_been_everywhere() {
     let (mut net, a, b) = line();
@@ -1266,6 +1284,7 @@ fn a_new_pan_identifier_is_taken_once_the_update_has_been_everywhere() {
     assert_eq!(beacon_of(&mut net, a).update_id, 7);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_update_identifier_is_the_network_managers_to_set() {
     let mut net = Net::new();
@@ -1306,16 +1325,19 @@ fn neighbor(net: &mut Net, n: usize, short: u16) -> Zed {
     z
 }
 
+#[cfg(feature = "router")]
 fn broadcast_command(z: &mut Zed, payload: &[u8]) {
     let h = z.header(nwk::FRAME_CMD, 0xFFFC);
     z.mac_send(0xFFFF, h, payload);
 }
 
+#[cfg(feature = "router")]
 fn route_request(z: &mut Zed, options: u8, id: u8, target: u16) {
     let t = target.to_le_bytes();
     broadcast_command(z, &[nwk::CMD_ROUTE_REQUEST, options, id, t[0], t[1], 0]);
 }
 
+#[cfg(feature = "router")]
 fn relayed_requests(net: &Net, n: usize, id: u8, since: u32) -> Vec<(u32, u8)> {
     net.timed_nwk_sent_by(net.nodes[n].id, since)
         .iter()
@@ -1324,6 +1346,7 @@ fn relayed_requests(net: &Net, n: usize, id: u8, since: u32) -> Vec<(u32, u8)> {
         .collect()
 }
 
+#[cfg(feature = "router")]
 fn routes(net: &mut Net, n: usize) -> Vec<(u16, u8, u16)> {
     let short = net.nodes[n].short();
     net.coord.zdo(short, 0x0032, &[0]);
@@ -1332,6 +1355,7 @@ fn routes(net: &mut Net, n: usize) -> Vec<(u16, u8, u16)> {
     rtg[5..].chunks(5).map(|e| (u16::from_le_bytes([e[0], e[1]]), e[2], u16::from_le_bytes([e[3], e[4]]))).collect()
 }
 
+#[cfg(feature = "router")]
 fn statuses(net: &Net, n: usize, since: u32) -> Vec<(u16, u16, Vec<u8>)> {
     net.nwk_sent_by(net.nodes[n].id, since)
         .iter()
@@ -1340,6 +1364,7 @@ fn statuses(net: &Net, n: usize, since: u32) -> Vec<(u16, u16, Vec<u8>)> {
         .collect()
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_route_request_is_taken_only_over_a_link_known_to_work_both_ways() {
     let mut net = Net::new();
@@ -1374,6 +1399,7 @@ fn a_route_request_is_taken_only_over_a_link_known_to_work_both_ways() {
     assert!(relayed_requests(&net, n, 5, t).is_empty());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn route_requests_are_repeated_as_often_and_as_fast_as_the_constants_say() {
     let mut net = Net::new();
@@ -1443,6 +1469,7 @@ fn route_requests_are_repeated_as_often_and_as_fast_as_the_constants_say() {
     assert_eq!(requests(&net), 8);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_destination_of_a_route_request_answers_with_the_cost_of_the_link_and_both_addresses() {
     let mut net = Net::new();
@@ -1471,6 +1498,7 @@ fn the_destination_of_a_route_request_answers_with_the_cost_of_the_link_and_both
     assert_eq!(p, &want);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_route_reply_is_passed_back_with_the_cost_of_the_next_link_and_a_smaller_radius() {
     let mut net = Net::new();
@@ -1611,13 +1639,15 @@ fn the_firmware_log_says_why_a_route_request_is_dropped_what_becomes_of_a_route_
     );
 }
 
-fn data_through(z: &mut Zed, dst: u16, discover: u8) -> TxStatus {
+#[cfg(feature = "router")]
+fn data_through(z: &mut Zed, dst: u16, discover: u8) -> zigbee::hal::TxStatus {
     let mut h = z.header(nwk::FRAME_DATA, dst);
     h.discover = discover;
     let seq = h.seq;
     z.nwk_send(h, &[0x00, 0x01, 0x06, 0x00, 0x04, 0x01, 0x01, seq, 0x18, seq, 0x0A, 0x00, 0x00, 0x10, 0x01])
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_frame_that_cannot_be_passed_on_is_reported_to_its_source() {
     let mut net = Net::new();
@@ -1626,7 +1656,7 @@ fn a_frame_that_cannot_be_passed_on_is_reported_to_its_source() {
     let mut x = neighbor(&mut net, n, 0x2B02);
     let mut y = neighbor(&mut net, n, 0x3C03);
     net.link(x.id, y.id, 0);
-    assert_eq!(data_through(&mut x, y.short, 0), TxStatus::Acked { frame_pending: false });
+    assert_eq!(data_through(&mut x, y.short, 0), zigbee::hal::TxStatus::Acked { frame_pending: false });
     net.run(50);
     y.drain();
     assert_eq!(y.rx.iter().filter(|(h, _)| h.src == x.short && h.frame_type == nwk::FRAME_DATA).count(), 1);
@@ -1659,11 +1689,13 @@ fn a_frame_that_cannot_be_passed_on_is_reported_to_its_source() {
     assert!(statuses(&net, n, t).is_empty());
 }
 
+#[cfg(feature = "router")]
 fn data_from(z: &mut Zed, src: u16) -> usize {
     z.drain();
     z.rx.iter().filter(|(h, _)| h.src == src && h.frame_type == nwk::FRAME_DATA).count()
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_missed_acknowledgement_is_tried_again_and_does_not_cost_the_link() {
     let mut net = Net::new();
@@ -1726,6 +1758,7 @@ fn a_missed_acknowledgement_is_tried_again_and_does_not_cost_the_link() {
     assert_eq!(data_from(&mut y, x.short), 2);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_neighbor_that_does_not_know_the_link_gets_a_link_status_at_once() {
     let mut net = Net::new();
@@ -1759,6 +1792,7 @@ fn a_neighbor_that_does_not_know_the_link_gets_a_link_status_at_once() {
     assert!(sent(&net, t).is_empty());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn after_a_power_cycle_the_links_are_known_both_ways_within_seconds() {
     let mut net = Net::new();
@@ -1800,6 +1834,7 @@ fn after_a_power_cycle_the_links_are_known_both_ways_within_seconds() {
     assert!(first[0].1.contains(&x.short), "{first:?}");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn every_frame_waiting_for_a_route_is_accounted_for() {
     let mut net = Net::new();
@@ -1820,6 +1855,7 @@ fn every_frame_waiting_for_a_route_is_accounted_for() {
     assert_eq!(told, (0..14u16).map(|k| 0x4D00 + k).collect::<Vec<_>>());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_failed_source_route_is_reported_with_the_destination_of_the_frame() {
     let mut net = Net::new();
@@ -1841,6 +1877,7 @@ fn a_failed_source_route_is_reported_with_the_destination_of_the_frame() {
     assert!(net.coord.statuses.is_empty());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_failed_route_to_a_concentrator_is_reported_towards_it_and_not_repaired() {
     let mut net = Net::new();
@@ -1888,6 +1925,7 @@ fn a_failed_route_to_a_concentrator_is_reported_towards_it_and_not_repaired() {
     let _ = me;
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn what_a_concentrator_announced_outlives_an_ordinary_route_discovery() {
     let (mut net, a, b) = line();
@@ -1931,6 +1969,7 @@ fn what_a_concentrator_announced_outlives_an_ordinary_route_discovery() {
     assert_eq!(records(&net, sa) - before, 2 * 2);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn broadcasts_are_repeated_remembered_and_dropped_as_the_text_says() {
     let mut net = Net::new();
@@ -2032,6 +2071,7 @@ fn broadcasts_are_repeated_remembered_and_dropped_as_the_text_says() {
     assert_eq!(net.nodes[n].short(), me);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn two_broadcasts_of_two_devices_close_together_are_both_passed_on_and_then_left() {
     let mut net = Net::new();
@@ -2089,6 +2129,7 @@ fn two_broadcasts_of_two_devices_close_together_are_both_passed_on_and_then_left
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_neighbor_seen_passing_on_a_route_request_or_our_own_broadcast_is_waited_for() {
     let mut net = Net::new();
@@ -2147,6 +2188,7 @@ fn a_neighbor_seen_passing_on_a_route_request_or_our_own_broadcast_is_waited_for
     assert_eq!(copies(&net, seq, t), 1, "every neighbour that relays passed it on");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_late_copy_of_its_own_broadcast_is_not_a_conflict() {
     let mut net = Net::new();
@@ -2184,6 +2226,7 @@ fn a_late_copy_of_its_own_broadcast_is_not_a_conflict() {
     assert_ne!(net.nodes[n].short(), me, "a broadcast of another device under its address is a conflict");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn addresses_in_the_header_are_checked_and_unknown_commands_answered() {
     let mut net = Net::new();
@@ -2269,6 +2312,7 @@ fn run_both(net: &mut Net, other: &mut Coord, max_ms: u32, done: impl Fn(&Net) -
     done(net)
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_network_that_does_not_let_the_bulb_in_is_followed_by_the_next_one() {
     let mut net = Net::new();
@@ -2285,6 +2329,7 @@ fn a_network_that_does_not_let_the_bulb_in_is_followed_by_the_next_one() {
     assert_eq!(beacon_of(&mut net, n).depth, 1);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_network_that_does_not_answer_the_association_is_followed_by_the_next_one() {
     let mut net = Net::new();
@@ -2474,6 +2519,7 @@ fn remove_device_naming_the_bulb_makes_it_leave() {
     assert!(net.coord.nwk_cmd_rx.iter().any(|(s, p)| *s == short && p == &vec![nwk::CMD_LEAVE, 0x00]));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn what_was_learned_and_configured_in_a_network_is_gone_after_leaving_it() {
     let mut net = Net::new();
@@ -2608,6 +2654,7 @@ fn a_key_transport_recorded_earlier_is_not_taken_by_a_bulb_waiting_for_its_key_a
     assert!(answers_under(&mut net, n, 2));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn every_retransmission_of_an_aps_frame_is_known_for_one() {
     let mut net = Net::new();
@@ -2755,6 +2802,7 @@ fn for_a_rejoin_the_router_nearest_the_coordinator_is_asked_first() {
     let _ = pa;
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn of_several_routers_that_notice_an_address_conflict_one_reports_it() {
     let mut net = Net::new();
@@ -2853,6 +2901,7 @@ fn a_link_key_exchange_cut_short_by_a_power_cycle_is_tried_again_and_costs_nothi
     net.run_until(30_000, "link key exchanged", |net| net.coord.devices.iter().any(|d| d.verified));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn early_link_status_frames_do_not_age_the_neighbors() {
     let mut net = Net::new();
@@ -2878,6 +2927,7 @@ fn early_link_status_frames_do_not_age_the_neighbors() {
     assert!(missing.is_empty(), "the coordinator left out of the Link Status at {missing:?} ms of {} frames", frames.len());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_frame_for_a_neighbor_is_not_handed_back_to_the_router_it_came_from() {
     let (mut net, a, b) = line();
@@ -2901,11 +2951,13 @@ fn a_frame_for_a_neighbor_is_not_handed_back_to_the_router_it_came_from() {
     assert_eq!(net.coord.last_zcl(sa, ON_OFF, 0x0B), Some(vec![0x18, seq, 0x0B, 0x00, 0x00]), "the answer came up through b");
 }
 
+#[cfg(feature = "router")]
 fn many_to_one_through(concentrator: &mut Zed, relay: &mut Zed, id: u8) {
     let h = concentrator.header(nwk::FRAME_CMD, 0xFFFC);
     relay.mac_send(0xFFFF, h, &[nwk::CMD_ROUTE_REQUEST, 0x08, id, 0xFC, 0xFF, 0]);
 }
 
+#[cfg(feature = "router")]
 fn source_routed_through(concentrator: &mut Zed, relay: &mut Zed, me: u16) {
     let mut h = concentrator.header(nwk::FRAME_DATA, relay.short);
     let mut list = [0u16; nwk::MAX_RELAYS];
@@ -2914,6 +2966,7 @@ fn source_routed_through(concentrator: &mut Zed, relay: &mut Zed, me: u16) {
     relay.mac_send(me, h, &RELAYED_APS);
 }
 
+#[cfg(feature = "router")]
 fn relayed_for(net: &Net, n: usize, dst: u16, since: u32) -> Vec<u16> {
     net.nwk_sent_by(net.nodes[n].id, since)
         .into_iter()
@@ -2922,8 +2975,10 @@ fn relayed_for(net: &Net, n: usize, dst: u16, since: u32) -> Vec<u16> {
         .collect()
 }
 
+#[cfg(feature = "router")]
 const RELAYED_APS: [u8; 11] = [0x00, 0x01, 0x06, 0x00, 0x04, 0x01, 0x01, 0x02, 0x01, 0x00, 0x01];
 
+#[cfg(feature = "router")]
 #[test]
 fn a_frame_for_a_concentrator_next_door_goes_straight_to_it_and_asks_for_a_route_record() {
     let mut net = Net::new();
@@ -2945,6 +3000,7 @@ fn a_frame_for_a_concentrator_next_door_goes_straight_to_it_and_asks_for_a_route
     assert!(routes(&mut net, n).contains(&(c.short, 0x30, c.short)), "the path changed, so a route record is due");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_frame_for_a_concentrator_that_is_no_fresh_neighbor_goes_where_the_route_says() {
     let mut net = Net::new();

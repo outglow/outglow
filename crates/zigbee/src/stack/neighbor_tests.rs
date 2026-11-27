@@ -88,7 +88,7 @@ fn the_cost_moves_only_once_the_delivery_is_past_the_margin() {
 }
 
 fn heard_every(n: &mut Neighbor, gaps: &[u32], idle: bool) {
-    let mut now = n.ls_at;
+    let mut now = n.ls.at;
     for &g in gaps {
         now = now.wrapping_add(g);
         n.link_status_heard(now, idle);
@@ -98,14 +98,14 @@ fn heard_every(n: &mut Neighbor, gaps: &[u32], idle: bool) {
 #[test]
 fn the_first_link_status_only_starts_the_count_and_each_period_after_it_is_one_heard() {
     let mut n = fresh(200);
-    n.ls_at = 5_000;
+    n.ls.at = 5_000;
     n.link_status_heard(5_000, false);
-    assert_eq!((n.ls_seen, n.heard_n), (true, 0));
+    assert_eq!((n.ls.seen, n.heard_n), (true, 0));
     heard_every(&mut n, &[15_000; 7], false);
     assert!(!n.heard_known());
     assert_eq!(n.heard_percent(), super::UNKNOWN_HEARD);
     heard_every(&mut n, &[15_000], false);
-    assert_eq!((n.heard_n, n.heard_hits, n.heard), (8, 8, 65535));
+    assert_eq!((n.heard_n, n.ls.hits, n.heard), (8, 8, 65535));
     assert_eq!(n.heard_percent(), 100);
 }
 
@@ -114,7 +114,7 @@ fn a_gap_of_several_periods_counts_the_missing_ones_and_a_short_one_counts_nothi
     let mut n = fresh(200);
     n.link_status_heard(0, false);
     heard_every(&mut n, &[45_000, 3_000, 15_000, 30_000, 15_000, 15_000], false);
-    assert_eq!((n.heard_n, n.heard_hits, n.heard), (8, 5, 40959), "two lost, one early ignored, one lost");
+    assert_eq!((n.heard_n, n.ls.hits, n.heard), (8, 5, 40959), "two lost, one early ignored, one lost");
     assert_eq!(n.heard_percent(), 62, "62.5 % rounded to the nearest");
     heard_every(&mut n, &[15_000], false);
     let up = toward_n(40959, true, 1);
@@ -129,7 +129,7 @@ fn no_more_than_sixteen_periods_are_counted_lost_at_once() {
         let mut n = fresh(200);
         n.link_status_heard(0, false);
         heard_every(&mut n, &[15_000 * periods], false);
-        assert_eq!((n.heard_n, n.heard_hits, n.heard), (8, 0, toward_n(0, true, 1)), "fifteen lost and one heard after {periods}");
+        assert_eq!((n.heard_n, n.ls.hits, n.heard), (8, 0, toward_n(0, true, 1)), "fifteen lost and one heard after {periods}");
     }
 }
 
@@ -140,24 +140,24 @@ fn toward_n(p: u16, got: bool, n: u32) -> u16 {
 #[test]
 fn the_period_is_the_shortest_gap_in_the_last_two_windows_of_sixteen_and_never_longer_than_ours() {
     let mut n = fresh(200);
-    assert_eq!(n.link_status_period(), crate::stack::LINK_STATUS_MS, "the period of the specification until a gap is seen");
+    assert_eq!(n.link_status_period(), crate::stack::routing::LINK_STATUS_MS, "the period of the specification until a gap is seen");
     n.link_status_heard(0, false);
     heard_every(&mut n, &[30_000; 4], false);
-    assert_eq!(n.link_status_period(), crate::stack::LINK_STATUS_MS, "a longer gap is lost link status");
-    assert_eq!((n.heard_n, n.heard_hits), (8, 4));
-    heard_every(&mut n, &[super::LS_MIN_GAP_MS - 1], false);
-    assert_eq!(n.link_status_period(), crate::stack::LINK_STATUS_MS, "an early one teaches nothing");
-    heard_every(&mut n, &[super::LS_MIN_GAP_MS], false);
-    assert_eq!(n.link_status_period(), super::LS_MIN_GAP_MS);
+    assert_eq!(n.link_status_period(), crate::stack::routing::LINK_STATUS_MS, "a longer gap is lost link status");
+    assert_eq!((n.heard_n, n.ls.hits), (8, 4));
+    heard_every(&mut n, &[super::routing::LS_MIN_GAP_MS - 1], false);
+    assert_eq!(n.link_status_period(), crate::stack::routing::LINK_STATUS_MS, "an early one teaches nothing");
+    heard_every(&mut n, &[super::routing::LS_MIN_GAP_MS], false);
+    assert_eq!(n.link_status_period(), super::routing::LS_MIN_GAP_MS);
     let mut m = fresh(200);
     m.link_status_heard(0, false);
     heard_every(&mut m, &[12_000; 16], false);
-    assert_eq!((m.ls_cycles, m.ls_gaps), (0, [0, 12_000]), "a window ends after sixteen");
+    assert_eq!((m.ls.cycles, m.ls.gaps), (0, [0, 12_000]), "a window ends after sixteen");
     heard_every(&mut m, &[14_000; 16], false);
-    assert_eq!((m.ls_gaps, m.link_status_period()), ([0, 14_000], 14_000), "the shorter gap of a past window is forgotten");
+    assert_eq!((m.ls.gaps, m.link_status_period()), ([0, 14_000], 14_000), "the shorter gap of a past window is forgotten");
     heard_every(&mut m, &[15_000], false);
     assert_eq!(m.link_status_period(), 14_000);
-    assert_eq!((m.heard_n, m.heard_hits), (8, 8), "none of them lost");
+    assert_eq!((m.heard_n, m.ls.hits), (8, 8), "none of them lost");
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn a_gap_is_rounded_to_the_nearest_number_of_periods() {
     let mut n = fresh(200);
     n.link_status_heard(0, false);
     heard_every(&mut n, &[29_000, 8_000, 21_000], false);
-    assert_eq!((n.heard_n, n.heard_hits), (4, 3), "29 s is one lost and one heard, 8 s one heard, 21 s one heard");
+    assert_eq!((n.heard_n, n.ls.hits), (4, 3), "29 s is one lost and one heard, 8 s one heard, 21 s one heard");
     heard_every(&mut n, &[7_000], false);
     assert_eq!(n.heard_n, 4, "under half a period counts nothing");
 }
@@ -207,7 +207,7 @@ fn a_neighbour_gone_stale_forgets_its_measured_delivery_and_the_link_status_hear
     assert_eq!(n.link_cost(), 1, "from the LQI");
     assert_eq!(n.heard_percent(), super::UNKNOWN_HEARD);
     n.link_status_heard(200_000, false);
-    assert_eq!((n.ls_seen, n.heard_n), (true, 0), "the gap of its absence counts no link status lost");
+    assert_eq!((n.ls.seen, n.heard_n), (true, 0), "the gap of its absence counts no link status lost");
     for _ in 0..16 {
         n.delivery_sample(1, true);
     }

@@ -98,7 +98,10 @@ pub const IDENTITY: Identity = Identity {
     file_version: 0x0001_0000,
     touchlink_master_key: None,
     install_code: None,
-    role: zigbee::mac::Role::Router,
+    role: match zigbee::mac::Role::ROUTER {
+        Some(router) => router,
+        None => zigbee::mac::Role::EndDevice { rx_on_when_idle: true },
+    },
     mains_powered: true,
     ble: false,
 };

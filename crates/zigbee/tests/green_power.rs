@@ -1,11 +1,10 @@
 use crate::sim::*;
-use zigbee::aes::Aes128;
-use zigbee::nwk;
 
 const GP: u16 = 0x0021;
 const SWITCH: u32 = 0x0171_2345;
 const KEY: [u8; 16] = [0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF];
 
+#[cfg(feature = "router")]
 fn commissioning() -> Vec<u8> {
     let mut p = vec![0x02, 0x81, 0xB2];
     p.extend_from_slice(&KEY);
@@ -31,6 +30,7 @@ fn the_bulb_presents_a_green_power_proxy_endpoint() {
     );
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn commissioning_frames_are_tunnelled_to_the_sink() {
     let mut net = Net::new();
@@ -69,6 +69,7 @@ fn commissioning_frames_are_tunnelled_to_the_sink() {
     assert_eq!(gp_frames(&net, 0x04).len(), 2);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_paired_device_is_forwarded_decrypted_and_only_when_fresh() {
     let mut net = Net::new();
@@ -109,6 +110,7 @@ fn a_paired_device_is_forwarded_decrypted_and_only_when_fresh() {
     assert_eq!(gp_frames(&net, 0x00).len(), 2);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn group_notifications_of_two_proxies_collapse_into_one() {
     let mut net = Net::new();
@@ -135,6 +137,7 @@ fn group_notifications_of_two_proxies_collapse_into_one() {
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn pairings_survive_a_power_cycle_and_can_be_removed() {
     let mut net = Net::new();
@@ -154,6 +157,7 @@ fn pairings_survive_a_power_cycle_and_can_be_removed() {
     assert_eq!(gp_frames(&net, 0x00).len(), 1);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_sinks_answer_is_sent_in_the_devices_receive_window() {
     let mut net = Net::new();
@@ -191,6 +195,7 @@ fn the_sinks_answer_is_sent_in_the_devices_receive_window() {
     let _ = b;
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_channel_configuration_is_delivered_on_the_channel_the_device_listens_on() {
     let mut net = Net::new();
@@ -245,6 +250,7 @@ fn an_answer_nobody_fetches_is_dropped_and_the_bulb_returns_to_its_channel() {
     assert!(net.air.borrow().timed.is_empty());
 }
 
+#[cfg(feature = "router")]
 fn alias_frames(net: &Net, n: usize, alias: u16) -> Vec<(u16, u8, u8)> {
     net.sent_by(net.nodes[n].id, 0)
         .iter()
@@ -255,6 +261,7 @@ fn alias_frames(net: &Net, n: usize, alias: u16) -> Vec<(u16, u8, u8)> {
         .collect()
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_device_can_have_several_sinks_and_lose_them_one_by_one() {
     let mut net = Net::new();
@@ -309,6 +316,7 @@ fn a_device_can_have_several_sinks_and_lose_them_one_by_one() {
     assert_eq!(gp_frames(&net, 0x00).len(), 4);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn groupcasts_go_out_under_the_alias_and_radius_the_sink_assigned() {
     let mut net = Net::new();
@@ -415,6 +423,7 @@ fn the_proxy_table_can_be_read_back() {
     assert_eq!(net.coord.last_zcl(short, GP, 0x0B).unwrap(), want);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn shared_keys_come_from_the_pairing_the_cluster_attribute_or_the_network() {
     let mut net = Net::new();
@@ -477,6 +486,7 @@ fn shared_keys_come_from_the_pairing_the_cluster_attribute_or_the_network() {
     assert_eq!(p.len(), 12 + 3 + 4);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn frames_that_are_only_authenticated_are_checked_too() {
     let mut net = Net::new();
@@ -507,6 +517,7 @@ fn frames_that_are_only_authenticated_are_checked_too() {
     assert_eq!(gp_frames(&net, 0x00).len(), 1);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn unsecured_devices_that_number_their_frames_cannot_be_replayed_at_once() {
     let mut net = Net::new();
@@ -531,6 +542,7 @@ fn unsecured_devices_that_number_their_frames_cannot_be_replayed_at_once() {
 
 const SENSOR: u64 = 0x0011_2233_4455_FFFE;
 
+#[cfg(feature = "router")]
 #[test]
 fn a_device_known_by_its_ieee_address_is_served_like_the_others() {
     let mut net = Net::new();
@@ -605,6 +617,7 @@ fn a_device_known_by_its_ieee_address_is_served_like_the_others() {
     assert_eq!(net.coord.group_rx.last(), Some(&(0xFFFE ^ 0x4455, 0x0B84)));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn commissioning_mode_tunnels_what_a_sink_can_use_and_nothing_else() {
     let mut net = Net::new();
@@ -645,6 +658,7 @@ fn commissioning_mode_tunnels_what_a_sink_can_use_and_nothing_else() {
     assert_eq!(count(&net), 2);
 }
 
+#[cfg(feature = "router")]
 fn sent_after(net: &Net, n: usize, since: u32, alias: Option<(u16, u8)>) -> Option<u32> {
     let air = net.air.borrow();
     let port = net.nodes[n].id;
@@ -665,18 +679,21 @@ fn sent_after(net: &Net, n: usize, since: u32, alias: Option<(u16, u8)>) -> Opti
         .map(|e| e.0 - since)
 }
 
+#[cfg(feature = "router")]
 fn aps_of(frame: &[u8]) -> Vec<u8> {
     let p = &frame[9..];
-    let (h, hl) = nwk::Header::parse(p).unwrap();
+    let (h, hl) = zigbee::nwk::Header::parse(p).unwrap();
     assert!(h.security);
-    let aux = nwk::parse_aux(p, hl).unwrap();
+    let aux = zigbee::nwk::parse_aux(p, hl).unwrap();
     let mut copy = p.to_vec();
-    let len = nwk::unsecure(&Aes128::new(&NWK_KEY), &aux, &mut copy, hl).expect("a frame under the network key");
-    copy[hl + nwk::AUX_LEN..hl + nwk::AUX_LEN + len].to_vec()
+    let len = zigbee::nwk::unsecure(&zigbee::aes::Aes128::new(&NWK_KEY), &aux, &mut copy, hl).expect("a frame under the network key");
+    copy[hl + zigbee::nwk::AUX_LEN..hl + zigbee::nwk::AUX_LEN + len].to_vec()
 }
 
+#[cfg(feature = "router")]
 const ALIAS: u16 = 0x2345;
 
+#[cfg(feature = "router")]
 #[test]
 fn commissioning_notifications_wait_as_the_specification_says() {
     let mut net = Net::new();
@@ -729,6 +746,7 @@ fn commissioning_notifications_wait_as_the_specification_says() {
     let _ = short;
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn notifications_of_a_paired_device_wait_as_the_specification_says() {
     let mut net = Net::new();
@@ -776,6 +794,7 @@ fn notifications_of_a_paired_device_wait_as_the_specification_says() {
     assert!(net.coord.zcl_rx.iter().all(|(_, c, f)| *c != GP || f[1] != seq || f[2] != 0x0B), "no default response");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn of_two_proxies_the_better_placed_one_tunnels_a_broadcast_notification() {
     let mut net = Net::new();
@@ -850,6 +869,7 @@ fn the_fullest_table_entry_survives_a_power_cut() {
     assert_eq!(&after[3..], &before[..]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn of_channel_requests_sent_in_a_row_only_the_one_the_device_listens_after_is_answered() {
     let mut net = Net::new();
@@ -877,6 +897,7 @@ fn of_channel_requests_sent_in_a_row_only_the_one_the_device_listens_after_is_an
     assert_eq!(&timed[0].3[7..], &[0x0D, 0xF3, 0x10]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn frames_that_are_not_a_devices_to_send_open_no_receive_window() {
     let mut net = Net::new();
@@ -924,6 +945,7 @@ fn frames_that_are_not_a_devices_to_send_open_no_receive_window() {
     assert_eq!(tunnelled(&net), 3);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_frame_that_could_not_be_checked_is_reported_with_the_key_class_the_frame_names() {
     let mut net = Net::new();
@@ -996,6 +1018,7 @@ fn a_sink_that_announces_a_new_address_gets_the_frames_there() {
     assert_eq!(sinks(&mut net), want);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_zigbee_device_with_the_address_of_an_alias_is_told_to_take_another() {
     let mut net = Net::new();
@@ -1179,6 +1202,7 @@ fn proxy_attribute_writes_are_checked_and_undivided_ones_write_all_or_nothing() 
     assert_eq!(net.coord.last_zcl(short, GP, 0x0B).unwrap(), vec![0x10, seq, 0x0B, 0x7F, 0x81]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn only_data_frames_with_an_application_id_the_proxy_knows_are_forwarded() {
     let mut net = Net::new();
@@ -1251,6 +1275,7 @@ fn a_response_another_proxy_is_to_deliver_takes_back_the_one_queued_here() {
     assert!(net.air.borrow().timed.is_empty(), "another proxy answers the device");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_response_without_a_payload_is_delivered_as_the_bare_command() {
     let mut net = Net::new();
@@ -1321,6 +1346,7 @@ fn a_pairing_that_gives_the_device_the_bulbs_own_address_as_alias_makes_the_bulb
     net.run_until(20_000, "a new address", |net| net.nodes[n].stack.short_address() != short);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_alias_of_a_device_whose_low_half_is_no_address_is_derived_from_both_halves() {
     let mut net = Net::new();
@@ -1337,6 +1363,7 @@ fn the_alias_of_a_device_whose_low_half_is_no_address_is_derived_from_both_halve
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_frame_from_an_ieee_device_with_no_address_is_not_taken() {
     let mut net = Net::new();
@@ -1377,6 +1404,7 @@ fn an_entry_keeps_its_group_when_its_sink_goes_and_shows_that_it_is_fixed() {
     assert_eq!(options & (1 << 6 | 1 << 8 | 1 << 11), 1 << 8 | 1 << 11, "no sink, a group, fixed: {options:#06x}");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn commissioning_mode_ends_by_itself_after_the_default_window_or_the_one_given() {
     let mut net = Net::new();
@@ -1399,6 +1427,7 @@ fn commissioning_mode_ends_by_itself_after_the_default_window_or_the_one_given()
     assert_eq!(gp_frames(&net, 0x04).len(), 1, "closed after the 10 s given");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_secured_frame_is_taken_once_and_a_command_for_the_device_from_it_is_dropped() {
     let mut net = Net::new();
@@ -1422,6 +1451,7 @@ fn a_secured_frame_is_taken_once_and_a_command_for_the_device_from_it_is_dropped
     assert_eq!(gp_frames(&net, 0x00).len(), 2);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_ieee_device_is_matched_to_its_entry_by_endpoint_unless_either_is_all() {
     let mut net = Net::new();
@@ -1438,6 +1468,7 @@ fn an_ieee_device_is_matched_to_its_entry_by_endpoint_unless_either_is_all() {
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_notification_says_when_the_device_listens_after_sending() {
     let mut net = Net::new();
@@ -1495,6 +1526,7 @@ fn an_announced_address_clashing_with_an_assigned_alias_is_answered_once() {
     assert!(announced_for(&net, n, t, 0x3333).is_empty());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_frame_without_a_command_is_notified_in_commissioning_with_command_zero() {
     let mut net = Net::new();
@@ -1509,6 +1541,7 @@ fn a_frame_without_a_command_is_notified_in_commissioning_with_command_zero() {
     assert_eq!(got[0].1[10..12], [0x00, 0x00]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_response_with_more_than_48_bytes_for_the_device_is_not_queued() {
     let mut net = Net::new();
@@ -1529,6 +1562,7 @@ fn a_response_with_more_than_48_bytes_for_the_device_is_not_queued() {
     assert_eq!(net.air.borrow().timed.len(), 1, "48 is the most");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn commissioning_ends_with_a_pairing_only_when_asked_to() {
     for exit in [false, true] {
@@ -1646,6 +1680,7 @@ fn the_proxy_table_attribute_is_read_whole_when_it_fits_one_frame() {
     assert_eq!(table_of(3), vec![0x11, 0x00, 0x89], "75 bytes of table do not fit");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_proxy_entry_that_is_fixed_and_in_range_stays_so_over_a_restart() {
     let mut net = Net::new();
@@ -1666,6 +1701,7 @@ fn a_proxy_entry_that_is_fixed_and_in_range_stays_so_over_a_restart() {
     assert_eq!(options & (1 << 10 | 1 << 11), 1 << 10 | 1 << 11, "in range and fixed: {options:#06x}");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_command_too_long_to_tunnel_is_dropped_and_the_bulb_keeps_running() {
     let mut net = Net::new();
@@ -1685,6 +1721,7 @@ fn a_command_too_long_to_tunnel_is_dropped_and_the_bulb_keeps_running() {
     assert_eq!(&got[0].1[10..12], &[0xA0, 78]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_paired_device_success_or_channel_request_sent_as_data_is_not_tunnelled() {
     let mut net = Net::new();
@@ -1702,6 +1739,7 @@ fn a_paired_device_success_or_channel_request_sent_as_data_is_not_tunnelled() {
     assert_eq!(gp_frames(&net, 0x00).len(), 1, "one that listens after and has nothing to receive");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn notifications_of_three_devices_at_once_are_all_tunnelled_though_two_can_wait() {
     let mut net = Net::new();
@@ -1744,6 +1782,7 @@ fn in_commissioning_a_maintenance_frame_other_than_a_channel_request_is_not_tunn
     assert!(gp_frames(&net, 0x04).is_empty());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_commissioning_frame_too_long_to_tunnel_is_dropped() {
     let mut net = Net::new();
@@ -1759,6 +1798,7 @@ fn a_commissioning_frame_too_long_to_tunnel_is_dropped() {
     assert_eq!(gp_frames(&net, 0x04).len(), 1);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_answer_waiting_for_one_device_is_not_sent_to_another_that_listens() {
     let mut net = Net::new();
@@ -1799,6 +1839,7 @@ fn a_pairing_stored_in_another_version_is_not_restored() {
     assert!(gp_frames(&net, 0x00).is_empty());
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn of_three_commissioning_frames_heard_at_once_the_third_finds_no_room_to_wait() {
     let mut net = Net::new();
@@ -1816,6 +1857,7 @@ fn of_three_commissioning_frames_heard_at_once_the_third_finds_no_room_to_wait()
     assert_eq!(from, [SWITCH, SWITCH + 1], "two wait at a time");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_response_another_proxy_sends_for_another_device_leaves_the_bulbs_answer_waiting() {
     let mut net = Net::new();
@@ -1850,6 +1892,7 @@ fn a_response_another_proxy_sends_for_another_device_leaves_the_bulbs_answer_wai
     assert!(net2.air.borrow().timed.is_empty(), "another proxy answers that device now");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_secured_frame_repeating_the_last_counter_after_the_duplicate_window_is_a_replay() {
     let mut net = Net::new();
