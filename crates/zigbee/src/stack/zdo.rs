@@ -42,7 +42,7 @@ const MGMT_PERMIT_JOINING_REQ: u16 = 0x0036;
 const MGMT_NWK_UPDATE_REQ: u16 = 0x0038;
 const RESPONSE: u16 = 0x8000;
 const PARENT_ANNCE_RSP: u16 = 0x801F;
-const PARENT_ANNCE_RSP_CHILDREN: usize = (super::frag::SINGLE_MAX - 3) / 8;
+const PARENT_ANNCE_RSP_CHILDREN: usize = (super::aps::SINGLE_MAX - 3) / 8;
 
 const STACK_REVISION: u16 = 22;
 const MAX_FRAME: u16 = 82;
@@ -154,9 +154,9 @@ impl<H: Hal> Core<H> {
                         rsp.u8(self.capability());
                         rsp.u16(self.node.manufacturer_code);
                         rsp.u8(MAX_FRAME as u8);
-                        rsp.u16(crate::util::MAX_TRANSFER as u16);
+                        rsp.u16(super::frag::MAX_ASDU as u16);
                         rsp.u16(STACK_REVISION << 9);
-                        rsp.u16(crate::util::MAX_TRANSFER as u16);
+                        rsp.u16(super::frag::MAX_ASDU as u16);
                         rsp.u8(0);
                     }
                     POWER_DESC_REQ => {

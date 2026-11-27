@@ -1,4 +1,4 @@
-use super::super::frag::SINGLE_MAX;
+use super::super::aps::SINGLE_MAX;
 use super::super::limits::{CLIENT_ENDPOINTS, TRANSACTIONS};
 use super::super::zcl::Target;
 use super::super::{app, Application, Core, Cx, Dest, Event, Handle, Holder, Outcome, SendError, SendOptions, State, Status, ZclCommand, ADDR_QUERY_MS};

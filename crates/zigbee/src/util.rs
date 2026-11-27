@@ -65,7 +65,7 @@ pub struct Buffer<const N: usize> {
 }
 
 pub type Buf = Buffer<MAX_MPDU>;
-pub type Long = Buffer<MAX_TRANSFER>;
+pub type Long = Buffer<{ crate::stack::MAX_ASDU }>;
 
 pub use crate::stack::limits::MAX_TRANSFER;
 

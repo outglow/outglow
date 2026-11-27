@@ -1,4 +1,4 @@
-use super::frag::SINGLE_MAX;
+use super::aps::SINGLE_MAX;
 use super::{Core, Endpoint};
 use crate::aes::Aes128;
 use crate::crypto;

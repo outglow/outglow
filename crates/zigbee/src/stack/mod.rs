@@ -58,6 +58,7 @@ pub(crate) use routing::{Discovery, Held, Route};
 
 #[doc = include_str!("../../docs/limits.md")]
 pub mod limits;
+pub(crate) use frag::MAX_ASDU;
 pub(crate) use limits::NEIGHBORS;
 pub(crate) use limits::HEARD;
 pub(crate) use limits::ROUTES;

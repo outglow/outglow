@@ -1,4 +1,4 @@
-use super::frag::{Addressing, SINGLE_MAX};
+use super::frag::Addressing;
 use super::gp::{CLUSTER_GP, GP_ENDPOINT, PROFILE_GP};
 use super::diag::k;
 use super::app::endpoints;
@@ -27,6 +27,7 @@ const CMD_CONFIRM_KEY: u8 = 0x10;
 pub(crate) const KEY_NETWORK: u8 = 0x01;
 const KEY_TC_LINK: u8 = 0x04;
 
+pub(crate) const SINGLE_MAX: usize = 80;
 pub(crate) const SECURITY_OVERHEAD: usize = 13 + crypto::MIC_LEN;
 
 const DUPLICATE_MS: u32 = 6_400;

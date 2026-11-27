@@ -13,7 +13,7 @@ const CAP_ROUTER: u8 = 0x0A;
 const CMD_UPDATE_DEVICE: u8 = 0x06;
 pub(crate) const PARENT_ANNCE_BASE_MS: u32 = 10_000;
 pub(crate) const PARENT_ANNCE_JITTER_MS: u32 = 10_000;
-pub(crate) const PARENT_ANNCE_CHILDREN: usize = (super::frag::SINGLE_MAX - 2) / 8;
+pub(crate) const PARENT_ANNCE_CHILDREN: usize = (super::aps::SINGLE_MAX - 2) / 8;
 
 const CHILDREN_VERSION: u8 = 1;
 const CHILDREN_PER_ITEM: usize = 13;

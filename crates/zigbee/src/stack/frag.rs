@@ -2,9 +2,9 @@ use super::{Application, Core};
 use crate::hal::Hal;
 use crate::util::{due, Buf, MAX_TRANSFER};
 
+pub(crate) const MAX_ASDU: usize = MAX_TRANSFER;
 const BLOCK: usize = 64;
 const BLOCK_SECURED: usize = 60;
-pub(crate) const SINGLE_MAX: usize = 80;
 const ACK_WAIT_MS: u32 = 1_600;
 const RETRIES: u8 = 3;
 const REASSEMBLY_MS: u32 = ACK_WAIT_MS * (1 + RETRIES as u32);
