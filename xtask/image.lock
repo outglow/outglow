@@ -2,6 +2,6 @@
 # with file version 01000000 and no touchlink master key. A commit that changes an image on purpose
 # rewrites its line with `cargo xtask image-hash --update` and says why.
 board	profile	sha256
-ESMLFzm_w6_Dimm-4.63	bulb	45ca3a1a2cef47cf84331769ec240112446d93c9ed4b36668f1b76fb89cbc44a
-ESMLFzm_w6_Dimm-4.63	bulb-trace	b435b1b6263adcb70f8826dcbb7484fb382412ea2d49852d817bd29679c56b85
-ESMLFzm_w6_TW-4.63	bulb	00b083cf386bd09874f4de4d8922ce44e429299a598c25322d99b5f4af72ec0f
+ESMLFzm_w6_Dimm-4.63	bulb	6709749d3a4b79a15483ef0c1b7659e91eebdb071cece3a0330d4883368d49f4
+ESMLFzm_w6_Dimm-4.63	bulb-trace	05fd321b834a131e138a9fb251f0e3283051fce0293242079705381b9becd492
+ESMLFzm_w6_TW-4.63	bulb	97fd5ed0f30b00e7fd2abe440e3a91ed7e217b4e2b2e8cc22eea50c7e236b2e1
