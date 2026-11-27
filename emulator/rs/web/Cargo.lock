@@ -14,10 +14,15 @@ name = "bulb-core"
 version = "0.1.0"
 
 [[package]]
+name = "power"
+version = "0.1.0"
+
+[[package]]
 name = "scenarios"
 version = "0.1.0"
 dependencies = [
  "ble",
+ "power",
  "tc32emu",
  "zbnode",
  "zigbee",

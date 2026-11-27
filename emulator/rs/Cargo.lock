@@ -22,6 +22,7 @@ name = "scenarios"
 version = "0.1.0"
 dependencies = [
  "ble",
+ "power",
  "tc32emu",
  "zbnode",
  "zigbee",

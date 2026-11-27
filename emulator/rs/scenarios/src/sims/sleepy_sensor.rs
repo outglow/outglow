@@ -72,7 +72,7 @@ fn value(f: &CapFrame) -> Option<i16> {
     (z.payload.len() >= 5 && z.payload[..3] == [0x00, 0x00, 0x29]).then(|| i16::from_le_bytes([z.payload[3], z.payload[4]]))
 }
 
-fn coordinator(c: &mut crate::coord::Coord) {
+pub(super) fn coordinator(c: &mut crate::coord::Coord) {
     c.holds_for_sleepy = true;
     c.binds = BINDS.to_vec();
 }

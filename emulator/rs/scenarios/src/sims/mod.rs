@@ -21,6 +21,7 @@ pub mod rust_diag;
 pub mod rust_fw;
 pub mod rust_sense;
 pub mod sense_zcl;
+pub mod sensor_day;
 pub mod sleepy_node;
 pub mod sleepy_sensor;
 pub mod rust_self_reset;
@@ -79,6 +80,7 @@ pub fn sims() -> Vec<SimDef> {
         zcl_audit::def(),
         zigbee::def(),
     ];
+    v.extend(sensor_day::defs());
     v.extend(addr_conflict::defs());
     v.extend(enddev_wallswitch::defs());
     v.extend(ota::defs());
@@ -98,6 +100,7 @@ pub const WEEKLY: &[&str] = &[
     "addr_conflict_house",
     "enddev_wallswitch",
     "enddev_wallswitch_edinit",
+    "sensor_day_full",
 ];
 
 pub fn is_weekly(name: &str) -> bool {
