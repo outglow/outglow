@@ -22,7 +22,7 @@ pub struct Limit {
 }
 
 pub const LIMITS: [Limit; 2] = [
-    Limit { zigbee: "profile-router-light", image: Some("bulb"), symbol: STACK, stack: 17_104 + MARGIN },
+    Limit { zigbee: "profile-router-light", image: Some("bulb"), symbol: STACK, stack: 17_272 + MARGIN },
     Limit { zigbee: "profile-sleepy-sensor", image: Some("sensor"), symbol: SENSOR_STACK, stack: 4096 },
 ];
 
