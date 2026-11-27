@@ -641,6 +641,25 @@ fn the_network_tables_and_the_event_log_can_be_read() {
     assert_eq!(rsp[5], 0x8C, "UNREPORTABLE_ATTRIBUTE");
 }
 
+fn entry(net: &mut Net, short: u16, of: u16) -> Option<(u8, bool, u8, u8)> {
+    for page in 0x5050..=0x5053u16 {
+        let seq = net.coord.zcl_mfr(short, DIAG, 0x00, MFR, 0x00, &ids(&[page]));
+        net.run(200);
+        let Some(rsp) = net.coord.last_zcl_mfr(short, DIAG, 0x01) else { continue };
+        if rsp[3] != seq {
+            continue;
+        }
+        let r = records(&rsp[5..]);
+        let Some((_, v)) = r.get(&page) else { continue };
+        for e in v[1..].chunks(15) {
+            if e[5] & 1 != 0 && u16::from_le_bytes([e[0], e[1]]) == of {
+                return Some(((e[5] >> 4) & 7, e[5] & 0x80 != 0, e[14], e[2]));
+            }
+        }
+    }
+    None
+}
+
 #[test]
 fn the_link_cost_comes_from_the_measured_delivery_once_there_is_enough() {
     let mut net = Net::new();
@@ -654,24 +673,6 @@ fn the_link_cost_comes_from_the_measured_delivery_once_there_is_enough() {
     net.link(0, idb, 80);
     net.link(ida, idb, 0);
     net.run(60_000);
-    let entry = |net: &mut Net, short: u16, of: u16| -> Option<(u8, bool, u8, u8)> {
-        for page in 0x5050..=0x5053u16 {
-            let seq = net.coord.zcl_mfr(short, DIAG, 0x00, MFR, 0x00, &ids(&[page]));
-            net.run(200);
-            let Some(rsp) = net.coord.last_zcl_mfr(short, DIAG, 0x01) else { continue };
-            if rsp[3] != seq {
-                continue;
-            }
-            let r = records(&rsp[5..]);
-            let Some((_, v)) = r.get(&page) else { continue };
-            for e in v[1..].chunks(15) {
-                if e[5] & 1 != 0 && u16::from_le_bytes([e[0], e[1]]) == of {
-                    return Some(((e[5] >> 4) & 7, e[5] & 0x80 != 0, e[14], e[2]));
-                }
-            }
-        }
-        None
-    };
     let (cost_b, measured_b, _, lqi_b) = entry(&mut net, sb, 0x0000).expect("the coordinator in b's table");
     assert!(!measured_b);
     assert!(cost_b == cost_by_lqi(lqi_b) && cost_b > 1, "by the LQI ({lqi_b}): cost {cost_b}");
@@ -687,6 +688,41 @@ fn the_link_cost_comes_from_the_measured_delivery_once_there_is_enough() {
     let (cost_b, measured_b, p_b, _) = entry(&mut net, sb, 0x0000).unwrap();
     assert!(measured_b && p_b >= 231 && cost_b == 1, "nothing lost: p {p_b}/255, cost {cost_b}");
     assert_eq!(mfr1(&mut net, sb, 0x5021), 1);
+}
+
+#[test]
+fn a_neighbour_back_from_a_power_cut_long_enough_to_go_stale_is_measured_anew_from_its_lqi() {
+    let mut net = Net::new();
+    let a = net.join_node();
+    let b = net.join_node();
+    let (sa, sb, idb) = (net.nodes[a].short(), net.nodes[b].short(), net.nodes[b].id);
+    net.link(0, idb, 0);
+    net.coord.via.insert(sb, sa);
+    net.run(70_000);
+    let ask_b = |net: &mut Net, n: usize| {
+        for _ in 0..n {
+            net.coord.zcl(sb, DIAG, 0x00, 0x00, &ids(&[RESETS]));
+            net.run(1_000);
+        }
+    };
+    ask_b(&mut net, 2);
+    let (cost, _, _, lqi) = entry(&mut net, sa, sb).expect("b in a's table");
+    assert_eq!(cost, cost_by_lqi(lqi), "a good link before the cut");
+    net.set_power(b, false);
+    ask_b(&mut net, 4);
+    let (cost, measured, p, _) = entry(&mut net, sa, sb).unwrap();
+    assert!(measured && p < 160 && cost == 7, "the attempts lost to the cut: p {p}/255, cost {cost}");
+    net.run(75_000);
+    assert!(stale_events(&mut net, sa).contains(&sb), "b went stale at a");
+    ask_b(&mut net, 2);
+    net.power_cycle(b);
+    net.set_power(b, true);
+    net.run(5_000);
+    let (cost, measured, _, lqi) = entry(&mut net, sa, sb).unwrap();
+    assert!(!measured && cost == cost_by_lqi(lqi), "one link status after b is back, the cost of its LQI: {cost}");
+    ask_b(&mut net, 20);
+    let (cost, measured, p, _) = entry(&mut net, sa, sb).unwrap();
+    assert!(measured && p >= 231 && cost == 1, "and then the delivery measured since: p {p}/255, cost {cost}");
 }
 
 fn cost_by_lqi(lqi: u8) -> u8 {

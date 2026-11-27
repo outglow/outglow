@@ -1460,6 +1460,9 @@ impl<H: Hal> Core<H> {
             if n.age > AGE_LIMIT {
                 n.out_cost = 0;
             }
+            if n.age == AGE_LIMIT + 1 {
+                n.forget_link();
+            }
             if n.age == AGE_LIMIT + 1 && n.confirmed {
                 self.diag.n[k::NEIGHBOR_STALE] = self.diag.n[k::NEIGHBOR_STALE].wrapping_add(1);
                 n.stales = n.stales.saturating_add(1);

@@ -305,6 +305,11 @@ impl Neighbor {
         self.attempts >= DELIVERY_SAMPLES
     }
 
+    pub(crate) fn forget_link(&mut self) {
+        (self.delivery, self.delivered, self.attempts, self.cost) = (0, 0, 0, 0);
+        (self.heard, self.heard_n, self.heard_hits, self.ls_seen) = (0, 0, 0, false);
+    }
+
     pub(crate) fn link_cost(&self) -> u8 {
         if self.measured() {
             self.cost

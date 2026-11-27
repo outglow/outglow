@@ -193,3 +193,23 @@ fn a_gap_is_rounded_to_the_nearest_number_of_periods() {
     heard_every(&mut n, &[7_000], false);
     assert_eq!(n.heard_n, 4, "under half a period counts nothing");
 }
+
+#[test]
+fn a_neighbour_gone_stale_forgets_its_measured_delivery_and_the_link_status_heard_and_is_judged_by_its_lqi_again() {
+    let mut n = fresh(200);
+    n.delivery_sample(4, true);
+    n.delivery_sample(12, false);
+    n.link_status_heard(0, false);
+    heard_every(&mut n, &[15_000; 8], false);
+    assert_eq!((n.measured(), n.link_cost(), n.heard_percent()), (true, 7, 100));
+    n.forget_link();
+    assert!(!n.measured() && n.delivery == 0 && n.cost == 0);
+    assert_eq!(n.link_cost(), 1, "from the LQI");
+    assert_eq!(n.heard_percent(), super::UNKNOWN_HEARD);
+    n.link_status_heard(200_000, false);
+    assert_eq!((n.ls_seen, n.heard_n), (true, 0), "the gap of its absence counts no link status lost");
+    for _ in 0..16 {
+        n.delivery_sample(1, true);
+    }
+    assert_eq!((n.measured(), n.delivery, n.link_cost()), (true, 65535, 1), "sixteen attempts measure it anew");
+}

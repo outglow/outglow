@@ -2048,6 +2048,18 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "        n.fc_seq = key_seq;",
     },
     Mutation {
+        name: "NWK: a neighbour gone stale keeps the delivery measured before it went",
+        file: "stack/net.rs",
+        old: "            if n.age == AGE_LIMIT + 1 {\n                n.forget_link();\n            }\n",
+        new: "",
+    },
+    Mutation {
+        name: "NWK: a neighbour gone stale keeps the Link Status heard before it went",
+        file: "stack/mod.rs",
+        old: "        (self.heard, self.heard_n, self.heard_hits, self.ls_seen) = (0, 0, 0, false);\n",
+        new: "",
+    },
+    Mutation {
         name: "NWK: one missed acknowledgement makes the link a failed one",
         file: "stack/net.rs",
         old: "        self.neighbor_index(short).is_some_and(|i| self.neighbors[i].failures >= LINK_FAILURES)",
