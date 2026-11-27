@@ -246,9 +246,8 @@ pub trait SleepyRadio: Radio {
     fn receiver(&mut self, on: bool);
 }
 
-#[cfg(feature = "sense")]
-pub trait SenseRadio: Radio {
-    fn sense_listen(&mut self, pan: u16);
+pub trait ExtraPanRadio: Radio {
+    fn extra_pan(&mut self, pan: u16);
 }
 
 pub trait Nv {
@@ -290,16 +289,7 @@ pub trait ZclObserver {
     fn zcl_received(&mut self, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8);
 }
 
-#[cfg(not(feature = "sense"))]
 #[doc = include_str!("../docs/hal-sum.md")]
-pub trait Hal: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver {}
+pub trait Hal: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + ExtraPanRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver {}
 
-#[cfg(not(feature = "sense"))]
-impl<T: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver> Hal for T {}
-
-#[cfg(feature = "sense")]
-#[doc = include_str!("../docs/hal-sum.md")]
-pub trait Hal: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + SenseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver {}
-
-#[cfg(feature = "sense")]
-impl<T: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + SenseRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver> Hal for T {}
+impl<T: Clock + Entropy + ParentRadio + TimedRadio + NoiseRadio + ExtraPanRadio + Nv + OtaStorage + Platform + Retain + BlackBoxStore + ZclObserver> Hal for T {}

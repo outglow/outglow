@@ -1,7 +1,7 @@
 use super::basic::BasicInfo;
 use super::bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode};
-use super::{zcl, Core, Event, Holder, Link, NodeInfo, PollRate, State};
-use crate::hal::{AppItem, Hal};
+use super::{zcl, Core, Event, Holder, Link, NodeInfo, OtaState, PollRate, State};
+use crate::hal::{AppItem, Hal, TxStatus};
 use crate::util::Long;
 #[doc = include_str!("../../docs/status.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +114,10 @@ pub trait Application {
     }
 
     fn tables_bytes_loaded(&mut self, _bytes: [Option<u8>; 3]) {}
+    #[doc = include_str!("../../docs/app-raw-frame.md")]
+    fn raw_frame<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _mpdu: &[u8], _rssi: i8) -> bool {
+        false
+    }
     #[doc = include_str!("../../docs/app-next-deadline.md")]
     fn next_deadline(&self, _now: u32, _joined: bool) -> Option<u32> {
         None
@@ -326,5 +330,42 @@ impl<'a, H: Hal> Cx<'a, H> {
     pub fn allow_children(&mut self, allow: bool) {
         self.core.set_allow_children(allow);
         self.core.tables_dirty = true;
+    }
+
+    pub fn short(&self) -> u16 {
+        self.core.nib.short
+    }
+
+    pub fn pan(&self) -> u16 {
+        self.core.nib.pan
+    }
+
+    pub fn ota_state(&self) -> OtaState {
+        self.core.ota_state()
+    }
+
+    pub fn random(&mut self) -> u32 {
+        self.core.hal.random()
+    }
+
+    pub fn aps_data(&mut self, dst: u16, dst_ep: u8, cluster: u16, profile: u16, src_ep: u8, payload: &[u8]) {
+        self.core.aps_data(dst, dst_ep, cluster, profile, src_ep, payload);
+    }
+
+    pub fn next_zcl_seq(&mut self) -> u8 {
+        self.core.zcl_seq = self.core.zcl_seq.wrapping_add(1);
+        self.core.zcl_seq
+    }
+
+    pub fn transmit_raw(&mut self, mpdu: &[u8]) -> TxStatus {
+        self.core.hal.transmit(mpdu)
+    }
+
+    pub fn rx_drained(&self) -> bool {
+        self.core.rx_drained
+    }
+
+    pub fn extra_pan(&mut self, pan: u16) {
+        self.core.hal.extra_pan(pan);
     }
 }

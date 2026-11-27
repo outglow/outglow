@@ -9,7 +9,7 @@ const HAL_OF_THE_TEST: &str = "stack.core.hal";
 const COUNTED_WITHOUT_THE_HAL: [&str; 2] = ["stack", "stack.core"];
 
 #[cfg(feature = "sense")]
-const SENSE: usize = 892;
+const SENSE: usize = 888;
 #[cfg(not(feature = "sense"))]
 const SENSE: usize = 0;
 

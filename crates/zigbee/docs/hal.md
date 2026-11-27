@@ -21,7 +21,7 @@ as a requirement.
 | [`TimedRadio`](hal::TimedRadio) | a transmission at a given microsecond | a Green Power proxy |
 | [`NoiseRadio`](hal::NoiseRadio) | the noise floor | diagnostics |
 | [`SleepyRadio`](hal::SleepyRadio) | the receiver switched on and off | a sleepy end device (not used by the stack yet) |
-| `SenseRadio` | probes of the `sense` feature | only with the `sense` feature |
+| [`ExtraPanRadio`](hal::ExtraPanRadio) | broadcasts of one more PAN past the receive filter | an application that listens to another network ([`Application::raw_frame`](crate::stack::Application::raw_frame)) |
 | [`Nv`](hal::Nv) | non-volatile records | every device |
 | [`OtaStorage`](hal::OtaStorage) | where a downloaded image goes | the OTA client |
 | [`Platform`](hal::Platform) | reset cause, counters, an optional AES engine, tracing | every device |
@@ -247,6 +247,20 @@ stack asks once a minute and, after a `None`, again a second later.
 all (by default it can); a HAL that returns `false` is never asked and has
 no deadline for it, so a device that sleeps is not woken to try.
 
+## ExtraPanRadio: another network's broadcasts
+
+[`ExtraPanRadio::extra_pan`](hal::ExtraPanRadio::extra_pan) lets frames to the broadcast short address
+0xFFFF under one more PAN identifier through the receive filter, beside those
+of the PAN set by [`Radio::set_filter`](hal::Radio::set_filter); 0xFFFF takes it away again. The
+filter of [`set_filter`](hal::Radio::set_filter) is not changed by it, nor it by `set_filter`.
+Such frames are not acknowledged and come out of
+[`Radio::receive`](hal::Radio::receive) as any other frame. The stack never calls it on
+its own: only an application does, through
+[`Cx::extra_pan`](crate::stack::Cx::extra_pan), for the frames it takes in
+[`Application::raw_frame`](crate::stack::Application::raw_frame) before the MAC
+(the motion sensing of the Outglow bulb puts its probes on PAN 0x5E55). A
+device without such an application can leave the body empty.
+
 ## SleepyRadio
 
 [`SleepyRadio::receiver`](hal::SleepyRadio::receiver) switches the receiver on and off. It exists for the
@@ -388,8 +402,8 @@ look for a network, and it is compiled and run by `cargo test --doc`.
 ```
 use std::collections::HashMap;
 use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvId, NvItem, OtaStorage, ParentRadio,
-    Platform, Radio, ResetCause, Retain, TimedRadio, ZclObserver,
+    BlackBoxStore, Clock, Entropy, ExtraPanRadio, HalCounters, NoiseRadio, Nv, NvId, NvItem, OtaStorage,
+    ParentRadio, Platform, Radio, ResetCause, Retain, TimedRadio, ZclObserver,
 };
 use zigbee::mac::{self, Role};
 use zigbee::stack::{Identity, State};
@@ -459,10 +473,9 @@ impl NoiseRadio for Host {
         None
     }
 }
-# #[cfg(feature = "sense")]
-# impl zigbee::hal::SenseRadio for Host {
-#     fn sense_listen(&mut self, _pan: u16) {}
-# }
+impl ExtraPanRadio for Host {
+    fn extra_pan(&mut self, _pan: u16) {}
+}
 
 impl Nv for Host {
     fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {

@@ -16,6 +16,26 @@ by the application; whatever it changes takes effect in the core at once.
   ([`BasicInfo::new`](crate::stack::basic::BasicInfo::new)).
 - [`link`](Cx::link): the [`Link`](crate::stack::Link), `joined` with the
   states of searching told apart from being down.
+- [`short`](Cx::short) and [`pan`](Cx::pan): the node's short address and
+  its PAN identifier on the network (0xFFFF for both before it joined).
+- [`ota_state`](Cx::ota_state): where the OTA client is
+  ([`OtaState`](crate::stack::OtaState)), for an application that keeps
+  the air free while an image comes in.
+- [`random`](Cx::random): a number from the HAL's
+  [`Entropy`](crate::hal::Entropy), for jitter of the application's own.
+
+# Sending
+
+- [`aps_data`](Cx::aps_data): an APS data frame with the payload as it is
+  (a ZCL frame the application built: frame control, sequence number,
+  command), from endpoint `src_ep` to `dst_ep` of the short address `dst`
+  under `profile`, through the core's APS and NWK (a payload too long for
+  one frame is fragmented, to a unicast address only), as the core's own
+  reports go. It is not a reply: [`hold_reply`](Cx::hold_reply) does not
+  hold it back.
+- [`next_zcl_seq`](Cx::next_zcl_seq): the next ZCL sequence number of the
+  frames the node sends on its own (reports, the core's and the
+  application's), for a frame given to `aps_data`.
 
 # Commissioning
 
@@ -136,3 +156,26 @@ lamp does, on its endpoints 2 to 8):
 - [`allows_children`](Cx::allows_children) and
   [`allow_children`](Cx::allow_children): whether end devices may join
   through this node; the setting is kept in `Tables`.
+
+# The radio before the MAC
+
+For an application that takes frames in
+[`raw_frame`](Application::raw_frame), as the motion sensing of the
+Outglow bulb does:
+
+- [`transmit_raw`](Cx::transmit_raw): one MPDU as it is, through
+  [`Radio::transmit`](crate::hal::Radio::transmit) (CSMA-CA, and an
+  acknowledgement if its frame control asks for one), outside the core's
+  queues, sequence numbers and security; the core keeps no trace of it.
+  The application builds the whole frame; it is sent at the call, so it
+  goes between two frames of the core.
+- [`rx_drained`](Cx::rx_drained): whether the receive queue was empty in
+  this step, i.e. the core's last
+  [`Radio::receive`](crate::hal::Radio::receive) of the step returned
+  nothing (rather than stopping after its four frames or because
+  [`ready`](Application::ready) said no). It is the moment to transmit
+  with the least chance of a frame of the core waiting behind.
+- [`extra_pan`](Cx::extra_pan): broadcasts under one more PAN identifier
+  come through the receive filter
+  ([`ExtraPanRadio`](crate::hal::ExtraPanRadio); 0xFFFF for none). They
+  reach `raw_frame` as any other frame.

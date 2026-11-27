@@ -92,7 +92,6 @@ pub(crate) struct Sense {
     light_changes: u8,
     reported: u16,
     last_report: u32,
-    pub drained: bool,
     paused: bool,
     activity_rate: u8,
     next_activity: u32,
@@ -113,7 +112,6 @@ impl Sense {
             light_changes: 0,
             reported: 0,
             last_report: now,
-            drained: false,
             paused: false,
             activity_rate: 0,
             next_activity: now,
@@ -137,7 +135,7 @@ impl<H: Hal> super::Core<H> {
 
     fn sense_listen(&mut self) {
         let pan = if self.sense_on() { probe::PAN } else { 0xFFFF };
-        self.hal.sense_listen(pan);
+        self.hal.extra_pan(pan);
     }
 
     pub fn sense_lines_on(&self) -> u16 {
@@ -332,7 +330,7 @@ impl<H: Hal> super::Core<H> {
             self.sense.next_probe = now.wrapping_add(200);
             return;
         }
-        if !self.sense.drained {
+        if !self.rx_drained {
             self.sense.next_probe = now.wrapping_add(2 + (self.hal.random() & 7));
             return;
         }
@@ -356,10 +354,6 @@ impl<H: Hal> super::Core<H> {
 
     pub(crate) fn sense_reportable(&self, cluster: u16, id: u16) -> bool {
         self.node.sense && cluster == OCCUPANCY && id == A_OCCUPANCY
-    }
-
-    pub(crate) fn sense_long(&self, cluster: u16, id: u16) -> bool {
-        self.node.sense && cluster == SENSE && matches!(id, A_LINES | A_LINE_SENS | A_LINE_ACTIVITY)
     }
 
     pub(crate) fn sense_value(&mut self, cluster: u16, id: u16, out: &mut Long) {
@@ -493,7 +487,7 @@ impl<H: Hal> super::Core<H> {
 
 impl core::fmt::Debug for Sense {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let Sense { core, rate, started, next_probe, seq, light, light_changes, reported, last_report, drained: _, paused, activity_rate, next_activity, moving } = self;
+        let Sense { core, rate, started, next_probe, seq, light, light_changes, reported, last_report, paused, activity_rate, next_activity, moving } = self;
         let timing = (started, next_probe, last_report, next_activity);
         f.debug_tuple("Sense").field(core).field(rate).field(&timing).field(seq).field(light).field(light_changes).field(reported).field(paused).field(activity_rate).field(moving).finish()
     }

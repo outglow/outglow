@@ -179,6 +179,7 @@ impl<H: Hal> Core<H> {
             tclk_tries,
             stats,
             diag,
+            rx_drained: _,
             #[cfg(feature = "sense")]
             sense,
             awake,

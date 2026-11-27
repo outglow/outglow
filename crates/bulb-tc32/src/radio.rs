@@ -357,7 +357,6 @@ pub fn set_filter(pan: u16, short: u16, ext: u64) {
     reg::irq_restore(s);
 }
 
-#[cfg(feature = "sense")]
 pub fn set_probe_pan(pan: u16) {
     PROBE_PAN.set(pan);
 }

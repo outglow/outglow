@@ -8,5 +8,3 @@ device never writes `impl Hal`.
 `H: Hal` (and `Stack` also over its application). On this branch that means every part is required whatever the
 device does; an unused part is implemented with empty bodies, as the example
 in the documentation of [this module](self) shows.
-
-With the `sense` feature the sum also contains `SenseRadio`.

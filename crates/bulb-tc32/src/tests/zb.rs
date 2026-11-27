@@ -1,12 +1,10 @@
 use super::*;
 use crate::sim::{self, Op};
-#[cfg(feature = "sense")]
-use zigbee::hal::SenseRadio as _;
 #[cfg(feature = "ble")]
 use zigbee::hal::ZclObserver as _;
 #[cfg(not(feature = "ble"))]
 use zigbee::hal::Clock as _;
-use zigbee::hal::{BlackBoxStore as _, NoiseRadio as _, Nv as _, OtaStorage as _, ParentRadio as _, Platform as _, Radio as _, Retain as _, TimedRadio as _};
+use zigbee::hal::{BlackBoxStore as _, ExtraPanRadio as _, NoiseRadio as _, Nv as _, OtaStorage as _, ParentRadio as _, Platform as _, Radio as _, Retain as _, TimedRadio as _};
 
 #[test]
 fn lqi_is_a_linear_map_of_rssi_from_minus_99_to_minus_15() {
@@ -246,11 +244,8 @@ fn the_hal_hands_frames_and_tables_to_the_radio_driver() {
     assert!(sim::with(|c| c.writes()).contains(&Op::W8(0x1244, 0x49)));
     hal.set_filter(0x1a62, 0x0001);
     assert_eq!(crate::radio::tests::filter(), (0x1a62, 0x0001, hal.ieee()));
-    #[cfg(feature = "sense")]
-    {
-        hal.sense_listen(0x5e55);
-        assert_eq!(crate::radio::tests::probe_pan(), 0x5e55);
-    }
+    hal.extra_pan(0x5e55);
+    assert_eq!(crate::radio::tests::probe_pan(), 0x5e55);
 }
 
 #[test]

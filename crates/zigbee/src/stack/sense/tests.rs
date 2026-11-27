@@ -1,5 +1,5 @@
 use super::super::address_tests::{Scripted, IDENTITY};
-use super::{A_LINES, A_LINE_SENS, A_OCCUPANCY, OCCUPANCY, SENSE};
+use super::{OCCUPANCY, SENSE};
 use crate::stack::{Identity, Stack};
 extern crate std;
 use std::vec::Vec;
@@ -12,7 +12,7 @@ fn a_probe_waits_two_to_nine_milliseconds_for_the_radio_to_drain() {
     s.sense.rate = 5;
     s.sense.started = 0;
     s.sense.next_probe = 100_000;
-    s.sense.drained = false;
+    s.rx_drained = false;
     s.hal.random = std::vec![3];
     s.sense_probe(100_000);
     assert_eq!(s.sense.next_probe, 100_005);
@@ -33,7 +33,7 @@ fn sensing(random: Vec<u32>, busy: bool) -> Stack<Scripted> {
     s.sense.rate = 5;
     s.sense.started = 0;
     s.sense.next_probe = 100_000;
-    s.sense.drained = true;
+    s.rx_drained = true;
     s.hal.random = random;
     s
 }
@@ -53,10 +53,8 @@ fn the_sensing_clusters_and_long_attributes_are_where_they_belong() {
     let s = sensing(Vec::new(), false);
     assert!(s.sense_cluster(1, OCCUPANCY) && s.sense_cluster(1, SENSE));
     assert!(!s.sense_cluster(2, OCCUPANCY) && !s.sense_cluster(1, 0x0006));
-    assert!(s.sense_long(SENSE, A_LINES) && s.sense_long(SENSE, A_LINE_SENS));
-    assert!(!s.sense_long(OCCUPANCY, A_LINES) && !s.sense_long(SENSE, A_OCCUPANCY));
     let plain = Stack::new(Scripted { random: Vec::new(), now: 0, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
-    assert!(!plain.sense_cluster(1, OCCUPANCY) && !plain.sense_long(SENSE, A_LINES));
+    assert!(!plain.sense_cluster(1, OCCUPANCY));
 }
 
 #[test]
@@ -91,7 +89,7 @@ fn what_the_last_poll_saw_of_the_radio_queue_is_no_state_of_the_sensing() {
     use super::super::deadline::tests::{dump, quiet};
     let mut s = quiet(1_000);
     let before = dump(&s);
-    s.sense.drained = !s.sense.drained;
+    s.rx_drained = !s.rx_drained;
     assert_eq!(dump(&s), before);
     s.sense.paused = !s.sense.paused;
     assert_ne!(dump(&s), before);

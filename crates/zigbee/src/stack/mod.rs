@@ -662,6 +662,7 @@ pub struct Core<H: Hal> {
     pub(crate) tclk_tries: u8,
     pub stats: Stats,
     pub(crate) diag: diag::Diag,
+    pub(crate) rx_drained: bool,
     #[cfg(feature = "sense")]
     pub(crate) sense: sense::Sense,
     pub(crate) awake: awake::Awake,
@@ -773,50 +774,73 @@ impl<H: Hal> Stack<H, LightApp> {
     pub fn new_in(slot: &mut Option<Self>, hal: H, identity: Identity) -> &mut Self {
         Self::with_in(slot, hal, identity.node(), |now| LightApp::new(now, &identity))
     }
+}
+#[doc = include_str!("../../docs/light.md")]
+pub trait Light: Application {
+    fn lamp(&self) -> &LightApp;
 
+    fn lamp_mut(&mut self) -> &mut LightApp;
+
+    fn shown<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _s: &StateReport) {}
+}
+
+impl Light for LightApp {
+    #[inline(always)]
+    fn lamp(&self) -> &LightApp {
+        self
+    }
+
+    #[inline(always)]
+    fn lamp_mut(&mut self) -> &mut LightApp {
+        self
+    }
+}
+
+impl<H: Hal, A: Light> Stack<H, A> {
     pub fn ble_mode(&self) -> BleMode {
-        self.app.ble_mode
+        self.app.lamp().ble_mode
     }
 
     pub fn ble_window_minutes(&self) -> u16 {
-        self.app.ble_window
+        self.app.lamp().ble_window
     }
 
     pub fn set_ble_active(&mut self, active: bool) {
-        self.app.ble_active = active;
+        self.app.lamp_mut().ble_active = active;
     }
     #[doc = include_str!("../../docs/set-ble-counters.md")]
     pub fn set_ble_counters(&mut self, c: BleCounters) {
-        self.app.ble_counted(&mut Cx::new(&mut self.core), c);
+        self.app.lamp_mut().ble_counted(&mut Cx::new(&mut self.core), c);
     }
 
     pub fn ble_counters(&self) -> BleCounters {
-        self.app.ble_counters
+        self.app.lamp().ble_counters
     }
 
     pub fn set_light(&mut self, s: &StateReport) {
-        if self.app.set_light(&mut Cx::new(&mut self.core), s) {
+        if self.app.lamp_mut().set_light(&mut Cx::new(&mut self.core), s) {
             self.core.reports_take_values(&mut self.app);
         }
+        self.app.shown(&mut Cx::new(&mut self.core), s);
         #[cfg(feature = "sense")]
         self.core.sense_light(s.on, s.level, s.color_temp);
     }
 
     pub fn poll(&mut self) -> Option<Command> {
         self.core.step_told(&mut self.app);
-        self.app.take_command()
+        self.app.lamp_mut().take_command()
     }
 
     pub fn light_settings(&mut self) -> LightSettings {
-        self.app.light_settings(&mut Cx::new(&mut self.core))
+        self.app.lamp_mut().light_settings(&mut Cx::new(&mut self.core))
     }
 
     pub fn set_level_options(&mut self, options: u8) -> bool {
-        self.app.write_options(&mut Cx::new(&mut self.core), zcl::LEVEL, options)
+        self.app.lamp_mut().write_options(&mut Cx::new(&mut self.core), zcl::LEVEL, options)
     }
 
     pub fn set_color_options(&mut self, options: u8) -> bool {
-        self.app.write_options(&mut Cx::new(&mut self.core), zcl::COLOR, options)
+        self.app.lamp_mut().write_options(&mut Cx::new(&mut self.core), zcl::COLOR, options)
     }
 }
 
@@ -891,6 +915,7 @@ impl<H: Hal> Core<H> {
             tclk_tries: 0,
             stats: Stats::default(),
             diag: diag::Diag::new(now),
+            rx_drained: false,
             #[cfg(feature = "sense")]
             sense: sense::Sense::new(now),
             awake: awake::Awake::new(),
@@ -953,10 +978,7 @@ impl<H: Hal> Core<H> {
         if app.settled() {
             self.send_deferred();
         }
-        #[cfg(feature = "sense")]
-        {
-            self.sense.drained = false;
-        }
+        self.rx_drained = false;
         for _ in 0..4 {
             if !app.ready() {
                 break;
@@ -968,6 +990,9 @@ impl<H: Hal> Core<H> {
                     if self.sense_heard(buf.get(..meta.len).unwrap_or(&[]), meta.rssi) {
                         continue;
                     }
+                    if app.raw_frame(&mut Cx::new(self), buf.get(..meta.len).unwrap_or(&[]), meta.rssi) {
+                        continue;
+                    }
                     self.stats.rx = self.stats.rx.wrapping_add(1);
                     if let Some(mpdu) = buf.get(..meta.len) {
                         self.rx_signal = (meta.lqi, meta.rssi);
@@ -977,10 +1002,7 @@ impl<H: Hal> Core<H> {
                     }
                 }
                 None => {
-                    #[cfg(feature = "sense")]
-                    {
-                        self.sense.drained = true;
-                    }
+                    self.rx_drained = true;
                     break;
                 }
             }
@@ -992,7 +1014,7 @@ impl<H: Hal> Core<H> {
 
 impl LightApp {
     #[inline(always)]
-    fn new(now: u32, identity: &Identity) -> Self {
+    pub fn new(now: u32, identity: &Identity) -> Self {
         let config = LightConfig {
             color_temperature: identity.color_temperature,
             ct_min: identity.ct_min,

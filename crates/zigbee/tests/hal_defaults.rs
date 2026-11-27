@@ -1,9 +1,7 @@
 use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, Hal, HalCounters, NoiseRadio, Nv, NvId, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, Trace, TxStatus,
-    ZclObserver,
+    BlackBoxStore, Clock, Entropy, ExtraPanRadio, Hal, HalCounters, NoiseRadio, Nv, NvId, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, Trace,
+    TxStatus, ZclObserver,
 };
-#[cfg(feature = "sense")]
-use zigbee::hal::SenseRadio;
 use zigbee::Stack;
 
 #[derive(Default)]
@@ -71,10 +69,9 @@ impl NoiseRadio for Bare {
     }
 }
 
-#[cfg(feature = "sense")]
-impl SenseRadio for Bare {
-    fn sense_listen(&mut self, _pan: u16) {
-        self.calls.push("sense_listen");
+impl ExtraPanRadio for Bare {
+    fn extra_pan(&mut self, _pan: u16) {
+        self.calls.push("extra_pan");
     }
 }
 
@@ -184,8 +181,7 @@ fn the_parts_a_bare_hal_lacks_say_so() {
     h.indirect_pending(&[1], &[2]);
     h.poll_children(&[1]);
     h.transmit_at(&[1], 10);
-    #[cfg(feature = "sense")]
-    h.sense_listen(0x5E55);
+    h.extra_pan(0x5E55);
     h.nv_store(NvItem::Network.into(), &[1]);
     h.nv_store_pair(NvItem::Network.into(), &[1, 2], NvItem::Counters.into(), &[3]);
     h.nv_erase();
@@ -193,12 +189,7 @@ fn the_parts_a_bare_hal_lacks_say_so() {
     h.ota_activate();
     h.retain(&[1]);
     h.zcl_received(1, 6, 0, 0x11, 255, -40);
-    let mut expected = vec!["indirect_pending", "poll_children", "transmit_at"];
-    if cfg!(feature = "sense") {
-        expected.push("sense_listen");
-    }
-    expected.extend(["nv_store", "nv_store_pair", "nv_erase", "ota_write", "ota_activate", "retain", "zcl_received"]);
-    assert_eq!(h.calls, expected);
+    assert_eq!(h.calls, ["indirect_pending", "poll_children", "transmit_at", "extra_pan", "nv_store", "nv_store_pair", "nv_erase", "ota_write", "ota_activate", "retain", "zcl_received"]);
     assert_eq!((h.ieee(), h.random(), h.tx_attempts(), h.reset_cause(), h.counters()), (1, 4, 1, ResetCause::PowerOn, HalCounters::default()));
     h.set_filter(0xFFFF, 0xFFFE);
     assert_eq!(h.calls.last(), Some(&"set_filter"));

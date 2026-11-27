@@ -1,0 +1,16 @@
+An application that is the lamp or holds it: what the lamp's methods of
+[`Stack`] ([`poll`](Stack::poll), [`set_light`](Stack::set_light), the BLE
+settings and counters, [`light_settings`](Stack::light_settings), the
+level and colour options) need of it.
+
+[`LightApp`] is the lamp itself. A product that adds clusters of its own to
+the lamp wraps it in an application of its own that implements this trait
+by handing out the lamp it holds, and passes every
+[`Application`] method it does not serve on to the lamp. The Outglow bulb
+with motion sensing does this (`zigbee_sense::Sensing<LightApp>`).
+
+[`shown`](Light::shown) (nothing by default) is told every state the
+device reports with [`Stack::set_light`], after the lamp took it: the
+light the device actually shows, for an application that has to know when
+it changes. Motion sensing ignores the RSSI of a moment in which its own
+light changed.

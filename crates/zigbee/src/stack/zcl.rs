@@ -633,14 +633,13 @@ impl<H: Hal> Core<H> {
             READ_ATTRIBUTES => {
                 header(rsp, READ_ATTRIBUTES_RSP);
                 while let Some(id) = r.u16() {
-                    let table = cluster == DIAGNOSTICS && self.type_of(app, c, cluster, id) == Some(diag::T_OCTETS);
-                    #[cfg(feature = "sense")]
-                    let table = table || self.sense_long(cluster, id);
+                    let ty = self.type_of(app, c, cluster, id);
+                    let table = ty == Some(diag::T_OCTETS) && cluster != BASIC;
                     if rsp.room() < if table { 70 } else { 40 } {
                         break;
                     }
                     rsp.u16(id);
-                    match self.type_of(app, c, cluster, id) {
+                    match ty {
                         Some(ty) => {
                             rsp.u8(SUCCESS);
                             rsp.u8(ty);

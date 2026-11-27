@@ -8,10 +8,9 @@ use bulb_core::command::{Command, PowerOnBehavior, StateReport};
 use zigbee::aes::Aes128;
 use zigbee::crypto;
 use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvId, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SleepyRadio, TimedRadio, TxStatus, ZclObserver,
+    BlackBoxStore, Clock, Entropy, ExtraPanRadio, HalCounters, NoiseRadio, Nv, NvId, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SleepyRadio, TimedRadio, TxStatus,
+    ZclObserver,
 };
-#[cfg(feature = "sense")]
-use zigbee::hal::SenseRadio;
 use zigbee::mac::{self, Addr};
 use zigbee::nwk;
 use zigbee::stack::{Identity, Stack, State};
@@ -542,9 +541,8 @@ impl NoiseRadio for SimHal {
     }
 }
 
-#[cfg(feature = "sense")]
-impl SenseRadio for SimHal {
-    fn sense_listen(&mut self, pan: u16) {
+impl ExtraPanRadio for SimHal {
+    fn extra_pan(&mut self, pan: u16) {
         self.air.borrow_mut().ports[self.id].probe_pan = pan;
     }
 }

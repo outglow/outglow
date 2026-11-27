@@ -127,8 +127,7 @@ NWK (secured with the record's network key) and MAC headers and queues it.
 # }
 # impl TimedRadio for Host { fn transmit_at(&mut self, _: &[u8], _: u32) {} }
 # impl NoiseRadio for Host { fn noise_dbm(&mut self) -> Option<i8> { None } }
-# #[cfg(feature = "sense")]
-# impl zigbee::hal::SenseRadio for Host { fn sense_listen(&mut self, _: u16) {} }
+# impl zigbee::hal::ExtraPanRadio for Host { fn extra_pan(&mut self, _: u16) {} }
 # impl Nv for Host {
 #     fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
 #         let data = self.records.get(&item.get())?;

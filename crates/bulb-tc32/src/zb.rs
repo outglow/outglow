@@ -253,10 +253,8 @@ impl zigbee::hal::NoiseRadio for Tc32Hal {
     }
 }
 
-#[cfg(feature = "sense")]
-impl zigbee::hal::SenseRadio for Tc32Hal {
-    #[cfg(feature = "sense")]
-    fn sense_listen(&mut self, pan: u16) {
+impl zigbee::hal::ExtraPanRadio for Tc32Hal {
+    fn extra_pan(&mut self, pan: u16) {
         radio::set_probe_pan(pan);
     }
 }

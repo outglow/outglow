@@ -164,8 +164,7 @@ HAL is the minimal one of the [`hal`](crate::hal) guide, hidden here):
 # }
 # impl TimedRadio for Host { fn transmit_at(&mut self, _: &[u8], _: u32) {} }
 # impl NoiseRadio for Host { fn noise_dbm(&mut self) -> Option<i8> { None } }
-# #[cfg(feature = "sense")]
-# impl SenseRadio for Host { fn sense_listen(&mut self, _: u16) {} }
+# impl ExtraPanRadio for Host { fn extra_pan(&mut self, _: u16) {} }
 # impl Nv for Host {
 #     fn nv_load(&mut self, _: NvId, _: &mut [u8]) -> Option<usize> { None }
 #     fn nv_store(&mut self, _: NvId, _: &[u8]) {}
