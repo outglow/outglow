@@ -3,10 +3,10 @@
 # `cargo xtask size --update` and says why.
 board	profile	bucket	flash	ram_code	ram
 ESMLFzm_w6_Dimm-4.63	bulb	bulb_tc32	28368	1840	27457
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::net	26852	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::net	27120	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zcl	20842	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	ble	20050	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	other	17516	1304	71
+ESMLFzm_w6_Dimm-4.63	bulb	other	17520	1304	71
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::aps	11932	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack	9608	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	bulb_core	7342	0	0
