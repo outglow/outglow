@@ -278,14 +278,18 @@ per channel every 140 ms, and nobody answered.
 
 # Joining
 
-There is no call that starts joining and none that stops it.
-
-A stack without a stored network is in [`State::Down`](stack::State::Down) and starts to scan at
-the first `step` or `poll`:
+Joining is network steering of BDB 3.0.1 clause 8.2; the
+[`bdb`](stack::bdb) module describes the procedure, its status and the
+settings of [`Application::commissioning`](stack::Application::commissioning).
+By default ([`Commissioning::AUTO`](stack::Commissioning::AUTO), the bulb's)
+it starts by itself: a stack without a stored network is in
+[`State::Down`](stack::State::Down) and starts to scan at the first `step` or `poll`. Under
+[`Start::OnRequest`](stack::Start::OnRequest) it waits in `Down`, silent, for
+[`Core::commission`](stack::Core::commission).
 
 1. **Scan.** A beacon request on each channel, 140 ms of listening per
-   channel, the four primary channels 11, 15, 20, 25 first and then the
-   other twelve. Beacons of Zigbee PRO networks that permit joining and have
+   channel, the primary channels (by default 11, 15, 20, 25) first and then
+   the secondary ones (the other twelve). Beacons of Zigbee PRO networks that permit joining and have
    room for a router are kept, the four best by link quality.
 2. **Associate.** The stack associates with the best candidate; if that
    fails, with the next. Candidates found on the primary channels are tried
@@ -298,13 +302,18 @@ the first `step` or `poll`:
 4. **Up.** The stack announces itself (`Device_annce`), starts routing, and
    exchanges the default link key for a unique one with the Trust Center
    (BDB 3.0.1 clause 10.2.5). If that exchange fails on a first join, the
-   stack leaves the network and starts over. After a first join it also
-   opens the network for 180 s, as a joining router does (BDB 3.0.1
-   clause 8.2).
+   stack leaves the network and the procedure ends with `TclkExFailure`
+   (clause 8.2 step 12); under `Auto` it then starts over. After a first
+   join it also opens the network for 180 s, as a joining router does
+   (steps 14 to 16), and the procedure ends with `Success`.
 
-When every candidate has failed the stack goes back to `Down` and scans
-again 3 to 5 s later, indefinitely. It joins **any** network that is open
-and gives it a key it can decrypt; there is no filter on PAN or channel.
+When every candidate has failed the round is over: the stack goes back to
+`Down` and scans again 3 to 5 s later, indefinitely by default, or until
+[`Commissioning::scan_rounds`](stack::Commissioning::scan_rounds) rounds
+ended with `NoNetwork`. It joins **any** network that is open and gives it a
+key it can decrypt; there is no filter on PAN. The application hears how a
+procedure ended through
+[`Application::commissioned`](stack::Application::commissioned).
 
 A touchlink initiator held close to the device can also give it a network
 (the device is a touchlink target, ZCL8 chapter 13): the stack answers scan

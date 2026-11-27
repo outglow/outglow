@@ -7,6 +7,7 @@ mod aps;
 mod build_limits;
 mod clusters;
 mod colour;
+mod commissioning;
 mod conflicts;
 mod deadlines;
 mod diagnostics;

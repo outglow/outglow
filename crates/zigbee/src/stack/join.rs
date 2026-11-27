@@ -1,4 +1,4 @@
-use super::bdb;
+use super::bdb::{self, CommissioningStatus, Mode};
 use super::{Application, Core, Cx, Neighbor, Nib, State, DEFAULT_TCLK};
 use crate::aes::Aes128;
 use crate::hal::Hal;
@@ -6,8 +6,6 @@ use crate::mac::{self, Addr, Role};
 use crate::nwk;
 use crate::util::{due, Buf};
 
-const CHANNELS: [u8; 16] = [11, 15, 20, 25, 12, 13, 14, 16, 17, 18, 19, 21, 22, 23, 24, 26];
-const PRIMARY_CHANNELS: u8 = 4;
 const SCAN_MS: u32 = 140;
 const RESPONSE_WAIT_MS: u32 = 500;
 const KEY_WAIT_MS: u32 = 5_000;
@@ -155,12 +153,21 @@ impl<H: Hal> Core<H> {
         self.state = State::Down;
         self.steering = 0;
         self.hal.set_filter(0xFFFF, 0xFFFF);
-        self.nib.channel = CHANNELS[0];
-        self.hal.set_channel(CHANNELS[0]);
+        let first = self.bdb.channel(0);
+        self.nib.channel = first;
+        self.hal.set_channel(first);
         self.timer = now.wrapping_add(RETRY_MS + self.hal.random() % 2000);
+        self.bdb.off_network();
     }
 
     pub(crate) fn timers(&mut self, app: &mut impl Application, now: u32) {
+        self.state_timers(app, now);
+        if let Some(status) = self.bdb.finished.take() {
+            app.commissioned(&mut Cx::new(self), status);
+        }
+    }
+
+    fn state_timers(&mut self, app: &mut impl Application, now: u32) {
         self.touchlink = self.touchlink.filter(|t| !due(now, t.until));
         if self.state != State::Up {
             app.tick(&mut Cx::new(self), now);
@@ -168,9 +175,11 @@ impl<H: Hal> Core<H> {
         let touchlink = self.touchlink.filter(|_| self.searching.is_none());
         match self.state {
             State::Up => self.run_timers(app, now),
+            State::Down if !self.bdb.steering() => {}
             _ if !due(now, self.timer) => {}
             State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until),
             State::Down => {
+                self.bdb.round_begins();
                 self.state = State::Scan;
                 self.scan_index = 0;
                 self.scan_found = [None; CANDIDATES];
@@ -178,7 +187,7 @@ impl<H: Hal> Core<H> {
             }
             State::Scan => {
                 let found = self.scan_found[0];
-                let all = self.scan_index as usize >= CHANNELS.len();
+                let all = self.scan_index >= self.bdb.channel_count();
                 if let Some(home) = self.searching {
                     if found.is_none() && !all {
                         self.scan_next(now);
@@ -196,7 +205,7 @@ impl<H: Hal> Core<H> {
                         Some(secure) => self.rejoin_next(now, secure),
                         None => self.scan_found = [None; CANDIDATES],
                     }
-                } else if all || (self.scan_index == PRIMARY_CHANNELS && found.is_some()) {
+                } else if all || (self.scan_index == self.bdb.primary_count() && found.is_some()) {
                     self.join_next(now);
                 } else {
                     self.scan_next(now);
@@ -233,16 +242,19 @@ impl<H: Hal> Core<H> {
     fn join_next(&mut self, now: u32) {
         match self.candidate_take() {
             Some(c) => self.associate(now, &c),
-            None if (self.scan_index as usize) < CHANNELS.len() => {
+            None if self.scan_index < self.bdb.channel_count() => {
                 self.state = State::Scan;
                 self.scan_next(now);
             }
-            None => self.down(now),
+            None => {
+                self.down(now);
+                self.bdb.round_over();
+            }
         }
     }
 
     fn scan_next(&mut self, now: u32) {
-        let channel = CHANNELS[self.scan_index as usize % CHANNELS.len()];
+        let channel = self.bdb.channel(self.scan_index);
         self.scan_index += 1;
         self.nib.channel = channel;
         self.hal.set_channel(channel);
@@ -432,6 +444,7 @@ impl<H: Hal> Core<H> {
         self.hal.set_channel(channel);
         self.hal.set_filter(pan, short);
         self.network_up(now);
+        self.bdb.finish(CommissioningStatus::Success);
     }
 
     pub(crate) fn network_up(&mut self, now: u32) {
@@ -467,11 +480,34 @@ impl<H: Hal> Core<H> {
         self.steering = 0;
         self.permit_join_until(Some(now.wrapping_add(bdb::MIN_COMMISSIONING_TIME_S as u32 * 1000)));
         self.zdo_permit_joining_request(bdb::MIN_COMMISSIONING_TIME_S);
+        self.bdb.finish(CommissioningStatus::Success);
+    }
+    #[doc = include_str!("../../docs/core-commission.md")]
+    pub fn commission(&mut self, mode: Mode) {
+        match mode {
+            Mode::Steering => {
+                self.bdb.begin();
+                match self.is_on_a_network() {
+                    true => self.steering = STEERING_OPEN_DUE,
+                    false if self.state == State::Down => self.timer = self.hal.now_ms(),
+                    false => {}
+                }
+            }
+        }
+    }
+
+    pub fn commissioning_status(&self) -> CommissioningStatus {
+        self.bdb.status
+    }
+
+    pub fn tclk_attempts(&self) -> u8 {
+        self.tclk_tries
     }
 
     fn tclk_failed(&mut self, now: u32) {
         self.tclk_step = 0;
         if self.steering == STEERING_JOINING {
+            self.bdb.finish(CommissioningStatus::TclkExFailure);
             self.leave_rejoin = false;
             self.leave_at = Some(now);
         }
@@ -542,7 +578,7 @@ impl<H: Hal> Core<H> {
         }
         match self.tclk_step {
             1 | 3 | 5 => {
-                if self.tclk_tries >= bdb::TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX {
+                if self.tclk_tries >= self.bdb.config.tclk_attempts_max {
                     self.tclk_failed(now);
                     return;
                 }

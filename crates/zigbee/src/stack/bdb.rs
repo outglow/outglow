@@ -1,3 +1,5 @@
+use core::num::NonZeroU8;
+
 pub const MAX_SAME_NETWORK_RETRY_ATTEMPTS: u8 = 10;
 pub const MIN_COMMISSIONING_TIME_S: u8 = 180;
 pub const REC_SAME_NETWORK_RETRY_ATTEMPTS: u8 = 3;
@@ -10,6 +12,130 @@ pub const NODE_COMMISSIONING_CAPABILITY: u8 = CAPABILITY_NETWORK_STEERING | CAPA
 const CHANNEL_PAGE_0: u32 = 0x07FF_F800;
 const CAPABILITY_NETWORK_STEERING: u8 = 1 << 0;
 const CAPABILITY_TOUCHLINK: u8 = 1 << 3;
+#[doc = include_str!("../../docs/bdb-start.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    Auto,
+    OnRequest,
+}
+#[doc = include_str!("../../docs/bdb-mode.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Steering,
+}
+#[doc = include_str!("../../docs/bdb-status.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommissioningStatus {
+    Success,
+    InProgress,
+    NotAaCapable,
+    NoNetwork,
+    TargetFailure,
+    FormationFailure,
+    NoIdentifyQueryResponse,
+    BindingTableFull,
+    NoScanResponse,
+    NotPermitted,
+    TclkExFailure,
+    NotOnANetwork,
+    OnANetwork,
+}
+#[doc = include_str!("../../docs/bdb-commissioning.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Commissioning {
+    pub start: Start,
+    pub primary_channels: u32,
+    pub secondary_channels: u32,
+    pub scan_rounds: Option<NonZeroU8>,
+    pub tclk_attempts_max: u8,
+}
+
+impl Commissioning {
+    pub const AUTO: Commissioning = Commissioning {
+        start: Start::Auto,
+        primary_channels: PRIMARY_CHANNEL_SET,
+        secondary_channels: SECONDARY_CHANNEL_SET,
+        scan_rounds: None,
+        tclk_attempts_max: TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX,
+    };
+
+    pub const ON_REQUEST: Commissioning = Commissioning { start: Start::OnRequest, scan_rounds: NonZeroU8::new(REC_SAME_NETWORK_RETRY_ATTEMPTS), ..Commissioning::AUTO };
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bdb {
+    pub config: Commissioning,
+    pub status: CommissioningStatus,
+    pub rounds: Option<u8>,
+    pub finished: Option<CommissioningStatus>,
+    counts: (u8, u8),
+}
+
+impl Bdb {
+    pub(crate) const fn new() -> Bdb {
+        Bdb { config: Commissioning::AUTO, status: CommissioningStatus::Success, rounds: None, finished: None, counts: (4, 16) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn configure(&mut self, config: Commissioning) {
+        let primary = config.primary_channels & CHANNEL_PAGE_0;
+        let secondary = config.secondary_channels & CHANNEL_PAGE_0 & !primary;
+        let (primary, secondary) = match primary | secondary {
+            0 => (PRIMARY_CHANNEL_SET, SECONDARY_CHANNEL_SET),
+            _ => (primary, secondary),
+        };
+        self.config = Commissioning { primary_channels: primary, secondary_channels: secondary, ..config };
+        self.counts = (primary.count_ones() as u8, (primary | secondary).count_ones() as u8);
+    }
+
+    pub(crate) fn channel_count(&self) -> u8 {
+        self.counts.1
+    }
+
+    pub(crate) fn primary_count(&self) -> u8 {
+        self.counts.0
+    }
+
+    pub(crate) fn channel(&self, index: u8) -> u8 {
+        let (mask, n) = match index.checked_sub(self.counts.0) {
+            None => (self.config.primary_channels, index),
+            Some(n) => (self.config.secondary_channels, n),
+        };
+        (0..n).fold(mask, |m, _| m & m.wrapping_sub(1)).trailing_zeros() as u8
+    }
+
+    pub(crate) fn steering(&self) -> bool {
+        self.rounds.is_some()
+    }
+
+    pub(crate) fn begin(&mut self) {
+        self.rounds = Some(0);
+        self.status = CommissioningStatus::InProgress;
+    }
+
+    pub(crate) fn round_begins(&mut self) {
+        self.rounds = self.rounds.map(|n| n.saturating_add(1));
+    }
+
+    pub(crate) fn round_over(&mut self) {
+        if self.rounds.zip(self.config.scan_rounds).is_some_and(|(n, max)| n >= max.get()) {
+            self.finish(CommissioningStatus::NoNetwork);
+        }
+    }
+
+    pub(crate) fn off_network(&mut self) {
+        match (self.config.start, self.rounds) {
+            (Start::Auto, None) => self.begin(),
+            (Start::Auto, Some(_)) | (Start::OnRequest, _) => {}
+        }
+    }
+
+    pub(crate) fn finish(&mut self, status: CommissioningStatus) {
+        self.rounds = None;
+        self.status = status;
+        self.finished = Some(status);
+    }
+}
 
 #[cfg(test)]
 mod tests;

@@ -88,10 +88,21 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn load_network(&mut self) -> bool {
-        let mut raw = [0u8; ITEM_MAX];
-        let Some(len) = self.hal.nv_load(NvItem::Network.into(), &mut raw) else {
+        let Some(nib) = self.stored_network() else {
             return false;
         };
+        self.nib = nib;
+        self.key = Aes128::with_engine(&nib.key, H::AES);
+        true
+    }
+
+    pub fn is_on_a_network(&mut self) -> bool {
+        self.stored_network().is_some()
+    }
+
+    fn stored_network(&mut self) -> Option<Nib> {
+        let mut raw = [0u8; ITEM_MAX];
+        let len = self.hal.nv_load(NvItem::Network.into(), &mut raw)?;
         let parsed = (|| {
             let mut r = Reader::new(raw.get(..len)?);
             if r.u8()? != NETWORK_VERSION {
@@ -121,14 +132,7 @@ impl<H: Hal> Core<H> {
                 tclk_state: r.u8()?,
             })
         })();
-        match parsed {
-            Some(nib) if (11..=26).contains(&nib.channel) && nib.short < 0xFFF8 => {
-                self.nib = nib;
-                self.key = Aes128::with_engine(&nib.key, H::AES);
-                true
-            }
-            _ => false,
-        }
+        parsed.filter(|nib| (11..=26).contains(&nib.channel) && nib.short < 0xFFF8)
     }
 
     pub(crate) fn store_counters(&mut self) {

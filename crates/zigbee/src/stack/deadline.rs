@@ -30,7 +30,8 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn join_deadline(&self, now: u32) -> Option<u32> {
-        soonest(now, [self.timer])
+        let idle = self.state == State::Down && !self.bdb.steering();
+        soonest(now, (!idle).then_some(self.timer))
     }
 
     fn joined_deadline(&self, app: &impl Application, now: u32) -> Option<u32> {
@@ -109,6 +110,7 @@ impl<H: Hal> Core<H> {
             scan_found,
             join_lqi,
             steering,
+            bdb,
             nib,
             key: _,
             fc_out,
@@ -170,7 +172,7 @@ impl<H: Hal> Core<H> {
             sense,
         } = self;
         let black_box = hal.black_box_ref();
-        dump!(w: black_box ext state timer scan_index scan_found join_lqi steering nib fc_out fc_stored aps_fc_out aps_fc_stored tc_fc_next);
+        dump!(w: black_box ext state timer scan_index scan_found join_lqi steering bdb nib fc_out fc_stored aps_fc_out aps_fc_stored tc_fc_next);
         dump!(w: mac_seq nwk_seq aps_counter zdo_seq zcl_seq neighbors routing seen aps_dups groups bindings addr_map addr_next addr_asked_at);
         dump!(w: addr_asked_slot parent ota ota_client gp conflict conflict_due pan_report_at manager booted touchlink frag reports report_defaults reports_dirty);
         dump!(w: report_at rx_signal tables_dirty reply_secured deferred announce_at beacon_at heard_at searching leave_at leave_rejoin rejoin rejoin_wait unknown_key_frames);

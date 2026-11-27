@@ -31,6 +31,7 @@ use bulb_core::command::{Command, StateReport};
 
 pub use app::{Application, Attr, AttrInfo, Cx, DiagCounter, Endpoint, ReportDefault, Status, ZclCommand};
 pub use ble_diag::{ble_ev, BleCounters};
+pub use bdb::{Commissioning, CommissioningStatus, Mode, Start};
 pub use diag::{ev, LoggedEvent, MacCounters, NeighborCounts, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
 pub use zcl::LightSettings;
@@ -602,6 +603,7 @@ pub struct Core<H: Hal> {
     pub(crate) scan_found: [Option<join::Candidate>; join::CANDIDATES],
     pub(crate) join_lqi: u8,
     pub(crate) steering: u8,
+    pub(crate) bdb: bdb::Bdb,
     pub(crate) nib: Nib,
     pub(crate) key: Aes128,
     pub(crate) fc_out: u32,
@@ -829,6 +831,7 @@ impl<H: Hal> Core<H> {
             scan_found: [None; join::CANDIDATES],
             join_lqi: 0,
             steering: 0,
+            bdb: bdb::Bdb::new(),
             nib: Nib::empty(),
             key: Aes128::with_engine(&[0; 16], H::AES),
             fc_out: 0,
@@ -893,6 +896,7 @@ impl<H: Hal> Core<H> {
 
     fn restore(&mut self, app: &mut impl Application, now: u32) {
         self.ota_client = app::endpoints(app).find(|e| e.out_clusters.contains(&ota::OTA)).map(|e| (e.id, e.profile));
+        self.bdb.configure(app.commissioning());
         self.report_defaults = app.default_reports();
         self.reset_default_reports();
         self.load_counters();
@@ -910,6 +914,7 @@ impl<H: Hal> Core<H> {
             self.resume(now);
         } else {
             self.hal.set_filter(0xFFFF, 0xFFFF);
+            self.bdb.off_network();
         }
         self.diag_started();
     }

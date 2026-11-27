@@ -1,0 +1,22 @@
+How the core commissions the node: the settings an application returns from
+[`Application::commissioning`](crate::stack::Application::commissioning),
+read once when the stack is constructed.
+
+- `start`: whether steering starts by itself or on request ([`Start`]).
+- `primary_channels`, `secondary_channels`: `bdbPrimaryChannelSet` and
+  `bdbSecondaryChannelSet` (BDB 3.0.1 clauses 5.3.8 and 5.3.10), bit `n` for
+  channel `n` of page 0, 11 to 26. A round scans the primary channels first,
+  then the secondary ones that are not primary, each in ascending order.
+  Bits outside 11 to 26 are ignored; with no channel left in either set the
+  defaults are used. The sets also bound the search of a joined node for its
+  network.
+- `scan_rounds`: the rounds of one steering procedure before it ends with
+  `NoNetwork`; `None` scans until the node is in.
+- `tclk_attempts_max`: `bdbTCLinkKeyExchangeAttemptsMax` (clause 5.3.12):
+  each request of the Trust Center link key exchange is sent at most this
+  many times before the exchange has failed.
+
+[`Commissioning::AUTO`] is the behaviour of the bulb and the default:
+steering by itself, without limit, on the default channel sets, three
+attempts. [`Commissioning::ON_REQUEST`] waits for the application and gives
+up after [`REC_SAME_NETWORK_RETRY_ATTEMPTS`] rounds.

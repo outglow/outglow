@@ -1,3 +1,4 @@
+use super::bdb::{Commissioning, CommissioningStatus, Mode};
 use super::{zcl, Core, NodeInfo, State};
 use crate::hal::{AppItem, Hal};
 use crate::util::Long;
@@ -127,6 +128,12 @@ pub trait Application {
     fn default_reports(&self) -> &'static [ReportDefault] {
         &[]
     }
+    #[doc = include_str!("../../docs/app-commissioning.md")]
+    fn commissioning(&self) -> Commissioning {
+        Commissioning::AUTO
+    }
+    #[doc = include_str!("../../docs/app-commissioned.md")]
+    fn commissioned<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _status: CommissioningStatus) {}
 
     #[doc(hidden)]
     fn dump_state(&self, _w: &mut dyn core::fmt::Write) -> core::fmt::Result {
@@ -169,6 +176,18 @@ impl<'a, H: Hal> Cx<'a, H> {
 
     pub fn node(&self) -> &NodeInfo {
         &self.core.node
+    }
+
+    pub fn commission(&mut self, mode: Mode) {
+        self.core.commission(mode);
+    }
+
+    pub fn commissioning_status(&self) -> CommissioningStatus {
+        self.core.commissioning_status()
+    }
+
+    pub fn is_on_a_network(&mut self) -> bool {
+        self.core.is_on_a_network()
     }
 
     pub fn hold_reply(&mut self) {

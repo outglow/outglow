@@ -55,8 +55,8 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 30] = [
 
 #[cfg(feature = "sense")]
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 15392 - WITHOUT_THE_ROUTER_S_TABLES, 15328 - WITHOUT_THE_ROUTER_S_TABLES),
-    ("stack.core", 15008 - WITHOUT_THE_ROUTER_S_TABLES, 14944 - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack", 15408 - WITHOUT_THE_ROUTER_S_TABLES, 15344 - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack.core", 15024 - WITHOUT_THE_ROUTER_S_TABLES, 14960 - WITHOUT_THE_ROUTER_S_TABLES),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),
@@ -65,8 +65,8 @@ const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, 
 
 #[cfg(not(feature = "sense"))]
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 14496 - WITHOUT_THE_ROUTER_S_TABLES, 14436 - WITHOUT_THE_ROUTER_S_TABLES),
-    ("stack.core", 14112 - WITHOUT_THE_ROUTER_S_TABLES, 14052 - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack", 14520 - WITHOUT_THE_ROUTER_S_TABLES, 14452 - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack.core", 14136 - WITHOUT_THE_ROUTER_S_TABLES, 14068 - WITHOUT_THE_ROUTER_S_TABLES),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),

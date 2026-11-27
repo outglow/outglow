@@ -12,9 +12,11 @@ Two fields are public:
   between calls of `step` or `poll` (to read its own clock, to reach its driver).
 - `stats` — a few running totals, [`Stats`].
 
-The public methods fall into three groups: where the stack is in the network
+The public methods fall into four groups: where the stack is in the network
 ([`Core::state`], [`Core::is_joined`], [`Core::short_address`],
-[`Core::pan_id`], [`Core::channel`], [`Core::role`]), leaving
+[`Core::pan_id`], [`Core::channel`], [`Core::role`]), commissioning
+([`Core::commission`], [`Core::commissioning_status`],
+[`Core::is_on_a_network`], [`Core::tclk_attempts`], see the [`bdb`](crate::stack::bdb) module), leaving
 ([`Core::leave`]), and diagnostics ([`Core::uptime_s`],
 [`Core::mac_counters`], [`Core::event`] and the others listed in the
 documentation of the [`stack`](self) module).

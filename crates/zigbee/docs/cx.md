@@ -14,6 +14,18 @@ by the application; whatever it changes takes effect in the core at once.
 - [`node`](Cx::node): the [`NodeInfo`](crate::stack::NodeInfo) the stack
   was constructed with, for the fields of a Basic cluster for example.
 
+# Commissioning
+
+The same as the methods of the core of these names, for an application that
+starts network steering itself (a button, say) or shows its result; see the
+[`bdb`](crate::stack::bdb) module.
+
+- [`commission`](Cx::commission): start a procedure
+  ([`Core::commission`](crate::stack::Core::commission)).
+- [`commissioning_status`](Cx::commissioning_status): `bdbCommissioningStatus`.
+- [`is_on_a_network`](Cx::is_on_a_network): `bdbNodeIsOnANetwork`, from the
+  `Network` record in NV.
+
 # The answer to a command
 
 - [`hold_reply`](Cx::hold_reply): from inside

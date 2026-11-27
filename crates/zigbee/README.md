@@ -114,9 +114,11 @@ next to the radio. The stack builds and parses the frames.
    also returns its next command, and is told the light's real state with
    [`Stack::set_light`].
 
-There is no call to start joining: a stack with no stored network looks for
-an open one by itself and joins it. [`stack`] describes this and the rest of
-the life cycle.
+By default a stack with no stored network looks for an open one by itself
+and joins it; an application can make it wait for
+[`Core::commission`](stack::Core::commission) instead and limit the search
+(BDB 3.0.1 network steering, [`stack::bdb`]). [`stack`] describes this and
+the rest of the life cycle.
 
 ## Features
 

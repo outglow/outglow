@@ -92,10 +92,16 @@ broadcast transactions, 32 children, 24 held frames, 8 groups, 8 bindings.
 
 These were read off the code on this branch.
 
-- **Commissioning is not under the application's control.** Network steering
-  starts by itself whenever the stack has no network and repeats without
-  limit; the stack joins any open network. There is no interface to the
-  commissioning procedures of BDB 3.0.1 chapter 8 or to its attributes.
+- **Network steering of the bulb never gives up.** By default
+  ([`Commissioning::AUTO`](crate::stack::Commissioning::AUTO)) steering
+  starts whenever the stack has no network and its rounds follow each other
+  without limit, so the same network can be tried more than the
+  `bdbcMaxSameNetworkRetryAttempts` times in succession of BDB 3.0.1 clause
+  8.2 steps 8 and 10; the stack counts this as the manufacturer specific
+  retry of step 17. An application can limit the rounds or start steering
+  only on request (the [`bdb`](crate::stack::bdb) module). Finding & binding,
+  formation and touchlink as initiator are not implemented, and
+  `bdbCommissioningStatus` is one value for the node, not one per endpoint.
 - **A role of `EndDevice` is reported but not acted on**: capability
   information and node descriptor say "end device" while the stack behaves
   as a router.

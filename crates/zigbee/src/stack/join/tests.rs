@@ -362,10 +362,10 @@ fn a_resumed_bulb_announces_its_children_only_when_it_has_end_devices() {
 fn with_every_channel_scanned_and_no_candidate_the_bulb_goes_down() {
     let mut s = stack();
     s.state = State::Scan;
-    s.scan_index = super::CHANNELS.len() as u8 - 1;
+    s.scan_index = 15;
     s.join_next(1_000);
     assert_eq!(s.state, State::Scan, "one channel left");
-    s.scan_index = super::CHANNELS.len() as u8;
+    s.scan_index = 16;
     s.join_next(1_000);
     assert_eq!(s.state, State::Down);
 }
@@ -453,4 +453,33 @@ fn when_searching_a_beacon_of_the_network_under_another_pan_is_taken_only_with_a
         s.on_beacon(&h, &f.as_slice()[off..], 200);
         assert_eq!(order(&s).len() == 1, taken, "{pan:04x} {update_id}");
     }
+}
+
+#[test]
+fn asked_to_steer_a_bulb_that_is_down_scans_at_once_and_one_already_scanning_keeps_its_channel_time() {
+    let mut s = stack();
+    s.bdb.config = crate::stack::Commissioning::ON_REQUEST;
+    s.bdb.rounds = None;
+    (s.state, s.timer) = (State::Down, 7);
+    s.commission(crate::stack::Mode::Steering);
+    assert_eq!((s.timer, s.bdb.rounds, s.steering), (1_000, Some(0), 0));
+    (s.state, s.timer) = (State::Scan, 1_140);
+    s.bdb.rounds = Some(2);
+    s.commission(crate::stack::Mode::Steering);
+    assert_eq!((s.timer, s.bdb.rounds, s.steering), (1_140, Some(0), 0));
+}
+
+#[test]
+fn a_round_that_ends_without_a_network_is_counted_once_it_is_down() {
+    let mut s = stack();
+    s.bdb.config = crate::stack::Commissioning { scan_rounds: core::num::NonZeroU8::new(1), ..crate::stack::Commissioning::ON_REQUEST };
+    s.state = State::Scan;
+    s.bdb.rounds = Some(1);
+    s.scan_index = 16;
+    s.join_next(1_000);
+    assert_eq!((s.state, s.bdb.rounds, s.bdb.finished), (State::Down, None, Some(crate::stack::CommissioningStatus::NoNetwork)));
+    let sent = s.hal.sent.len();
+    let Stack { core, app } = &mut s;
+    core.timers(app, 60_000);
+    assert_eq!((s.state, s.hal.sent.len()), (State::Down, sent), "no round after the last");
 }
