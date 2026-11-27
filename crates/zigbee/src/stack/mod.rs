@@ -26,6 +26,7 @@ mod parent;
 mod parent;
 mod poll;
 mod reporting;
+mod routing;
 mod timeout;
 mod touchlink;
 mod zcl;
@@ -48,6 +49,7 @@ use crate::hal::Hal;
 use crate::nwk;
 use crate::util::{due, elapsed};
 use reporting::{Report, REPORTS};
+pub(crate) use routing::{Discovery, Held, Route};
 
 #[doc = include_str!("../../docs/limits.md")]
 pub mod limits;
@@ -426,38 +428,6 @@ pub(crate) const ROUTE_ACTIVE: u8 = 1;
 pub(crate) const ROUTE_DISCOVERY: u8 = 2;
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Route {
-    pub status: u8,
-    pub dst: u16,
-    pub next: u16,
-    pub many_to_one: bool,
-    pub no_cache: bool,
-    pub record_due: bool,
-    pub at: u32,
-}
-
-impl Route {
-    const EMPTY: Route =
-        Route { status: ROUTE_FREE, dst: 0, next: 0, many_to_one: false, no_cache: false, record_due: false, at: 0 };
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Discovery {
-    pub used: bool,
-    pub id: u8,
-    pub src: u16,
-    pub sender: u16,
-    pub forward_cost: u8,
-    pub residual_cost: u8,
-    pub expires: u32,
-}
-
-impl Discovery {
-    const EMPTY: Discovery =
-        Discovery { used: false, id: 0, src: 0, sender: 0, forward_cost: 0, residual_cost: 0xFF, expires: 0 };
-}
-
-#[derive(Debug, Clone, Copy)]
 pub(crate) struct Seen {
     pub used: bool,
     pub src: u16,
@@ -467,46 +437,6 @@ pub(crate) struct Seen {
 
 impl Seen {
     const EMPTY: Seen = Seen { used: false, src: 0, seq: 0, expires: 0 };
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Held {
-    pub used: bool,
-    pub header: nwk::Header,
-    pub len: u8,
-    pub payload: [u8; MAX_NWK_PAYLOAD],
-    pub at: u32,
-    pub left: u8,
-    pub next: u16,
-    pub heard: u16,
-}
-
-pub(crate) const ROUTED: u16 = 0xFFFF;
-
-impl Held {
-    const EMPTY: Held = Held {
-        used: false,
-        header: nwk::Header {
-            frame_type: 0,
-            discover: 0,
-            security: true,
-            dst: 0,
-            src: 0,
-            radius: 0,
-            seq: 0,
-            dst_ext: None,
-            src_ext: None,
-            multicast: None,
-            relays: None,
-            end_device_initiator: false,
-        },
-        len: 0,
-        payload: [0; MAX_NWK_PAYLOAD],
-        at: 0,
-        left: 0,
-        next: ROUTED,
-        heard: 0,
-    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -624,7 +554,7 @@ pub struct Core<H: Hal> {
     pub(crate) zdo_seq: u8,
     pub(crate) zcl_seq: u8,
     pub(crate) neighbors: [Neighbor; NEIGHBORS],
-    pub(crate) routing: net::Routing,
+    pub(crate) routing: routing::Routing,
     pub(crate) seen: [Seen; BTT],
     pub(crate) aps_dups: [Seen; APS_DUPS],
     pub(crate) groups: [u16; GROUPS],
@@ -874,7 +804,7 @@ impl<H: Hal> Core<H> {
             zdo_seq: (seed >> 24) as u8,
             zcl_seq: 0,
             neighbors: [Neighbor::EMPTY; NEIGHBORS],
-            routing: net::Routing::new(now),
+            routing: routing::Routing::new(now),
             seen: [Seen::EMPTY; BTT],
             aps_dups: [Seen::EMPTY; APS_DUPS],
             groups: [0; GROUPS],

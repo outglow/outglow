@@ -688,8 +688,8 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn coordinator_route(&self) -> (u16, u8, bool) {
         let cost = |short: u16| self.neighbor_index(short).map(|i| self.neighbors[i].link_cost()).unwrap_or(0);
-        match self.active_route(0x0000) {
-            Some(r) => (r.next, cost(r.next), r.many_to_one),
+        match self.route_to(0x0000) {
+            Some((next, many_to_one)) => (next, cost(next), many_to_one),
             None => match self.neighbor_index(0x0000).filter(|&i| self.neighbors[i].age <= super::AGE_LIMIT) {
                 Some(_) => (0x0000, cost(0x0000), false),
                 None => (0xFFFF, 0, false),
@@ -932,7 +932,7 @@ impl<H: Hal> Core<H> {
             Src::CoordNextHop => self.coordinator_route().0 as u32,
             Src::CoordCost => self.coordinator_route().1 as u32,
             Src::CoordManyToOne => self.coordinator_route().2 as u32,
-            Src::RoutesUsed => self.routes_used().count() as u32,
+            Src::RoutesUsed => self.routes_in_use() as u32,
             Src::NwkStatusRx => self.diag.status_rx,
             Src::LastStatusRx => self.diag.last_status_rx as u32,
             Src::LastStatusTx => self.diag.last_status_tx as u32,

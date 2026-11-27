@@ -1,6 +1,6 @@
 use super::aps::{PROFILE_WILDCARD, PROFILE_ZDO};
 use super::app::endpoints;
-use super::{Application, Binding, Core, Endpoint, ROUTE_ACTIVE};
+use super::{Application, Binding, Core, Endpoint};
 use crate::hal::Hal;
 use crate::mac;
 use crate::nwk;
@@ -11,12 +11,12 @@ fn node_endpoints(app: &impl Application) -> impl Iterator<Item = Endpoint> + '_
     (0..).map_while(move |index| app.endpoint(index).or_else(|| after_the_last(index).then_some(super::gp::GP_DESCRIPTOR)))
 }
 
-const SUCCESS: u8 = 0x00;
+pub(crate) const SUCCESS: u8 = 0x00;
 const INVALID_REQUEST: u8 = 0x80;
 const DEVICE_NOT_FOUND: u8 = 0x81;
 const INVALID_EP: u8 = 0x82;
 const NOT_ACTIVE: u8 = 0x83;
-const NOT_SUPPORTED: u8 = 0x84;
+pub(crate) const NOT_SUPPORTED: u8 = 0x84;
 const NO_ENTRY: u8 = 0x88;
 const TABLE_FULL: u8 = 0x8C;
 const UNKNOWN_DEVICE: u8 = 0xC8;
@@ -294,21 +294,7 @@ impl<H: Hal> Core<H> {
             }
             MGMT_RTG_REQ => {
                 let start = r.u8()? as usize;
-                let total = self.routes_used().count();
-                rsp.u8(SUCCESS);
-                rsp.u8(total as u8);
-                rsp.u8(start as u8);
-                let count_at = rsp.len();
-                rsp.u8(0);
-                let mut count = 0;
-                for e in self.routes_used().skip(start).take(10) {
-                    rsp.u16(e.dst);
-                    let status = if e.status == ROUTE_ACTIVE { 0 } else { 1 };
-                    rsp.u8(pack(&[(status, 0), (e.many_to_one as u16, 4), (e.record_due as u16, 5)]) as u8);
-                    rsp.u16(e.next);
-                    count += 1;
-                }
-                rsp.set(count_at, count);
+                self.mgmt_rtg(start, rsp);
             }
             MGMT_BIND_REQ => {
                 let start = r.u8()? as usize;

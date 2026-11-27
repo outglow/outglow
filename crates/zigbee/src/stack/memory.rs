@@ -3,7 +3,7 @@ use core::mem::size_of;
 use bulb_core::command::Command;
 
 use super::{
-    diag, gp, join, net, ota, parent, touchlink, Binding, Core, Deferred, Discovery, Held, LightApp, NodeInfo, Neighbor, Nib, Report, Route, Scene, Seen, Stack, ADDR_MAP,
+    diag, gp, join, ota, parent, touchlink, Binding, Core, Deferred, Discovery, Held, LightApp, NodeInfo, Neighbor, Nib, Report, Route, Scene, Seen, Stack, ADDR_MAP,
     APS_DUPS, BCAST, BINDINGS, BTT, CHILDREN, CMDS, DISCOVERIES, GROUPS, HELD, INDIRECT, NEIGHBORS, REPORTS, ROUTES, SCENES,
 };
 use crate::aes::Aes128;
@@ -26,7 +26,7 @@ impl<H: Hal> Stack<H> {
         ("stack.core.key", size_of::<Aes128>(), 1),
         ("stack.core.scan_found", size_of::<Option<join::Candidate>>(), join::CANDIDATES),
         ("stack.core.neighbors", size_of::<Neighbor>(), NEIGHBORS),
-        ("stack.core.routing", size_of::<net::Routing>(), 1),
+        ("stack.core.routing", size_of::<super::routing::Routing>(), 1),
         ("stack.core.routing.routes", size_of::<Route>(), ROUTES),
         ("stack.core.routing.discoveries", size_of::<Discovery>(), DISCOVERIES),
         ("stack.core.routing.held", size_of::<Held>(), HELD),
