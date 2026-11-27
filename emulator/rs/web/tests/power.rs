@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use webemu::*;
 
+mod common;
+
 const COUNTER_AT: usize = 0x7_f000;
 
 fn sim() -> Option<Sim> {
@@ -197,4 +199,30 @@ fn after_resetb_left_the_count_open_the_sequence_starts_with_a_power_on_and_stil
     }
     run(&mut s, 15_000.0, &mut log);
     assert_eq!(associations(&log), before + 1, "{log}");
+}
+
+fn time_of(line: &str) -> f64 {
+    line.trim_start_matches('[').split(" ms]").next().and_then(|t| t.trim().parse().ok()).unwrap_or(f64::NAN)
+}
+
+#[test]
+fn a_restart_by_the_watchdog_or_by_the_firmware_itself_goes_on_in_the_time_of_the_world() {
+    for (watchdog, cause, why) in [(true, C_WATCHDOG, "watchdog"), (false, C_SOFTWARE, "software reset")] {
+        let Some((mut s, short)) = settled() else { return };
+        let mut log = s.take_log();
+        let t0 = s.now();
+        common::restart_by_itself(&mut s, 500.0, watchdog);
+        run(&mut s, 3000.0, &mut log);
+        let o = *s.observe();
+        assert_eq!((o[O_RESETS], o[O_CAUSE], o[O_COUNTER]), (1.0, cause as f64, 0.0), "{why}");
+        let line = log.lines().find(|l| l.contains(&format!("restart #1: {why}"))).unwrap_or_else(|| panic!("{why}: {log}"));
+        let t = time_of(line);
+        assert!((t - (t0 + 500.0)).abs() < 50.0, "{why}: the restart is logged at {t} ms, 0.5 s after {t0} ms");
+        assert!((o[O_UP_MS] - (s.now() - t)).abs() < 1.0 && o[O_UP_MS] < 3000.0, "{why}: up {} ms since the restart", o[O_UP_MS]);
+        let after = &log[log.find(line).unwrap()..];
+        let announce = after.lines().find(|l| l.contains(&format!("coord: device-announce short={short:#06x}")));
+        let at = announce.map(time_of).unwrap_or_else(|| panic!("{why}: the bulb announces itself again from NV: {after}"));
+        assert!(at > t && at < t + 1500.0, "{why}: announced at {at} ms, the restart at {t} ms");
+        assert_eq!(s.joined.map(|j| j.0), Some(short));
+    }
 }

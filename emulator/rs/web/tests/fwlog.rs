@@ -6,6 +6,8 @@ use zigbee::fwlog::{id, ring, why};
 use zigbee::hal::Trace;
 use zigbee::stack::State;
 
+mod common;
+
 const AT: u32 = 0x84_1000;
 
 fn sram() -> Vec<u8> {
@@ -150,4 +152,37 @@ fn an_image_without_a_ring_gives_no_firmware_records() {
     s.set_fwlog(None);
     s.run(3000.0).unwrap();
     assert!(records(&mut s).iter().all(|r| r.0 != K_FIRMWARE));
+}
+
+#[test]
+fn after_a_watchdog_restart_the_firmware_log_goes_on_in_the_time_of_the_world() {
+    let Some((bin, elf)) = image("tc32-lilygo_t_zigbee-1.00-trace") else {
+        eprintln!("skipped: no LILYGO trace image, cargo xtask build --board LILYGO_T_ZigBee-1.00 --profile bulb-trace");
+        return;
+    };
+    let ring_at = scenarios::image::elf_symbol(&elf, "ZB_TRACE").expect("the trace image has its ring");
+    let o = Options { shift: elf_shift(&elf), idle: elf_idle(&elf), ..Options::default() };
+    let mut s = Sim::new(&bin, o).unwrap();
+    s.set_fwlog(Some(ring_at));
+    let mut all = Vec::new();
+    while s.now() < 10_000.0 {
+        s.run(250.0).unwrap();
+        all.extend(records(&mut s));
+    }
+    assert!(s.joined.is_some(), "joined in 10 s");
+    let t0 = s.now();
+    common::restart_by_itself(&mut s, 500.0, true);
+    while s.now() < t0 + 3000.0 {
+        s.run(250.0).unwrap();
+        all.extend(records(&mut s));
+    }
+    let start = all.iter().find(|r| r.0 == K_RESET && r.1 > t0).map(|r| r.1).expect("the restart is a record");
+    assert!((start - (t0 + 500.0)).abs() < 50.0, "the restart at {start} ms, 0.5 s after {t0} ms");
+    let fw: Vec<(f64, Trace)> = all.iter().filter(|r| r.0 == K_FIRMWARE).map(|r| (r.1, trace_of(&r.2))).collect();
+    assert!(fw.windows(2).all(|w| w[0].0 <= w[1].0 + 1e-6), "in the order of time across the restart");
+    let boots: Vec<f64> = fw.iter().filter(|(_, t)| t.kind == id::BOOT).map(|x| x.0).collect();
+    assert_eq!(boots.len(), 2, "{boots:?}");
+    assert!(boots[1] >= start && boots[1] < start + 50.0, "the second boot at {} ms, the restart at {start} ms", boots[1]);
+    let up = fw.iter().filter(|(_, t)| t.kind == id::STATE && t.seq == State::Up as u8).map(|x| x.0).next_back().unwrap();
+    assert!(up > start && up < start + 1000.0, "up again from NV at {up} ms");
 }
