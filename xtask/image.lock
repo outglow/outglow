@@ -3,5 +3,5 @@
 # rewrites its line with `cargo xtask image-hash --update` and says why.
 board	profile	sha256
 ESMLFzm_w6_Dimm-4.63	bulb	6709749d3a4b79a15483ef0c1b7659e91eebdb071cece3a0330d4883368d49f4
-ESMLFzm_w6_Dimm-4.63	bulb-trace	05fd321b834a131e138a9fb251f0e3283051fce0293242079705381b9becd492
+ESMLFzm_w6_Dimm-4.63	bulb-trace	416a5688655c6f5a8b8e3d6410fd34b99e4d5393ee6f7b91d215b9831970a280
 ESMLFzm_w6_TW-4.63	bulb	97fd5ed0f30b00e7fd2abe440e3a91ed7e217b4e2b2e8cc22eea50c7e236b2e1
