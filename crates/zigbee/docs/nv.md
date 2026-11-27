@@ -28,7 +28,7 @@ All multi-octet values are little-endian.
 |---|---|---|---|---|
 | 1 | `Network` | 1 | channel, PAN id, short address, extended PAN id, update id, depth, parent; the network key with its sequence number, the alternate network key; the Trust Center's address, the Trust Center link key, a link key being verified and the state of that exchange | on joining; when the channel, PAN id, address or a key changes |
 | 2 | `Counters` | none | two `u32`: the bounds of the outgoing NWK and APS frame counters | at every start; every 1024 secured frames |
-| 3 | `Tables` | 2 | 8 group addresses; 8 bindings; the reporting configuration of the three fixed report slots of endpoint 1 (On/Off, Level, colour temperature); three octets of the application (`Application::tables_bytes`; the lamp's two option attributes and its on level); whether end devices may join | when one of them changes |
+| 3 | `Tables` | 2 | 8 group addresses; 8 bindings; the intervals and the reportable change (two octets each) of the first three default reports of the application (`Application::default_reports`; for the lamp On/Off, Level and colour temperature on endpoint 1), zeros for those it does not have; three octets of the application (`Application::tables_bytes`; the lamp's two option attributes and its on level); whether end devices may join | when one of them changes |
 | 4, 13, 14 | `Children`, `Children1`, `Children2` | 1 | the end-device children that completed joining, 13 per record: EUI-64, short address, capability information, timeout | when a child joins, leaves or changes |
 | 5 | `Scenes` | 3 | up to 8 scenes of the lamp | when a scene changes |
 | 6, 8–11 | `Proxy0` … `Proxy4` | 2 | one Green Power proxy table entry each: the device's identifier, key, frame counter and sinks | when the entry changes |
@@ -36,7 +36,7 @@ All multi-octet values are little-endian.
 | 12 | `GpKeys` | 1 | the Green Power shared key, its type, and the link key | when a sink sets them |
 | 15 | `Diagnostics` | 1 | a snapshot of the diagnostics counters | 30 min after start, then hourly; at a start that was not a power-on |
 | 16 | `Boot` | 1 | the number of starts and of watchdog resets | at every start |
-| 17 | `Reports` | 1 | up to 11 further reporting configurations (endpoint, cluster, attribute, intervals, change) | when one is configured |
+| 17 | `Reports` | 1 | up to 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
 | 18 | `Settings` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
 | 19 | `Sense` | 3 | configuration and calibration of motion sensing. **Exists only with the `sense` feature** | when calibration changes |
 

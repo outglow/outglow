@@ -1,4 +1,4 @@
-use super::{zcl, Core, Identity, State, REPORT_DEFAULTS};
+use super::{zcl, Core, Identity, State};
 use crate::hal::{Hal, NvItem};
 use crate::util::Long;
 #[doc = include_str!("../../docs/status.md")]
@@ -43,6 +43,14 @@ pub struct AttrInfo {
     pub ty: u8,
     pub writable: bool,
     pub reportable: bool,
+}
+#[doc = include_str!("../../docs/report-default.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReportDefault {
+    pub at: Attr,
+    pub min_s: u16,
+    pub max_s: u16,
+    pub change: u32,
 }
 #[doc = include_str!("../../docs/zcl-command.md")]
 #[derive(Debug, Clone, Copy)]
@@ -115,6 +123,10 @@ pub trait Application {
     fn reported(&self, _at: Attr) -> Option<u16> {
         None
     }
+    #[doc = include_str!("../../docs/app-default-reports.md")]
+    fn default_reports(&self) -> &'static [ReportDefault] {
+        &[]
+    }
 
     #[doc(hidden)]
     fn dump_state(&self, _w: &mut dyn core::fmt::Write) -> core::fmt::Result {
@@ -173,9 +185,7 @@ impl<'a, H: Hal> Cx<'a, H> {
     }
 
     pub fn reset_reporting(&mut self) {
-        for (r, (min_s, max_s, change)) in self.core.reports.iter_mut().zip(REPORT_DEFAULTS) {
-            (r.min_s, r.max_s, r.change) = (min_s, max_s, change);
-        }
+        self.core.reset_default_reports();
         self.core.tables_dirty = true;
     }
 

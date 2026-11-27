@@ -1,3 +1,4 @@
+use super::reporting::DEFAULT_REPORTS;
 use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
 use crate::aes::Aes128;
 use crate::hal::{Hal, NvItem};
@@ -166,10 +167,10 @@ impl<H: Hal> Core<H> {
             b.u64(bind.dst);
             b.u8(bind.dst_ep);
         }
-        for r in self.reports {
+        for r in &self.reports[..DEFAULT_REPORTS] {
             b.u16(r.min_s);
             b.u16(r.max_s);
-            b.u16(r.change);
+            b.u16(r.change as u16);
         }
         b.put(&app.tables_bytes());
         b.u8(self.allows_children() as u8);
@@ -183,7 +184,7 @@ impl<H: Hal> Core<H> {
         };
         let mut groups = [0u16; GROUPS];
         let mut bindings = self.bindings;
-        let mut reports = self.reports;
+        let mut reports = [(0u16, 0u16, 0u16); DEFAULT_REPORTS];
         let ok = (|| {
             let mut r = Reader::new(raw.get(..len)?);
             if r.u8()? != TABLES_VERSION {
@@ -204,9 +205,7 @@ impl<H: Hal> Core<H> {
                 };
             }
             for rep in reports.iter_mut() {
-                rep.min_s = r.u16()?;
-                rep.max_s = r.u16()?;
-                rep.change = r.u16()?;
+                *rep = (r.u16()?, r.u16()?, r.u16()?);
             }
             app.tables_bytes_loaded([r.u8(), r.u8(), r.u8()]);
             self.set_allow_children(r.u8().is_none_or(|v| v != 0));
@@ -215,7 +214,9 @@ impl<H: Hal> Core<H> {
         if ok.is_some() {
             self.groups = groups;
             self.bindings = bindings;
-            self.reports = reports;
+            for (slot, (min_s, max_s, change)) in self.reports.iter_mut().zip(reports) {
+                (slot.min_s, slot.max_s, slot.change) = (min_s, max_s, change as u32);
+            }
         }
     }
 }

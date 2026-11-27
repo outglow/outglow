@@ -1,7 +1,7 @@
 use crate::sim::*;
 use zigbee::hal::{Hal, NvItem};
 use zigbee::mac::{self, Addr};
-use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Stack, State, Status, ZclCommand};
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, ReportDefault, Stack, State, Status, ZclCommand};
 use zigbee::util::{Buf, Long, Reader};
 
 const EP: u8 = 5;
@@ -259,9 +259,13 @@ impl<A: Application> Rig<A> {
     }
 
     fn bind(&mut self, ep: u8) -> u8 {
+        self.bind_to(ep, CLUSTER)
+    }
+
+    fn bind_to(&mut self, ep: u8, cluster: u16) -> u8 {
         let mut p = EXT.to_le_bytes().to_vec();
         p.push(ep);
-        p.extend_from_slice(&CLUSTER.to_le_bytes());
+        p.extend_from_slice(&cluster.to_le_bytes());
         p.push(3);
         p.extend_from_slice(&COORD_EXT.to_le_bytes());
         p.push(1);
@@ -269,8 +273,12 @@ impl<A: Application> Rig<A> {
     }
 
     fn reports(&self) -> Vec<(u8, Vec<u8>)> {
+        self.reports_of(CLUSTER)
+    }
+
+    fn reports_of(&self, cluster: u16) -> Vec<(u8, Vec<u8>)> {
         let rx = &self.net.coord;
-        rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).filter(|((_, c, f), _)| *c == CLUSTER && f.get(2) == Some(&0x0A)).map(|((_, _, f), ep)| (*ep, f[3..].to_vec())).collect()
+        rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).filter(|((_, c, f), _)| *c == cluster && f.get(2) == Some(&0x0A)).map(|((_, _, f), ep)| (*ep, f[3..].to_vec())).collect()
     }
 
     fn tables(&self) -> Vec<u8> {
@@ -392,6 +400,9 @@ fn an_attribute_the_application_calls_reportable_is_reported_from_its_value() {
     assert_eq!(rig.zcl(0x11, SET, &[7, 0]), NONE);
     rig.run(3_000);
     assert_eq!(rig.reports(), [(EP, vec![0x10, 0x00, T_U16, 7, 0])]);
+    rig.restart(Minimal { value: 7 });
+    let config = [[EP, 0x18, 0x09, 0x00, 0x00, 0x10, 0x00, T_U16, 1, 0, 0x10, 0x0E, 2, 0]];
+    assert_eq!(rig.zcl(0x00, 0x08, &[0x00, 0x10, 0x00]), config, "kept across a restart");
 }
 
 #[test]
@@ -546,7 +557,13 @@ impl Application for OnOff {
     fn reported(&self, at: Attr) -> Option<u16> {
         (self.tells && (at.ep, at.cluster, at.id) == (1, OTHER_CLUSTER, 0x0000)).then_some(self.on as u16)
     }
+
+    fn default_reports(&self) -> &'static [ReportDefault] {
+        &ON_OFF_REPORT
+    }
 }
+
+static ON_OFF_REPORT: [ReportDefault; 1] = [ReportDefault { at: Attr { ep: 1, cluster: OTHER_CLUSTER, id: 0x0000, mfr: None }, min_s: 0, max_s: 3600, change: 0 }];
 
 fn polls_asked_for<A: Application>(rig: &mut Rig<A>, ms: u32) -> u32 {
     (0..ms)
@@ -568,7 +585,7 @@ fn an_application_without_deadlines_of_its_own_is_polled_only_for_those_of_the_c
     assert!((1..30).contains(&asked), "{asked} polls in three seconds");
     let mut state = String::new();
     rig.stack.dump_state(&mut state).unwrap();
-    assert!(state.lines().any(|l| l.starts_with("xreport_at ")));
+    assert!(state.lines().any(|l| l.starts_with("report_at ")));
     assert!(!state.lines().any(|l| l.starts_with("scenes ")), "the application adds nothing to the state printed");
 }
 
@@ -580,4 +597,111 @@ fn a_reported_value_the_application_does_not_tell_may_have_changed_at_any_time()
     let mut untold = Rig::joined(OnOff { on: true, tells: false });
     untold.run(2_000);
     assert_eq!(polls_asked_for(&mut untold, 3_000), 3_000);
+}
+
+struct Switch {
+    on: bool,
+    reportable: bool,
+}
+
+impl Application for Switch {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        (index == 0).then_some(Endpoint { id: 1, in_clusters: &[OTHER_CLUSTER], out_clusters: &[], ..ENDPOINTS[0] })
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        if (ep, cluster) == (1, OTHER_CLUSTER) {
+            each(0x0000, AttrInfo { ty: 0x10, writable: false, reportable: self.reportable });
+        }
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, out: &mut Long) {
+        out.u8(self.on as u8);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        None
+    }
+}
+
+#[test]
+fn on_off_on_endpoint_1_is_reported_only_when_the_application_says_so() {
+    let mut rig = Rig::joined(Switch { on: false, reportable: false });
+    assert_eq!(rig.bind_to(1, OTHER_CLUSTER), 0x00);
+    rig.stack.app_mut().on = true;
+    rig.run(3_000);
+    assert!(rig.reports_of(OTHER_CLUSTER).is_empty(), "no report out of the box without a default report");
+    let unreportable = vec![(1, vec![0x18, 0x07, 0x8C, 0x00, 0x00, 0x00])];
+    assert_eq!(rig.asked(1, OTHER_CLUSTER, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x10, 0, 0, 60, 0]), unreportable, "Configure Reporting");
+    assert_eq!(rig.asked(1, OTHER_CLUSTER, 0x00, 0x08, &[0x00, 0x00, 0x00]), [(1, vec![0x18, 0x09, 0x8C, 0x00, 0x00, 0x00])], "Read Reporting Configuration");
+    let mut rig = Rig::joined(Switch { on: false, reportable: true });
+    assert_eq!(rig.bind_to(1, OTHER_CLUSTER), 0x00);
+    assert_eq!(rig.asked(1, OTHER_CLUSTER, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x10, 0, 0, 60, 0]), [(1, vec![0x18, 0x07, 0x00])]);
+    rig.stack.app_mut().on = true;
+    rig.run(3_000);
+    assert_eq!(rig.reports_of(OTHER_CLUSTER), [(1, vec![0x00, 0x00, 0x10, 1])], "configured, it is reported like any other");
+}
+
+struct Defaulted {
+    value: u16,
+}
+
+static SETPOINT_REPORT: [ReportDefault; 1] = [ReportDefault { at: Attr { ep: EP, cluster: CLUSTER, id: SETPOINT, mfr: None }, min_s: 1, max_s: 3600, change: 2 }];
+
+impl Application for Defaulted {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        ENDPOINTS.get(index).copied()
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        setpoint(ep, cluster, each);
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, out: &mut Long) {
+        out.u16(self.value);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, value: &[u8]) {
+        self.value = u16::from_le_bytes([value[0], value[1]]);
+    }
+
+    fn command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, rsp: &mut Long) -> Option<Status> {
+        command(&mut self.value, cx, c, rsp)
+    }
+
+    fn default_reports(&self) -> &'static [ReportDefault] {
+        &SETPOINT_REPORT
+    }
+}
+
+#[test]
+fn a_default_report_of_the_application_is_made_from_the_start_on_any_endpoint_and_kept_across_restarts() {
+    let mut rig = Rig::joined(Defaulted { value: 10 });
+    assert_eq!(rig.bind(EP), 0x00);
+    let config = |min: u16, max: u16, change: u16| {
+        let (a, b, c) = (min.to_le_bytes(), max.to_le_bytes(), change.to_le_bytes());
+        vec![EP, 0x18, 0x09, 0x00, 0x00, 0x10, 0x00, T_U16, a[0], a[1], b[0], b[1], c[0], c[1]]
+    };
+    assert_eq!(rig.zcl(0x00, 0x08, &[0x00, 0x10, 0x00]), [config(1, 3600, 2)], "in force without Configure Reporting");
+    let before = rig.reports().len();
+    assert_eq!(rig.zcl(0x11, SET, &[11, 0]), NONE);
+    rig.run(3_000);
+    assert_eq!(rig.reports().len(), before, "by less than the reportable change");
+    assert_eq!(rig.zcl(0x11, SET, &[13, 0]), NONE);
+    rig.run(3_000);
+    assert_eq!(rig.reports().last(), Some(&(EP, vec![0x10, 0x00, T_U16, 13, 0])));
+    assert_eq!(rig.zcl(0x00, 0x06, &[0x00, 0x10, 0x00, T_U16, 5, 0, 60, 0, 1, 0]), [[EP, 0x18, 0x07, 0x00]]);
+    assert_eq!(rig.zcl(0x00, 0x08, &[0x00, 0x10, 0x00]), [config(5, 60, 1)]);
+    assert_eq!(rig.zcl(0x00, 0x06, &[0x00, 0x10, 0x00, T_U16, 0xFF, 0xFF, 0, 0, 0, 0]), [[EP, 0x18, 0x07, 0x00]]);
+    assert_eq!(rig.zcl(0x00, 0x08, &[0x00, 0x10, 0x00]), [config(1, 3600, 2)], "back to the default");
+    assert_eq!(rig.zcl(0x00, 0x06, &[0x00, 0x10, 0x00, T_U16, 1, 0, 0xFF, 0xFF, 2, 0]), [[EP, 0x18, 0x07, 0x00]]);
+    rig.run(10);
+    rig.restart(Defaulted { value: 20 });
+    assert_eq!(rig.zcl(0x00, 0x08, &[0x00, 0x10, 0x00]), [config(1, 0xFFFF, 2)], "switched off, and still off after a restart");
+    let before = rig.reports().len();
+    assert_eq!(rig.zcl(0x11, SET, &[40, 0]), NONE);
+    rig.run(3_000);
+    assert_eq!(rig.reports().len(), before);
 }

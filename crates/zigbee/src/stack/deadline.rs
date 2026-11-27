@@ -1,27 +1,13 @@
 use core::fmt::{self, Write};
 
 use super::join::STEERING_OPEN_DUE;
-use super::{Application, Core, Report, Stack, State, KEY_MISSED_MS, NO_TRUST_CENTER, SILENCE_MS};
+use super::{Application, Core, Stack, State, KEY_MISSED_MS, NO_TRUST_CENTER, SILENCE_MS};
 use crate::hal::Hal;
 
 const UNKNOWN_KEY_FRAMES: u8 = 5;
-const NEVER_REPORTED: u16 = 0xFFFF;
 
 pub(crate) fn soonest(now: u32, at: impl IntoIterator<Item = u32>) -> Option<u32> {
     at.into_iter().map(|at| (at.wrapping_sub(now) as i32).max(0)).min().map(|left| now.wrapping_add(left as u32))
-}
-
-impl Report {
-    pub(crate) fn deadline(&self, now: u32, boolean: bool, value: Option<u16>) -> Option<u32> {
-        let changed = value.is_none_or(|value| match boolean {
-            true => value != self.last_value,
-            false => value.abs_diff(self.last_value) >= self.change.max(1),
-        });
-        let after = |seconds: u16| self.last_sent.wrapping_add(seconds as u32 * 1000);
-        let periodic = (self.max_s != 0).then(|| after(self.max_s));
-        let on_change = changed.then(|| after(self.min_s));
-        soonest(now, [periodic, on_change].into_iter().flatten().filter(|_| self.max_s != NEVER_REPORTED))
-    }
 }
 
 impl<H: Hal> Core<H> {
@@ -37,10 +23,6 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn tclk_deadline(&self, now: u32) -> Option<u32> {
         soonest(now, (self.tclk_step != 0).then_some(self.tclk_at))
-    }
-
-    pub(crate) fn xreport_deadline(&self, now: u32) -> Option<u32> {
-        soonest(now, [self.xreport_at])
     }
 
     pub(crate) fn touchlink_deadline(&self, now: u32) -> Option<u32> {
@@ -65,7 +47,6 @@ impl<H: Hal> Core<H> {
             self.ota_deadline(now),
             self.tclk_deadline(now),
             self.report_deadline(app, now),
-            self.xreport_deadline(now),
             #[cfg(feature = "sense")]
             self.sense_deadline(now),
         ];
@@ -81,7 +62,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn work_waiting(&self) -> bool {
-        let unsaved = self.tables_dirty || self.xreports_dirty;
+        let unsaved = self.tables_dirty || self.reports_dirty;
         let opening = self.steering == STEERING_OPEN_DUE && self.announce_at.is_none();
         self.state == State::Up && (unsaved || opening || self.children_unpublished())
     }
@@ -161,6 +142,9 @@ impl<H: Hal> Core<H> {
             touchlink,
             frag,
             reports,
+            report_defaults,
+            reports_dirty,
+            report_at,
             rx_signal,
             tables_dirty,
             reply_secured,
@@ -181,18 +165,15 @@ impl<H: Hal> Core<H> {
             tclk_tries,
             stats,
             diag,
-            xreports,
-            xreports_dirty,
-            xreport_at,
             #[cfg(feature = "sense")]
             sense,
         } = self;
         let black_box = hal.black_box_ref();
         dump!(w: black_box ext state timer scan_index scan_found join_lqi steering nib fc_out fc_stored aps_fc_out aps_fc_stored tc_fc_next);
         dump!(w: mac_seq nwk_seq aps_counter zdo_seq zcl_seq neighbors routing seen aps_dups groups bindings addr_map addr_next addr_asked_at);
-        dump!(w: addr_asked_slot parent ota gp conflict conflict_due pan_report_at manager booted touchlink frag reports rx_signal tables_dirty);
-        dump!(w: reply_secured deferred announce_at beacon_at heard_at searching leave_at leave_rejoin rejoin rejoin_wait unknown_key_frames);
-        dump!(w: channel_at pan_at tclk_step tclk_at tclk_tries stats diag xreports xreports_dirty xreport_at);
+        dump!(w: addr_asked_slot parent ota gp conflict conflict_due pan_report_at manager booted touchlink frag reports report_defaults reports_dirty);
+        dump!(w: report_at rx_signal tables_dirty reply_secured deferred announce_at beacon_at heard_at searching leave_at leave_rejoin rejoin rejoin_wait unknown_key_frames);
+        dump!(w: channel_at pan_at tclk_step tclk_at tclk_tries stats diag);
         #[cfg(feature = "sense")]
         dump!(w: sense);
         Ok(())

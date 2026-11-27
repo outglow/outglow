@@ -6,8 +6,8 @@ use super::{diag, objects};
 #[cfg(feature = "sense")]
 use super::sense::{self, OCCUPANCY, SENSE};
 use super::{
-    Application, Attr, AttrInfo, BleMode, Core, Cx, Endpoint, LightApp, LightConfig, Scene, Status, ZclCommand, BLE_WINDOW_DEFAULT_MIN, BLE_WINDOW_MAX_MIN, REPORT_COLOR_TEMP,
-    REPORT_LEVEL, REPORT_ON_OFF,
+    Application, Attr, AttrInfo, BleMode, Core, Cx, Endpoint, LightApp, LightConfig, ReportDefault, Scene, Status, ZclCommand, BLE_WINDOW_DEFAULT_MIN,
+    BLE_WINDOW_MAX_MIN,
 };
 use crate::hal::Hal;
 use crate::util::{due, le, pack, Buf, Buffer, Long, Reader};
@@ -253,17 +253,15 @@ fn is_analog(ty: u8) -> bool {
     matches!(ty, 0x20..=0x2F | 0x38..=0x3A | 0xE0..=0xE2)
 }
 
-fn report_index(ep: u8, cluster: u16, id: u16) -> Option<usize> {
-    match (ep, cluster, id) {
-        (ENDPOINT, ON_OFF, 0x0000) => Some(REPORT_ON_OFF),
-        (ENDPOINT, LEVEL, 0x0000) => Some(REPORT_LEVEL),
-        (ENDPOINT, COLOR, 0x0007) => Some(REPORT_COLOR_TEMP),
-        _ => None,
-    }
+const fn light_report(cluster: u16, id: u16, min_s: u16, change: u32) -> ReportDefault {
+    ReportDefault { at: Attr { ep: ENDPOINT, cluster, id, mfr: None }, min_s, max_s: 3600, change }
 }
 
-const REPORTED: [(u16, u16, u8); super::REPORTS] = [(ON_OFF, 0x0000, T_BOOL), (LEVEL, 0x0000, T_U8), (COLOR, 0x0007, T_U16)];
-const _: () = assert!(REPORT_ON_OFF == 0 && REPORT_LEVEL == 1 && REPORT_COLOR_TEMP == 2, "the attributes of REPORTED in the order of their slots");
+static LIGHT_REPORTS: [ReportDefault; 3] = [light_report(ON_OFF, 0x0000, 0, 0), light_report(LEVEL, 0x0000, 1, 1), light_report(COLOR, 0x0007, 1, 1)];
+
+fn light_reported(ep: u8, cluster: u16, id: u16) -> bool {
+    LIGHT_REPORTS.iter().any(|d| (d.at.ep, d.at.cluster, d.at.id) == (ep, cluster, id))
+}
 
 pub(crate) fn attribute_of(app: &impl Application, at: Attr) -> Option<AttrInfo> {
     let mut found = None;
@@ -704,28 +702,15 @@ impl<H: Hal> Core<H> {
                             break;
                         };
                         let expected = self.type_of(app, c, cluster, id);
-                        let light = report_index(c.ep, cluster, id);
-                        let other = light.is_none() && self.reportable_at(app, c, cluster, id);
+                        let reportable = self.reportable_at(app, c, cluster, id);
                         match expected {
                             None => UNSUPPORTED_ATTRIBUTE,
-                            Some(_) if light.is_none() && !other => UNREPORTABLE_ATTRIBUTE,
+                            Some(_) if !reportable => UNREPORTABLE_ATTRIBUTE,
                             Some(t) if t != ty => INVALID_DATA_TYPE,
                             Some(_) if max_s != 0 && max_s < min_s && max_s != 0xFFFF => INVALID_VALUE,
-                            Some(_) => match light {
-                                Some(i) => {
-                                    let e = &mut self.reports[i];
-                                    (e.min_s, e.max_s, e.change) = if (min_s, max_s) == (0xFFFF, 0) {
-                                        super::REPORT_DEFAULTS[i]
-                                    } else {
-                                        (min_s, max_s, change as u16)
-                                    };
-                                    self.tables_dirty = true;
-                                    SUCCESS
-                                }
-                                None => match self.xreport_configure(app, c.ep, cluster, id, c.mfr.is_some(), min_s, max_s, change) {
-                                    Some(()) => SUCCESS,
-                                    None => INSUFFICIENT_SPACE,
-                                },
+                            Some(_) => match self.report_configure(app, c.ep, cluster, id, c.mfr.is_some(), min_s, max_s, change) {
+                                Some(()) => SUCCESS,
+                                None => INSUFFICIENT_SPACE,
                             },
                         }
                     };
@@ -745,13 +730,10 @@ impl<H: Hal> Core<H> {
                 header(rsp, READ_REPORTING_CONFIG_RSP);
                 while let (Some(direction), Some(id)) = (r.u8(), r.u16()) {
                     let ty = self.type_of(app, c, cluster, id);
-                    let light = report_index(c.ep, cluster, id);
-                    let config = match (direction, ty, light) {
-                        (0, Some(_), Some(i)) => Some((self.reports[i].min_s, self.reports[i].max_s, self.reports[i].change as u32)),
-                        (0, Some(_), None) if self.reportable_at(app, c, cluster, id) => Some(
-                            self.xreport_find(c.ep, cluster, id, c.mfr.is_some())
-                                .map_or((0xFFFF, 0xFFFF, 0), |x| (x.min_s, x.max_s, x.change)),
-                        ),
+                    let config = match (direction, ty) {
+                        (0, Some(_)) if self.reportable_at(app, c, cluster, id) => {
+                            Some(self.report_find(c.ep, cluster, id, c.mfr.is_some()).map_or((0xFFFF, 0xFFFF, 0), |x| (x.min_s, x.max_s, x.change)))
+                        }
                         _ => None,
                     };
                     let mut record: Buffer<13> = Buffer::new();
@@ -864,33 +846,6 @@ impl<H: Hal> Core<H> {
             INSUFFICIENT_SPACE
         }
     }
-
-    pub(crate) fn report_timers(&mut self, app: &mut impl Application, now: u32) {
-        let mut read = Long::new();
-        for (i, (cluster, attr, ty)) in REPORTED.into_iter().enumerate() {
-            let e = self.reports[i];
-            if e.max_s == 0xFFFF || !clusters_of(app, ENDPOINT).contains(&cluster) {
-                continue;
-            }
-            read.clear();
-            app.read(&mut Cx::new(self), Attr { ep: ENDPOINT, cluster, id: attr, mfr: None }, &mut read);
-            let value = le(read.as_slice()) as u16;
-            let since = now.wrapping_sub(e.last_sent);
-            let changed = if ty == T_BOOL { value != e.last_value } else { value.abs_diff(e.last_value) >= e.change.max(1) };
-            let periodic = e.max_s != 0 && since >= e.max_s as u32 * 1000;
-            if !(periodic || (changed && since >= e.min_s as u32 * 1000)) {
-                continue;
-            }
-            self.reports[i].last_sent = now;
-            self.reports[i].last_value = value;
-            self.zcl_seq = self.zcl_seq.wrapping_add(1);
-            let a = attr.to_le_bytes();
-            let v = value.to_le_bytes();
-            let full = [FC_GLOBAL_RSP, self.zcl_seq, REPORT_ATTRIBUTES, a[0], a[1], ty, v[0], v[1]];
-            let frame = &full[..if ty == T_U16 { 8 } else { 7 }];
-            self.send_to_bindings(ENDPOINT, cluster, frame);
-        }
-    }
 }
 
 fn scene_group_status<H: Hal>(cx: &Cx<'_, H>, group: u16) -> u8 {
@@ -937,7 +892,7 @@ impl Application for LightApp {
             return;
         }
         for x in ATTRIBUTES.iter().filter(|x| x.0 == cluster && self.has_attribute(x.0, x.1)) {
-            let reportable = report_index(ep, cluster, x.1).is_some() || self.colour_reportable(cluster, x.1);
+            let reportable = light_reported(ep, cluster, x.1) || self.colour_reportable(cluster, x.1);
             each(x.1, AttrInfo { ty: x.2, writable: writable(cluster, x.1), reportable });
         }
     }
@@ -1057,6 +1012,10 @@ impl Application for LightApp {
 
     fn reported(&self, at: Attr) -> Option<u16> {
         self.reported_value(at)
+    }
+
+    fn default_reports(&self) -> &'static [ReportDefault] {
+        &LIGHT_REPORTS
     }
 
     fn dump_state(&self, w: &mut dyn core::fmt::Write) -> core::fmt::Result {
@@ -2022,15 +1981,6 @@ impl LightApp {
             }
         }
         Some(Some(SUCCESS))
-    }
-}
-
-impl<H: Hal> Core<H> {
-    pub(crate) fn report_deadline(&self, app: &impl Application, now: u32) -> Option<u32> {
-        let clusters = clusters_of(app, ENDPOINT);
-        let served = self.reports.iter().zip(REPORTED).filter(|(_, (cluster, ..))| clusters.contains(cluster));
-        let due = served.filter_map(|(r, (cluster, id, ty))| r.deadline(now, ty == T_BOOL, app.reported(Attr { ep: ENDPOINT, cluster, id, mfr: None })));
-        super::deadline::soonest(now, due)
     }
 }
 

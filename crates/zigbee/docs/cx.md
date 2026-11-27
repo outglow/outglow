@@ -37,12 +37,11 @@ by the application; whatever it changes takes effect in the core at once.
 
 # Reporting
 
-- [`reset_reporting`](Cx::reset_reporting): the three fixed report slots
-  of endpoint 1 (On/Off, Level Control and colour temperature, see "What
-  still assumes the lamp" on the [`Application`] page) go back to their
-  default configuration, and `Tables` is stored. The general report
-  configurations are not touched. The lamp calls it for the Basic command
-  Reset to Factory Defaults.
+- [`reset_reporting`](Cx::reset_reporting): the
+  [default reports](Application::default_reports) go back to the
+  configuration the application gave, also those switched off, and
+  `Tables` is stored. The configured reports are not touched. The lamp
+  calls it for the Basic command Reset to Factory Defaults.
 
 # Groups
 

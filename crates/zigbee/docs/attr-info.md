@@ -12,6 +12,6 @@ What [`Application::attributes`] says about one attribute.
   `READ_ONLY` and never calls [`Application::check`] or
   [`Application::write`] for it.
 - `reportable`: Configure Reporting may configure a report of it;
-  otherwise the core answers `UNREPORTABLE_ATTRIBUTE` (except for the three
-  fixed slots of endpoint 1, see "What still assumes the lamp" on the
-  [`Application`] page). Only values of up to four octets can be reported.
+  otherwise the core answers `UNREPORTABLE_ATTRIBUTE`, and a
+  [default report](Application::default_reports) of it is never sent.
+  Only values of up to four octets can be reported.

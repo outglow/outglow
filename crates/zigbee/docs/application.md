@@ -28,7 +28,7 @@ The core does, for any application:
 - **Attribute reporting.** Configurations are kept, stored in NV and
   checked by the core; it reads the value through
   [`read`](Application::read) and sends the report to the bindings of the
-  endpoint and cluster.
+  endpoint and cluster. See [Reporting](#reporting).
 - **ZDO.** `Active_EP_rsp`, `Simple_Desc_rsp`, `Match_Desc_rsp` and the check
   of `Bind_req` are built from [`endpoint`](Application::endpoint).
 - **APS delivery.** A frame to one of the application's endpoints, of the
@@ -390,8 +390,8 @@ identifier, status or type, which the core writes. Little-endian for
 numbers; a length octet first for strings. The core calls it only for an
 attribute that `attributes` listed for `at.ep`, `at.cluster`, `at.mfr`. It
 is called for Read Attributes and for reporting: once a second for each
-configured report, and in every step on a network for the three slots of
-endpoint 1. Keep values short: Read Attributes adds a record only while 40
+configured report, and in every step on a network for each
+[default report](Application::default_reports). Keep values short: Read Attributes adds a record only while 40
 octets are left in its 250-octet response, so one record (identifier,
 status, type and value) should not be longer than that.
 
@@ -480,8 +480,9 @@ All have defaults that do nothing.
   and **[`tables_bytes_loaded(bytes)`](Application::tables_bytes_loaded)**:
   three octets the application may keep in the core's `Tables` record (see
   [`NvItem`](crate::hal::NvItem)). The core writes `tables_bytes()` whenever
-  it stores that record (after a change of groups, bindings, the three
-  report slots, or a call of [`Cx::tables_changed`]), and hands them back
+  it stores that record (after a change of groups, bindings, the
+  configuration of a default report, or a call of
+  [`Cx::tables_changed`]), and hands them back
   at construction when a network is stored; an octet that a shorter record
   of an older firmware lacks comes back as `None`. The lamp keeps two
   option attributes and its on level there.
@@ -492,8 +493,58 @@ All have defaults that do nothing.
   when to call again ([`Stack::next_deadline`](crate::stack::Stack::next_deadline),
   [`Stack::wants_poll`](crate::stack::Stack::wants_poll)): the time at which
   `tick` next has work, whether there is work that does not wait for time,
-  and the value of an attribute of the three fixed report slots. With the
+  and the value of the attribute of a default report. With the
   defaults, `tick` may be called only for the core's own timers.
+- **[`default_reports()`](Application::default_reports)** (default none):
+  the reports the device makes before anyone configures reporting, see
+  below.
+
+# Reporting
+
+The core keeps one table of reporting configurations for the whole node,
+for any attribute of any endpoint: 14 entries, of which the first three
+are the application's [default reports](Application::default_reports) and
+the other eleven are taken by Configure Reporting. The Diagnostics
+attributes and the motion sensing attributes are configured into the same
+eleven.
+
+- **Configure Reporting** is accepted for an attribute that
+  [`attributes`](Application::attributes) lists as `reportable` (and for
+  the core's own reportable attributes), of the type it was listed with,
+  with a maximum interval of 0, of 0xFFFF or not below the minimum. A
+  maximum of 0xFFFF, or the minimum 0xFFFF with the maximum 0, removes a
+  configured report; for a default report the first switches it off and
+  the second puts its default configuration back. When the eleven entries
+  are taken, a new configuration gets `INSUFFICIENT_SPACE`.
+- **Read Reporting Configuration** answers the configuration of a
+  reportable attribute, the intervals 0xFFFF and 0xFFFF when it has none,
+  and `UNREPORTABLE_ATTRIBUTE` for one that is not reportable.
+- **The value** is the first four octets of [`read`](Application::read),
+  little-endian, so strings and longer types are not reportable. A report
+  is sent when the minimum interval has passed since the last one and the
+  value has changed by at least the reportable change (Configure Reporting
+  sets 0 for a type that is not analog: any change), or when the maximum interval has passed (never
+  for a maximum of 0). The default reports are checked in every step, the
+  configured ones once a second. A configured report starts from the value
+  at the time it was configured, and, after a restart, from the value at
+  the lamp's first [`Stack::set_light`](crate::stack::Stack::set_light);
+  a default report starts from 0 at construction, so a value other than
+  0 is reported soon after the start.
+- **A report is made only for a cluster in the input clusters of its
+  endpoint.** A default report for a cluster an endpoint does not have is
+  kept and stored, but never sent and not counted in the deadline; the
+  lamp lists the colour temperature for every bulb and so serves the dimmable
+  ones and the tunable ones with one list.
+- **Storage.** The configured reports are in the `Reports` record, the
+  configurations of the three default entries in the `Tables` record
+  (see [`NvItem`](crate::hal::NvItem)); both formats are those of the
+  firmware before the table was one, so a node keeps its reporting across
+  an update in either direction. Leaving the network removes the
+  configured reports and puts the default ones back, as
+  [`Cx::reset_reporting`] does for the default ones alone.
+- A manufacturer-specific attribute is reported, and read for its report,
+  under [`Identity::manufacturer_code`](crate::stack::Identity::manufacturer_code),
+  whatever code configured it.
 
 # What still assumes the lamp
 
@@ -501,23 +552,11 @@ The core no longer names the lamp's clusters for delivery, ZDO or the
 global commands, but some of it still does on this branch, all on the fixed
 endpoint 1:
 
-- **Three report slots.** On/Off (0x0006) attribute 0x0000, Level Control
-  (0x0008) attribute 0x0000 and Color Control (0x0300) attribute 0x0007 on
-  endpoint 1 are reported from three fixed slots, not the general ones. For
-  those three, Configure Reporting succeeds whatever `reportable` says, the
-  report type is fixed (boolean, `u8`, `u16`), the value is the first two
-  octets of [`read`](Application::read), and the default configuration
-  (min 0 or 1 s, max 3600 s) is active without Configure Reporting: an
-  application with one of these clusters on endpoint 1 reports it hourly
-  to its bindings from the start. [`Cx::reset_reporting`] restores these
-  defaults. The configuration lives in the `Tables` record.
-- **The general report slots** are 11 for the whole node (the `Reports`
-  record), shared with the Diagnostics attributes; Configure Reporting
-  answers `INSUFFICIENT_SPACE` when they are taken. The value is the first
-  four octets of [`read`](Application::read), little-endian, so strings
-  and longer types are not reportable. A manufacturer-specific attribute is
-  reported, and read for its report, under
-  [`Identity::manufacturer_code`](crate::stack::Identity::manufacturer_code), whatever code configured it.
+- **Reports taking their values at the lamp's first state.** The
+  configured reports take the present values once, at the first
+  [`Stack::set_light`](crate::stack::Stack::set_light) after a start; an
+  application other than the lamp has no such call, so its configured
+  reports start from 0 after a restart.
 - **Groups.** A frame addressed to a group the node is in is delivered to
   endpoint 1 only.
 - **OTA.** The OTA client sends its requests from endpoint 1.

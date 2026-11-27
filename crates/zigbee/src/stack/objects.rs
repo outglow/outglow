@@ -1,7 +1,5 @@
-use super::diag;
-use super::{Application, Attr, Core, Cx, LightApp};
-use crate::hal::{Hal, NvItem};
-use crate::util::{due, le, Long, Reader};
+use super::{Cx, LightApp};
+use crate::hal::Hal;
 
 pub(crate) const ANALOG_INPUT: u16 = 0x000C;
 pub(crate) const ANALOG_OUTPUT: u16 = 0x000D;
@@ -118,29 +116,6 @@ pub(crate) fn attributes(o: &Object, out: &mut [(u16, u8); 10]) -> usize {
     n
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct XReport {
-    pub ep: u8,
-    pub cluster: u16,
-    pub attr: u16,
-    pub mfr: bool,
-    pub min_s: u16,
-    pub max_s: u16,
-    pub change: u32,
-    pub last: u32,
-    pub last_sent: u32,
-}
-
-impl XReport {
-    pub(crate) const EMPTY: XReport = XReport { ep: 0, cluster: 0, attr: 0, mfr: false, min_s: 0, max_s: 0, change: 0, last: 0, last_sent: 0 };
-}
-
-pub(crate) const XREPORTS: usize = 11;
-const REPORTS_VERSION: u8 = 1;
-const XREPORT_LEN: usize = 14;
-const REPORTS_LEN: usize = 155;
-const _: () = assert!(REPORTS_LEN == 1 + XREPORTS * XREPORT_LEN && REPORTS_LEN <= 160, "the reporting configurations fit one record");
-
 impl LightApp {
     pub(crate) fn object_present<H: Hal>(&mut self, cx: &mut Cx<'_, H>, o: &Object) -> u32 {
         let v: f32 = match o.value {
@@ -184,132 +159,6 @@ pub(crate) fn value_ok(o: &Object, value: &[u8]) -> bool {
     v.copy_from_slice(value.get(..4).unwrap_or(&[0; 4]));
     let f = f32::from_le_bytes(v);
     f >= o.min && f <= o.max && f == (f as u16) as f32
-}
-
-impl<H: Hal> Core<H> {
-    pub(crate) fn xreport_value(&mut self, app: &mut impl Application, r: &XReport) -> Option<(u32, u8)> {
-        #[cfg(feature = "sense")]
-        if r.ep == super::aps::ENDPOINT && !r.mfr && self.sense_reportable(r.cluster, r.attr) {
-            return Some(((self.sense_lines_on() != 0) as u32, T_BITMAP8));
-        }
-        if r.cluster == super::zcl::DIAGNOSTICS {
-            let (ty, src) = diag::attribute(r.mfr, r.attr)?.number()?;
-            return Some((self.diag_value(src), ty));
-        }
-        let at = Attr { ep: r.ep, cluster: r.cluster, id: r.attr, mfr: r.mfr.then_some(self.identity.manufacturer_code) };
-        let ty = super::zcl::attribute_of(app, at).filter(|a| a.reportable)?.ty;
-        let mut value = Long::new();
-        app.read(&mut Cx::new(self), at, &mut value);
-        Some((le(value.as_slice()), ty))
-    }
-
-    pub(crate) fn xreport_configure(&mut self, app: &mut impl Application, ep: u8, cluster: u16, attr: u16, mfr: bool, min_s: u16, max_s: u16, change: u32) -> Option<()> {
-        let at = self.xreports.iter().position(|r| r.ep == ep && r.cluster == cluster && r.attr == attr && r.mfr == mfr);
-        let now = self.hal.now_ms();
-        if max_s == 0xFFFF || (min_s, max_s) == (0xFFFF, 0) {
-            if let Some(i) = at {
-                self.xreports[i] = XReport::EMPTY;
-                self.xreports_dirty = true;
-            }
-            return Some(());
-        }
-        let i = at.or_else(|| self.xreports.iter().position(|r| r.ep == 0))?;
-        let mut r = XReport { ep, cluster, attr, mfr, min_s, max_s, change, last: 0, last_sent: now };
-        r.last = self.xreport_value(app, &r).map_or(0, |v| v.0);
-        self.xreports[i] = r;
-        self.xreports_dirty = true;
-        Some(())
-    }
-
-    pub(crate) fn xreport_find(&self, ep: u8, cluster: u16, attr: u16, mfr: bool) -> Option<XReport> {
-        self.xreports.iter().find(|r| r.ep == ep && r.cluster == cluster && r.attr == attr && r.mfr == mfr).copied()
-    }
-
-    pub(crate) fn xreport_timers(&mut self, app: &mut impl Application, now: u32) {
-        for i in 0..XREPORTS {
-            let r = self.xreports[i];
-            if r.ep == 0 {
-                continue;
-            }
-            let since = now.wrapping_sub(r.last_sent);
-            if since < r.min_s as u32 * 1000 {
-                continue;
-            }
-            let Some((value, ty)) = self.xreport_value(app, &r) else {
-                continue;
-            };
-            let changed = match ty {
-                T_SINGLE => {
-                    let (a, b) = (f32::from_bits(value), f32::from_bits(r.last));
-                    let d = (a - b).abs();
-                    let step = f32::from_bits(r.change);
-                    a != b && d >= step.max(0.0)
-                }
-                _ => value != r.last && value.wrapping_sub(r.last).min(r.last.wrapping_sub(value)) >= r.change.max(1),
-            };
-            let periodic = r.max_s != 0 && since >= r.max_s as u32 * 1000;
-            if !(changed || periodic) {
-                continue;
-            }
-            self.xreports[i].last_sent = now;
-            self.xreports[i].last = value;
-            self.send_report(r.ep, r.cluster, r.mfr, r.attr, ty, value);
-        }
-    }
-
-    pub(crate) fn store_xreports(&mut self) {
-        let mut b = [0u8; REPORTS_LEN];
-        b[0] = REPORTS_VERSION;
-        let mut n = 1;
-        for r in self.xreports.iter().filter(|r| r.ep != 0) {
-            b[n] = r.ep;
-            b[n + 1] = r.mfr as u8;
-            b[n + 2..n + 4].copy_from_slice(&r.cluster.to_le_bytes());
-            b[n + 4..n + 6].copy_from_slice(&r.attr.to_le_bytes());
-            b[n + 6..n + 8].copy_from_slice(&r.min_s.to_le_bytes());
-            b[n + 8..n + 10].copy_from_slice(&r.max_s.to_le_bytes());
-            b[n + 10..n + 14].copy_from_slice(&r.change.to_le_bytes());
-            n += XREPORT_LEN;
-        }
-        self.nv_put(NvItem::Reports, &b[..n]);
-    }
-
-    pub(crate) fn load_xreports(&mut self, now: u32) {
-        let mut raw = [0u8; REPORTS_LEN];
-        let Some(len) = self.hal.nv_load(NvItem::Reports, &mut raw) else {
-            return;
-        };
-        let mut r = Reader::new(&raw[..len.min(raw.len())]);
-        if r.u8() != Some(REPORTS_VERSION) {
-            return;
-        }
-        for slot in self.xreports.iter_mut() {
-            let (Some(ep), Some(flags), Some(cluster), Some(attr), Some(min_s), Some(max_s), Some(change)) =
-                (r.u8(), r.u8(), r.u16(), r.u16(), r.u16(), r.u16(), r.u32())
-            else {
-                break;
-            };
-            *slot = XReport { ep, cluster, attr, mfr: flags & 1 != 0, min_s, max_s, change, last: 0, last_sent: now };
-        }
-    }
-
-    pub(crate) fn xreports_take_values(&mut self, app: &mut impl Application) {
-        for i in 0..XREPORTS {
-            let r = self.xreports[i];
-            self.xreports[i].last = self.xreport_value(app, &r).map_or(0, |v| v.0);
-        }
-    }
-
-    pub(crate) fn xreports_due(&mut self, app: &mut impl Application, now: u32) {
-        if self.xreports_dirty {
-            self.xreports_dirty = false;
-            self.store_xreports();
-        }
-        if due(now, self.xreport_at) {
-            self.xreport_at = now.wrapping_add(1000);
-            self.xreport_timers(app, now);
-        }
-    }
 }
 
 #[cfg(test)]

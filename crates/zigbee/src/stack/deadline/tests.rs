@@ -1,7 +1,7 @@
 use super::super::address_tests::{Scripted, IDENTITY};
 use super::super::join::STEERING_OPEN_DUE;
 use super::super::touchlink::Transaction;
-use super::super::{Application, Attr, Deferred, Identity, Report, APS_DUPS, BTT, KEY_MISSED_MS, NO_TRUST_CENTER, REPORT_COLOR_TEMP, REPORT_LEVEL, REPORT_ON_OFF, SILENCE_MS};
+use super::super::{Application, Attr, Deferred, Identity, Report, APS_DUPS, BTT, KEY_MISSED_MS, NO_TRUST_CENTER, SILENCE_MS};
 use super::soonest;
 use crate::stack::{Stack, State};
 use bulb_core::command::Command;
@@ -14,6 +14,9 @@ pub(crate) type Bulb = Stack<Scripted>;
 pub(crate) type Set = fn(&mut Bulb, u32);
 
 const FAR: u32 = 100_000;
+const ON_OFF: usize = 0;
+const LEVEL: usize = 1;
+const COLOR_TEMP: usize = 2;
 pub(crate) const STARTS: [u32; 2] = [1_000, u32::MAX - 100];
 
 pub(crate) fn dump(s: &Bulb) -> String {
@@ -28,9 +31,9 @@ pub(crate) fn quiet_as(now: u32, identity: Identity, black_box: bool) -> Bulb {
     let far = now.wrapping_add(FAR);
     s.state = State::Up;
     s.timer = now;
-    (s.routing.link_status_at, s.routing.age_at, s.parent.children_checked_at, s.xreport_at, s.ota.at, s.app.on_tick_at) = (far, far, far, far, far, far);
-    s.reports[REPORT_LEVEL].last_value = s.app.light.level as u16;
-    s.reports[REPORT_COLOR_TEMP].last_value = s.app.light.color_temp;
+    (s.routing.link_status_at, s.routing.age_at, s.parent.children_checked_at, s.report_at, s.ota.at, s.app.on_tick_at) = (far, far, far, far, far, far);
+    s.reports[LEVEL].last = s.app.light.level as u32;
+    s.reports[COLOR_TEMP].last = s.app.light.color_temp as u32;
     if let Some(b) = s.hal.bx.as_mut() {
         b.row_at = far;
     }
@@ -102,9 +105,9 @@ const TIMERS: [(&str, Set); 20] = [
     ("APS duplicate", |s, at| (s.aps_dups[APS_DUPS - 1].used, s.aps_dups[APS_DUPS - 1].expires) = (true, at)),
     ("OTA", |s, at| s.ota.at = at),
     ("link key exchange", |s, at| (s.tclk_step, s.tclk_at) = (1, at)),
-    ("periodic report", |s, at| s.reports[REPORT_LEVEL].last_sent = at.wrapping_sub(3_600_000)),
-    ("report of a change", |s, at| (s.reports[REPORT_ON_OFF].last_value, s.reports[REPORT_ON_OFF].min_s, s.reports[REPORT_ON_OFF].last_sent) = (1, 2, at.wrapping_sub(2_000))),
-    ("object report tick", |s, at| s.xreport_at = at),
+    ("periodic report", |s, at| s.reports[LEVEL].last_sent = at.wrapping_sub(3_600_000)),
+    ("report of a change", |s, at| (s.reports[ON_OFF].last, s.reports[ON_OFF].min_s, s.reports[ON_OFF].last_sent) = (1, 2, at.wrapping_sub(2_000))),
+    ("configured report tick", |s, at| s.report_at = at),
     ("on/off tick", |s, at| s.app.on_tick_at = at),
     ("touchlink transaction", |s, at| s.touchlink = Some(Transaction { id: 1, initiator: 2, until: at, response: 3, pan: 4 })),
 ];
@@ -220,9 +223,8 @@ fn the_deadlines_of_a_module_with_nothing_waiting_are_none() {
     assert_eq!(s.routing_deadline(1_000), Some(101_000));
     assert_eq!(s.parent_deadline(1_000), Some(101_000));
     assert_eq!(s.ota_deadline(1_000), Some(101_000));
-    assert_eq!(s.xreport_deadline(1_000), Some(101_000));
     assert_eq!(s.app.light_deadline(1_000), Some(101_000));
-    assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000));
+    assert_eq!(s.report_deadline(&s.app, 1_000), Some(101_000));
 }
 
 #[test]
@@ -271,46 +273,46 @@ fn a_table_entry_not_in_use_has_no_deadline() {
     assert_eq!(s.next_deadline(1_000), Some(2_000));
 }
 
-fn report(min_s: u16, max_s: u16, change: u16, last_value: u16) -> Report {
-    Report { min_s, max_s, change, last_value, last_sent: 10_000 }
+fn report(min_s: u16, max_s: u16, change: u32, last: u32) -> Report {
+    Report { min_s, max_s, change, last, last_sent: 10_000, ..Report::EMPTY }
 }
 
 #[test]
 fn a_report_is_due_at_its_longest_interval_or_after_a_change_at_its_shortest() {
-    assert_eq!(report(5, 60, 1, 100).deadline(10_000, false, Some(100)), Some(70_000));
-    assert_eq!(report(5, 60, 1, 100).deadline(10_000, false, Some(101)), Some(15_000));
-    assert_eq!(report(5, 60, 1, 100).deadline(10_000, false, Some(99)), Some(15_000));
-    assert_eq!(report(5, 60, 1, 100).deadline(16_000, false, Some(99)), Some(16_000));
-    assert_eq!(report(5, 0, 1, 100).deadline(10_000, false, Some(100)), None);
-    assert_eq!(report(5, 0, 1, 100).deadline(10_000, false, Some(101)), Some(15_000));
-    assert_eq!(report(0, 60, 1, 100).deadline(10_000, false, Some(101)), Some(10_000));
-    assert_eq!(report(90, 60, 1, 100).deadline(10_000, false, Some(101)), Some(70_000));
+    assert_eq!(report(5, 60, 1, 100).deadline(10_000, Some(100)), Some(70_000));
+    assert_eq!(report(5, 60, 1, 100).deadline(10_000, Some(101)), Some(15_000));
+    assert_eq!(report(5, 60, 1, 100).deadline(10_000, Some(99)), Some(15_000));
+    assert_eq!(report(5, 60, 1, 100).deadline(16_000, Some(99)), Some(16_000));
+    assert_eq!(report(5, 0, 1, 100).deadline(10_000, Some(100)), None);
+    assert_eq!(report(5, 0, 1, 100).deadline(10_000, Some(101)), Some(15_000));
+    assert_eq!(report(0, 60, 1, 100).deadline(10_000, Some(101)), Some(10_000));
+    assert_eq!(report(90, 60, 1, 100).deadline(10_000, Some(101)), Some(70_000));
 }
 
 #[test]
 fn a_change_smaller_than_the_reportable_one_is_not_a_change() {
-    assert_eq!(report(5, 60, 3, 100).deadline(10_000, false, Some(102)), Some(70_000));
-    assert_eq!(report(5, 60, 3, 100).deadline(10_000, false, Some(103)), Some(15_000));
-    assert_eq!(report(5, 60, 3, 100).deadline(10_000, false, Some(97)), Some(15_000));
-    assert_eq!(report(5, 60, 0, 100).deadline(10_000, false, Some(100)), Some(70_000));
-    assert_eq!(report(5, 60, 0, 100).deadline(10_000, false, Some(101)), Some(15_000));
-    assert_eq!(report(5, 60, 3, 0).deadline(10_000, true, Some(1)), Some(15_000));
-    assert_eq!(report(5, 60, 3, 1).deadline(10_000, true, Some(1)), Some(70_000));
+    assert_eq!(report(5, 60, 3, 100).deadline(10_000, Some(102)), Some(70_000));
+    assert_eq!(report(5, 60, 3, 100).deadline(10_000, Some(103)), Some(15_000));
+    assert_eq!(report(5, 60, 3, 100).deadline(10_000, Some(97)), Some(15_000));
+    assert_eq!(report(5, 60, 0, 100).deadline(10_000, Some(100)), Some(70_000));
+    assert_eq!(report(5, 60, 0, 100).deadline(10_000, Some(101)), Some(15_000));
+    assert_eq!(report(5, 60, 0, 0).deadline(10_000, Some(1)), Some(15_000));
+    assert_eq!(report(5, 60, 0, 1).deadline(10_000, Some(1)), Some(70_000));
 }
 
 #[test]
 fn a_value_the_application_cannot_tell_may_have_changed() {
-    assert_eq!(report(5, 60, 1, 100).deadline(10_000, false, None), Some(15_000));
-    assert_eq!(report(5, 60, 1, 1).deadline(10_000, true, None), Some(15_000));
-    assert_eq!(report(5, 0, 1, 100).deadline(10_000, false, None), Some(15_000));
-    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, false, None), None);
+    assert_eq!(report(5, 60, 1, 100).deadline(10_000, None), Some(15_000));
+    assert_eq!(report(5, 60, 0, 1).deadline(10_000, None), Some(15_000));
+    assert_eq!(report(5, 0, 1, 100).deadline(10_000, None), Some(15_000));
+    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, None), None);
 }
 
 #[test]
 fn a_report_that_is_switched_off_has_no_deadline() {
-    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, false, Some(100)), None);
-    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, false, Some(200)), None);
-    assert_eq!(report(5, 0xFFFE, 1, 100).deadline(10_000, false, Some(200)), Some(15_000));
+    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, Some(100)), None);
+    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, Some(200)), None);
+    assert_eq!(report(5, 0xFFFE, 1, 100).deadline(10_000, Some(200)), Some(15_000));
 }
 
 #[test]
@@ -319,20 +321,20 @@ fn the_reports_follow_on_off_level_and_colour_temperature_of_a_lamp_that_has_one
     for (identity, colour) in [(IDENTITY, None), (TUNABLE, Some(3_000))] {
         let mut s = quiet_as(1_000, identity, false);
         s.reports.iter_mut().for_each(|r| (r.min_s, r.last_sent) = (0, 1_000));
+        s.report_at = 7_200_000;
         assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000));
         s.app.light.color_temp += 1;
-        s.reports[REPORT_COLOR_TEMP].min_s = 2;
+        s.reports[COLOR_TEMP].min_s = 2;
         assert_eq!(s.report_deadline(&s.app, 1_000), colour.or(Some(3_601_000)));
         s.app.light.color_temp -= 1;
         s.app.light.level -= 1;
-        s.reports[REPORT_LEVEL].min_s = 4;
+        s.reports[LEVEL].min_s = 4;
         assert_eq!(s.report_deadline(&s.app, 1_000), Some(5_000));
         s.app.light.level += 1;
         s.app.light.on = !s.app.light.on;
-        s.reports[REPORT_ON_OFF].min_s = 6;
+        s.reports[ON_OFF].min_s = 6;
         assert_eq!(s.report_deadline(&s.app, 1_000), Some(7_000));
-        s.reports[REPORT_ON_OFF].change = 9;
-        assert_eq!(s.report_deadline(&s.app, 1_000), Some(7_000), "on/off is a boolean: any change is one");
+        assert_eq!(s.reports[ON_OFF].change, 0, "on/off is a boolean: any change is one");
     }
 }
 
@@ -356,7 +358,7 @@ const WORK: [(&str, fn(&mut Bulb)); 7] = [
     ("queued command", |s| s.app.cmds[0] = Some(Command::On)),
     ("unsaved tables", |s| s.tables_dirty = true),
     ("unsaved scenes", |s| s.app.scenes_dirty = true),
-    ("unsaved reporting", |s| s.xreports_dirty = true),
+    ("unsaved reporting", |s| s.reports_dirty = true),
     ("network to open after joining", |s| s.steering = STEERING_OPEN_DUE),
     ("child list not yet given to the radio", |s| (s.parent.children[0].used, s.parent.children[0].short) = (true, 0x4321)),
 ];
@@ -416,7 +418,7 @@ fn a_queued_command_is_work_while_a_reply_waits_behind_it() {
 fn the_dump_of_the_state_names_every_field_and_shows_the_black_box() {
     let s = quiet_as(1_000, IDENTITY, true);
     let text = dump(&s);
-    let fields = ["black_box Some(BlackBox", "state Up", "timer 1000", "routing Routing", "seen [", "parent Parent", "gp Gp", "frag Frag", "diag Diag", "xreport_at 101000", "scenes [", "light_known false"];
+    let fields = ["black_box Some(BlackBox", "state Up", "timer 1000", "routing Routing", "seen [", "parent Parent", "gp Gp", "frag Frag", "diag Diag", "report_at 101000", "scenes [", "light_known false"];
     #[cfg(feature = "sense")]
     assert!(text.lines().any(|l| l.starts_with("sense Sense")));
     for field in fields {

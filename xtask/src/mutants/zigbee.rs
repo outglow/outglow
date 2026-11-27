@@ -82,7 +82,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "DIAG: reporting configurations not loaded after a power cut",
         file: "stack/mod.rs",
-        old: "            self.load_xreports(now);\n",
+        old: "            self.load_reports(now);\n",
         new: "",
     },
     Mutation {
@@ -1346,10 +1346,52 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "Some(_) if max_s < min_s && max_s != 0xFFFF => INVALID_VALUE,",
     },
     Mutation {
+        name: "reporting: a default report switched off is forgotten",
+        file: "stack/reporting.rs",
+        old: "        if let Some(i) = at.filter(|i| *i < DEFAULT_REPORTS) {",
+        new: "        if let Some(i) = at.filter(|_| false) {",
+    },
+    Mutation {
+        name: "reporting: a report of a cluster its endpoint does not have is made",
+        file: "stack/reporting.rs",
+        old: "        if !served(app, r) {\n            return None;\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "reporting: the deadline counts a default report of a cluster its endpoint does not have",
+        file: "stack/reporting.rs",
+        old: ".iter().filter(|r| served(app, r));",
+        new: ".iter().filter(|r| r.ep != 0);",
+    },
+    Mutation {
+        name: "reporting: the default reports are checked only once a second",
+        file: "stack/reporting.rs",
+        old: "            if tick || i < DEFAULT_REPORTS {",
+        new: "            if tick {",
+    },
+    Mutation {
+        name: "reporting: the default reports take their values at the first light state",
+        file: "stack/reporting.rs",
+        old: "        for i in DEFAULT_REPORTS..REPORTS {",
+        new: "        for i in 0..REPORTS {",
+    },
+    Mutation {
+        name: "reporting: a configured report takes the room of a default one",
+        file: "stack/reporting.rs",
+        old: ".iter().skip(DEFAULT_REPORTS).position(|r| r.ep == 0).map(|i| i + DEFAULT_REPORTS);",
+        new: ".iter().position(|r| r.ep == 0);",
+    },
+    Mutation {
+        name: "reporting: a default report switched off is still made",
+        file: "stack/reporting.rs",
+        old: "        if r.ep == 0 || r.max_s == NEVER {",
+        new: "        if r.ep == 0 {",
+    },
+    Mutation {
         name: "reporting: no way back to the configuration out of the box",
-        file: "stack/zcl.rs",
-        old: "                                    (e.min_s, e.max_s, e.change) = if (min_s, max_s) == (0xFFFF, 0) {\n                                        super::REPORT_DEFAULTS[i]\n                                    } else {\n                                        (min_s, max_s, change as u16)\n                                    };",
-        new: "                                    (e.min_s, e.max_s, e.change) = (min_s, max_s, change as u16);",
+        file: "stack/reporting.rs",
+        old: "                Some(d) if (min_s, max_s) == (NEVER, 0) => (d.min_s, d.max_s, d.change),\n",
+        new: "",
     },
     Mutation {
         name: "ZCL: Write Attributes Undivided writes what it can",
@@ -2392,14 +2434,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "join: what was configured in a network outlives leaving it",
         file: "stack/join.rs",
-        old: "            (r.min_s, r.max_s, r.change) = (min_s, max_s, change);\n",
+        old: "        self.reset_default_reports();\n",
         new: "",
     },
     Mutation {
         name: "join: the network manager of the old network is kept",
         file: "stack/join.rs",
-        old: "        self.manager = 0x0000;\n        for (r,",
-        new: "        for (r,",
+        old: "        self.manager = 0x0000;\n        self.reset_default_reports();",
+        new: "        self.reset_default_reports();",
     },
     Mutation {
         name: "parent: a rejoin in the clear is served on a network without a Trust Center",
@@ -2775,7 +2817,7 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "application: an attribute it does not call reportable is reported",
-        file: "stack/objects.rs",
+        file: "stack/reporting.rs",
         old: "        let ty = super::zcl::attribute_of(app, at).filter(|a| a.reportable)?.ty;\n",
         new: "        let ty = super::zcl::attribute_of(app, at)?.ty;\n",
     },

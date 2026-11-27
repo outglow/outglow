@@ -16,6 +16,7 @@ mod nv;
 mod objects;
 mod ota;
 mod parent;
+mod reporting;
 #[cfg(feature = "sense")]
 mod sense;
 mod touchlink;
@@ -25,7 +26,7 @@ mod zdo;
 use bulb_core::colour::ColorMode;
 use bulb_core::command::{Command, StateReport};
 
-pub use app::{Application, Attr, AttrInfo, Cx, Endpoint, Status, ZclCommand};
+pub use app::{Application, Attr, AttrInfo, Cx, Endpoint, ReportDefault, Status, ZclCommand};
 pub use diag::{ev, LoggedEvent, MacCounters, NeighborCounts, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
 pub use zcl::LightSettings;
@@ -36,6 +37,7 @@ use crate::aes::Aes128;
 use crate::hal::Hal;
 use crate::nwk;
 use crate::util::due;
+use reporting::{Report, REPORTS};
 
 pub(crate) const NEIGHBORS: usize = 16;
 pub(crate) const ROUTES: usize = 16;
@@ -469,20 +471,6 @@ impl Binding {
     const EMPTY: Binding = Binding { used: false, src_ep: aps::ENDPOINT, cluster: 0, group: false, dst: 0, dst_ep: 0 };
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Report {
-    pub min_s: u16,
-    pub max_s: u16,
-    pub change: u16,
-    pub last_value: u16,
-    pub last_sent: u32,
-}
-
-pub(crate) const REPORT_ON_OFF: usize = 0;
-pub(crate) const REPORT_LEVEL: usize = 1;
-pub(crate) const REPORT_COLOR_TEMP: usize = 2;
-pub(crate) const REPORTS: usize = 3;
-pub(crate) const REPORT_DEFAULTS: [(u16, u16, u16); REPORTS] = [(0, 3600, 0), (1, 3600, 1), (1, 3600, 1)];
 pub(crate) const SCENES: usize = 8;
 pub(crate) const APS_BROADCAST_RX_ON: u16 = nwk::BROADCAST_RX_ON;
 
@@ -602,6 +590,9 @@ pub struct Core<H: Hal> {
     pub(crate) touchlink: Option<touchlink::Transaction>,
     pub(crate) frag: frag::Frag,
     pub(crate) reports: [Report; REPORTS],
+    pub(crate) report_defaults: &'static [ReportDefault],
+    pub(crate) reports_dirty: bool,
+    pub(crate) report_at: u32,
     pub(crate) rx_signal: (u8, i8),
     pub(crate) tables_dirty: bool,
     pub(crate) reply_secured: bool,
@@ -622,9 +613,6 @@ pub struct Core<H: Hal> {
     pub(crate) tclk_tries: u8,
     pub stats: Stats,
     pub(crate) diag: diag::Diag,
-    pub(crate) xreports: [objects::XReport; objects::XREPORTS],
-    pub(crate) xreports_dirty: bool,
-    pub(crate) xreport_at: u32,
     #[cfg(feature = "sense")]
     pub(crate) sense: sense::Sense,
 }
@@ -752,7 +740,7 @@ impl<H: Hal> Stack<H, LightApp> {
 
     pub fn set_light(&mut self, s: &StateReport) {
         if self.app.set_light(&mut Cx::new(&mut self.core), s) {
-            self.core.xreports_take_values(&mut self.app);
+            self.core.reports_take_values(&mut self.app);
         }
         #[cfg(feature = "sense")]
         self.core.sense_light(s.on, s.level, s.color_temp);
@@ -821,7 +809,10 @@ impl<H: Hal> Core<H> {
             booted: now,
             touchlink: None,
             frag: frag::Frag::new(),
-            reports: REPORT_DEFAULTS.map(|(min_s, max_s, change)| Report { min_s, max_s, change, last_value: 0, last_sent: now }),
+            reports: [Report { last_sent: now, ..Report::EMPTY }; REPORTS],
+            report_defaults: &[],
+            reports_dirty: false,
+            report_at: now,
             rx_signal: (0, 0),
             tables_dirty: false,
             reply_secured: false,
@@ -842,22 +833,21 @@ impl<H: Hal> Core<H> {
             tclk_tries: 0,
             stats: Stats::default(),
             diag: diag::Diag::new(now),
-            xreports: [objects::XReport::EMPTY; objects::XREPORTS],
-            xreports_dirty: false,
-            xreport_at: now,
             #[cfg(feature = "sense")]
             sense: sense::Sense::new(now),
         }
     }
 
     fn restore(&mut self, app: &mut impl Application, now: u32) {
+        self.report_defaults = app.default_reports();
+        self.reset_default_reports();
         self.load_counters();
         #[cfg(feature = "sense")]
         self.sense_load(now);
         let joined = self.load_network();
         if joined {
             self.load_tables(app);
-            self.load_xreports(now);
+            self.load_reports(now);
         }
         app.restore(&mut Cx::new(self), joined);
         if joined {
@@ -1260,7 +1250,6 @@ impl<H: Hal> Core<H> {
         self.ota_timers(now);
         self.tclk_timers(now);
         self.report_timers(app, now);
-        self.xreports_due(app, now);
         if self.tables_dirty {
             self.tables_dirty = false;
             self.store_tables(app);

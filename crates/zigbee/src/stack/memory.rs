@@ -3,7 +3,7 @@ use core::mem::size_of;
 use bulb_core::command::Command;
 
 use super::{
-    diag, gp, join, net, objects, ota, parent, touchlink, Binding, Core, Deferred, Discovery, Held, Identity, LightApp, Neighbor, Nib, Report, Route, Scene, Seen, Stack, ADDR_MAP,
+    diag, gp, join, net, ota, parent, touchlink, Binding, Core, Deferred, Discovery, Held, Identity, LightApp, Neighbor, Nib, Report, Route, Scene, Seen, Stack, ADDR_MAP,
     APS_DUPS, BCAST, BINDINGS, BTT, CHILDREN, CMDS, DISCOVERIES, GROUPS, HELD, INDIRECT, NEIGHBORS, REPORTS, ROUTES, SCENES,
 };
 use crate::aes::Aes128;
@@ -11,7 +11,7 @@ use crate::hal::Hal;
 
 pub type Part = (&'static str, usize, usize);
 
-pub const PARTS: usize = 38;
+pub const PARTS: usize = 37;
 
 #[cfg(feature = "sense")]
 const SENSE: usize = size_of::<super::sense::Sense>();
@@ -56,7 +56,6 @@ impl<H: Hal> Stack<H> {
         ("stack.core.diag", size_of::<diag::Diag>(), 1),
         ("stack.core.diag.n", size_of::<u32>(), diag::k::COUNT),
         ("stack.core.diag.events", size_of::<diag::Event>(), diag::EVENTS),
-        ("stack.core.xreports", size_of::<objects::XReport>(), objects::XREPORTS),
         ("stack.core.sense", SENSE, 1),
     ];
 }

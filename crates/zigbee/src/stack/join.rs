@@ -506,7 +506,7 @@ impl<H: Hal> Core<H> {
         self.sense_forget();
         self.store_counters();
         self.diag_keep();
-        self.xreports = [super::objects::XReport::EMPTY; super::objects::XREPORTS];
+        self.reports[super::reporting::DEFAULT_REPORTS..].fill(super::Report::EMPTY);
         self.nib = Nib::empty();
         self.clear_tables();
         self.groups = [0; super::GROUPS];
@@ -516,9 +516,7 @@ impl<H: Hal> Core<H> {
         self.hal.indirect_pending(&[], &[]);
         self.addr_map = [(0, 0xFFFF); super::ADDR_MAP];
         self.manager = 0x0000;
-        for (r, (min_s, max_s, change)) in self.reports.iter_mut().zip(super::REPORT_DEFAULTS) {
-            (r.min_s, r.max_s, r.change) = (min_s, max_s, change);
-        }
+        self.reset_default_reports();
         self.tclk_step = 0;
         self.announce_at = None;
         self.beacon_at = None;
