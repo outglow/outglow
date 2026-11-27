@@ -18,6 +18,7 @@ mod profiles;
 mod sh;
 mod size;
 mod toolchain;
+mod web;
 
 #[derive(Parser)]
 #[command(name = "cargo xtask")]
@@ -55,6 +56,8 @@ enum Task {
     TestProfiles(matrix::TestArgs),
     #[doc = " cargo check of the Zigbee stack for the chip (thumbv4t-none-eabi, build-std as the build) for every profile, none, every feature alone and all at once"]
     CheckProfiles,
+    #[doc = " The website's emulator (emulator/rs/web) for wasm32-unknown-unknown, through wasm-opt -O3; no imports, and no larger than xtask/web-size.tsv allows"]
+    Web(web::Args),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -77,6 +80,7 @@ fn main() -> anyhow::Result<()> {
         Task::Clippy => clippy::run(),
         Task::TestProfiles(a) => matrix::test_run(a),
         Task::CheckProfiles => matrix::check_run(),
+        Task::Web(a) => web::run(a),
     }
 }
 

@@ -125,6 +125,17 @@ Zigbee stack, read from the linker map. `cargo xtask size` prints the table,
 A function inlined into another counts for its caller, so a bucket is exact
 only as the difference between two images.
 
+`cargo xtask web` builds the website's emulator (`emulator/rs/web`, its own
+workspace) for `wasm32-unknown-unknown` with `wasm-ld` and runs `wasm-opt -O3`
+(both in `nix develop`) into `emulator/rs/web/pkg/webemu.wasm`, printing its
+size linked, optimized and gzipped and its SHA-256. The paths of the checkout
+are remapped and the crates' metadata named after them, so every checkout
+builds the same module. It fails when the module imports anything (some part
+of `std` that needs a system got onto the page's path) and when it is larger
+after `wasm-opt` or gzipped than `xtask/web-size.tsv` allows;
+`--write-budget` rewrites that line, with the reason in the commit.
+`--no-opt` skips `wasm-opt` and the budget.
+
 Output in `target/tc32*/`: `bulb-tc32-ota.bin` (BLE update image) and
 `bulb-tc32.ota` (Zigbee OTA file). Only `bulb-tc32` reads the board, so the
 crates under it (`core`, `zigbee`, `ble`, ...) compile once per set of

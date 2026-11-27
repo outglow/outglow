@@ -594,6 +594,9 @@ fn the_rustc_wrapper_names_the_metadata_after_the_crate() {
     );
     let eq = os(&["--crate-name", "core", &format!("--target={TARGET}"), "-Cmetadata=1"]);
     assert_eq!(wrapped(eq)[3], "-Cmetadata=outglow-core");
+    let wasm = os(&["--crate-name", "tc32emu", "--target", WASM_TARGET, "-C", "metadata=9f"]);
+    assert_eq!(wrapped(wasm)[5], "metadata=outglow-tc32emu");
+    assert_eq!(wrapped(os(&["--crate-name", "webemu", "--target=wasm32-unknown-unknown", "-Cmetadata=1"]))[3], "-Cmetadata=outglow-webemu");
     let host = os(&["--crate-name", "serde", "--target", "x86_64-unknown-linux-gnu", "-Cmetadata=1"]);
     assert_eq!(wrapped(host.clone()), host);
     let nameless = os(&["--target", TARGET, "-Cmetadata=1"]);

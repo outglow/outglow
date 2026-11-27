@@ -8,6 +8,8 @@ use outglow_image::{board, elf, ota, telink};
 use crate::sh::{self, Env, Sh};
 
 pub const TARGET: &str = "thumbv4t-none-eabi";
+pub const WASM_TARGET: &str = "wasm32-unknown-unknown";
+const WRAPPED_TARGETS: [&str; 2] = [TARGET, WASM_TARGET];
 
 pub const BUILD_STD: [&str; 2] = ["-Zbuild-std=core", "-Zbuild-std-features=compiler-builtins-mem"];
 const MANUFACTURER: u16 = 0x1141;
@@ -167,7 +169,7 @@ pub const WRAPPER_ENV: &str = "OUTGLOW_RUSTC_WRAPPER";
 
 pub fn wrapped(args: Vec<OsString>) -> Vec<OsString> {
     let s: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-    let target = s.windows(2).any(|w| w[0] == "--target" && w[1] == TARGET) || s.contains(&format!("--target={TARGET}"));
+    let target = WRAPPED_TARGETS.iter().any(|t| s.windows(2).any(|w| w[0] == "--target" && w[1] == *t) || s.contains(&format!("--target={t}")));
     let Some(name) = s.windows(2).find(|w| w[0] == "--crate-name").map(|w| w[1].clone()).filter(|_| target) else {
         return args;
     };
