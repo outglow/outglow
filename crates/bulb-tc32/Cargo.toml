@@ -9,6 +9,20 @@ description = "Bare-metal bulb firmware for the Telink TLSR8258 (TC32 core): sta
 # llvm-tc32 clang/lld). It is not a member of the host workspace.
 [workspace]
 
+# The package is clean under clippy's default set (`cargo xtask clippy`, each
+# feature set of CI). A lint is switched off only here, with its reason, never
+# by an attribute in the code.
+[workspace.lints.clippy]
+# the index is a value as well (a register's offset, a byte to fill in), which the iterator form hides
+needless_range_loop = "allow"
+# TakeOnce hands out the one &'static mut of its static from &'static self; that is what it is for
+mut_from_ref = "allow"
+# a table's size is a limit of the stack's profile, 0 in the sensor's (no children, no pending frames): `len().min(SLOTS)` is 0 there by design
+unnecessary_min_or_max = "allow"
+
+[lints]
+workspace = true
+
 [lib]
 crate-type = ["staticlib"]
 
