@@ -112,6 +112,26 @@ pub const IDENTITY_BLE: Identity = Identity { ble: true, ..IDENTITY };
 #[cfg(feature = "sense")]
 pub const IDENTITY_SENSE: Identity = Identity { sense: true, ..IDENTITY };
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Listening {
+    pub ms: u32,
+    pub switched_on: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Ack {
+    pub after: usize,
+    pub from: usize,
+    pub seq: u8,
+    pub frame_pending: bool,
+}
+
+impl Ack {
+    pub fn mpdu(&self) -> [u8; 3] {
+        [mac::FRAME_ACK | (self.frame_pending as u8) << 4, 0x00, self.seq]
+    }
+}
+
 pub type RssiModel = Box<dyn FnMut(usize, &[u8], u32) -> Option<i8>>;
 
 pub struct Port {
@@ -121,6 +141,9 @@ pub struct Port {
     pub ext: u64,
     pub powered: bool,
     pub rx_on: bool,
+    pub rx_since: u32,
+    pub rx_ms: u32,
+    pub rx_switched_on: u32,
     pub queue: VecDeque<(Vec<u8>, u8)>,
     pub nv: HashMap<u8, Vec<u8>>,
     pub nv_writes: u32,
@@ -144,12 +167,34 @@ pub struct Port {
     pub measures_noise: bool,
 }
 
+impl Port {
+    pub fn listen(&mut self, on: bool, now: u32) {
+        match (self.rx_on, on) {
+            (false, true) => {
+                self.rx_since = now;
+                self.rx_switched_on += 1;
+            }
+            (true, false) => self.rx_ms += now.wrapping_sub(self.rx_since),
+            _ => {}
+        }
+        self.rx_on = on;
+    }
+
+    pub fn listening(&self, now: u32) -> Listening {
+        let open = if self.rx_on { now.wrapping_sub(self.rx_since) } else { 0 };
+        Listening { ms: self.rx_ms + open, switched_on: self.rx_switched_on }
+    }
+}
+
+pub const PCAP_ACKS_ENV: &str = "ZIGBEE_PCAP_ACKS";
+
 pub struct Air {
     pub now: u32,
     pub ports: Vec<Port>,
     pub lqi: Vec<Vec<u8>>,
     pub loss: Vec<Vec<u8>>,
     pub log: Vec<(u32, usize, Vec<u8>)>,
+    pub acks: Vec<Ack>,
     pub timed: Vec<(usize, u32, u8, Vec<u8>)>,
     pub energy: [u8; 16],
     pub rssi_model: Option<RssiModel>,
@@ -167,21 +212,7 @@ impl Drop for Air {
         };
         let thread = std::thread::current();
         let name = thread.name().unwrap_or("air").replace("::", ".");
-        let mut out = Vec::new();
-        out.extend_from_slice(&0xA1B2_C3D4u32.to_le_bytes());
-        out.extend_from_slice(&[2, 0, 4, 0]);
-        out.extend_from_slice(&[0; 8]);
-        out.extend_from_slice(&65535u32.to_le_bytes());
-        out.extend_from_slice(&230u32.to_le_bytes());
-        let mut senders = String::new();
-        for (at, from, mpdu) in &self.log {
-            senders.push_str(if self.ports[*from].ext >> 40 == BULB_OUI { "B\n" } else { "T\n" });
-            out.extend_from_slice(&(at / 1000).to_le_bytes());
-            out.extend_from_slice(&(at % 1000 * 1000).to_le_bytes());
-            out.extend_from_slice(&(mpdu.len() as u32).to_le_bytes());
-            out.extend_from_slice(&(mpdu.len() as u32).to_le_bytes());
-            out.extend_from_slice(mpdu);
-        }
+        let (out, senders) = self.pcap(std::env::var_os(PCAP_ACKS_ENV).is_some());
         let mut n = 0;
         loop {
             let stem = if n == 0 { format!("{dir}/{name}") } else { format!("{dir}/{name}.{n}") };
@@ -196,6 +227,32 @@ impl Drop for Air {
 }
 
 impl Air {
+    pub fn pcap(&self, with_acks: bool) -> (Vec<u8>, String) {
+        let mut out = Vec::new();
+        out.extend_from_slice(&0xA1B2_C3D4u32.to_le_bytes());
+        out.extend_from_slice(&[2, 0, 4, 0]);
+        out.extend_from_slice(&[0; 8]);
+        out.extend_from_slice(&65535u32.to_le_bytes());
+        out.extend_from_slice(&230u32.to_le_bytes());
+        let mut senders = String::new();
+        let mut acks = self.acks.iter().filter(|_| with_acks).peekable();
+        for (i, (at, from, mpdu)) in self.log.iter().enumerate() {
+            let mut frames = vec![(*from, mpdu.clone())];
+            while let Some(ack) = acks.next_if(|a| a.after == i) {
+                frames.push((ack.from, ack.mpdu().to_vec()));
+            }
+            for (from, mpdu) in frames {
+                senders.push_str(if self.ports[from].ext >> 40 == BULB_OUI { "B\n" } else { "T\n" });
+                out.extend_from_slice(&(at / 1000).to_le_bytes());
+                out.extend_from_slice(&(at % 1000 * 1000).to_le_bytes());
+                out.extend_from_slice(&(mpdu.len() as u32).to_le_bytes());
+                out.extend_from_slice(&(mpdu.len() as u32).to_le_bytes());
+                out.extend_from_slice(&mpdu);
+            }
+        }
+        (out, senders)
+    }
+
     pub fn new() -> Shared {
         Rc::new(RefCell::new(Air {
             now: 1000,
@@ -203,6 +260,7 @@ impl Air {
             lqi: vec![],
             loss: vec![],
             log: vec![],
+            acks: vec![],
             timed: vec![],
             energy: [0; 16],
             rssi_model: None,
@@ -218,6 +276,9 @@ impl Air {
             ext,
             powered: true,
             rx_on: true,
+            rx_since: self.now,
+            rx_ms: 0,
+            rx_switched_on: 0,
             queue: VecDeque::new(),
             nv: HashMap::new(),
             nv_writes: 0,
@@ -303,10 +364,15 @@ impl Air {
                 continue;
             }
             let pending = ack && ack_frame_pending(&self.ports[j], mpdu);
+            let after = self.log.len() - 1;
+            let answer = Ack { after, from: j, seq: h.seq, frame_pending: pending };
             if self.loss[from][j] == 0 {
                 self.ports[j].queue.push_back((mpdu.to_vec(), lqi));
                 acked |= ack;
                 frame_pending |= pending;
+                if ack && h.ack_request {
+                    self.acks.push(answer);
+                }
                 continue;
             }
             if !(ack && h.ack_request) {
@@ -325,6 +391,7 @@ impl Air {
                 if !self.lost(j, from) {
                     acked = true;
                     frame_pending |= pending;
+                    self.acks.push(answer);
                     break;
                 }
             }
@@ -447,7 +514,9 @@ impl ParentRadio for SimHal {
 
 impl SleepyRadio for SimHal {
     fn receiver(&mut self, on: bool) {
-        self.air.borrow_mut().ports[self.id].rx_on = on;
+        let mut air = self.air.borrow_mut();
+        let now = air.now;
+        air.ports[self.id].listen(on, now);
     }
 }
 
@@ -1822,7 +1891,8 @@ impl Zed {
     pub fn new(air: &Shared, sleepy: bool) -> Zed {
         let ext = 0x0015_8D00_0000_0000 + air.borrow().ports.len() as u64;
         let id = air.borrow_mut().add_port(ext);
-        air.borrow_mut().ports[id].rx_on = !sleepy;
+        let now = air.borrow().now;
+        air.borrow_mut().ports[id].listen(!sleepy, now);
         Zed {
             air: air.clone(),
             id,
@@ -1856,7 +1926,9 @@ impl Zed {
 
     fn listen(&self, on: bool) {
         if self.sleepy {
-            self.air.borrow_mut().ports[self.id].rx_on = on;
+            let mut air = self.air.borrow_mut();
+            let now = air.now;
+            air.ports[self.id].listen(on, now);
         }
     }
 
@@ -2409,6 +2481,11 @@ impl Net {
         self.nodes.push(Node { id, stack, on: true, level: 254, color_temp: bulb_core::CT_DEFAULT, color_mode: bulb_core::colour::ColorMode::Temperature, hue: 170, sat: 254, x: 0, y: 0, hue_moving: false, off_at: None, level_fade: None, ct_fade: None, colour_fade: None, commands: vec![], command_frames: vec![] });
         self.nodes.last_mut().unwrap().report();
         self.nodes.len() - 1
+    }
+
+    pub fn listening(&self, n: usize) -> Listening {
+        let air = self.air.borrow();
+        air.ports[self.nodes[n].id].listening(air.now)
     }
 
     pub fn power_cycle(&mut self, n: usize) {

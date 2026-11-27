@@ -38,6 +38,7 @@ mod relay;
 #[cfg(feature = "sense")]
 mod sense;
 mod settings;
+mod sim_radio;
 mod sleepy_radio;
 mod touchlink;
 mod traces;
