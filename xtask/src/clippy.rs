@@ -27,6 +27,7 @@ const UNITS: &[Unit] = &[
     Unit { name: "xtask", manifest: HOST, runs: &[&["-p", "xtask"]] },
     Unit { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", runs: &[&[], &["--no-default-features"], &["--features", "trace"]] },
     Unit { name: "emulator", manifest: "emulator/rs/Cargo.toml", runs: &[&["--workspace"]] },
+    Unit { name: "webemu", manifest: "emulator/rs/web/Cargo.toml", runs: &[&[]] },
 ];
 
 const NOT_YET: &[(&str, &str)] = &[
@@ -102,7 +103,7 @@ mod tests {
     #[test]
     fn every_unit_that_does_not_wait_is_run_with_warnings_as_errors() {
         let (r, log) = clippy(&[], UNITS, NOT_YET, &[]);
-        assert_eq!(r.unwrap(), "clippy: 10 clean under -D warnings; not checked yet: zigbee, bulb-tc32");
+        assert_eq!(r.unwrap(), "clippy: 11 clean under -D warnings; not checked yet: zigbee, bulb-tc32");
         let host = |p: &str| format!("cargo clippy --manifest-path /r/Cargo.toml -p {p} --all-targets --no-deps -- -D warnings");
         assert_eq!(
             log,
@@ -117,6 +118,7 @@ mod tests {
                 host("outglow"),
                 host("xtask"),
                 "cargo clippy --manifest-path /r/emulator/rs/Cargo.toml --workspace --all-targets --no-deps -- -D warnings".to_string(),
+                "cargo clippy --manifest-path /r/emulator/rs/web/Cargo.toml --all-targets --no-deps -- -D warnings".to_string(),
             ]
         );
     }
@@ -179,7 +181,7 @@ mod tests {
         assert_eq!(host.iter().map(|u| u.name).collect::<Vec<_>>(), members);
         assert!(host.iter().all(|u| u.runs.len() == 1 && u.runs[0] == ["-p", u.name]));
         let other: Vec<(&str, &str)> = UNITS.iter().filter(|u| u.manifest != HOST).map(|u| (u.name, u.manifest)).collect();
-        assert_eq!(other, [("bulb-tc32", "crates/bulb-tc32/Cargo.toml"), ("emulator", "emulator/rs/Cargo.toml")]);
+        assert_eq!(other, [("bulb-tc32", "crates/bulb-tc32/Cargo.toml"), ("emulator", "emulator/rs/Cargo.toml"), ("webemu", "emulator/rs/web/Cargo.toml")]);
         assert!(UNITS.iter().all(|u| root.join(u.manifest).is_file() && !u.runs.is_empty()));
         assert!(NOT_YET.iter().all(|(n, why)| UNITS.iter().filter(|u| u.name == *n).count() == 1 && !why.is_empty()));
         assert_eq!(NOT_YET.iter().map(|(n, _)| *n).collect::<Vec<_>>(), ["zigbee", "bulb-tc32"]);

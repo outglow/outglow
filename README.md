@@ -80,8 +80,9 @@ Other tasks: `cargo xtask boards` (the board table from the stock profiles),
 and `cargo xtask mutants` (coverage and mutation tests, under Testing).
 
 `cargo xtask clippy` runs clippy with warnings as errors (`--all-targets
---no-deps -- -D warnings`) over the workspace crate by crate and over the
-emulator's workspace, and CI runs it; the crates not held to it yet
+--no-deps -- -D warnings`) over the workspace crate by crate, over the
+emulator's workspace and over the website's emulator (`emulator/rs/web`, a
+workspace of its own), and CI runs it; the crates not held to it yet
 (`zigbee`, `bulb-tc32`) are named in its output and in the table of
 `xtask/src/clippy.rs`. A lint is switched off only in
 `[workspace.lints.clippy]` of `Cargo.toml` and `emulator/rs/Cargo.toml`,
