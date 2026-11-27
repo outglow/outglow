@@ -96,7 +96,7 @@ impl<const N: usize> SharedBuf<N> {
     pub fn read32(&self, i: usize) -> u32 {
         #[cfg(test)]
         crate::sim::touch();
-        if i % 4 == 0 && i + 4 <= N {
+        if i.is_multiple_of(4) && i + 4 <= N {
             unsafe { ((self.0.get() as *const u8).add(i) as *const u32).read_volatile() }
         } else {
             0
@@ -107,7 +107,7 @@ impl<const N: usize> SharedBuf<N> {
     pub fn write32(&'static self, i: usize, v: u32) {
         #[cfg(test)]
         self.keep();
-        if i % 4 == 0 && i + 4 <= N {
+        if i.is_multiple_of(4) && i + 4 <= N {
             unsafe { ((self.0.get() as *mut u8).add(i) as *mut u32).write_volatile(v) }
         }
     }

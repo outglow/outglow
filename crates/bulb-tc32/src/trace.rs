@@ -26,7 +26,6 @@ mod ring {
     }
 
     #[allow(unsafe_code)]
-
     #[no_mangle]
     pub static ZB_TRACE: SharedBuf<LEN> = SharedBuf::new(ring());
 

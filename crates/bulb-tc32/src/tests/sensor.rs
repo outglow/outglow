@@ -118,13 +118,11 @@ fn a_written_check_in_interval_is_kept_in_nv_and_reset_to_defaults_forgets_it() 
     let mut stack = stand_in();
     let check_in = Attr { ep: EP, cluster: POLL, id: poll::CHECK_IN_INTERVAL, mfr: None };
     stack.with_app(|app, cx| app.write(cx, check_in, &240u32.to_le_bytes()));
-    drop(stack);
     let mut stack = stand_in();
     assert_eq!(stack.app().poll.intervals().check_in_qs, 240, "taken back at the start");
     assert_eq!(read(&mut stack, POLL, poll::CHECK_IN_INTERVAL), 240u32.to_le_bytes());
     stack.with_app(|app, cx| app.reset_to_defaults(cx));
     assert_eq!(stack.app().poll.intervals(), poll::Intervals::DEFAULT);
-    drop(stack);
     let stack = stand_in();
     assert_eq!(stack.app().poll.intervals(), poll::Intervals::DEFAULT, "the defaults stored");
 }

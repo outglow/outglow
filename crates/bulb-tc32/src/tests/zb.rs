@@ -158,7 +158,7 @@ fn a_bulb_on_the_simulated_chip_starts_zigbee_and_bluetooth() {
         assert!(link.ble.is_some());
         assert!(crate::ble_radio::lent().0 > 0, "no BLE event in {polls} polls");
     }
-    assert_eq!(crate::link::BULB_NET.read(1) >= 11, true);
+    assert!(crate::link::BULB_NET.read(1) >= 11);
 }
 
 #[test]
@@ -439,7 +439,7 @@ mod over_ble {
     fn read_long(link: &mut Link, air: &Central, handle: u16) -> Vec<u8> {
         let h = handle.to_le_bytes();
         let mut v = request(link, air, &[0x0a, h[0], h[1]])[1..].to_vec();
-        while v.len() % 22 == 0 {
+        while v.len().is_multiple_of(22) {
             let o = (v.len() as u16).to_le_bytes();
             let more = request(link, air, &[0x0c, h[0], h[1], o[0], o[1]]);
             if more[0] != 0x0d || more.len() == 1 {

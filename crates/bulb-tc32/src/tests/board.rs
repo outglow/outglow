@@ -158,7 +158,7 @@ fn the_led_pwm_starts_every_channel_of_the_board_and_clamps_the_duty() {
     assert_eq!(w[0], Op::W8(reg::PWM_CLK_DIV, 0));
     assert_eq!(w[1], Op::W16(reg::pwm_max(warm.pwm), BOARD.period));
     assert_eq!(w[2], Op::W16(reg::pwm_cmp(warm.pwm), 0));
-    assert_eq!(w[3], Op::W8(warm.mux, (0xff & !(3 << warm.shift)) | warm.value << warm.shift));
+    assert_eq!(w[3], Op::W8(warm.mux, !(3 << warm.shift) | warm.value << warm.shift));
     sim::with(|c| c.log.clear());
     led.set_duty(u16::MAX);
     led.set_cold_duty(10);
@@ -299,7 +299,7 @@ fn a_bulb_keeps_the_awox_flash_map_and_a_bare_512k_module_keeps_the_telink_facto
     assert_eq!((CONFIG_SECTORS, COLOUR_SECTORS, RESET_SECTOR), ([0xf_0000, 0xf_4000], [0xf_5000, 0xf_6000], 0xc_f000));
     assert_eq!(BOARD.flash.store, AWOX_1M.store);
     assert_eq!(board_named("LILYGO_T_ZigBee-1.00").flash.store, BARE_512K.store);
-    assert!(BARE_512K.store + 0x7000 <= BARE_512K.reset && BARE_512K.store > BARE_512K.cap_trim);
+    const { assert!(BARE_512K.store + 0x7000 <= BARE_512K.reset && BARE_512K.store > BARE_512K.cap_trim) };
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn the_wakeup_flag_of_a_deep_sleep_is_cleared_only_when_it_is_set() {
         init();
         let w: Vec<u8> = sim::with(|c| c.analog_writes()).iter().filter(|(a, _)| *a == 0x3c).map(|(_, v)| *v).collect();
         assert_eq!(w, cleared.into_iter().collect::<Vec<_>>(), "{a7f:#x} {a3c:#x}");
-        let read_3c = sim::with(|c| c.log.iter().any(|o| *o == Op::AnaR(0x3c, a3c)));
+        let read_3c = sim::with(|c| c.log.contains(&Op::AnaR(0x3c, a3c)));
         assert_eq!(read_3c, a7f & 1 != 0);
     }
 }

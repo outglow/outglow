@@ -59,7 +59,7 @@ pub fn write32(off: usize, v: u32) {
 #[cfg(not(target_os = "none"))]
 #[inline(always)]
 pub fn write32(off: usize, v: u32) {
-    crate::sim::write(off, 4, v as u32)
+    crate::sim::write(off, 4, v)
 }
 
 #[inline(always)]

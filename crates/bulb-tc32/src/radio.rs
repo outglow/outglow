@@ -367,7 +367,7 @@ pub fn set_pending(shorts: &[u16], exts: &[u64]) {
     let ns = shorts.len().min(PENDING_SHORT_SLOTS);
     let ne = exts.len().min(PENDING_EXT_SLOTS);
     short_table[..ns].copy_from_slice(&shorts[..ns]);
-    for (slot, e) in ext_table.chunks_exact_mut(8).zip(&exts[..ne]) {
+    for (slot, e) in ext_table.as_chunks_mut::<8>().0.iter_mut().zip(&exts[..ne]) {
         slot.copy_from_slice(&e.to_le_bytes());
     }
     let s = reg::irq_disable();
@@ -410,7 +410,7 @@ fn on_frame() {
     let at = |i: usize| RX_BUF.read(i);
     let dma_len = at(0) as usize;
     let phr = at(4) as usize;
-    if dma_len != phr + 9 || phr < 5 || phr > 127 || at(dma_len + 3) & 0x51 != 0x10 {
+    if dma_len != phr + 9 || !matches!(phr, 5..=127) || at(dma_len + 3) & 0x51 != 0x10 {
         return;
     }
     let now = tick();

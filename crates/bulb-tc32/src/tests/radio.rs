@@ -724,7 +724,7 @@ fn energy_and_noise_are_measured_with_the_receiver_on_and_leave_it_as_it_was() {
     assert_eq!(noise_dbm(), Some(-80));
     let log = sim::with(|c| c.log.clone());
     assert_eq!(modes(&log), "ORO");
-    assert_eq!(log.iter().copied().filter(Op::is_write).last(), Some(Op::W8(0x643, 1)));
+    assert_eq!(log.iter().copied().rfind(Op::is_write), Some(Op::W8(0x643, 1)));
     assert_eq!(mode_now(), 'O');
     receiver(true);
     sim::with(|c| c.log.clear());
@@ -1083,7 +1083,7 @@ fn the_ack_goes_before_the_frame_is_copied_to_the_queue_so_its_time_does_not_gro
         reset_radio_state();
         ours();
         let mut mpdu = data_to_short(0x61, OUR_PAN, OUR_SHORT);
-        mpdu.extend(std::iter::repeat(0x5a).take(n));
+        mpdu.extend(std::iter::repeat_n(0x5a, n));
         let stamp = 0x4000_0000u32;
         let end = stamp.wrapping_add((mpdu.len() as u32 + 3) * 32 * 16);
         let queued_at_kick = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -1440,7 +1440,7 @@ fn a_frame_busy_on_its_last_attempt_ends_busy_and_one_sent_at_last_without_ack_e
             c.on(move |c, op| {
                 if let Op::W8(0x643, 0) = op {
                     attempts += 1;
-                    c.poke8(RF_RSSI, if attempts > busy_from * 1 { 0x40 } else { 0 });
+                    c.poke8(RF_RSSI, if attempts > busy_from { 0x40 } else { 0 });
                 }
             })
         });
@@ -1541,12 +1541,11 @@ fn the_noise_floor_is_the_mean_of_the_samples_in_128_us() {
     let mut first = None;
     sim::with(|c| {
         c.poke8(RF_RSSI, 10);
-        c.on(move |c, op| match op {
-            Op::R32(0x740, t) => {
+        c.on(move |c, op| {
+            if let Op::R32(0x740, t) = op {
                 let s = *first.get_or_insert(t);
                 c.poke8(RF_RSSI, if t.wrapping_sub(s) >= 300 * 16 { 50 } else { 10 });
             }
-            _ => {}
         })
     });
     LAST_AIR.set(0);
@@ -1665,7 +1664,7 @@ fn resuming_802_15_4_restores_its_tables_dma_and_interrupts_and_turns_the_receiv
     resume(s);
     let w = sim::with(|c| c.writes());
     let table = w.iter().position(|o| *o == Op::W8(0x12d2, 0x9b)).unwrap_or(0);
-    assert_eq!(w[table - 1], Op::W16(RF_IRQ_STATUS as usize, 0xffff));
+    assert_eq!(w[table - 1], Op::W16(RF_IRQ_STATUS, 0xffff));
     assert_eq!(w8(&w[table..table + 35]), VENDOR_INIT_TABLE.to_vec());
     let at = w.iter().rposition(|o| matches!(o, Op::W8(0x1225, _))).unwrap_or(0);
     let tail = &w[at..];

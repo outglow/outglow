@@ -132,7 +132,7 @@ fn run_main(loops: usize) -> Vec<sim::Op> {
     std::panic::set_hook(Box::new(|_| {}));
     let r = std::panic::catch_unwind(|| run());
     std::panic::set_hook(hook);
-    let e = r.err().expect("the main loop never returns");
+    let e = r.expect_err("the main loop never returns");
     assert_eq!(e.downcast_ref::<String>().map(String::as_str), Some(STOP));
     sim::with(|c| {
         c.hook = None;
