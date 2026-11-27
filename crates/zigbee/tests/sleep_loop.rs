@@ -264,3 +264,31 @@ fn off_a_network_the_sensor_sleeps_without_a_timer_until_a_button_starts_the_joi
     assert!(joining.iter().filter(|s| s.listening).all(|s| s.depth == Depth::Light), "listening while it joins: {joining:?}");
     assert!(matches!(rig.stack.idle(), Idle::Busy | Idle::Until(_)));
 }
+
+#[test]
+fn a_sensor_that_joins_through_the_loop_listens_until_its_trust_center_link_key_is_verified() {
+    let mut rig = Rig::new(false);
+    for _ in 0..2_000 {
+        if rig.stack.state() == State::Up {
+            break;
+        }
+        rig.turn();
+    }
+    assert_eq!(rig.stack.state(), State::Up, "joined through the loop");
+    slept(rig.port);
+    let verified = |rig: &Rig| rig.net.coord.devices.iter().any(|d| d.ext == EXT && d.verified);
+    for _ in 0..2_000 {
+        if verified(&rig) {
+            break;
+        }
+        rig.turn();
+    }
+    assert!(verified(&rig), "the link key exchange ended within the loop");
+    let exchange = slept(rig.port);
+    assert!(!exchange.is_empty() && exchange.iter().all(|s| s.listening && s.depth == Depth::Light), "{exchange:?}");
+    for _ in 0..3 {
+        rig.turn();
+    }
+    let after = slept(rig.port);
+    assert!(!after.is_empty() && after.iter().all(|s| !s.listening), "the receiver off once the key is confirmed: {after:?}");
+}

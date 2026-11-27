@@ -8,8 +8,11 @@ application why it woke.
    deadline of [`Idle::Until`], or without a timer for [`Idle::Forever`], at
    the [`depth`] of the role; a sleepy end device switches its receiver off
    for the sleep and on after it. While it joins (scanning, associating,
-   waiting for the network key) it listens: the sleep is light and the
-   receiver stays on.
+   waiting for the network key) and while it exchanges the Trust Center
+   link key that follows (BDB 10.2.5: the Node_Desc_rsp, the key and the
+   Confirm Key come back unasked) it listens: the sleep is light and the
+   receiver stays on. Polling the parent for these instead (`ED-08`) is to
+   come.
 3. [`Stack::woke`](Stack::woke) with the reason, which the returned value
    repeats.
 

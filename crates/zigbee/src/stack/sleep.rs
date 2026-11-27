@@ -44,7 +44,7 @@ impl<H: Hal> Core<H> {
 
     fn listens_in_sleep(&self) -> bool {
         let joining = matches!(self.state, State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey);
-        joining || !matches!(self.node.role, Role::EndDevice { rx_on_when_idle: false })
+        joining || self.tclk_step != 0 || !matches!(self.node.role, Role::EndDevice { rx_on_when_idle: false })
     }
 
     fn radio_after_sleep(&mut self) {

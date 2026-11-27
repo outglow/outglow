@@ -36,7 +36,8 @@ What the stack relies on:
   period from resetting the chip (by stopping the watchdog in sleep or by
   waking to feed it, returning `Other` or sleeping on).
 - **The receiver.** The loop switches it off before the sleep of a sleepy
-  end device on a network (or off one and not joining) and on again after
+  end device on a network (or off one and not joining), but while it
+  exchanges the Trust Center link key, and on again after
   it, through
   [`SleepyRadio`](crate::hal::SleepyRadio), setting its channel and filter
   again too, as a deep sleep may lose them; `sleep` itself leaves it as it
