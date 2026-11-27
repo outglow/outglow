@@ -2504,6 +2504,42 @@ pub const MUTATIONS: &[Mutation] = &[
         new: ".into_iter();",
     },
     Mutation {
+        name: "ED: an end device routes its own unicasts as a router does",
+        file: "stack/net.rs",
+        old: "                false => self.to_parent(h, payload),\n",
+        new: "                false => self.route_out(h, payload),\n",
+    },
+    Mutation {
+        name: "ED: the next hop of an end device is looked for as a router looks for it",
+        file: "stack/net.rs",
+        old: "        if !self.routes() {\n            return Some(self.nib.parent);\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED: a frame its parent did not acknowledge is let go without a trace or a count",
+        file: "stack/net.rs",
+        old: "            TxStatus::NoAck => trace::DROP_PARENT_LINK,\n",
+        new: "            TxStatus::NoAck => return,\n",
+    },
+    Mutation {
+        name: "ED: a frame its parent acknowledged is counted as failed",
+        file: "stack/net.rs",
+        old: "            TxStatus::Sent | TxStatus::Acked { .. } => return,\n",
+        new: "            TxStatus::Sent | TxStatus::Acked { .. } => trace::DROP_PARENT_LINK,\n",
+    },
+    Mutation {
+        name: "ED: a command its parent did not take is counted as failed APS data",
+        file: "stack/net.rs",
+        old: "        if h.frame_type == nwk::FRAME_DATA {\n            self.diag.add(k::APS_TX_UCAST_FAIL);\n        }\n        self.trace(trace::DROP, why,",
+        new: "        self.diag.add(k::APS_TX_UCAST_FAIL);\n        self.trace(trace::DROP, why,",
+    },
+    Mutation {
+        name: "ED: a frame its parent did not acknowledge is not traced as a parent link failure",
+        file: "stack/net.rs",
+        old: "        self.trace(trace::DROP, why, h, self.nib.parent, 0);\n",
+        new: "",
+    },
+    Mutation {
         name: "join: the network is opened before the link key exchange is complete",
         file: "stack/join.rs",
         old: "        if self.steering == STEERING_JOINING && self.nib.tclk_state == 3 {",

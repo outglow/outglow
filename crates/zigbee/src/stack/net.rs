@@ -255,8 +255,28 @@ impl<H: Hal> Core<H> {
         if nwk::is_broadcast(h.dst) {
             self.originate_broadcast(h, payload);
         } else if h.dst != self.nib.short {
-            self.route_out(h, payload);
+            match self.routes() {
+                true => self.route_out(h, payload),
+                false => self.to_parent(h, payload),
+            }
         }
+    }
+
+    fn to_parent(&mut self, h: &Header, payload: &[u8]) {
+        let status = self.transmit_nwk(self.nib.parent, h, payload);
+        self.parent_link(h, status);
+    }
+
+    fn parent_link(&mut self, h: &Header, status: TxStatus) {
+        let why = match status {
+            TxStatus::Sent | TxStatus::Acked { .. } => return,
+            TxStatus::NoAck => trace::DROP_PARENT_LINK,
+            TxStatus::ChannelBusy => trace::DROP_CHANNEL_BUSY,
+        };
+        if h.frame_type == nwk::FRAME_DATA {
+            self.diag.add(k::APS_TX_UCAST_FAIL);
+        }
+        self.trace(trace::DROP, why, h, self.nib.parent, 0);
     }
 
     pub(crate) fn nwk_data(&mut self, dst: u16, payload: &[u8]) {
@@ -682,6 +702,9 @@ impl<H: Hal> Core<H> {
     }
 
     fn next_hop(&self, dst: u16) -> Option<u16> {
+        if !self.routes() {
+            return Some(self.nib.parent);
+        }
         if self.child_joined(dst) {
             return Some(dst);
         }

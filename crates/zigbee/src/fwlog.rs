@@ -277,6 +277,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (trace::DROP_ROUTE_RECORD as u32, "route record with no way on"),
             (trace::DROP_UNREPORTED as u32, "failed, reported to nobody"),
             (trace::DROP_CHANNEL_BUSY as u32, "channel busy"),
+            (trace::DROP_PARENT_LINK as u32, "not acknowledged by the parent (parent link failure)"),
         ],
     ),
     (

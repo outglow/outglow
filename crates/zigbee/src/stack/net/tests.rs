@@ -1541,3 +1541,73 @@ fn a_routing_entry_not_in_use_has_no_deadline_and_neither_has_a_route_not_under_
     assert_eq!(s.routing_deadline(1_000), Some(101_000));
     assert_eq!(s.next_deadline(1_000), Some(61_000));
 }
+
+const AWAKE: crate::mac::Role = crate::mac::Role::EndDevice { rx_on_when_idle: true };
+const PARENT: u16 = 0x1003;
+
+fn end_device() -> Stack<Scripted> {
+    let scripted = Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None };
+    let mut s = Stack::new(scripted, crate::stack::Identity { role: AWAKE, ..IDENTITY });
+    (s.state, s.nib.short, s.ext, s.nib.parent) = (State::Up, 0x0042, 0x00124B00_0000_0042, PARENT);
+    fill(&mut s);
+    for n in s.neighbors.iter_mut() {
+        n.out_cost = 1;
+    }
+    s
+}
+
+fn mac_dsts(s: &Stack<Scripted>) -> Vec<u16> {
+    s.hal.sent.iter().map(|f| u16::from_le_bytes([f[5], f[6]])).collect()
+}
+
+#[test]
+fn an_end_device_sends_every_unicast_to_its_parent_and_asks_for_no_route() {
+    for dst in [0x0000, 0x1001, PARENT, 0x5555] {
+        let mut s = end_device();
+        s.nwk_data(dst, &[0x40, 0x01]);
+        assert_eq!(mac_dsts(&s), [PARENT], "{dst:04X}");
+        let (h, _) = nwk::Header::parse(&s.hal.sent[0][9..]).unwrap();
+        assert_eq!((h.dst, h.src, h.discover), (dst, 0x0042, 1), "the final destination, and the parent may discover a route");
+        assert!(s.routing.held.iter().all(|e| !e.used) && s.routing.routes.iter().all(|r| r.status == super::ROUTE_FREE), "{dst:04X}");
+        assert_eq!(s.diag.n[k::ROUTE_DISC_INITIATED], 0, "{dst:04X}");
+    }
+    let mut s = relaying();
+    s.nwk_data(0x5555, &[0x40, 0x01]);
+    assert_eq!(mac_dsts(&s), [0xFFFF], "a router asks for a route");
+    assert!(s.routing.held.iter().any(|e| e.used));
+}
+
+#[test]
+fn a_frame_the_parent_does_not_acknowledge_is_given_up_at_once_and_counted_when_it_is_data() {
+    let mut s = end_device();
+    s.hal.deaf = std::vec![PARENT];
+    s.nwk_data(0x0000, &[0x40, 0x01]);
+    let h = s.new_header(nwk::FRAME_CMD, 0x0000, nwk::DEFAULT_RADIUS);
+    s.nwk_send(&h, &[0x7F]);
+    for now in [1_100, 6_100, 20_000] {
+        s.hal.now = now;
+        s.net_timers(now);
+    }
+    assert_eq!(mac_dsts(&s), [PARENT, PARENT], "no retry of its own and no route asked for");
+    assert!(s.routing.held.iter().all(|e| !e.used));
+    assert_eq!(s.diag.n[k::APS_TX_UCAST_FAIL], 1, "the data, not the command");
+    assert_eq!(s.neighbors[3].failures, 2, "the parent's link failed twice");
+    let mut s = end_device();
+    s.nwk_data(0x0000, &[0x40, 0x01]);
+    assert_eq!((s.diag.n[k::APS_TX_UCAST_FAIL], s.diag.n[k::APS_TX_UCAST_SUCCESS]), (0, 1), "acknowledged");
+    let mut s = end_device();
+    s.hal.busy = true;
+    s.nwk_data(0x0000, &[0x40, 0x01]);
+    assert_eq!(s.diag.n[k::APS_TX_UCAST_FAIL], 1, "the channel busy");
+}
+
+#[test]
+fn an_end_device_answers_an_unknown_command_through_its_parent() {
+    let h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, 0x2222, 30, 1);
+    let mut s = end_device();
+    s.on_nwk_command(&h, PARENT, &[0x0D]);
+    assert_eq!(mac_dsts(&s), [PARENT]);
+    let mut s = relaying();
+    s.on_nwk_command(&h, 0x1000, &[0x0D]);
+    assert!(s.hal.sent.is_empty(), "a router without a route to the sender");
+}

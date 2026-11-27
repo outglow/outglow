@@ -99,7 +99,7 @@ export const ENUMS: Readonly<Record<string, Readonly<Record<number, string>>>> =
   state: { 0: "down", 1: "scan", 2: "association poll", 3: "association wait", 4: "waiting for the key", 5: "up" },
   why: { 0: "boot", 1: "no network yet, tries again in a few seconds", 2: "looking for its network", 3: "back on its network", 4: "next channel", 5: "association request sent", 6: "polled for the response", 7: "associated", 8: "rejoined", 9: "network key", 10: "network restored from NV", 11: "looks for a network to join" },
   tx: { 0: "ok", 1: "no ACK", 2: "channel busy", 3: "held for a sleepy child", 4: "too long, not sent" },
-  drop: { 1: "radius spent", 2: "bad source route index", 3: "route reply not ours", 4: "unauthenticated child", 5: "too long to hold", 6: "towards a concentrator, no other router", 7: "no route", 8: "route record with no way on", 9: "failed, reported to nobody", 10: "channel busy" },
+  drop: { 1: "radius spent", 2: "bad source route index", 3: "route reply not ours", 4: "unauthenticated child", 5: "too long to hold", 6: "towards a concentrator, no other router", 7: "no route", 8: "route record with no way on", 9: "failed, reported to nobody", 10: "channel busy", 11: "not acknowledged by the parent (parent link failure)" },
   held: { 1: "expired", 2: "evicted", 3: "no room" },
   rx: { 1: "replayed frame counter", 2: "bad MIC", 3: "unknown key", 4: "our own frame", 5: "from our address", 6: "not secured", 7: "not in a network", 8: "not a child of ours" },
   bcast: { 1: "dropped, broadcast table full", 2: "sent at once, broadcast queue full" },

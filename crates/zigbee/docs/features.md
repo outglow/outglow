@@ -34,7 +34,17 @@ association with the receiver on.** On this branch the role changes:
   sends no `Parent_annce` for them;
 - what follows the join (BDB 3.0.1 clause 8.2): every node broadcasts
   `Mgmt_Permit_Joining_req` (step 14), but only a router opens itself for
-  joining (step 15).
+  joining (step 15);
+- the way out of its own unicasts: an end device hands every one to its
+  parent as the next hop, whatever the destination and whoever else it
+  hears (R22 3.6.3.3, where the routing address of an end device is its
+  parent's and only a device with routing capacity looks in a routing
+  table), with the discover-route field left set so that the parent may find
+  a route. It asks for no route, holds no frame and tries no frame again
+  above the MAC's own retries; a frame the parent does not acknowledge is
+  given up at once, counted as a failed APS unicast when it is data and
+  traced as a parent link failure (the status 0x09 of 3.6.3.7.1). Counting
+  such failures towards losing the parent is not done yet.
 
 | Role | Mains powered | Capability information |
 |---|---|---|
@@ -45,11 +55,11 @@ association with the receiver on.** On this branch the role changes:
 | `EndDevice { rx_on_when_idle: false }` | yes | `0x84` |
 | `EndDevice { rx_on_when_idle: false }` | no | `0x80` |
 
-A stack given an end-device role still sends its own unicasts by routes it
-discovers, relays and rebroadcasts the frames of others, and as a sleepy
+A stack given an end-device role still relays and rebroadcasts the frames of
+others and answers route requests, and as a sleepy
 device does not poll its parent after the association, so the network key it
 is held never reaches it. Do not ship that. The rest of the end-device
-behaviour (all traffic through one parent, polling, keep-alive, parent loss,
+behaviour (broadcasts through the parent, polling, keep-alive, parent loss,
 sleep) is in progress.
 
 # Cargo features

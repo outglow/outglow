@@ -1,7 +1,9 @@
 use crate::sim::parent::PARENT_PAN;
 use crate::sim::*;
 use zigbee::mac::{self, Addr, Role, CAP_FFD};
-use zigbee::stack::State;
+use zigbee::hal::trace;
+use zigbee::nwk;
+use zigbee::stack::{CommissioningStatus, State};
 
 const AWAKE: Role = Role::EndDevice { rx_on_when_idle: true };
 const STATUS_UNSECURED_JOIN: u8 = 0x01;
@@ -54,19 +56,29 @@ fn an_end_device_joins_through_the_coordinator() {
     assert_eq!(net.nodes[n].stack.state(), State::Up);
 }
 
-#[test]
-fn an_end_device_joins_through_our_router() {
-    let mut net = Net::new();
+fn end_device_behind_our_router(net: &mut Net) -> (usize, usize) {
     let r = net.join_node();
     net.coord.permit(120);
     net.run(600);
     let n = net.add_end_device(AWAKE);
     let (id, router) = (net.nodes[n].id, net.nodes[r].id);
     net.link(id, router, 255);
-    let ext = ext_of(&net, n);
-    net.run_until(30_000, "end device joined through the router", |net| {
-        net.nodes[n].stack.state() == State::Up && net.coord.devices.iter().any(|d| d.ext == ext && d.announced)
+    let ext = ext_of(net, n);
+    net.run_until(30_000, "end device joined through the router and exchanged its link key", |net| {
+        net.nodes[n].stack.state() == State::Up && net.coord.devices.iter().any(|d| d.ext == ext && d.announced && d.verified)
     });
+    (r, n)
+}
+
+#[test]
+fn an_end_device_joins_through_our_router() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let router = net.nodes[r].id;
+    let ext = ext_of(&net, n);
+    net.run(30_000);
+    assert_eq!(net.nodes[n].stack.commissioning_status(), CommissioningStatus::Success, "the link key exchanged through the router");
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
     let sr = net.nodes[r].short();
     assert_eq!(associations_to(&net, n), [Addr::Short(sr)]);
     assert_eq!(net.nodes[r].stack.child_count(), 1);
@@ -221,4 +233,84 @@ fn an_end_device_started_with_children_in_its_table_neither_announces_them_nor_r
         assert_eq!((annce > 0, realigned), (answers, answers as usize), "{:?}", identity.role);
         net.coord.zdo_rx.clear();
     }
+}
+
+fn unicasts_by(net: &Net, port: usize, since: u32) -> Vec<(mac::Header, nwk::Header, Vec<u8>)> {
+    net.nwk_sent_by(port, since).into_iter().filter(|(mh, ..)| mh.dst != Addr::Short(mac::BROADCAST)).collect()
+}
+
+fn read_on_off_straight_from(net: &mut Net, src: u16, n: usize) {
+    let se = net.nodes[n].short();
+    let aps = net.coord.aps_frame(0x40, 1, 0x0006, 0x0104, 1, &[0x00, 0x55, 0x00, 0x00, 0x00]);
+    let mut h = net.coord.header(nwk::FRAME_DATA, se, 30);
+    h.src = src;
+    net.coord.nwk_send(h, &aps, Some(se));
+}
+
+fn hears_the_coordinator(net: &mut Net, n: usize) {
+    let (id, coord) = (net.nodes[n].id, net.coord.id);
+    net.link(id, coord, 255);
+}
+
+#[test]
+fn everything_an_end_device_sends_goes_to_its_parent() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, sr, se) = (net.nodes[n].id, net.nodes[r].short(), net.nodes[n].short());
+    let joined = unicasts_by(&net, ed, 0);
+    assert!(joined.iter().any(|(_, h, _)| h.dst == 0x0000), "the link key exchange");
+    assert!(joined.iter().all(|(mh, ..)| mh.dst == Addr::Short(sr)), "{joined:?}");
+    hears_the_coordinator(&mut net, n);
+    let (t, acks) = (net.now(), net.coord.aps_acks);
+    read_on_off_straight_from(&mut net, 0x0000, n);
+    net.run(500);
+    let sent = unicasts_by(&net, ed, t);
+    let aps_ack = |p: &Vec<u8>| p.first().is_some_and(|fc| fc & 3 == 2);
+    let response = |p: &Vec<u8>| p.first().is_some_and(|fc| fc & 3 == 0) && p.get(2..4) == Some(&[0x06, 0x00]) && p.get(10) == Some(&0x01);
+    assert!(sent.iter().any(|(_, _, p)| aps_ack(p)) && sent.iter().any(|(_, _, p)| response(p)), "{sent:?}");
+    for (mh, h, _) in &sent {
+        assert_eq!((mh.dst, h.dst, h.src), (Addr::Short(sr), 0x0000, se), "to the parent though the coordinator is heard");
+    }
+    assert!(net.coord.last_zcl(se, 0x0006, 0x01).is_some() && net.coord.aps_acks > acks, "relayed by the parent");
+}
+
+#[test]
+fn an_end_device_never_asks_for_a_route() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, router, sr, se) = (net.nodes[n].id, net.nodes[r].id, net.nodes[r].short(), net.nodes[n].short());
+    hears_the_coordinator(&mut net, n);
+    let t = net.now();
+    read_on_off_straight_from(&mut net, 0x6789, n);
+    net.run(2_000);
+    let route_requests = |port: usize, src: u16| {
+        let asked = |(_, h, p): &(mac::Header, nwk::Header, Vec<u8>)| {
+            h.src == src && h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_ROUTE_REQUEST) && p.get(3..5) == Some(&[0x89, 0x67])
+        };
+        net.nwk_sent_by(port, t).iter().filter(|f| asked(f)).count()
+    };
+    assert_eq!(route_requests(ed, se), 0);
+    assert!(route_requests(router, sr) >= 1, "the parent asks for it");
+    let sent = unicasts_by(&net, ed, t);
+    assert!(!sent.is_empty() && sent.iter().all(|(mh, h, _)| mh.dst == Addr::Short(sr) && h.dst == 0x6789 && h.discover == 1), "{sent:?}");
+}
+
+#[test]
+fn a_frame_the_parent_does_not_acknowledge_is_counted() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, sr) = (net.nodes[n].id, net.nodes[r].short());
+    hears_the_coordinator(&mut net, n);
+    net.set_power(r, false);
+    let (t, traced) = (net.now(), net.air.borrow().ports[ed].traces.len());
+    read_on_off_straight_from(&mut net, 0x0000, n);
+    net.run(10_000);
+    let mut seqs: Vec<u8> = unicasts_by(&net, ed, t).iter().map(|(mh, h, _)| {
+        assert_eq!(mh.dst, Addr::Short(sr));
+        h.seq
+    }).collect();
+    seqs.dedup();
+    let failed = net.air.borrow().ports[ed].traces[traced..].iter().filter(|e| (e.kind, e.detail, e.peer) == (trace::DROP, trace::DROP_PARENT_LINK, sr)).count();
+    assert_eq!((seqs.len(), failed), (2, 2), "the APS acknowledgement and the response, each tried once and counted once");
+    assert!(net.coord.last_zcl(net.nodes[n].short(), 0x0006, 0x01).is_none(), "not sent past the parent");
 }

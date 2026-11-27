@@ -78,8 +78,9 @@ broadcast transactions, 32 children, 24 held frames, 8 groups, 8 bindings.
 ## Not implemented
 
 - The **end-device role** beyond joining through association with the
-  receiver on: sending through the parent alone, the end-device timeout and
-  keep-alive, polling, parent loss and sleepy end devices.
+  receiver on and sending its unicasts through the parent: receiving as an
+  end device only, broadcasts through the parent, the end-device timeout
+  and keep-alive, polling, parent loss and sleepy end devices.
 - The **coordinator** and **Trust Center** roles. The stack cannot form a
   centralized network. (As a touchlink target it can start a
   distributed-security network on the initiator's request.)
@@ -104,11 +105,12 @@ These were read off the code on this branch.
   only on request (the [`bdb`](crate::stack::bdb) module). Finding & binding,
   formation and touchlink as initiator are not implemented, and
   `bdbCommissioningStatus` is one value for the node, not one per endpoint.
-- **A role of `EndDevice` is acted on only in joining**: an end device picks
-  a parent with room for end devices, joins it through association with its
-  receiver on and takes up none of the duties of a parent or of Link Status,
-  but it still routes and relays as a router does, and a sleepy one does not
-  poll its parent.
+- **A role of `EndDevice` is acted on only in joining and sending**: an end
+  device picks a parent with room for end devices, joins it through
+  association with its receiver on, takes up none of the duties of a parent
+  or of Link Status and hands each of its unicasts to its parent, but it
+  still relays and answers route requests as a router does, and a sleepy one
+  does not poll its parent.
 - **An install code does not exclude the default key by default.** With an
   install code configured, a network key sent under the default Trust Center
   link key is still accepted, as BDB 3.0.1 clause 6.4 requires of a retail
