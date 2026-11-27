@@ -367,6 +367,13 @@ impl<H: Hal> Core<H> {
     pub(crate) fn box_deadline(&self, now: u32) -> Option<u32> {
         super::deadline::soonest(now, self.hal.black_box_ref().map(|b| b.row_due_at()))
     }
+
+    #[cfg(test)]
+    pub(crate) fn box_rows_from(&mut self, at: u32) {
+        if let Some(b) = self.hal.black_box() {
+            b.row_at = at;
+        }
+    }
 }
 
 #[cfg(test)]

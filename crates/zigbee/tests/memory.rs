@@ -201,7 +201,8 @@ fn the_parts_of_the_core_fit_in_it() {
 
 #[test]
 fn the_statics_beside_the_stack_are_pinned_to_the_octet() {
-    assert_eq!(size_of::<zigbee::BlackBox>(), BLACK_BOX);
+    assert_eq!(size_of::<zigbee::BlackBox>(), if cfg!(feature = "blackbox") { BLACK_BOX } else { 0 });
+    #[cfg(feature = "blackbox")]
     assert_eq!(zigbee::stack::blackbox::BOX_LEN, 24 + NEIGHBORS.1 * 36 + 64 * 16 + 360 * 12);
     assert_eq!(12 + zigbee::stack::RETAIN_MAX, 483);
 }

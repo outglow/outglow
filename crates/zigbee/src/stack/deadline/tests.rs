@@ -38,9 +38,7 @@ pub(crate) fn quiet_as(now: u32, identity: Identity, black_box: bool) -> Bulb {
     s.reports[LEVEL].last = s.app.light.level as u32;
     s.reports[COLOR_TEMP].last = s.app.light.color_temp as u32;
     s.reports.iter_mut().for_each(|r| r.pending = false);
-    if let Some(b) = s.hal.bx.as_mut() {
-        b.row_at = far;
-    }
+    s.box_rows_from(far);
     assert_eq!(s.poll(), None);
     assert!(!s.wants_poll());
     s

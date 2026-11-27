@@ -266,7 +266,7 @@ their dependency would switch code on in a device that did not ask for it.
 code so that consumers can name what they use. `router` holds routing
 (below) and sizes the tables, `parent` holds the role of a parent of end
 devices (below), `green-power-proxy` holds the Green Power proxy (below),
-`sleepy` holds
+`blackbox` holds the frame recorder (below), `sleepy` holds
 the configuration window and the fast polling, `power-config` adds the
 module [`power_config`](crate::stack::power_config) and `poll-control` the
 module [`poll_control`](crate::stack::poll_control); for the rest a build
@@ -284,7 +284,7 @@ gate" is the plan.
 | `fragmentation` | | APS fragmentation, both directions |
 | `groups` | | the group table, the APS group filter, the Groups cluster |
 | `diagnostics` | | counters, the event log, the snapshot in NV |
-| `blackbox` | `diagnostics` | the frame recorder |
+| `blackbox` | `diagnostics` | gates (CFG-10): the frame recorder, its seven calls from the core and the manufacturer-specific attributes of its pages in the Diagnostics cluster |
 | `sleepy` | | polling the parent and sleeping |
 | `power-config` | | the Power Configuration cluster (ZCL-07): the module [`power_config`](crate::stack::power_config), which a battery application serves; the core holds none of its state, so without the feature nothing changes |
 | `poll-control` | `sleepy`, `zcl-client` | the Poll Control cluster (ZCL-08): the module [`poll_control`](crate::stack::poll_control), which a sleepy application serves; it sets the core's poll rate and holds its fast polling, and sends its Check-in through [`Cx::send`](crate::stack::Cx::send), so it takes the polling and the sending; the core holds none of its state |
@@ -357,6 +357,37 @@ image with the feature reads them again with the frame counters of the
 devices. A counter only grows, so a stale entry can at most refuse frames
 whose counter is not above the one it kept, and a pairing that no longer
 holds is removed by its sink with a GP Pairing.
+
+## Without `blackbox`
+
+The black box records into memory the HAL lends, so a device has two ways
+to go without it:
+
+- **built with the feature, the HAL has no box**: its
+  `BlackBoxStore` part is `Absent` or `black_box` returns `None`. The
+  recorder's code is in the image, the stack asks for the box at each frame
+  sent, each unicast's outcome, each row and each page read, finds none and
+  records nothing; a frame is classified only once a box is there, so the
+  cost per frame is one call to the HAL. The pages read as empty octet
+  strings;
+- **built without the feature**: `blackbox_off.rs` takes the place of
+  `blackbox.rs`. [`BlackBox`](crate::BlackBox) is a type of no size with
+  its constant `EMPTY`, so a HAL that keeps a box compiles in both builds
+  and its `static` takes no RAM; the core's seven calls do nothing, there
+  is no deadline for a row, and the Diagnostics cluster has no attribute
+  `0x6000` and on: a read is answered `UNSUPPORTED_ATTRIBUTE`. The other
+  diagnostics stay (the feature `diagnostics` is separate; `blackbox`
+  enables it because a row is made of its counters).
+
+Measured on the sleepy sensor (`cargo xtask build --profile sensor`, the
+firmware's HAL as it is): with the feature and the HAL's box 96 396 B of
+flash and 12 148 B of static RAM (the box a `static` of 5 548 B); with the
+feature and the HAL without a box (`Absent`) 93 052 B of flash, the RAM the
+same while the firmware keeps its `static`; without the feature 93 004 B of
+flash and 6 596 B of static RAM. Of the 3 392 B the recorder took, 3 344 B
+go with the HAL's box alone; the feature takes the last 48 B and the RAM
+whatever the firmware declares. The bulb (`profile-router-light`) keeps
+the feature and its box.
 
 ## Without `parent`
 

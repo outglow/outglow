@@ -12,6 +12,9 @@ const MGMT_RTG_REQ: u16 = 0x0032;
 const SUCCESS: u8 = 0x00;
 const NOT_ACTIVE: u8 = 0x83;
 const NOT_SUPPORTED: u8 = 0x84;
+const DIAGNOSTICS: u16 = 0x0B05;
+const MFR: u16 = 0x1141;
+const UNSUPPORTED_ATTRIBUTE: u8 = 0x86;
 
 fn end_device_of_the_coordinator(net: &mut Net) -> usize {
     let n = net.add_end_device(AWAKE);
@@ -158,4 +161,19 @@ fn an_end_device_has_endpoint_242_and_keeps_pairings_exactly_with_the_feature_an
     net.run(1_000);
     assert_eq!(net.sent_by(ed, t), Vec::<Vec<u8>>::new(), "nothing sent for a device frame");
     assert!(net.air.borrow().timed.iter().all(|f| f.0 != ed), "nothing sent at a time for a device");
+}
+
+#[test]
+fn the_pages_of_the_black_box_are_attributes_of_the_diagnostics_exactly_with_the_feature() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let short = net.nodes[n].short();
+    let seq = net.coord.zcl_mfr(short, DIAGNOSTICS, 0x00, MFR, 0x00, &[0x00, 0x60]);
+    net.run(300);
+    let rsp = net.coord.last_zcl_mfr(short, DIAGNOSTICS, 0x01).expect("a Read Attributes Response");
+    assert_eq!((rsp[3], &rsp[5..7]), (seq, &[0x00, 0x60][..]));
+    match cfg!(feature = "blackbox") {
+        true => assert_eq!((rsp[7], rsp[8]), (SUCCESS, 0x41), "the first page, an octet string"),
+        false => assert_eq!(&rsp[7..], [UNSUPPORTED_ATTRIBUTE], "no page without the feature"),
+    }
 }

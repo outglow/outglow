@@ -167,7 +167,7 @@ fn the_way_to_the_coordinator_is_the_active_route_the_frames_take_or_else_a_live
     assert_eq!(s.coordinator_route(), (0xFFFF, 0, false));
 }
 
-#[cfg(feature = "router")]
+#[cfg(all(feature = "router", feature = "blackbox"))]
 #[test]
 fn a_black_box_row_has_the_coordinators_link_measured_and_the_stale_neighbours() {
     let mut s = with_neighbors();
@@ -196,7 +196,7 @@ fn a_black_box_row_has_the_coordinators_link_measured_and_the_stale_neighbours()
     assert_eq!((r[8] & 0x18, r[9], r[10]), (0x08 | 0x10, 0xC8, 2));
 }
 
-#[cfg(feature = "router")]
+#[cfg(all(feature = "router", feature = "blackbox"))]
 #[test]
 fn a_hop_that_is_no_address_is_not_measured_even_by_a_neighbour_listed_under_it() {
     let mut s = with_neighbors();

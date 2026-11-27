@@ -799,6 +799,7 @@ fn a_neighbor_never_confirmed_by_a_link_status_does_not_go_stale() {
     assert!(ev.contains(&0x3C02) && !ev.contains(&0x3C01), "{ev:?}");
 }
 
+#[cfg(feature = "blackbox")]
 fn black_box(net: &mut Net, short: u16) -> Vec<u8> {
     let mut blob = Vec::new();
     let mut page = 0u16;
@@ -820,7 +821,7 @@ fn black_box(net: &mut Net, short: u16) -> Vec<u8> {
     blob
 }
 
-#[cfg(feature = "router")]
+#[cfg(all(feature = "router", feature = "blackbox"))]
 #[test]
 fn the_black_box_keeps_the_unicasts_per_neighbor_the_frames_sent_and_rows() {
     let mut net = Net::new();
@@ -1064,6 +1065,7 @@ fn the_platform_figures_for_the_firmware() {
     assert!(net.air.borrow().ports[id].retained.is_some(), "the counters are handed to the HAL to keep over a restart");
 }
 
+#[cfg(feature = "blackbox")]
 #[test]
 fn a_black_box_read_only_in_part_records_again_once_the_hold_is_over() {
     let mut net = Net::new();
@@ -1355,6 +1357,7 @@ fn a_busy_channel_is_a_channel_access_failure() {
     assert_eq!(mfr1(&mut net, short, 0x500D), before + 2);
 }
 
+#[cfg(feature = "blackbox")]
 #[test]
 fn without_a_black_box_its_pages_are_empty() {
     let mut net = Net::new();
@@ -1366,7 +1369,7 @@ fn without_a_black_box_its_pages_are_empty() {
     assert_eq!(r[&0x6000], (0x41, vec![0]));
 }
 
-#[cfg(feature = "router")]
+#[cfg(all(feature = "router", feature = "blackbox"))]
 #[test]
 fn the_black_box_lays_its_parts_out_one_after_the_other_and_says_what_each_frame_was() {
     let mut net = Net::new();
@@ -1390,7 +1393,7 @@ fn the_black_box_lays_its_parts_out_one_after_the_other_and_says_what_each_frame
     assert!(ring.iter().any(|e| kind_of(e) == (0x04 | 0x60, ON_OFF)), "the APS acknowledgement of the read");
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "blackbox"))]
 #[test]
 fn a_frame_passed_on_for_another_device_is_marked_relayed_in_the_black_box() {
     let mut net = Net::new();
@@ -1413,7 +1416,7 @@ fn a_frame_passed_on_for_another_device_is_marked_relayed_in_the_black_box() {
     assert!(relayed.iter().all(|e| u16::from_le_bytes([e[8], e[9]]) != sa));
 }
 
-#[cfg(feature = "router")]
+#[cfg(all(feature = "router", feature = "blackbox"))]
 #[test]
 fn the_black_box_keeps_each_unicasts_attempts_and_outcome_oldest_first() {
     let mut net = Net::new();
@@ -1439,7 +1442,7 @@ fn the_black_box_keeps_each_unicasts_attempts_and_outcome_oldest_first() {
     assert!(ring.iter().any(|e| e[14] == 1), "one attempt, delivered");
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "blackbox"))]
 #[test]
 fn the_black_box_tells_the_cluster_of_a_groupcast_and_of_an_ack_with_its_fields_only() {
     let mut net = Net::new();

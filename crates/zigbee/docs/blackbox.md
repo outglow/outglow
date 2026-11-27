@@ -29,4 +29,6 @@ is not described here.
 
 The box is optional. A HAL that returns `None` from
 [`BlackBoxStore::black_box`](crate::hal::BlackBoxStore::black_box) runs
-without it.
+without it; a stack built without the feature `blackbox` has neither this
+code nor the attributes of the pages, and `BlackBox` is then a type of no
+size (see the crate's features).

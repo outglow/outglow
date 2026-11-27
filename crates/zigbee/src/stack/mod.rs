@@ -2,7 +2,7 @@ mod app;
 mod aps;
 #[doc = include_str!("../../docs/bdb.md")]
 pub mod bdb;
-pub mod blackbox;
+#[cfg_attr(not(feature = "blackbox"), path = "blackbox_off.rs")] pub mod blackbox;
 mod ble_diag;
 mod diag;
 mod frag;
@@ -260,14 +260,18 @@ pub(crate) struct Neighbor {
     pub acked_at: u32,
     #[cfg(feature = "router")]
     pub ls: routing::LinkStatus,
+    #[cfg(any(feature = "router", feature = "blackbox"))]
     pub heard: u16,
+    #[cfg(any(feature = "router", feature = "blackbox"))]
     pub heard_n: u8,
 }
 
 pub(crate) const DELIVERY_SAMPLES: u8 = 16;
 const DELIVERY_SHIFT: u32 = 7;
 const DELIVERY_MARGIN: u16 = 3932;
+#[cfg(any(feature = "router", feature = "blackbox"))]
 pub(crate) const HEARD_SAMPLES: u8 = 8;
+#[cfg(any(feature = "router", feature = "blackbox"))]
 pub(crate) const UNKNOWN_HEARD: u8 = 0xFF;
 
 pub(crate) fn toward(p: u16, got: bool, shift: u32) -> u16 {
@@ -320,10 +324,12 @@ impl Neighbor {
         }
     }
 
+    #[cfg(any(feature = "router", feature = "blackbox"))]
     pub(crate) fn heard_known(&self) -> bool {
         self.heard_n >= HEARD_SAMPLES
     }
 
+    #[cfg(any(feature = "router", feature = "blackbox"))]
     pub(crate) fn heard_percent(&self) -> u8 {
         match self.heard_known() {
             true => ((self.heard as u32 * 100 + 32767) / 65535) as u8,
@@ -361,7 +367,9 @@ impl Neighbor {
             acked_at: 0,
             #[cfg(feature = "router")]
             ls: routing::LinkStatus::EMPTY,
+            #[cfg(any(feature = "router", feature = "blackbox"))]
             heard: 0,
+            #[cfg(any(feature = "router", feature = "blackbox"))]
             heard_n: 0,
         };
 }
