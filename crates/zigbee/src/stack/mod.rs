@@ -1,5 +1,7 @@
 mod app;
 mod aps;
+#[doc = include_str!("../../docs/bdb.md")]
+pub mod bdb;
 pub mod blackbox;
 mod ble_diag;
 mod diag;

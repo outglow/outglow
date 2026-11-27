@@ -1,3 +1,4 @@
+use super::bdb;
 use super::{Application, Core, Cx, Neighbor, Nib, State, DEFAULT_TCLK};
 use crate::aes::Aes128;
 use crate::hal::Hal;
@@ -12,9 +13,6 @@ const RESPONSE_WAIT_MS: u32 = 500;
 const KEY_WAIT_MS: u32 = 5_000;
 const RETRY_MS: u32 = 3_000;
 const REJOIN_WAIT_MS: u32 = 2_000;
-const TCLK_WAIT_MS: u32 = 5_000;
-const TCLK_ATTEMPTS: u8 = 3;
-const COMMISSIONING_S: u8 = 180;
 
 pub(crate) use super::limits::CANDIDATES;
 
@@ -467,8 +465,8 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn open_after_join(&mut self, now: u32) {
         self.steering = 0;
-        self.permit_join_until(Some(now.wrapping_add(COMMISSIONING_S as u32 * 1000)));
-        self.zdo_permit_joining_request(COMMISSIONING_S);
+        self.permit_join_until(Some(now.wrapping_add(bdb::MIN_COMMISSIONING_TIME_S as u32 * 1000)));
+        self.zdo_permit_joining_request(bdb::MIN_COMMISSIONING_TIME_S);
     }
 
     fn tclk_failed(&mut self, now: u32) {
@@ -544,7 +542,7 @@ impl<H: Hal> Core<H> {
         }
         match self.tclk_step {
             1 | 3 | 5 => {
-                if self.tclk_tries >= TCLK_ATTEMPTS {
+                if self.tclk_tries >= bdb::TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX {
                     self.tclk_failed(now);
                     return;
                 }
@@ -555,7 +553,7 @@ impl<H: Hal> Core<H> {
                     _ => self.aps_verify_key(),
                 }
                 self.tclk_step += 1;
-                self.tclk_at = now.wrapping_add(TCLK_WAIT_MS);
+                self.tclk_at = now.wrapping_add(bdb::TC_LINK_KEY_EXCHANGE_TIMEOUT_MS);
             }
             _ => self.tclk_step -= 1,
         }

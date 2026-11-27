@@ -2260,13 +2260,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "join: no Mgmt_Permit_Joining_req after joining",
         file: "stack/join.rs",
-        old: "        self.zdo_permit_joining_request(COMMISSIONING_S);\n",
+        old: "        self.zdo_permit_joining_request(bdb::MIN_COMMISSIONING_TIME_S);\n",
         new: "",
     },
     Mutation {
         name: "join: the bulb does not let others join through it after its own join",
         file: "stack/join.rs",
-        old: "        self.permit_join_until(Some(now.wrapping_add(COMMISSIONING_S as u32 * 1000)));\n",
+        old: "        self.permit_join_until(Some(now.wrapping_add(bdb::MIN_COMMISSIONING_TIME_S as u32 * 1000)));\n",
         new: "",
     },
     Mutation {
@@ -2385,15 +2385,15 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "join: link key exchange steps repeated after 3 s",
-        file: "stack/join.rs",
-        old: "const TCLK_WAIT_MS: u32 = 5_000;",
-        new: "const TCLK_WAIT_MS: u32 = 3_000;",
+        file: "stack/bdb.rs",
+        old: "pub const TC_LINK_KEY_EXCHANGE_TIMEOUT_MS: u32 = 5_000;",
+        new: "pub const TC_LINK_KEY_EXCHANGE_TIMEOUT_MS: u32 = 3_000;",
     },
     Mutation {
         name: "join: four attempts at each link key exchange step",
-        file: "stack/join.rs",
-        old: "const TCLK_ATTEMPTS: u8 = 3;",
-        new: "const TCLK_ATTEMPTS: u8 = 4;",
+        file: "stack/bdb.rs",
+        old: "pub const TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX: u8 = 3;",
+        new: "pub const TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX: u8 = 4;",
     },
     Mutation {
         name: "APS: a new link key that is the old one is accepted",
