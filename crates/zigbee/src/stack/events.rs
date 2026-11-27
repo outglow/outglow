@@ -74,7 +74,7 @@ impl<H: Hal> Core<H> {
         self.step(app);
         let after = Link::of(self.state);
         if after != before {
-            app.event(&mut Cx::new(self), Event::Link(after));
+            app.event(&mut Cx::new(self), Event::Link(after)); crate::fwlog!(self.hal, app_link(before, after));
         }
     }
 }

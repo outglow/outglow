@@ -1,5 +1,5 @@
 use crate::hal::{trace, ResetCause, Trace};
-use crate::stack::{ble_ev, ev as diag, CommissioningStatus, State};
+use crate::stack::{ble_ev, ev as diag, CommissioningStatus, Link, State};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -352,6 +352,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (CommissioningStatus::OnANetwork as u32, "on a network"),
         ],
     ),
+    ("link", &[(Link::Up as u32, "up"), (Link::Searching as u32, "searching"), (Link::Down as u32, "down")]),
     ("flash", &[(0, "program"), (1, "erase")]),
     ("ble", &[(0, "advertising"), (1, "connection event"), (2, "mesh send"), (3, "mesh listen")]),
     ("onoff", &[(0, "off"), (1, "on")]),
@@ -482,6 +483,8 @@ events! {
         "neighbour {short} added as its parent, LQI {lqi}";
     COMMISSIONING = 0x27, Info [CommissioningStatus::NoNetwork as u8 => Warn, CommissioningStatus::NotPermitted as u8 => Warn, CommissioningStatus::TclkExFailure as u8 => Warn], Net, commissioning(status: CommissioningStatus => Detail(Enum("bdb"))),
         "commissioning: {status}";
+    APP_LINK = 0x28, Info, Net, app_link(from: Link => Detail(Enum("link")), to: Link => Seq(Enum("link"))),
+        "the application is told the link is {to} (was {from})";
     LINK = 0x30, Debug, Neighbor, link(out: u8 => Detail(Dec), lqi: u8 => Seq(Dec), short: u16 => Src(Addr), cost: u8 => Peer(Dec)),
         "link status of {short}: outgoing cost {out}, incoming cost {cost}, LQI {lqi}";
     ROUTE = 0x31, Info, Route, route(status: u8 => Detail(Enum("route")), many_to_one: bool => Seq(Dec), dst: u16 => Src(Addr), next: u16 => Peer(Addr)),
