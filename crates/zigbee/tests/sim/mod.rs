@@ -170,6 +170,7 @@ pub struct Port {
     pub activated: bool,
     pub poll_children: Option<Vec<u16>>,
     pub pending: (Vec<u16>, Vec<u64>),
+    pub indirect: Vec<(u32, Addr, Vec<u8>)>,
     pub last_attempts: u8,
     pub next_attempts: u8,
     pub hal_counters: HalCounters,
@@ -311,6 +312,7 @@ impl Air {
             activated: false,
             poll_children: None,
             pending: (vec![], vec![]),
+            indirect: vec![],
             last_attempts: 0,
             next_attempts: 0,
             hal_counters: HalCounters::default(),
@@ -372,6 +374,7 @@ impl Air {
         let mut acked = false;
         let mut frame_pending = false;
         let mut lossy_attempts = 0u8;
+        let mut serves = None;
         for j in 0..self.ports.len() {
             let lqi = self.lqi[from][j];
             let (hears, port_channel, pan, short, ext, probe_pan) = {
@@ -401,6 +404,7 @@ impl Air {
                 if ack && h.ack_request {
                     self.acks.push(answer);
                 }
+                serves = serves.or(pending.then_some(j));
                 continue;
             }
             if !(ack && h.ack_request) {
@@ -437,11 +441,25 @@ impl Air {
         } else {
             p.last_attempts = if h.ack_request { core::mem::take(&mut p.next_attempts).max(1) } else { 1 };
         }
+        if let Some(j) = serves {
+            self.release_indirect(j, h.src);
+        }
         if h.ack_request {
             TxStatus::Acked { frame_pending }
         } else {
             TxStatus::Sent
         }
+    }
+
+    fn release_indirect(&mut self, from: usize, dst: Addr) {
+        let held = &mut self.ports[from].indirect;
+        let Some(i) = held.iter().position(|(_, d, _)| *d == dst) else {
+            return;
+        };
+        let (_, _, mut mpdu) = held.remove(i);
+        let more = held.iter().any(|(_, d, _)| *d == dst);
+        mpdu[0] |= (more as u8) << 4;
+        self.transmit(from, &mpdu);
     }
 }
 
@@ -452,10 +470,11 @@ pub fn ack_frame_pending(port: &Port, mpdu: &[u8]) -> bool {
     if h.frame_type != mac::FRAME_CMD || mpdu.get(off) != Some(&mac::CMD_DATA_REQ) {
         return false;
     }
+    let held = port.indirect.iter().any(|(_, d, _)| *d == h.src);
     match h.src {
         Addr::None => false,
-        Addr::Short(s) => port.pending.0.contains(&s) || !port.poll_children.as_deref().unwrap_or(&[]).contains(&s),
-        Addr::Ext(e) => port.pending.1.contains(&e),
+        Addr::Short(s) => held || port.pending.0.contains(&s) || !port.poll_children.as_deref().unwrap_or(&[]).contains(&s),
+        Addr::Ext(e) => held || port.pending.1.contains(&e),
     }
 }
 
@@ -882,6 +901,8 @@ pub struct Coord {
     pub send_key_in_the_clear: bool,
     pub restart_link_key_counter: bool,
     pub devices: Vec<Device>,
+    pub holds_for_sleepy: bool,
+    pub sleepy_children: Vec<u16>,
     pending: Vec<u64>,
     key_due: Vec<(u32, u16, u64)>,
     next_short: u16,
@@ -969,6 +990,8 @@ impl Coord {
             send_key_in_the_clear: false,
             restart_link_key_counter: false,
             devices: vec![],
+            holds_for_sleepy: false,
+            sleepy_children: vec![],
             pending: vec![],
             key_due: vec![],
             next_short: 0x7A21,
@@ -1046,7 +1069,15 @@ impl Coord {
     }
 
     fn tx(&mut self, mpdu: &[u8]) -> TxStatus {
-        self.air.borrow_mut().transmit(self.id, mpdu)
+        let mut air = self.air.borrow_mut();
+        match mac::Header::parse(mpdu).map(|(h, _)| h.dst) {
+            Some(Addr::Short(s)) if self.holds_for_sleepy && self.sleepy_children.contains(&s) => {
+                let now = air.now;
+                air.ports[self.id].indirect.push((now, Addr::Short(s), mpdu.to_vec()));
+                TxStatus::Sent
+            }
+            _ => air.transmit(self.id, mpdu),
+        }
     }
 
     fn mac_header(&mut self, frame_type: u8, dst: Addr, src: Addr) -> Buf {
@@ -1352,6 +1383,7 @@ impl Coord {
             }
         }
         let now = self.air.borrow().now;
+        self.air.borrow_mut().ports[self.id].indirect.retain(|(at, ..)| now.wrapping_sub(*at) < parent::PERSISTENCE_MS);
         while let Some(i) = self.key_due.iter().position(|e| now.wrapping_sub(e.0) as i32 >= 0) {
             let (_, short, ext) = self.key_due.remove(i);
             let key = self.key;
@@ -1406,6 +1438,11 @@ impl Coord {
                     });
                     self.fc_in.remove(&ext);
                     self.pending.push(ext);
+                    if self.holds_for_sleepy && payload.get(1).is_some_and(|cap| cap & 0x08 == 0) {
+                        self.sleepy_children.retain(|s| *s != short);
+                        self.sleepy_children.push(short);
+                        self.air.borrow_mut().ports[self.id].poll_children = Some(self.sleepy_children.clone());
+                    }
                 }
             }
             (mac::FRAME_CMD, Some(&mac::CMD_DATA_REQ)) => {
