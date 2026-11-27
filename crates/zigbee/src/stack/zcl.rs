@@ -94,7 +94,7 @@ const DISCOVER_ATTRIBUTES_EXTENDED_RSP: u8 = 0x16;
 const FC_GLOBAL_RSP: u8 = 0x18;
 const FC_GLOBAL_RSP_MFR: u8 = 0x1C;
 const FC_CLUSTER_RSP: u8 = 0x19;
-
+const TO_CLIENT: u8 = 0x08;
 pub(crate) const CLUSTER_REVISION: u16 = 0xFFFD;
 const DIAGNOSTICS_REVISION: u16 = 3;
 const ZCL_VERSION: u8 = 8;
@@ -372,7 +372,8 @@ impl<H: Hal> Core<H> {
             let (lqi, rssi) = self.rx_signal;
             self.hal.zcl_received(src, cluster, cmd, fc, lqi, rssi);
         }
-        if fc & 0x08 != 0 {
+        let to_client = fc & TO_CLIENT != 0;
+        if to_client && (cluster == super::ota::OTA || fc & 0x03 != 0x01 || !to.out_clusters.contains(&cluster)) {
             if cluster == super::ota::OTA && fc & 0x07 == 0x01 {
                 let _ = self.on_ota(src, src_ep, unicast, cmd, r);
             }
@@ -380,14 +381,14 @@ impl<H: Hal> Core<H> {
         }
         let mut rsp = Long::new();
         let mut held = false;
-        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);
+        let diag_mfr = !to_client && manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);
         let ours = diag_mfr || manufacturer.is_some_and(|code| app.manufacturer(ep, cluster, code));
         #[cfg(feature = "sense")]
         let ours = ours
             || (cluster == SENSE && self.sense_cluster(ep, cluster) && manufacturer.is_none_or(|c| c == self.node.manufacturer_code));
         let status = if manufacturer.is_some() && !ours {
             Some(UNSUP_COMMAND)
-        } else if !to.in_clusters.contains(&cluster) {
+        } else if !to_client && !to.in_clusters.contains(&cluster) {
             Some(UNSUPPORTED_CLUSTER)
         } else if fc & 3 == 0 {
             self.zcl_global(app, Ctx { ep, mfr: manufacturer }, cluster, cmd, r, seq, &mut rsp)
@@ -398,10 +399,10 @@ impl<H: Hal> Core<H> {
             } else {
                 Some(UNSUP_COMMAND)
             }
-        } else if self.core_cluster(ep, cluster) {
+        } else if !to_client && self.core_cluster(ep, cluster) {
             Some(UNSUP_COMMAND)
         } else {
-            let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, payload: r.rest() };
+            let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, to_client, payload: r.rest() };
             let mut cx = Cx::new(self);
             let status = app.command(&mut cx, &c, &mut rsp);
             held = cx.held();
@@ -418,12 +419,13 @@ impl<H: Hal> Core<H> {
         } else if let Some(status) = status {
             if unicast && (status != SUCCESS || fc & 0x10 == 0) {
                 let mut f = Buf::new();
+                let toward_server = if to_client { TO_CLIENT } else { 0 };
                 match manufacturer {
                     Some(code) => {
-                        f.u8(FC_GLOBAL_RSP_MFR);
+                        f.u8(FC_GLOBAL_RSP_MFR ^ toward_server);
                         f.u16(code);
                     }
-                    None => f.u8(FC_GLOBAL_RSP),
+                    None => f.u8(FC_GLOBAL_RSP ^ toward_server),
                 }
                 f.bytes(&[seq, DEFAULT_RSP, cmd, status]);
                 if held {

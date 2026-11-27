@@ -1,5 +1,5 @@
 use super::bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode};
-use super::{zcl, Core, NodeInfo, State};
+use super::{zcl, Core, Event, Holder, Link, NodeInfo, PollRate, State};
 use crate::hal::{AppItem, Hal};
 use crate::util::Long;
 #[doc = include_str!("../../docs/status.md")]
@@ -65,6 +65,7 @@ pub struct ZclCommand<'a> {
     pub id: u8,
     pub seq: u8,
     pub unicast: bool,
+    pub to_client: bool,
     pub payload: &'a [u8],
 }
 #[doc = include_str!("../../docs/application.md")]
@@ -134,6 +135,8 @@ pub trait Application {
     }
     #[doc = include_str!("../../docs/app-commissioned.md")]
     fn commissioned<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _status: CommissioningStatus) {}
+    #[doc = include_str!("../../docs/app-event.md")]
+    fn event<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _event: Event<'_>) {}
 
     #[doc(hidden)]
     fn dump_state(&self, _w: &mut dyn core::fmt::Write) -> core::fmt::Result {
@@ -172,6 +175,34 @@ impl<'a, H: Hal> Cx<'a, H> {
 
     pub fn joined(&self) -> bool {
         self.core.state == State::Up
+    }
+
+    pub fn link(&self) -> Link {
+        Link::of(self.core.state)
+    }
+
+    pub fn stay_awake(&mut self, who: Holder, ms: u32) {
+        self.core.stay_awake(who, ms);
+    }
+
+    pub fn release(&mut self, who: Holder) {
+        self.core.awake.release(who);
+    }
+
+    pub fn set_poll(&mut self, rate: PollRate) {
+        self.core.awake.set_rate(rate);
+    }
+
+    pub fn has_binding(&self, ep: u8, cluster: u16) -> bool {
+        self.bindings_of(ep, cluster).next().is_some()
+    }
+
+    pub fn bound_to(&self, ep: u8, cluster: u16, src: u16) -> bool {
+        self.bindings_of(ep, cluster).any(|b| self.core.resolve(b.dst) == Some(src))
+    }
+
+    fn bindings_of(&self, ep: u8, cluster: u16) -> impl Iterator<Item = &super::Binding> + '_ {
+        self.core.bindings.iter().filter(move |b| b.used && b.src_ep == ep && b.cluster == cluster)
     }
 
     pub fn node(&self) -> &NodeInfo {

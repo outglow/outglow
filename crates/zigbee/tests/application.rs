@@ -11,7 +11,7 @@ const OTHER_CLUSTER: u16 = 0x0006;
 const SETPOINT: u16 = 0x0010;
 const T_U16: u8 = 0x21;
 const CODE: u16 = 0x1234;
-const EXT: u64 = 0xA4C1_3800_0000_0055;
+pub(crate) const EXT: u64 = 0xA4C1_3800_0000_0055;
 const TABLES_APPLICATION_BYTES: usize = 1 + 8 * 2 + 8 * 12 + 3 * 6;
 
 const DIAGNOSTICS: u16 = 0x0B05;
@@ -174,26 +174,26 @@ impl Application for Recorder {
     }
 }
 
-struct Rig<A: Application> {
-    net: Net,
-    port: usize,
-    stack: Stack<SimHal, A>,
-    seq: u8,
+pub(crate) struct Rig<A: Application> {
+    pub(crate) net: Net,
+    pub(crate) port: usize,
+    pub(crate) stack: Stack<SimHal, A>,
+    pub(crate) seq: u8,
 }
 
-fn hal(net: &Net, port: usize) -> SimHal {
+pub(crate) fn hal(net: &Net, port: usize) -> SimHal {
     SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) }
 }
 
 impl<A: Application> Rig<A> {
-    fn new(app: A) -> Self {
+    pub(crate) fn new(app: A) -> Self {
         let net = Net::new();
         let port = net.air.borrow_mut().add_port(EXT);
         let stack = Stack::with(hal(&net, port), IDENTITY.node(), |_| app);
         Rig { net, port, stack, seq: 0x80 }
     }
 
-    fn joined(app: A) -> Self {
+    pub(crate) fn joined(app: A) -> Self {
         let mut rig = Self::new(app);
         for _ in 0..20_000 {
             if rig.stack.state() == State::Up && rig.net.coord.devices.iter().any(|d| d.ext == EXT && d.announced && d.verified) {
@@ -204,23 +204,23 @@ impl<A: Application> Rig<A> {
         panic!("the application's node did not join");
     }
 
-    fn run(&mut self, ms: u32) {
+    pub(crate) fn run(&mut self, ms: u32) {
         for _ in 0..ms {
             self.net.run(1);
             self.stack.step();
         }
     }
 
-    fn restart(&mut self, app: A) {
+    pub(crate) fn restart(&mut self, app: A) {
         self.net.air.borrow_mut().ports[self.port].queue.clear();
         self.stack = Stack::with(hal(&self.net, self.port), IDENTITY.node(), |_| app);
     }
 
-    fn short(&self) -> u16 {
+    pub(crate) fn short(&self) -> u16 {
         self.stack.short_address()
     }
 
-    fn send(&mut self, ep: u8, cluster: u16, header: &[u8], cmd: u8, payload: &[u8]) -> u8 {
+    pub(crate) fn send(&mut self, ep: u8, cluster: u16, header: &[u8], cmd: u8, payload: &[u8]) -> u8 {
         self.seq += 1;
         let mut zcl = header.to_vec();
         zcl.extend_from_slice(&[self.seq, cmd]);
@@ -230,40 +230,40 @@ impl<A: Application> Rig<A> {
         self.seq
     }
 
-    fn answers(&self, cluster: u16, seq_at: usize, seq: u8) -> Vec<(u8, Vec<u8>)> {
+    pub(crate) fn answers(&self, cluster: u16, seq_at: usize, seq: u8) -> Vec<(u8, Vec<u8>)> {
         let rx = &self.net.coord;
         rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).filter(|((src, c, f), _)| *src == self.short() && *c == cluster && f.get(seq_at) == Some(&seq)).map(|((_, _, f), ep)| (*ep, f.clone())).collect()
     }
 
-    fn asked(&mut self, ep: u8, cluster: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<(u8, Vec<u8>)> {
+    pub(crate) fn asked(&mut self, ep: u8, cluster: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<(u8, Vec<u8>)> {
         let seq = self.send(ep, cluster, &[fc], cmd, payload);
         self.run(100);
         self.answers(cluster, 1, seq).into_iter().map(|(ep, f)| (ep, [&f[..1], &f[2..]].concat())).collect()
     }
 
-    fn zcl(&mut self, fc: u8, cmd: u8, payload: &[u8]) -> Vec<Vec<u8>> {
+    pub(crate) fn zcl(&mut self, fc: u8, cmd: u8, payload: &[u8]) -> Vec<Vec<u8>> {
         self.asked(EP, CLUSTER, fc, cmd, payload).into_iter().map(|(ep, f)| [&[ep][..], &f].concat()).collect()
     }
 
-    fn zcl_mfr(&mut self, code: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<Vec<u8>> {
+    pub(crate) fn zcl_mfr(&mut self, code: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<Vec<u8>> {
         let c = code.to_le_bytes();
         let seq = self.send(EP, CLUSTER, &[fc | 0x04, c[0], c[1]], cmd, payload);
         self.run(100);
         self.answers(CLUSTER, 3, seq).into_iter().map(|(_, f)| [&f[..3], &f[4..]].concat()).collect()
     }
 
-    fn zdo(&mut self, cluster: u16, payload: &[u8]) -> Vec<u8> {
+    pub(crate) fn zdo(&mut self, cluster: u16, payload: &[u8]) -> Vec<u8> {
         let short = self.short();
         self.net.coord.zdo(short, cluster, payload);
         self.run(100);
         self.net.coord.last_zdo(short, cluster | 0x8000).unwrap()[1..].to_vec()
     }
 
-    fn bind(&mut self, ep: u8) -> u8 {
+    pub(crate) fn bind(&mut self, ep: u8) -> u8 {
         self.bind_to(ep, CLUSTER)
     }
 
-    fn bind_to(&mut self, ep: u8, cluster: u16) -> u8 {
+    pub(crate) fn bind_to(&mut self, ep: u8, cluster: u16) -> u8 {
         let mut p = EXT.to_le_bytes().to_vec();
         p.push(ep);
         p.extend_from_slice(&cluster.to_le_bytes());
@@ -273,20 +273,20 @@ impl<A: Application> Rig<A> {
         self.zdo(0x0021, &p)[0]
     }
 
-    fn reports(&self) -> Vec<(u8, Vec<u8>)> {
+    pub(crate) fn reports(&self) -> Vec<(u8, Vec<u8>)> {
         self.reports_of(CLUSTER)
     }
 
-    fn reports_of(&self, cluster: u16) -> Vec<(u8, Vec<u8>)> {
+    pub(crate) fn reports_of(&self, cluster: u16) -> Vec<(u8, Vec<u8>)> {
         let rx = &self.net.coord;
         rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).filter(|((_, c, f), _)| *c == cluster && f.get(2) == Some(&0x0A)).map(|((_, _, f), ep)| (*ep, f[3..].to_vec())).collect()
     }
 
-    fn tables(&self) -> Vec<u8> {
+    pub(crate) fn tables(&self) -> Vec<u8> {
         self.net.air.borrow().ports[self.port].nv[&(NvItem::Tables as u8)].clone()
     }
 
-    fn interpan(&mut self, to: Option<u64>, cmd: u8, payload: &[u8]) {
+    pub(crate) fn interpan(&mut self, to: Option<u64>, cmd: u8, payload: &[u8]) {
         let from = 0x00AA_BBCC_DDEE_FF01;
         let ports = self.net.air.borrow().ports.len();
         let port = (0..ports).find(|p| self.net.air.borrow().ports[*p].ext == from).unwrap_or_else(|| self.net.air.borrow_mut().add_port(from));
@@ -313,7 +313,7 @@ impl<A: Application> Rig<A> {
         self.run(20);
     }
 
-    fn touchlink_identify(&mut self, seconds: u16) {
+    pub(crate) fn touchlink_identify(&mut self, seconds: u16) {
         self.interpan(None, 0x00, &[0x05, 0x12]);
         self.interpan(Some(EXT), 0x06, &seconds.to_le_bytes());
     }

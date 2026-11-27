@@ -1,0 +1,87 @@
+use super::{Application, Core, Cx, Stack, State, Status, ZclCommand};
+use crate::hal::Hal;
+#[doc = include_str!("../../docs/link.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Up,
+    Searching,
+    Down,
+}
+
+impl Link {
+    pub(crate) fn of(state: State) -> Link {
+        match state {
+            State::Up => Link::Up,
+            State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey => Link::Searching,
+            State::Down => Link::Down,
+        }
+    }
+}
+#[doc = include_str!("../../docs/handle.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Handle(pub(crate) u8);
+
+impl Handle {
+    pub fn seq(self) -> u8 {
+        self.0
+    }
+}
+#[doc = include_str!("../../docs/outcome.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Delivered,
+    NoAck,
+    NoParent,
+    Expired,
+}
+#[doc = include_str!("../../docs/event.md")]
+#[derive(Debug, Clone, Copy)]
+pub enum Event<'a> {
+    Link(Link),
+    Sent { handle: Handle, outcome: Outcome },
+    DefaultResponse { handle: Handle, command: u8, status: Status },
+    Response { handle: Handle, frame: &'a ZclCommand<'a> },
+    Unanswered { handle: Handle },
+    Bound { ep: u8, cluster: u16 },
+}
+#[doc = include_str!("../../docs/dest.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dest {
+    Bindings,
+    Group(u16),
+    Node { short: u16, ep: u8 },
+}
+#[doc = include_str!("../../docs/send-options.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SendOptions {
+    pub disable_default_response: bool,
+    pub aps_ack: bool,
+    pub await_ms: u16,
+}
+#[doc = include_str!("../../docs/send-error.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendError {
+    NotJoined,
+    NoBinding,
+    Busy,
+    TooLong,
+}
+
+impl<H: Hal> Core<H> {
+    pub(crate) fn step_told(&mut self, app: &mut impl Application) {
+        let before = Link::of(self.state);
+        self.awake_expire();
+        self.step(app);
+        let after = Link::of(self.state);
+        if after != before {
+            app.event(&mut Cx::new(self), Event::Link(after));
+        }
+    }
+}
+
+impl<H: Hal, A: Application> Stack<H, A> {
+    #[doc = include_str!("../../docs/with-app.md")]
+    pub fn with_app<R>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_, H>) -> R) -> R {
+        f(&mut self.app, &mut Cx::new(&mut self.core))
+    }
+}

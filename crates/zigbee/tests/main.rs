@@ -2,6 +2,7 @@ use memcap as _;
 
 mod sim;
 
+mod app_events;
 mod application;
 mod aps;
 mod build_limits;

@@ -39,7 +39,8 @@ The core does, for any application:
 - **APS delivery**, by the profile of each endpoint. A frame of the
   endpoint's own profile or of the wildcard profile (0xFFFF) goes to that
   endpoint; one to endpoint 0xFF to every endpoint of its profile whose
-  input clusters contain the frame's cluster, or, if none does, to the first
+  input clusters contain the frame's cluster (its output clusters, for a
+  frame in the server-to-client direction), or, if none does, to the first
   endpoint of its profile (which answers a unicast with
   `UNSUPPORTED_CLUSTER`); one addressed to a group the node is in to every
   endpoint of its profile whose input clusters contain Groups (0x0004).
@@ -341,11 +342,22 @@ through [`Stack::app`](crate::stack::Stack::app) and changes through
 ([`Stack::poll`](crate::stack::Stack::poll) is `step` followed by taking
 one command of the lamp.)
 
+```text
+stack.with_app(|app, cx| app.button(cx))
+```
+
+What the device notices itself (a button, a sensor's reading, its own
+timer) reaches the application through
+[`Stack::with_app`](crate::stack::Stack::with_app), between steps: the
+closure gets the application and a [`Cx`](crate::stack::Cx), and the core
+does not need to know why the device woke.
+
 # The methods
 
 The core calls the application only from inside
 [`Stack::with`](crate::stack::Stack::with),
-[`Stack::step`](crate::stack::Stack::step) and the other methods of
+[`Stack::step`](crate::stack::Stack::step),
+[`Stack::with_app`](crate::stack::Stack::with_app) (only the closure) and the other methods of
 [`Stack`](crate::stack::Stack) that run the core (`poll` and the lamp's own
 methods). It never holds on to what a method
 returns beyond the call, so the answers may change from one call to the
@@ -431,8 +443,10 @@ attribute can leave the body empty.
 ## Commands
 
 **[`command(cx, c, rsp)`](Application::command)** (required) handles a
-cluster-specific command, client to server, on a cluster in the input
-clusters of `c.ep` that the core does not serve itself. `c` is a
+cluster-specific command: client to server, on a cluster in the input
+clusters of `c.ep` that the core does not serve itself, or server to client
+([`c.to_client`](crate::stack::ZclCommand::to_client)), on a cluster in
+its output clusters, the client side the application has. `c` is a
 [`ZclCommand`](crate::stack::ZclCommand): where it came from, where it went, the command id and its
 payload. What it returns decides the answer:
 
@@ -455,9 +469,17 @@ A Default Response for a global command or a cluster-specific one is sent
 only to a unicast frame, and then if the status is not `SUCCESS` or if the
 frame did not set "disable default response" (bit 4 of the frame
 control). So an unknown command (`UNSUP_COMMAND`) is answered even when
-the sender asked for no Default Response. Frames in the server-to-client
-direction (bit 3) are dropped before any of this, except those of the OTA
-Upgrade cluster, which the core's OTA client takes.
+the sender asked for no Default Response. A Default Response to a command
+in the server-to-client direction goes client to server (frame control
+0x10, 0x14 with a manufacturer code).
+
+Of the frames in the server-to-client direction (bit 3), only
+cluster-specific commands for a cluster in the output clusters of the
+endpoint reach the application, by the rules above. The others are dropped
+without an answer: global ones (responses and reports, which the
+transactions of the application are to take, ZCL-05), those for a cluster
+the endpoint has no client of, and those of the OTA Upgrade cluster, which
+the core's OTA client takes.
 
 A command whose effect is not complete when `command` returns (the lamp
 queues it for the device) can call [`Cx::hold_reply`]: the Default
@@ -517,6 +539,9 @@ All have defaults that do nothing.
 - **[`default_reports()`](Application::default_reports)** (default none):
   the reports the device makes before anyone configures reporting, see
   below.
+- **[`event(cx, event)`](Application::event)**: what the core tells the
+  application of, an [`Event`](crate::stack::Event); today a change of the
+  [`Link`](crate::stack::Link), at the end of the step in which it changed.
 
 # Reporting
 

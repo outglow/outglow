@@ -664,6 +664,7 @@ pub struct Core<H: Hal> {
     pub(crate) diag: diag::Diag,
     #[cfg(feature = "sense")]
     pub(crate) sense: sense::Sense,
+    pub(crate) awake: awake::Awake,
 }
 
 #[derive(Clone, Copy)]
@@ -760,7 +761,7 @@ impl<H: Hal, A: Application> Stack<H, A> {
     }
 
     pub fn step(&mut self) {
-        self.core.step(&mut self.app);
+        self.core.step_told(&mut self.app);
     }
 }
 
@@ -802,7 +803,7 @@ impl<H: Hal> Stack<H, LightApp> {
     }
 
     pub fn poll(&mut self) -> Option<Command> {
-        self.core.step(&mut self.app);
+        self.core.step_told(&mut self.app);
         self.app.take_command()
     }
 
@@ -892,6 +893,7 @@ impl<H: Hal> Core<H> {
             diag: diag::Diag::new(now),
             #[cfg(feature = "sense")]
             sense: sense::Sense::new(now),
+            awake: awake::Awake::new(),
         }
     }
 
@@ -1384,3 +1386,9 @@ impl<H: Hal, A: Application> Stack<H, A> {
         s
     }
 }
+
+mod awake;
+mod events;
+
+pub use awake::{Holder, PollRate};
+pub use events::{Dest, Event, Handle, Link, Outcome, SendError, SendOptions};

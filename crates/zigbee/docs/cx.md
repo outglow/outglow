@@ -13,6 +13,8 @@ by the application; whatever it changes takes effect in the core at once.
   ([`State::Up`](crate::stack::State::Up)).
 - [`node`](Cx::node): the [`NodeInfo`](crate::stack::NodeInfo) the stack
   was constructed with, for the fields of a Basic cluster for example.
+- [`link`](Cx::link): the [`Link`](crate::stack::Link), `joined` with the
+  states of searching told apart from being down.
 
 # Commissioning
 
@@ -36,6 +38,28 @@ starts network steering itself (a button, say) or shows its result; see the
   start of a later step. It changes nothing when the core sends no Default
   Response (a broadcast, a response frame in `rsp`, or `SUCCESS` with the
   Default Response disabled). See the [`Application`] page, "Commands".
+
+# Polling fast
+
+For a sleeping end device (the `sleepy` feature; without it these change
+nothing), see [`Holder`](crate::stack::Holder):
+
+- [`stay_awake(who, ms)`](Cx::stay_awake): poll the parent fast for `ms`
+  from now on behalf of `who`; the later end wins when `who` asks again.
+- [`release(who)`](Cx::release): `who` no longer needs it; the others keep
+  their times.
+- [`set_poll(rate)`](Cx::set_poll): the long and short intervals, a
+  [`PollRate`](crate::stack::PollRate).
+
+# Bindings
+
+The binding table is the core's (`Bind_req`, `Unbind_req`):
+
+- [`has_binding(ep, cluster)`](Cx::has_binding): whether the endpoint has a
+  binding of the cluster, to a node or to a group.
+- [`bound_to(ep, cluster, src)`](Cx::bound_to): whether one of them is to
+  the node with the short address `src`, as far as the core knows the
+  node's short address (its address map); never for a group.
 
 # Storage
 

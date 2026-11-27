@@ -18,9 +18,14 @@ const BTT: usize = 80;
 #[cfg(not(feature = "router"))]
 const BTT: usize = 9;
 
+#[cfg(feature = "sleepy")]
+const AWAKE: usize = 32;
+#[cfg(not(feature = "sleepy"))]
+const AWAKE: usize = 0;
+
 const WITHOUT_THE_ROUTER_S_TABLES: usize = (80 - BTT) * 8;
 
-const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 30] = [
+const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 31] = [
     ("stack.app", 412, 1),
     ("stack.app.scenes", 20, 8),
     ("stack.app.cmds", 12, 8),
@@ -51,12 +56,13 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 30] = [
     ("stack.core.diag.n", 4, 46),
     ("stack.core.diag.events", 12, 30),
     ("stack.core.sense", SENSE, 1),
+    ("stack.core.awake", AWAKE, 1),
 ];
 
 #[cfg(feature = "sense")]
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 15408 - WITHOUT_THE_ROUTER_S_TABLES, 15344 - WITHOUT_THE_ROUTER_S_TABLES),
-    ("stack.core", 15024 - WITHOUT_THE_ROUTER_S_TABLES, 14960 - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack", 15408 + AWAKE - WITHOUT_THE_ROUTER_S_TABLES, 15344 + AWAKE - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack.core", 15024 + AWAKE - WITHOUT_THE_ROUTER_S_TABLES, 14960 + AWAKE - WITHOUT_THE_ROUTER_S_TABLES),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),
@@ -65,8 +71,8 @@ const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, 
 
 #[cfg(not(feature = "sense"))]
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 14520 - WITHOUT_THE_ROUTER_S_TABLES, 14452 - WITHOUT_THE_ROUTER_S_TABLES),
-    ("stack.core", 14136 - WITHOUT_THE_ROUTER_S_TABLES, 14068 - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack", 14520 + AWAKE - WITHOUT_THE_ROUTER_S_TABLES, 14452 + AWAKE - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack.core", 14136 + AWAKE - WITHOUT_THE_ROUTER_S_TABLES, 14068 + AWAKE - WITHOUT_THE_ROUTER_S_TABLES),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),

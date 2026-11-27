@@ -69,6 +69,9 @@ One call of [`Stack::step`]:
    the call, and `step` blocks while the HAL transmits;
 3. reads the clock, runs every timer that is due and calls the
    application's [`tick`](stack::Application::tick).
+4. tells the application, through [`event`](stack::Application::event),
+   if its [`Link`](stack::Link) is not what it was at the start of the
+   call.
 
 The lamp is driven by [`Stack::poll`] instead, which is a `step` that then
 returns the oldest queued lamp command, or `None`:
@@ -104,7 +107,9 @@ What follows from that:
   [`Stack::set_light`] replaces the prediction with what the device really
   did. Call it once after construction and after every change of the state,
   whatever caused the change. Another application keeps its values in its
-  own fields, which the device changes through [`Stack::app_mut`].
+  own fields, which the device changes through [`Stack::app_mut`], or, when
+  the change needs the core (a frame to send, a binding to look at, the
+  node to keep polling fast), through [`Stack::with_app`].
 - **Nothing happens between calls.** No timer fires, no frame is answered.
   The HAL acknowledges frames on its own; that is all.
 - **Or call it only when it is needed.** A call before

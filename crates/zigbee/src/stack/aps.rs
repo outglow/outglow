@@ -192,7 +192,7 @@ impl<H: Hal> Core<H> {
             };
             let wanted = match to {
                 None => e.in_clusters.contains(&GROUPS_CLUSTER),
-                Some(BROADCAST_EP) => e.in_clusters.contains(&cluster),
+                Some(BROADCAST_EP) => if payload.first().is_some_and(|fc| fc & 0x08 != 0) { e.out_clusters } else { e.in_clusters }.contains(&cluster),
                 Some(ep) => e.id == ep,
             };
             if wanted && fits(&e) {
