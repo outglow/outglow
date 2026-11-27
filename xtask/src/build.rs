@@ -15,6 +15,9 @@ const WRAPPED_TARGETS: [&str; 2] = [TARGET, WASM_TARGET];
 pub const BUILD_STD: [&str; 2] = ["-Zbuild-std=core", "-Zbuild-std-features=compiler-builtins-mem"];
 const MANUFACTURER: u16 = 0x1141;
 pub const DEFAULT_BOARD: &str = "ESMLFzm_w6_Dimm-4.63";
+pub const BATTERY_BOARD: &str = "LILYGO_T_ZigBee-1.00";
+pub const RETAINED_END: u32 = 0x84_8000;
+pub const SRAM_END: u32 = 0x85_0000;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -298,7 +301,8 @@ pub fn boards(c: &Ctx, a: &Args, v: &Variant) -> Result<Vec<String>> {
     match (a.all, v.lamp) {
         (true, true) => boards_tsv(&c.root),
         (true, false) => bail!("the profile {} is not a lamp's, and --all builds the lamps of crates/bulb-tc32/boards.tsv", v.profile),
-        (false, _) => Ok(vec![a.board.clone().unwrap_or_else(|| DEFAULT_BOARD.into())]),
+        (false, true) => Ok(vec![a.board.clone().unwrap_or_else(|| DEFAULT_BOARD.into())]),
+        (false, false) => Ok(vec![a.board.clone().unwrap_or_else(|| BATTERY_BOARD.into())]),
     }
 }
 
@@ -590,7 +594,8 @@ fn link(c: &mut Ctx, p: &Plan, units: &[Unit]) -> Result<()> {
     c.run_all(units.iter().map(|u| {
         let mut cmd = Command::new(llvm.join("ld.lld"));
         cmd.arg("-T").arg(here.join("boot/link.ld")).arg(format!("--defsym=FW_OFFSET={:#x}", u.known.fw_offset))
-            .arg(format!("--defsym=IMAGE_LIMIT={:#x}", ota::IMAGE_LIMIT)).arg("--gc-sections")
+            .arg(format!("--defsym=IMAGE_LIMIT={:#x}", ota::IMAGE_LIMIT))
+            .arg(format!("--defsym=RETAINED_END={:#x}", retained_end(&p.firmware))).arg("--gc-sections")
             .arg(format!("-Map={}", u.out.join("bulb-tc32.map").display()))
             .arg(u.out.join("start.o")).arg(u.out.join("rust.o")).arg("-o").arg(u.out.join("bulb-tc32.elf"));
         (u.tag.clone(), cmd)
@@ -604,6 +609,13 @@ fn link(c: &mut Ctx, p: &Plan, units: &[Unit]) -> Result<()> {
 
     println!("== size");
     units.iter().try_for_each(|u| crate::size::write(c, llvm, u.known.name, &p.profile, &u.out).context(u.tag.clone()))
+}
+
+pub fn retained_end(firmware: &[&str]) -> u32 {
+    match firmware.contains(&crate::profiles::SLEEPS_DEEP) {
+        true => RETAINED_END,
+        false => SRAM_END,
+    }
 }
 
 fn ll_file(u: &Unit) -> Result<()> {

@@ -161,6 +161,15 @@ impl<T> TakeOnce<T> {
         Some(unsafe { (*self.value.get()).write(f()) })
     }
 
+    #[inline(always)]
+    #[cfg_attr(not(any(test, feature = "sensor")), allow(dead_code))]
+    pub fn kept(&'static self) -> Option<&'static mut T> {
+        if !self.taken.get() {
+            return None;
+        }
+        Some(unsafe { (*self.value.get()).assume_init_mut() })
+    }
+
     #[cfg(test)]
     pub fn release(&'static self) {
         self.taken.set(false);

@@ -322,7 +322,7 @@ fn a_build_runs_the_toolchain_in_order() {
             ),
             format!("ROOT/llvm/clang {flags} -DIMAGE_TYPE=0x0390 -c ROOT/crates/bulb-tc32/boot/start.S -o {out}/start.o"),
             format!(
-                "ROOT/llvm/ld.lld -T ROOT/crates/bulb-tc32/boot/link.ld --defsym=FW_OFFSET=0x6a000 --defsym=IMAGE_LIMIT=0x63fb0 --gc-sections -Map={out}/bulb-tc32.map \
+                "ROOT/llvm/ld.lld -T ROOT/crates/bulb-tc32/boot/link.ld --defsym=FW_OFFSET=0x6a000 --defsym=IMAGE_LIMIT=0x63fb0 --defsym=RETAINED_END=0x850000 --gc-sections -Map={out}/bulb-tc32.map \
                  {out}/start.o {out}/rust.o -o {out}/bulb-tc32.elf"
             ),
             format!("ROOT/llvm/llvm-size {out}/bulb-tc32.elf"),
@@ -772,8 +772,10 @@ fn a_profile_names_the_features_and_the_directory() {
     let sensor = Variant { profile: "sensor".into(), stack: "profile-sleepy-sensor", firmware: vec![], lamp: false, limits: &[] };
     assert_eq!(cargo_features(&sensor), (vec!["zigbee/profile-sleepy-sensor".into()], "-sensor".into()));
     assert_eq!(Variant { profile: "bulbous".into(), ..sensor }.suffix(), "-bulbous");
-    let e = Variant::named("sensor").unwrap_err().to_string();
-    assert_eq!(e, "unknown profile sensor; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace");
+    assert_eq!(of("sensor"), (vec!["sensor".into(), "zigbee/profile-sleepy-sensor".into()], "-sensor".into()));
+    assert!(!Variant::named("sensor").unwrap().lamp);
+    let e = Variant::named("lamp").unwrap_err().to_string();
+    assert_eq!(e, "unknown profile lamp; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace, sensor");
     let table = [Image { name: "sensor", stack: "profile-sleepy-sensor", firmware: &[], lamp: false }];
     assert!(!Variant::of(&table, "sensor").unwrap().lamp);
     assert_eq!(Variant::of(&table, "bulb").unwrap_err().to_string(), "unknown profile bulb; the profiles: sensor");
@@ -797,7 +799,7 @@ fn the_old_flags_are_aliases_of_the_profiles_with_a_warning() {
     let (v, _) = chosen(&["--no-sense", "--trace"]);
     assert_eq!(cargo_features(&v).1, "-nosense-trace");
     let a = args(&["--profile", "nope"]);
-    assert_eq!(a.choice.variant().unwrap_err().to_string(), "unknown profile nope; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace");
+    assert_eq!(a.choice.variant().unwrap_err().to_string(), "unknown profile nope; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace, sensor");
     a.choice.warn();
     args(&["--no-ble"]).choice.warn();
     for bad in [&["--profile", "bulb", "--no-ble"][..], &["--profile", "bulb", "--trace"], &["--profile", "bulb", "--no-sense"]] {
@@ -830,13 +832,20 @@ fn a_profile_builds_in_its_directory_and_every_board_only_for_a_lamp() {
     assert!(log.iter().any(|l| l.contains(" --features=sense,zigbee/profile-router-light ")));
     assert!(r.t.path("target/tc32-noble/bulb-tc32.bin").exists());
     let (res, log) = r.build(&["--profile", "sensor"]);
-    assert_eq!(res.unwrap_err().to_string(), "unknown profile sensor; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace");
-    assert!(log.is_empty());
-    let sensor = Variant { profile: "sensor".into(), stack: "profile-sleepy-sensor", firmware: vec![], lamp: false, limits: &[] };
+    assert_eq!(res.unwrap_err().root_cause().to_string(), "the ELF is linked at 0x6a000, the board LILYGO_T_ZigBee-1.00 at 0x0", "the fake ELF is a bulb's");
+    let cargo = log.iter().find(|l| l.contains(" build --release")).unwrap();
+    assert!(cargo.contains(" BULB_BOARD=LILYGO_T_ZigBee-1.00 ") && cargo.contains(" --features=sensor,zigbee/profile-sleepy-sensor "), "{cargo}");
+    let lld = log.iter().find(|l| l.contains("ld.lld")).unwrap();
+    assert!(lld.contains(" --defsym=FW_OFFSET=0x0 ") && lld.contains(" --defsym=RETAINED_END=0x848000 "), "{lld}");
+    assert!(r.t.path("target/tc32-lilygo_t_zigbee-1.00-sensor/bc").exists());
+    let sensor = Variant::named("sensor").unwrap();
     let (res, log) = r.go(|c| boards(c, &args(&["--all"]), &sensor));
     assert_eq!(res.unwrap_err().to_string(), "the profile sensor is not a lamp's, and --all builds the lamps of crates/bulb-tc32/boards.tsv");
     assert!(log.is_empty());
-    assert_eq!(r.go(|c| boards(c, &args(&[]), &sensor)).0.unwrap(), [DEFAULT_BOARD]);
+    assert_eq!(r.go(|c| boards(c, &args(&[]), &sensor)).0.unwrap(), [BATTERY_BOARD]);
+    assert_eq!(r.go(|c| boards(c, &args(&["--board", "EGLO_ZM_TW-4.62"]), &sensor)).0.unwrap(), ["EGLO_ZM_TW-4.62"]);
+    assert_eq!(r.go(|c| boards(c, &args(&[]), &Variant::bulb())).0.unwrap(), [DEFAULT_BOARD]);
+    assert_eq!([retained_end(&["ble", "sense"]), retained_end(&["sensor"])], [SRAM_END, RETAINED_END]);
     assert_eq!(r.go(|c| boards(c, &args(&["--all"]), &Variant::bulb())).0.unwrap(), ["ESMLFzm_w6_Dimm-4.63", "EGLO_ZM_TW-4.62"]);
 }
 

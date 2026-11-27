@@ -17,5 +17,8 @@ Why [`Sleep::sleep`] returned, as the platform tells it.
 
 Which sources a chip has and how they are armed is the platform's: the
 TLSR8258 wakes from suspend and deep sleep by its 32 kHz timer, by pads of a
-chosen level and by its low-power comparator (the board driver of `PWR-14`
-maps them to these values).
+chosen level and by its low-power comparator; its driver in
+`crates/bulb-tc32` maps the 32 kHz timer to `Timer`, a pad to `Input(n)`
+with `n` the pad's place in the board's list, and anything else to
+`Other`; the release of a pad that was reported wakes the chip but ends no
+light sleep (and is `Other` after a deep one).

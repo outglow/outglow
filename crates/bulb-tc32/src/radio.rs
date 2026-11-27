@@ -218,7 +218,7 @@ fn halt() {
 }
 
 #[inline(always)]
-fn listening() -> bool {
+pub fn listening() -> bool {
     IDLE.get() == STATE_RX
 }
 

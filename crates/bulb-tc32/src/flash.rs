@@ -5,6 +5,9 @@ const CMD_WRITE_ENABLE: u8 = 0x06;
 const CMD_PAGE_PROGRAM: u8 = 0x02;
 const CMD_SECTOR_ERASE: u8 = 0x20;
 const CMD_READ_STATUS: u8 = 0x05;
+const CMD_POWER_DOWN: u8 = 0xb9;
+const CMD_RELEASE: u8 = 0xab;
+const RELEASE_POLLS: u32 = 16;
 const STATUS_BUSY: u8 = 0x01;
 const PAGE: usize = 256;
 
@@ -44,6 +47,23 @@ fn finish() {
         }
     }
     reg::write8(reg::MSPI_CTRL, reg::MSPI_CS_HIGH);
+}
+
+#[inline(always)]
+pub fn power_down() {
+    command(CMD_POWER_DOWN);
+    reg::write8(reg::MSPI_CTRL, reg::MSPI_CS_HIGH);
+}
+
+#[inline(always)]
+pub fn release() {
+    command(CMD_RELEASE);
+    reg::write8(reg::MSPI_CTRL, reg::MSPI_CS_HIGH);
+    let mut n = 0;
+    while n < RELEASE_POLLS {
+        wait();
+        n += 1;
+    }
 }
 
 #[cfg_attr(target_os = "none", link_section = ".ram_code")]

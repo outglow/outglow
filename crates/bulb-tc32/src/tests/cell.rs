@@ -177,3 +177,13 @@ fn a_thread_started_by_a_test_does_not_hold_the_test_s_session() {
     let touched = std::thread::spawn(|| OUTSIDE.get()).join();
     std::panic::resume_unwind(touched.expect_err("the thread holds no session"));
 }
+
+#[test]
+fn a_take_once_kept_through_a_deep_sleep_gives_its_value_again_only_once_taken() {
+    static KEPT: TakeOnce<u32> = TakeOnce::new();
+    let _s = sim::session();
+    assert!(KEPT.kept().is_none());
+    *KEPT.take_with(|| 3).unwrap() += 4;
+    assert_eq!(KEPT.kept().copied(), Some(7));
+    KEPT.release();
+}

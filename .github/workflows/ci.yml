@@ -43,12 +43,13 @@ jobs:
       - run: cargo test --workspace
       # the firmware's drivers on the simulated chip (crates/bulb-tc32/src/sim.rs),
       # with every feature and with none of the firmware's (the stack keeps
-      # the bulb's profile)
+      # the bulb's profile), and as the sensor (a sleepy end device)
       - name: Firmware drivers on the host
         run: |
           cargo test --manifest-path crates/bulb-tc32/Cargo.toml
           cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features zigbee/profile-router-light
           cargo test --manifest-path crates/bulb-tc32/Cargo.toml --features trace
+          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features sensor,zigbee/profile-sleepy-sensor
       - name: Board tables up to date
         run: cargo xtask boards --check
       # clippy's default set with warnings as errors, crate by crate and for
@@ -334,7 +335,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # and the dimmable bulb in every other profile of xtask/src/profiles.rs
       # (IMAGES; a test holds this list to it), each in target/tc32-<suffix>
-      - name: Build the firmware (dimmable, tunable white, a colour bulb, a second OTA version, the other profiles)
+      - name: Build the firmware (dimmable, tunable white, a colour bulb, a second OTA version, the other profiles, the sensor on the LILYGO T-Zigbee)
         run: |
           cargo xtask build
           cargo xtask build --board ESMLFzm_w6_TW-4.63
@@ -343,6 +344,7 @@ jobs:
           cargo xtask build --profile bulb-noble
           cargo xtask build --profile bulb-nosense
           cargo xtask build --profile bulb-trace
+          cargo xtask build --profile sensor
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-every

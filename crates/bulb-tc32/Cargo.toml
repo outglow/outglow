@@ -32,6 +32,12 @@ trace = ["zigbee/fwlog"]
 # application of crates/zigbee-sense around the lamp. In every image, off
 # until switched on from Zigbee; the profile bulb-nosense leaves it out.
 sense = ["dep:zigbee-sense"]
+# The test image of a battery board (the profile sensor, on the LILYGO
+# T-Zigbee): the firmware sleeps through zigbee::stack::run, the TLSR8258's
+# suspend and deep sleep with retention (src/sleep.rs), and is a sleepy end
+# device with one reported temperature and two wake inputs (src/sensor.rs)
+# instead of the bulb.
+sensor = []
 
 [dependencies]
 bulb-core = { path = "../bulb-core" }

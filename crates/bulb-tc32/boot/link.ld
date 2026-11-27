@@ -72,5 +72,13 @@ SECTIONS
     _stack_end_ = _irq_stack_top_ - 0x400;
     ASSERT(_end_bss_ + 0x4000 < _stack_end_, "SRAM: less than 16 KB left for the main stack")
 
+    /* An image that sleeps deep keeps the RAM copy, .data, .noinit and .bss
+     * in the 32 KB of SRAM the TLSR8258 retains (0x840000..0x848000, analog
+     * 0x7e = 0x07, src/sleep.rs); the stacks above it are lost and start
+     * again from the reset vector (boot/start.S). RETAINED_END is given by
+     * `cargo xtask build` with --defsym: 0x848000 for such an image, the end
+     * of SRAM for the bulbs, which never sleep. */
+    ASSERT(_end_bss_ <= RETAINED_END, "SRAM: the static state of an image that sleeps deep does not fit the 32 KB kept through deep sleep with retention")
+
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) *(.note*) }
 }

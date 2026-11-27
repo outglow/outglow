@@ -94,20 +94,22 @@ fn a_build_writes_the_file_and_the_budget_reads_it() {
 }
 
 #[test]
-fn the_stack_of_the_bulb_is_held_to_its_limit_and_the_end_device_waits_for_an_image() {
-    let waits = "profile-sleepy-sensor: bulb_tc32::zb::LINK is not held to its 4096 B, `cargo xtask build` builds no image of this profile".to_string();
+fn the_stack_of_each_image_is_held_to_the_limit_of_its_profile() {
     let (held, over) = judge(&stack_of(17104), "bulb");
-    assert_eq!(held, ["profile-router-light (bulb): bulb_tc32::zb::LINK is 17104 B of the 17232 B it may be".to_string(), waits.clone()]);
+    assert_eq!(held, ["profile-router-light (bulb): bulb_tc32::zb::LINK is 17104 B of the 17232 B it may be".to_string()]);
     assert_eq!(over, Vec::<String>::new());
     let (held, over) = judge(&stack_of(17232), "bulb");
-    assert_eq!((held.len(), over.len()), (2, 0));
+    assert_eq!((held.len(), over.len()), (1, 0));
     let (held, over) = judge(&stack_of(17233), "bulb");
-    assert_eq!(held, std::slice::from_ref(&waits));
+    assert_eq!(held, Vec::<String>::new());
     assert_eq!(over, ["profile-router-light (bulb): bulb_tc32::zb::LINK is 17233 B, 1 B more than the 17232 B of xtask/src/size/statics.rs"]);
     let (held, over) = judge(&statics(&ROWS[1..]), "bulb");
-    assert_eq!(held, std::slice::from_ref(&waits));
+    assert_eq!(held, Vec::<String>::new());
     assert_eq!(over, ["profile-router-light (bulb): no bulb_tc32::zb::LINK in statics.tsv, so nothing to hold to its 17232 B"]);
-    assert_eq!(judge(&stack_of(99999), "bulb-trace"), (vec![waits], vec![]));
+    assert_eq!(judge(&stack_of(99999), "bulb-trace"), (vec![], vec![]));
+    let sensor = |octets| statics(&[(SENSOR_STACK, ".bss", octets), (STACK, ".bss", 99999)]);
+    assert_eq!(judge(&sensor(4096), "sensor").0, ["profile-sleepy-sensor (sensor): bulb_tc32::sensor::image::STACK is 4096 B of the 4096 B it may be"]);
+    assert_eq!(judge(&sensor(13600), "sensor").1, ["profile-sleepy-sensor (sensor): bulb_tc32::sensor::image::STACK is 13600 B, 9504 B more than the 4096 B of xtask/src/size/statics.rs"]);
 }
 
 #[test]
@@ -116,12 +118,15 @@ fn the_limits_name_profiles_of_the_stack_and_images_of_the_build() {
     for l in &LIMITS {
         assert!(manifest.lines().any(|line| line.starts_with(&format!("{} = [", l.zigbee))), "{} is no feature of the zigbee crate", l.zigbee);
     }
-    let rows: Vec<_> = LIMITS.iter().map(|l| (l.zigbee, l.image, l.stack)).collect();
-    assert_eq!(rows, [("profile-router-light", Some("bulb"), 17232), ("profile-sleepy-sensor", None, 4096)]);
+    let rows: Vec<_> = LIMITS.iter().map(|l| (l.zigbee, l.image, l.symbol, l.stack)).collect();
+    assert_eq!(rows, [("profile-router-light", Some("bulb"), STACK, 17232), ("profile-sleepy-sensor", Some("sensor"), SENSOR_STACK, 4096)]);
     assert_eq!(LIMITS[0].image.map(String::from), Some(crate::build::Variant::bulb().profile));
     let zb = std::fs::read_to_string(crate::root().join("crates/bulb-tc32/src/zb.rs")).unwrap();
     assert!(zb.contains("static LINK: TakeOnce<Link>"));
     assert_eq!(STACK, "bulb_tc32::zb::LINK");
+    let sensor = std::fs::read_to_string(crate::root().join("crates/bulb-tc32/src/sensor.rs")).unwrap();
+    assert!(sensor.contains("pub mod image {") && sensor.contains("static STACK: TakeOnce<Option<Node>>"));
+    assert_eq!(SENSOR_STACK, "bulb_tc32::sensor::image::STACK");
 }
 
 #[test]

@@ -10,7 +10,7 @@ pub const PROFILES: &[Profile] = &[
     Profile { name: "router-light", zigbee: &["profile-router-light"], firmware: &["ble", "sense"], tc32: true, limits: &[] },
     Profile { name: "router", zigbee: &["profile-router"], firmware: &[], tc32: false, limits: &[] },
     Profile { name: "end-device", zigbee: &["profile-end-device"], firmware: &[], tc32: false, limits: &[] },
-    Profile { name: "sleepy-sensor", zigbee: &["profile-sleepy-sensor"], firmware: &[], tc32: false, limits: &[] },
+    Profile { name: "sleepy-sensor", zigbee: &["profile-sleepy-sensor"], firmware: &["sensor"], tc32: true, limits: &[] },
 ];
 
 pub struct Image {
@@ -25,7 +25,10 @@ pub const IMAGES: &[Image] = &[
     Image { name: "bulb-noble", stack: "profile-router-light", firmware: &["sense"], lamp: true },
     Image { name: "bulb-nosense", stack: "profile-router-light", firmware: &["ble"], lamp: true },
     Image { name: "bulb-trace", stack: "profile-router-light", firmware: &["ble", "sense", "trace"], lamp: true },
+    Image { name: "sensor", stack: "profile-sleepy-sensor", firmware: &["sensor"], lamp: false },
 ];
+
+pub const SLEEPS_DEEP: &str = "sensor";
 
 pub const NONE: &str = "none";
 

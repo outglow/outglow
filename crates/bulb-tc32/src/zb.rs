@@ -24,7 +24,10 @@ pub static BLE_NEXT: Shared<Option<u32>> = Shared::new(None);
 const ADV_GUARD: u32 = 4_000 * reg::TICKS_PER_US;
 #[cfg(feature = "ble")]
 const DIAG_ROOM: u32 = 6_000 * reg::TICKS_PER_US;
-const RETAIN_EVERY_MS: u32 = 1_000;
+const RETAIN_EVERY_MS: Option<u32> = match cfg!(feature = "sensor") {
+    true => None,
+    false => Some(1_000),
+};
 
 pub(crate) const IDENTITY: Identity = Identity {
     manufacturer: "Outglow",
@@ -382,7 +385,7 @@ impl zigbee::hal::Retain for Tc32Hal {
     }
 
     fn retain_every_ms(&self) -> Option<u32> {
-        Some(RETAIN_EVERY_MS)
+        RETAIN_EVERY_MS
     }
 
     fn retained(&mut self, buf: &mut [u8]) -> Option<usize> {

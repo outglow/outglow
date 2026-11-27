@@ -414,3 +414,44 @@ fn the_light_logs_prepare_their_spare_sectors_one_erase_at_a_time() {
     white.prepare();
     assert_eq!(erases(), [CONFIG_SECTORS[0], COLOUR_SECTORS[0], CONFIG_SECTORS[0]]);
 }
+
+#[test]
+fn a_start_after_a_deep_sleep_that_kept_nothing_is_a_wake_and_a_power_on_stays_one() {
+    let _s = sim::session();
+    sim::with(|c| {
+        c.set_analog(0x7f, 0x01);
+        c.set_analog(0x3c, 0x0f);
+    });
+    init();
+    assert!(!warm_reset());
+    assert_eq!(reset_cause(), ResetCause::PowerOn);
+    assert_eq!(sim::with(|c| c.analog(0x3c)), 0x0d);
+    sim::with(|c| c.set_analog(0x3c, 0x02));
+    init();
+    assert!(warm_reset());
+    assert_eq!(reset_cause(), ResetCause::Wake);
+    assert_eq!(sim::with(|c| c.analog(0x3c)), 0x00);
+}
+
+#[test]
+fn the_start_after_a_deep_sleep_with_retention_sets_the_clock_from_the_32k_count_and_skips_the_calibrations() {
+    let _s = sim::session();
+    sim::with(|c| {
+        c.set_analog(0x7f, 0x00);
+        c.set_analog(0x3c, 0x02);
+    });
+    init_retained();
+    let w: Vec<Op> = sim::with(|c| c.writes())
+        .into_iter()
+        .filter(|o| !matches!(o, Op::W8(a, _) if [reg::ANA_ADDR, reg::ANA_DATA, reg::ANA_CTRL, reg::IRQ_ENABLE].contains(a)))
+        .collect();
+    let tick = w.iter().position(|o| matches!(o, Op::W32(reg::SYSTEM_TICK, _))).unwrap();
+    assert_eq!(w[tick - 1], Op::W16(0x750, 0));
+    assert_eq!(
+        w[tick + 1..].to_vec(),
+        [Op::W8(reg::SYSTEM_TICK_MODE, 0x00), Op::W8(reg::SYSTEM_TICK_MODE, 0x92), Op::W8(reg::SYSTEM_TICK_CTRL, 0x01), Op::W8(0xc20, 0x00), Op::W8(0xc21, 0x00), Op::W8(0x66, 0x20)]
+    );
+    let a = sim::with(|c| c.analog_writes());
+    assert!(a.iter().all(|(r, _)| ![0xc7, 0x86, 0x87, 0x33, 0x3c].contains(r)), "no calibration and the deep-sleep flag left: {a:x?}");
+    assert_eq!(a.last(), Some(&(0x0c, 0xc6)));
+}

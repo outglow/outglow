@@ -28,9 +28,11 @@ What the stack relies on:
     [`Retain::hibernate`] just before the sleep; the stack goes on from it
     quietly (see [`ResetCause`]).
 
-  The board driver of the TLSR8258 (`PWR-14`), which tells the two apart
-  and keeps its start-up code from clearing retained memory on a wake, is
-  not in this crate.
+  The TLSR8258's driver is not in this crate: `crates/bulb-tc32`
+  (`src/sleep.rs`, `boot/start.S`) sleeps deep with 32 KB of retention, so
+  its start-up code tells that wake from any other start, leaves the
+  retained memory alone and resumes the stack; it reports
+  [`ResetCause::Wake`] after a deep sleep that kept nothing.
 - **The watchdog is the platform's.** `sleep` feeds it before the chip
   sleeps and when it wakes, and keeps a sleep longer than the watchdog's
   period from resetting the chip (by stopping the watchdog in sleep or by
@@ -43,5 +45,6 @@ What the stack relies on:
   again too, as a deep sleep may lose them; `sleep` itself leaves it as it
   finds it.
 
-`Sleep` is not a part of [`Hal`]: only the loop needs it, and the bulb, a
-router that never sleeps, does not implement it.
+`Sleep` is not a part of [`Hal`]: only the loop needs it. The firmware of
+the TLSR8258 implements it for its sensor image; the bulb, a router that
+never sleeps, keeps its own loop and does not use it.

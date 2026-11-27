@@ -177,10 +177,11 @@ fn the_table_of_xtask_names_every_profile_and_every_feature() {
 }
 
 #[test]
-fn the_profile_with_an_image_is_the_bulb_s() {
+fn the_profiles_with_an_image_are_the_bulb_s_and_the_sensor_s() {
     let tc32 = parse(&read("crates/bulb-tc32/Cargo.toml"));
     let with: Vec<&str> = PROFILES.iter().filter(|p| p.tc32).map(|p| p.name).collect();
-    assert_eq!(with, ["router-light"]);
+    assert_eq!(with, ["router-light", "sleepy-sensor"]);
+    assert_eq!(tc32["sensor"], Vec::<String>::new());
     let bulb = &PROFILES[0];
     assert!(bulb.tc32, "the bulb's profile comes first: it has the most tests");
     let mut default = bulb.firmware.to_vec();
@@ -208,10 +209,10 @@ fn every_image_is_built_from_features_of_the_firmware_and_a_profile_of_the_stack
         assert!(i.firmware.iter().all(|f| tc32.contains_key(*f) && *f != "default"), "{}", i.name);
         let stack = PROFILES.iter().find(|p| p.zigbee[0] == i.stack).unwrap_or_else(|| panic!("{}: no profile {}", i.name, i.stack));
         assert!(stack.tc32, "{}", i.name);
-        assert!(i.lamp, "{}: only lamps so far", i.name);
+        assert_eq!(i.lamp, i.name != "sensor", "{}: every image a lamp's but the sensor's", i.name);
     }
     let names: Vec<&str> = IMAGES.iter().map(|i| i.name).collect();
-    assert_eq!(names, ["bulb", "bulb-noble", "bulb-nosense", "bulb-trace"]);
+    assert_eq!(names, ["bulb", "bulb-noble", "bulb-nosense", "bulb-trace", "sensor"]);
     let with: BTreeSet<&str> = IMAGES.iter().map(|i| i.stack).collect();
     let tc32_profiles: BTreeSet<&str> = PROFILES.iter().filter(|p| p.tc32).map(|p| p.zigbee[0]).collect();
     assert_eq!(with, tc32_profiles);

@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "none", no_std)]
 #![deny(unsafe_code)]
+#![cfg_attr(feature = "sensor", allow(dead_code, unused_imports))]
 
 mod aes;
 mod board;
@@ -19,8 +20,12 @@ mod nv;
 mod radio;
 #[allow(unsafe_code)]
 mod reg;
+#[cfg_attr(not(any(test, feature = "sensor")), allow(dead_code))]
+mod sensor;
 #[cfg(not(target_os = "none"))]
 pub mod sim;
+#[cfg_attr(not(any(test, feature = "sensor")), allow(dead_code))]
+mod sleep;
 #[allow(unsafe_code)]
 mod stack;
 mod staging;
@@ -31,7 +36,7 @@ use bulb_core::hal::Clock;
 use bulb_core::reset::PowerCycles;
 use bulb_core::{Bulb, Command};
 
-const WATCHDOG_MS: u32 = 2_000;
+pub(crate) const WATCHDOG_MS: u32 = 2_000;
 const IDLE_MAX: u32 = 1_000 * reg::TICKS_PER_US;
 const IDLE_BLE_MARGIN: u32 = 300 * reg::TICKS_PER_US;
 const IDLE_MIN: u32 = 50 * reg::TICKS_PER_US;
@@ -39,8 +44,14 @@ const IDLE_MIN: u32 = 50 * reg::TICKS_PER_US;
 #[cfg(not(test))]
 #[allow(unsafe_code)]
 #[cfg_attr(target_os = "none", no_mangle)]
-pub extern "C" fn main() -> ! {
-    run()
+pub extern "C" fn main(retained: u32) -> ! {
+    #[cfg(feature = "sensor")]
+    sensor::image::main(retained != 0);
+    #[cfg(not(feature = "sensor"))]
+    {
+        let _ = retained;
+        run()
+    }
 }
 
 fn run() -> ! {

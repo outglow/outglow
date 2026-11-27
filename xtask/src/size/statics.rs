@@ -8,6 +8,7 @@ use super::{Out, SECTIONS};
 
 pub const FILE: &str = "statics.tsv";
 pub const STACK: &str = "bulb_tc32::zb::LINK";
+pub const SENSOR_STACK: &str = "bulb_tc32::sensor::image::STACK";
 const HEADER: &str = "static\tsection\tram\n";
 const NEXT: usize = 5;
 const MARGIN: i64 = 128;
@@ -16,11 +17,14 @@ const NO_IMAGE: &str = "`cargo xtask build` builds no image of this profile";
 pub struct Limit {
     pub zigbee: &'static str,
     pub image: Option<&'static str>,
+    pub symbol: &'static str,
     pub stack: i64,
 }
 
-pub const LIMITS: [Limit; 2] =
-    [Limit { zigbee: "profile-router-light", image: Some("bulb"), stack: 17_104 + MARGIN }, Limit { zigbee: "profile-sleepy-sensor", image: None, stack: 4096 }];
+pub const LIMITS: [Limit; 2] = [
+    Limit { zigbee: "profile-router-light", image: Some("bulb"), symbol: STACK, stack: 17_104 + MARGIN },
+    Limit { zigbee: "profile-sleepy-sensor", image: Some("sensor"), symbol: SENSOR_STACK, stack: 4096 },
+];
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Static {
@@ -59,7 +63,7 @@ pub fn from_tsv(text: &str) -> Result<Vec<Static>> {
 
 pub fn headline(statics: &[Static]) -> String {
     let shown = |s: &&Static| format!("{} {} B", s.name, s.octets);
-    let (stack, rest): (Vec<&Static>, Vec<&Static>) = statics.iter().partition(|s| s.name == STACK);
+    let (stack, rest): (Vec<&Static>, Vec<&Static>) = statics.iter().partition(|s| LIMITS.iter().any(|l| l.symbol == s.name));
     format!(
         "the static of the Zigbee stack {}; the next largest {}",
         stack.iter().map(shown).collect::<Vec<_>>().join(", "),
@@ -82,16 +86,15 @@ pub fn read(dir: &Path) -> Result<Vec<Static>> {
 }
 
 pub fn judge(statics: &[Static], image: &str) -> (Vec<String>, Vec<String>) {
-    let stack = statics.iter().find(|s| s.name == STACK).map(|s| s.octets);
     let (within, over): (Vec<_>, Vec<_>) = LIMITS
         .iter()
         .filter(|l| l.image.is_none_or(|i| i == image))
-        .map(|l| match (l.image, stack) {
-            (None, _) => Ok(format!("{}: {STACK} is not held to its {} B, {NO_IMAGE}", l.zigbee, l.stack)),
-            (Some(i), None) => Err(format!("{} ({i}): no {STACK} in {FILE}, so nothing to hold to its {} B", l.zigbee, l.stack)),
+        .map(|l| match (l.image, statics.iter().find(|s| s.name == l.symbol).map(|s| s.octets)) {
+            (None, _) => Ok(format!("{}: {} is not held to its {} B, {NO_IMAGE}", l.zigbee, l.symbol, l.stack)),
+            (Some(i), None) => Err(format!("{} ({i}): no {} in {FILE}, so nothing to hold to its {} B", l.zigbee, l.symbol, l.stack)),
             (Some(i), Some(n)) => match n - l.stack {
-                ..=0 => Ok(format!("{} ({i}): {STACK} is {n} B of the {} B it may be", l.zigbee, l.stack)),
-                more => Err(format!("{} ({i}): {STACK} is {n} B, {more} B more than the {} B of xtask/src/size/statics.rs", l.zigbee, l.stack)),
+                ..=0 => Ok(format!("{} ({i}): {} is {n} B of the {} B it may be", l.zigbee, l.symbol, l.stack)),
+                more => Err(format!("{} ({i}): {} is {n} B, {more} B more than the {} B of xtask/src/size/statics.rs", l.zigbee, l.symbol, l.stack)),
             },
         })
         .partition(Result::is_ok);

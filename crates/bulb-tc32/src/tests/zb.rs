@@ -95,9 +95,10 @@ fn retained_data_survives_once_and_only_intact() {
 }
 
 #[test]
-fn the_bulb_asks_for_its_diagnostics_in_ram_every_second_against_a_reset_by_the_watchdog() {
+fn the_bulb_asks_for_its_diagnostics_in_ram_every_second_against_a_reset_by_the_watchdog_and_the_sensor_never() {
     let _s = sim::session();
-    assert_eq!(Tc32Hal::new().retain_every_ms(), Some(1_000));
+    let every = if cfg!(feature = "sensor") { None } else { Some(1_000) };
+    assert_eq!(Tc32Hal::new().retain_every_ms(), every);
 }
 
 #[test]
