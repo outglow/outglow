@@ -36,6 +36,7 @@
             nodejs_22 # the website, the Zigbee2MQTT converter check
             pkg-config
             cargo-mutants
+            sccache # RUSTC_WRAPPER=sccache shares compiled dependencies between checkouts
           ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus ] # btleplug
             ++ lib.optionals stdenv.hostPlatform.isDarwin [ libiconv ];
           # the emulator for the website (emulator/rs/web, `cargo xtask web`):
