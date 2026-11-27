@@ -40,6 +40,17 @@ pub enum CommissioningStatus {
     NotOnANetwork,
     OnANetwork,
 }
+#[doc = include_str!("../../docs/bdb-join-link-key.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum JoinLinkKey {
+    DefaultGlobal = 0x00,
+    Distributed = 0x01,
+    InstallCode = 0x02,
+    Touchlink = 0x03,
+}
+
+pub(crate) const JOIN_LINK_KEYS: [Option<JoinLinkKey>; 4] = [Some(JoinLinkKey::DefaultGlobal), Some(JoinLinkKey::Distributed), None, Some(JoinLinkKey::InstallCode)];
 #[doc = include_str!("../../docs/bdb-commissioning.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Commissioning {
@@ -48,6 +59,7 @@ pub struct Commissioning {
     pub secondary_channels: u32,
     pub scan_rounds: Option<NonZeroU8>,
     pub tclk_attempts_max: u8,
+    pub install_code_only: bool,
 }
 
 impl Commissioning {
@@ -57,6 +69,7 @@ impl Commissioning {
         secondary_channels: SECONDARY_CHANNEL_SET,
         scan_rounds: None,
         tclk_attempts_max: TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX,
+        install_code_only: false,
     };
 
     pub const ON_REQUEST: Commissioning = Commissioning { start: Start::OnRequest, scan_rounds: NonZeroU8::new(REC_SAME_NETWORK_RETRY_ATTEMPTS), ..Commissioning::AUTO };
@@ -66,6 +79,7 @@ impl Commissioning {
 pub(crate) struct Bdb {
     pub config: Commissioning,
     pub status: CommissioningStatus,
+    pub join_key: Option<JoinLinkKey>,
     pub rounds: Option<u8>,
     pub finished: Option<CommissioningStatus>,
     counts: (u8, u8),
@@ -73,7 +87,7 @@ pub(crate) struct Bdb {
 
 impl Bdb {
     pub(crate) const fn new() -> Bdb {
-        Bdb { config: Commissioning::AUTO, status: CommissioningStatus::Success, rounds: None, finished: None, counts: (4, 16) }
+        Bdb { config: Commissioning::AUTO, status: CommissioningStatus::Success, join_key: None, rounds: None, finished: None, counts: (4, 16) }
     }
 
     #[inline(always)]
@@ -124,6 +138,7 @@ impl Bdb {
     }
 
     pub(crate) fn off_network(&mut self) {
+        self.join_key = None;
         match (self.config.start, self.rounds) {
             (Start::Auto, None) => self.begin(),
             (Start::Auto, Some(_)) | (Start::OnRequest, _) => {}
@@ -134,6 +149,10 @@ impl Bdb {
         self.rounds = None;
         self.status = status;
         self.finished = Some(status);
+    }
+
+    pub(crate) fn admits(&self, joining: bool, key: Option<JoinLinkKey>) -> bool {
+        !(joining && self.config.install_code_only) || key == Some(JoinLinkKey::InstallCode)
     }
 }
 

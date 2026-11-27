@@ -1,4 +1,4 @@
-use super::bdb::{self, CommissioningStatus, Mode};
+use super::bdb::{self, CommissioningStatus, JoinLinkKey, Mode};
 use super::{Application, Core, Cx, Neighbor, Nib, State, DEFAULT_TCLK};
 use crate::aes::Aes128;
 use crate::hal::Hal;
@@ -445,6 +445,7 @@ impl<H: Hal> Core<H> {
         self.hal.set_filter(pan, short);
         self.network_up(now);
         self.bdb.finish(CommissioningStatus::Success);
+        self.bdb.join_key = Some(JoinLinkKey::Touchlink);
     }
 
     pub(crate) fn network_up(&mut self, now: u32) {
@@ -498,6 +499,10 @@ impl<H: Hal> Core<H> {
 
     pub fn commissioning_status(&self) -> CommissioningStatus {
         self.bdb.status
+    }
+
+    pub fn join_link_key_type(&self) -> Option<JoinLinkKey> {
+        self.bdb.join_key
     }
 
     pub fn tclk_attempts(&self) -> u8 {

@@ -12,6 +12,7 @@ the [`Stack`](crate::stack::Stack)) and of [`Cx`](crate::stack::Cx):
 | `bdbCommissioningStatus` | [`Core::commissioning_status`](crate::stack::Core::commissioning_status), one value for the node (see below) |
 | `bdbNodeCommissioningCapability` | [`NODE_COMMISSIONING_CAPABILITY`]: network steering and touchlink |
 | `bdbNodeIsOnANetwork` | [`Core::is_on_a_network`](crate::stack::Core::is_on_a_network): a valid `Network` record in NV, which survives a reset (clause 6.9) |
+| `bdbNodeJoinLinkKeyType` | [`Core::join_link_key_type`](crate::stack::Core::join_link_key_type), in RAM only |
 | `bdbPrimaryChannelSet`, `bdbSecondaryChannelSet` | [`Commissioning::primary_channels`], [`Commissioning::secondary_channels`] |
 | `bdbScanDuration` | fixed: 140 ms of listening per channel, about the 138 ms of the default 3 |
 | `bdbTCLinkKeyExchangeAttempts` | [`Core::tclk_attempts`](crate::stack::Core::tclk_attempts) |
@@ -77,6 +78,21 @@ network. [`Commissioning::start`] chooses:
 
 [`Core::commission`](crate::stack::Core::commission) works under both: it
 starts a procedure, or starts the rounds anew if one is running.
+
+# The join link key
+
+`bdbNodeJoinLinkKeyType` (clause 5.3.7, Table 6) is the key under which the
+node decrypted the network key when it joined by association: the default
+global Trust Center link key, the distributed security global link key, or
+the key derived from [`NodeInfo::install_code`](crate::stack::NodeInfo::install_code).
+A network given by a touchlink initiator sets [`JoinLinkKey::Touchlink`].
+It is `None` before a join, after leaving and after a reset: it is not
+stored, because the `Network` record has no field for it.
+
+Clause 6.4 requires a node that is sold to the public and has no switch for
+it to join any network, so by default the network key is taken under every
+key of the table. [`Commissioning::install_code_only`] is the mode of
+clause 6.4 that considers only networks requiring the install code.
 
 [`NODE_COMMISSIONING_CAPABILITY`]: crate::stack::bdb::NODE_COMMISSIONING_CAPABILITY
 [`MAX_SAME_NETWORK_RETRY_ATTEMPTS`]: crate::stack::bdb::MAX_SAME_NETWORK_RETRY_ATTEMPTS

@@ -105,10 +105,12 @@ These were read off the code on this branch.
 - **A role of `EndDevice` is reported but not acted on**: capability
   information and node descriptor say "end device" while the stack behaves
   as a router.
-- **An install code does not exclude the default key.** With an install code
-  configured, a network key sent under the default Trust Center link key is
-  still accepted (BDB 3.0.1 clause 6.4 is the requirement to support
-  install codes).
+- **An install code does not exclude the default key by default.** With an
+  install code configured, a network key sent under the default Trust Center
+  link key is still accepted, as BDB 3.0.1 clause 6.4 requires of a retail
+  node without a switch between the two modes; the mode that considers only
+  networks requiring the install code is
+  [`Commissioning::install_code_only`](crate::stack::Commissioning::install_code_only).
 - **Outgoing application data never asks for an APS acknowledgement** and is
   not retried end to end. Fragmented transfers are acknowledged, as they
   must be.

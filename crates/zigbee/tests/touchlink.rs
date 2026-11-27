@@ -462,7 +462,7 @@ fn a_join_request_moves_the_bulb_to_the_initiators_network() {
         net.run(1_000);
         let stack = &net.nodes[n].stack;
         assert_eq!((stack.state(), stack.pan_id(), stack.channel(), stack.short_address()), (State::Up, 0x4321, 20, 0x0042));
-        assert_eq!(stack.commissioning_status(), zigbee::stack::CommissioningStatus::Success, "a network from touchlink ends steering");
+        assert_eq!((stack.join_link_key_type(), stack.commissioning_status()), (Some(zigbee::stack::JoinLinkKey::Touchlink), zigbee::stack::CommissioningStatus::Success), "BDB Table 6");
         net.air.borrow_mut().ports[i.port].channel = 20;
         net.run(20_000);
         let sent = net.sent_by(net.nodes[n].id, t + 100);

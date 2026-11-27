@@ -15,6 +15,10 @@ read once when the stack is constructed.
 - `tclk_attempts_max`: `bdbTCLinkKeyExchangeAttemptsMax` (clause 5.3.12):
   each request of the Trust Center link key exchange is sent at most this
   many times before the exchange has failed.
+- `install_code_only`: when joining, take the network key only under the key
+  derived from [`NodeInfo::install_code`](crate::stack::NodeInfo::install_code)
+  (the mode of clause 6.4 that considers only networks requiring it). Without
+  an install code nothing is accepted then.
 
 [`Commissioning::AUTO`] is the behaviour of the bulb and the default:
 steering by itself, without limit, on the default channel sets, three

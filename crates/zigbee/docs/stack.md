@@ -298,7 +298,10 @@ it starts by itself: a stack without a stored network is in
    accepted under the default Trust Center link key, under the link key of
    distributed-security networks, and — if [`NodeInfo::install_code`](stack::NodeInfo::install_code) is set
    — under the key derived from the install code. Setting an install code
-   does not make the stack refuse the default key.
+   does not make the stack refuse the default key (BDB 3.0.1 clause 6.4);
+   [`Commissioning::install_code_only`](stack::Commissioning::install_code_only)
+   does. The key that worked is
+   [`Core::join_link_key_type`](stack::Core::join_link_key_type).
 4. **Up.** The stack announces itself (`Device_annce`), starts routing, and
    exchanges the default link key for a unique one with the Trust Center
    (BDB 3.0.1 clause 10.2.5). If that exchange fails on a first join, the

@@ -3,7 +3,7 @@ use super::gp::{CLUSTER_GP, GP_ENDPOINT, PROFILE_GP};
 use super::diag::k;
 use super::app::endpoints;
 use super::zcl::GROUPS_CLUSTER;
-use super::{Application, Core, Endpoint, Seen, State, APS_BROADCAST_RX_ON};
+use super::{bdb, Application, Core, Endpoint, Seen, State, APS_BROADCAST_RX_ON};
 use crate::aes::Aes128;
 use crate::crypto;
 use crate::hal::Hal;
@@ -294,6 +294,7 @@ impl<H: Hal> Core<H> {
         let fc = *p.first()?;
         let rest = p.get(2..)?;
         let mut body = [0u8; 96];
+        let mut joined_with = None;
         let (len, secured) = if fc & 0x20 != 0 {
             let mut a = Reader::new(rest);
             let sc = a.u8()?;
@@ -325,18 +326,19 @@ impl<H: Hal> Core<H> {
             ];
             let mut plain = None;
             let mut unconfirmed = false;
-            for (i, link) in links.iter().enumerate() {
-                let Some(link) = link else {
+            for (i, (link, kind)) in links.into_iter().zip(bdb::JOIN_LINK_KEYS).enumerate() {
+                let Some(link) = link.filter(|_| self.bdb.admits(joining, kind)) else {
                     continue;
                 };
-                let key = aps_key(link, key_id)?;
+                let key = aps_key(&link, key_id)?;
                 work.copy_from_slice(cipher);
                 plain = crypto::ccm_decrypt(&Aes128::with_engine(&key, H::AES), &nonce, aad, work);
                 if plain.is_some() {
                     if i == 3 {
-                        self.nib.tclk = *link;
+                        self.nib.tclk = link;
                     }
                     unconfirmed = i == 2;
+                    joined_with = kind.filter(|_| joining);
                     break;
                 }
             }
@@ -388,6 +390,7 @@ impl<H: Hal> Core<H> {
                             self.nib.key = key;
                             self.nib.key_seq = seq;
                             self.nib.tc_ext = src;
+                            self.bdb.join_key = joined_with.or(self.bdb.join_key);
                             let now = self.hal.now_ms();
                             self.network_up(now);
                         } else if self.state == State::Up && seq != self.nib.key_seq && src == self.nib.tc_ext {

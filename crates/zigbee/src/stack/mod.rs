@@ -31,7 +31,7 @@ use bulb_core::command::{Command, StateReport};
 
 pub use app::{Application, Attr, AttrInfo, Cx, DiagCounter, Endpoint, ReportDefault, Status, ZclCommand};
 pub use ble_diag::{ble_ev, BleCounters};
-pub use bdb::{Commissioning, CommissioningStatus, Mode, Start};
+pub use bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode, Start};
 pub use diag::{ev, LoggedEvent, MacCounters, NeighborCounts, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
 pub use zcl::LightSettings;

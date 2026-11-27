@@ -3020,6 +3020,12 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "            (Start::Auto, None) => {}",
     },
     Mutation {
+        name: "BDB: the join link key outlives the network",
+        file: "stack/bdb.rs",
+        old: "        self.join_key = None;\n        match (self.config.start, self.rounds) {",
+        new: "        match (self.config.start, self.rounds) {",
+    },
+    Mutation {
         name: "BDB: a procedure that ended keeps the status it had",
         file: "stack/bdb.rs",
         old: "        self.rounds = None;\n        self.status = status;\n",
@@ -3036,6 +3042,18 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/bdb.rs",
         old: "        self.rounds = None;\n        self.status = status;",
         new: "        self.status = status;",
+    },
+    Mutation {
+        name: "BDB: the install-code mode admits every key",
+        file: "stack/bdb.rs",
+        old: "        !(joining && self.config.install_code_only) || key == Some(JoinLinkKey::InstallCode)",
+        new: "        true",
+    },
+    Mutation {
+        name: "BDB: the install-code mode refuses the link keys of the network too",
+        file: "stack/bdb.rs",
+        old: "        !(joining && self.config.install_code_only) || key == Some(JoinLinkKey::InstallCode)",
+        new: "        !self.config.install_code_only || key == Some(JoinLinkKey::InstallCode)",
     },
     Mutation {
         name: "BDB: the application's settings are not read",
@@ -3122,10 +3140,34 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "        self.network_up(now);\n",
     },
     Mutation {
+        name: "BDB: a network from touchlink leaves the join link key unknown",
+        file: "stack/join.rs",
+        old: "        self.bdb.join_key = Some(JoinLinkKey::Touchlink);\n",
+        new: "",
+    },
+    Mutation {
         name: "BDB: a node told to wait has a deadline",
         file: "stack/deadline.rs",
         old: "        let idle = self.state == State::Down && !self.bdb.steering();",
         new: "        let idle = false;",
+    },
+    Mutation {
+        name: "BDB: the join link key is not kept",
+        file: "stack/aps.rs",
+        old: "                            self.bdb.join_key = joined_with.or(self.bdb.join_key);\n",
+        new: "",
+    },
+    Mutation {
+        name: "BDB: a rejoin without the network key changes the join link key",
+        file: "stack/aps.rs",
+        old: "                    joined_with = kind.filter(|_| joining);",
+        new: "                    joined_with = kind;",
+    },
+    Mutation {
+        name: "BDB: the install-code mode is not applied",
+        file: "stack/aps.rs",
+        old: "                let Some(link) = link.filter(|_| self.bdb.admits(joining, kind)) else {",
+        new: "                let Some(link) = link else {",
     },
     Mutation {
         name: "BDB: the link key exchange is tried as often as by default whatever the application says",

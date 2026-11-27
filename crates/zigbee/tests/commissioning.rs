@@ -3,11 +3,12 @@ use std::num::NonZeroU8;
 use zigbee::hal::Hal;
 use zigbee::mac;
 use zigbee::stack::bdb::MIN_COMMISSIONING_TIME_S;
-use zigbee::stack::{Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, Mode, Stack, Start, State, Status, ZclCommand};
+use zigbee::stack::{Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, JoinLinkKey, Mode, Stack, Start, State, Status, ZclCommand};
 use zigbee::util::Long;
 
 const EXT: u64 = 0xA4C1_3800_0000_00B7;
 const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: 1, profile: 0x0104, device_id: 0x0000, device_version: 1, in_clusters: &[], out_clusters: &[0x0006] }];
+const CODE: [u8; 16] = [0x83, 0xFE, 0xD3, 0x40, 0x7A, 0x93, 0x97, 0x23, 0xA5, 0xC6, 0x39, 0xB2, 0x69, 0x16, 0xD5, 0x05];
 const ROUND_MS: u32 = 16 * 140 + 5_000;
 
 struct Button {
@@ -238,14 +239,55 @@ fn a_failed_link_key_exchange_ends_with_tclk_ex_failure_and_off_the_network() {
 }
 
 #[test]
-fn being_on_a_network_outlives_a_restart() {
+fn the_join_link_key_type_tells_default_distributed_and_install_code_apart() {
+    let installed = zigbee::stack::Identity { install_code: Some(CODE), ..IDENTITY };
+    for (identity, key, kind) in [
+        (IDENTITY, TCLK, JoinLinkKey::DefaultGlobal),
+        (IDENTITY, DISTRIBUTED_LINK_KEY, JoinLinkKey::Distributed),
+        (installed, zigbee::crypto::install_code_key(&CODE), JoinLinkKey::InstallCode),
+    ] {
+        let mut r = Rig::new(Commissioning::ON_REQUEST, identity);
+        r.net.coord.join_key = key;
+        assert_eq!(r.stack.join_link_key_type(), None);
+        r.stack.commission(Mode::Steering);
+        r.run_until(20_000, "up", |r| r.stack.state() == State::Up);
+        assert_eq!(r.stack.join_link_key_type(), Some(kind), "BDB 8.2 step 9, Table 6");
+        r.run(10_000);
+        assert_eq!(r.stack.join_link_key_type(), Some(kind), "the APS frames after the join change nothing");
+        r.stack.leave();
+        r.run(100);
+        assert_eq!((r.stack.state(), r.stack.join_link_key_type()), (State::Down, None), "forgotten with the network");
+    }
+}
+
+#[test]
+fn being_on_a_network_outlives_a_restart_but_the_join_link_key_type_does_not() {
     let mut r = Rig::waiting();
     r.stack.commission(Mode::Steering);
     r.joined();
+    assert_eq!(r.stack.join_link_key_type(), Some(JoinLinkKey::DefaultGlobal));
     let hal = SimHal { air: r.net.air.clone(), id: r.port, bx: Box::new(zigbee::BlackBox::EMPTY) };
     r.stack = Stack::with(hal, IDENTITY.node(), |_| Button { config: Commissioning::ON_REQUEST, results: vec![] });
-    assert_eq!((r.stack.state(), r.stack.commissioning_status()), (State::Up, CommissioningStatus::Success));
+    assert_eq!((r.stack.state(), r.stack.join_link_key_type()), (State::Up, None));
     assert!(r.stack.is_on_a_network(), "BDB 6.9: bdbNodeIsOnANetwork survives the reset");
+}
+
+#[test]
+fn in_the_install_code_mode_a_network_key_under_the_default_key_is_refused() {
+    let installed = zigbee::stack::Identity { install_code: Some(CODE), ..IDENTITY };
+    let only = Commissioning { install_code_only: true, scan_rounds: rounds(1), ..Commissioning::ON_REQUEST };
+    for (key, joins) in [(TCLK, false), (DISTRIBUTED_LINK_KEY, false), (zigbee::crypto::install_code_key(&CODE), true)] {
+        let mut r = Rig::new(only, installed);
+        r.net.coord.join_key = key;
+        r.stack.commission(Mode::Steering);
+        r.run_until(30_000, "the procedure ended", |r| !r.results().is_empty());
+        let want = if joins { CommissioningStatus::Success } else { CommissioningStatus::NoNetwork };
+        assert_eq!(r.results(), [want], "BDB 6.4: only networks that require the install code");
+    }
+    let mut r = Rig::new(Commissioning { install_code_only: false, ..only }, installed);
+    r.stack.commission(Mode::Steering);
+    r.joined();
+    assert_eq!(r.stack.join_link_key_type(), Some(JoinLinkKey::DefaultGlobal), "by default any network that gives a key (BDB 6.4)");
 }
 
 #[test]
@@ -284,6 +326,7 @@ fn the_bulb_policy_keeps_scanning_as_before() {
     net.run_until(2 * ROUND_MS, "joined", |net| net.nodes[n].stack.state() == State::Up);
     net.run(1_000);
     assert_eq!(net.nodes[n].stack.commissioning_status(), CommissioningStatus::Success);
+    assert_eq!(net.nodes[n].stack.join_link_key_type(), Some(JoinLinkKey::DefaultGlobal));
     net.nodes[n].stack.leave();
     net.run(1);
     assert_eq!(net.nodes[n].stack.commissioning_status(), CommissioningStatus::InProgress, "after leaving it steers again by itself");
@@ -303,4 +346,28 @@ fn under_auto_a_limit_of_rounds_ends_steering_too() {
     r.run(30_000);
     assert!(r.sent(ended).is_empty(), "no round after the last, under Auto too");
     assert_eq!((r.stack.commissioning_status(), r.results().len()), (CommissioningStatus::NoNetwork, 1));
+}
+
+#[test]
+fn a_rejoin_without_the_network_key_keeps_the_join_link_key_type_of_the_join() {
+    let mut net = Net::new();
+    net.identity = zigbee::stack::Identity { install_code: Some(CODE), ..IDENTITY };
+    net.coord.join_key = zigbee::crypto::install_code_key(&CODE);
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    net.run(1_000);
+    assert_eq!(net.nodes[n].stack.join_link_key_type(), Some(JoinLinkKey::InstallCode));
+    net.coord.key = [0x6A; 16];
+    net.coord.key_seq = 7;
+    for _ in 0..6 {
+        net.coord.zcl(short, 0x0006, 0x00, 0x00, &[0x00, 0x00]);
+        net.run(100);
+    }
+    net.run_until(60_000, "rejoined under the new key", |net| !net.coord.rejoins.is_empty() && net.nodes[n].stack.state() == State::Up);
+    net.run(1_000);
+    assert_eq!(net.coord.rejoins.iter().map(|r| r.1).collect::<Vec<bool>>(), [false], "a Trust Center rejoin: the key came under the link key of the exchange");
+    let seq = net.coord.zcl(short, 0x0006, 0x01, 0x01, &[]);
+    net.run(100);
+    assert_eq!(net.coord.last_zcl(short, 0x0006, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x01, 0x00], "back on the network");
+    assert_eq!(net.nodes[n].stack.join_link_key_type(), Some(JoinLinkKey::InstallCode), "BDB 5.3.7: the key of the join");
 }

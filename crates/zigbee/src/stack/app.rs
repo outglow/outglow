@@ -1,4 +1,4 @@
-use super::bdb::{Commissioning, CommissioningStatus, Mode};
+use super::bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode};
 use super::{zcl, Core, NodeInfo, State};
 use crate::hal::{AppItem, Hal};
 use crate::util::Long;
@@ -188,6 +188,10 @@ impl<'a, H: Hal> Cx<'a, H> {
 
     pub fn is_on_a_network(&mut self) -> bool {
         self.core.is_on_a_network()
+    }
+
+    pub fn join_link_key_type(&self) -> Option<JoinLinkKey> {
+        self.core.join_link_key_type()
     }
 
     pub fn hold_reply(&mut self) {

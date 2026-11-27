@@ -25,6 +25,8 @@ starts network steering itself (a button, say) or shows its result; see the
 - [`commissioning_status`](Cx::commissioning_status): `bdbCommissioningStatus`.
 - [`is_on_a_network`](Cx::is_on_a_network): `bdbNodeIsOnANetwork`, from the
   `Network` record in NV.
+- [`join_link_key_type`](Cx::join_link_key_type): `bdbNodeJoinLinkKeyType`
+  of the last join, `None` when not known.
 
 # The answer to a command
 

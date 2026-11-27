@@ -47,19 +47,22 @@ fn the_constants_are_those_of_bdb_table_1_and_the_defaults_those_of_table_3() {
     assert_eq!(Bdb::new().status, CommissioningStatus::Success);
     assert_eq!(Commissioning::ON_REQUEST.scan_rounds.map(|n| n.get()), Some(3));
     assert_eq!((Commissioning::ON_REQUEST.start, Commissioning::AUTO.start, Commissioning::AUTO.scan_rounds), (Start::OnRequest, Start::Auto, None));
+    let values = [JoinLinkKey::DefaultGlobal, JoinLinkKey::Distributed, JoinLinkKey::InstallCode, JoinLinkKey::Touchlink].map(|k| k as u8);
+    assert_eq!(values, [0, 1, 2, 3], "Table 6");
 }
 
 #[test]
-fn off_a_network_steering_starts_by_itself_only_under_auto() {
-    let mut b = Bdb::new();
+fn off_a_network_steering_starts_by_itself_only_under_auto_and_forgets_the_join_key() {
+    let mut b = Bdb { join_key: Some(JoinLinkKey::Distributed), ..Bdb::new() };
     b.off_network();
-    assert_eq!((b.rounds, b.status), (Some(0), CommissioningStatus::InProgress));
+    assert_eq!((b.rounds, b.status, b.join_key), (Some(0), CommissioningStatus::InProgress, None));
     b.rounds = Some(2);
     b.off_network();
     assert_eq!(b.rounds, Some(2), "a running procedure goes on");
     let mut b = with(Commissioning::ON_REQUEST);
+    b.join_key = Some(JoinLinkKey::DefaultGlobal);
     b.off_network();
-    assert_eq!((b.rounds, b.status), (None, CommissioningStatus::Success));
+    assert_eq!((b.rounds, b.status, b.join_key), (None, CommissioningStatus::Success, None));
 }
 
 #[test]
@@ -86,4 +89,15 @@ fn without_a_limit_rounds_go_on_and_their_count_stops_at_its_top() {
     b.round_over();
     assert_eq!((b.rounds, b.finished), (Some(u8::MAX), None));
     assert!(b.steering());
+}
+
+#[test]
+fn only_the_install_code_key_is_admitted_when_joining_in_the_install_code_mode() {
+    let all = [None, Some(JoinLinkKey::DefaultGlobal), Some(JoinLinkKey::Distributed), Some(JoinLinkKey::InstallCode)];
+    let open = Bdb::new();
+    let only = with(Commissioning { install_code_only: true, ..Commissioning::AUTO });
+    for key in all {
+        assert!(open.admits(true, key) && open.admits(false, key) && only.admits(false, key), "{key:?}");
+        assert_eq!(only.admits(true, key), key == Some(JoinLinkKey::InstallCode), "{key:?}");
+    }
 }
