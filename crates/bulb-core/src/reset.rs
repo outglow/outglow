@@ -6,8 +6,9 @@ pub trait WordStore {
 }
 
 const MAGIC_BITS: u8 = 7;
-const LONG_MS: u64 = 6_000;
-const COMMIT_MS: u64 = 30_000;
+pub const LONG_MS: u64 = 6_000;
+pub const COMMIT_MS: u64 = 30_000;
+pub const SEQUENCE: [bool; 5] = [false, false, false, true, true];
 
 fn word(bits: u8) -> u16 {
     (0xFFFFu32 << bits) as u16
@@ -23,6 +24,18 @@ pub struct PowerCycles<S> {
     open: bool,
     step: u8,
     long_done: bool,
+}
+
+pub fn count<S: WordStore>(store: &S) -> Option<u8> {
+    let slots = store.slots();
+    let active = (1..slots).find(|&k| store.read(k) != 0);
+    let sound = store.read(0) == 0 && active.is_none_or(|a| (a + 1..slots).all(|k| store.read(k) == 0xFFFF));
+    match active {
+        _ if (0..slots).all(|k| store.read(k) == 0xFFFF) => Some(0),
+        Some(slot) if sound => bits(store.read(slot)),
+        None if sound => Some(0),
+        _ => None,
+    }
 }
 
 impl<S: WordStore> PowerCycles<S> {
