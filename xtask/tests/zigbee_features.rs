@@ -93,6 +93,7 @@ fn the_features_and_profiles_of_the_design_are_declared() {
             "sleepy",
             "touchlink-initiator",
             "touchlink-target",
+            "zcl-client",
         ]
     );
 }
@@ -104,7 +105,7 @@ fn a_feature_brings_what_it_cannot_do_without() {
     assert_eq!(expand(&all, "parent"), set(&["router", "green-power-proxy"]));
     assert_eq!(expand(&all, "blackbox"), set(&["diagnostics"]));
     assert_eq!(expand(&all, "poll-control"), set(&["sleepy"]));
-    let leaves = ["green-power-proxy", "touchlink-target", "touchlink-initiator", "ota-client", "fragmentation", "groups", "diagnostics", "sleepy", "power-config", "fwlog"];
+    let leaves = ["green-power-proxy", "touchlink-target", "touchlink-initiator", "ota-client", "fragmentation", "groups", "diagnostics", "sleepy", "power-config", "fwlog", "zcl-client"];
     for leaf in leaves {
         assert_eq!(all[leaf], Vec::<String>::new(), "{leaf}");
     }
@@ -113,8 +114,8 @@ fn a_feature_brings_what_it_cannot_do_without() {
 #[test]
 fn the_profiles_expand_to_the_sets_of_the_design() {
     let all = declared();
-    assert_eq!(expand(&all, "profile-end-device"), set(&["groups"]));
-    assert_eq!(expand(&all, "profile-sleepy-sensor"), set(&["sleepy", "power-config", "poll-control"]));
+    assert_eq!(expand(&all, "profile-end-device"), set(&["groups", "zcl-client"]));
+    assert_eq!(expand(&all, "profile-sleepy-sensor"), set(&["sleepy", "power-config", "poll-control", "zcl-client"]));
     assert_eq!(expand(&all, "profile-router"), set(&["router", "parent", "green-power-proxy", "groups", "fragmentation"]));
     assert_eq!(expand(&all, "profile-router-light"), set(&ROUTER_LIGHT));
 }
@@ -124,7 +125,7 @@ fn the_bulb_profile_is_every_feature_but_the_sleepy_ones_and_those_outside_profi
     let all = declared();
     let mut left: BTreeSet<String> = all.keys().filter(|n| !n.starts_with("profile-") && *n != "default").cloned().collect();
     left.retain(|n| !expand(&all, "profile-router-light").contains(n));
-    assert_eq!(left, set(&["sleepy", "power-config", "poll-control", "fwlog", "touchlink-initiator"]));
+    assert_eq!(left, set(&["sleepy", "power-config", "poll-control", "fwlog", "touchlink-initiator", "zcl-client"]));
 }
 
 #[test]

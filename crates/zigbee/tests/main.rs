@@ -11,6 +11,7 @@ mod aps;
 mod basic;
 mod battery;
 mod build_limits;
+mod client;
 mod clusters;
 mod colour;
 mod commissioning;

@@ -554,3 +554,99 @@ fn unknown_bindings_of_two_clusters_are_both_asked_for() {
     assert!(asked.contains(&gone.to_le_bytes().to_vec()), "{asked:02x?}");
     assert!(asked.contains(&other.to_le_bytes().to_vec()), "the level binding is never asked for: {asked:02x?}");
 }
+
+mod client_side {
+    use crate::application::{Rig, EXT};
+    use crate::sim::COORD_EXT;
+    use zigbee::hal::Hal;
+    use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, Status, ZclCommand};
+    use zigbee::util::Long;
+
+    const EP: u8 = 3;
+    const ON_OFF: u16 = 0x0006;
+    const LEVEL: u16 = 0x0008;
+    const BASIC: u16 = 0x0000;
+    const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0001, device_version: 1, in_clusters: &[BASIC], out_clusters: &[ON_OFF, LEVEL] }];
+
+    #[derive(Default)]
+    struct Dimmer {
+        bound: Vec<(u8, u16, bool)>,
+    }
+
+    impl Application for Dimmer {
+        fn endpoint(&self, index: usize) -> Option<Endpoint> {
+            ENDPOINTS.get(index).copied()
+        }
+
+        fn attributes(&self, _ep: u8, _cluster: u16, _mfr: Option<u16>, _each: &mut dyn FnMut(u16, AttrInfo)) {}
+
+        fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _out: &mut Long) {}
+
+        fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+
+        fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+            Some(Status::SUCCESS)
+        }
+
+        fn event<H: Hal>(&mut self, cx: &mut Cx<'_, H>, event: Event<'_>) {
+            if let Event::Bound { ep, cluster } = event {
+                self.bound.push((ep, cluster, cx.has_binding(ep, cluster)));
+            }
+        }
+    }
+
+    fn binding(ep: u8, cluster: u16, dst: Option<u64>) -> Vec<u8> {
+        let mut p = EXT.to_le_bytes().to_vec();
+        p.push(ep);
+        p.extend_from_slice(&cluster.to_le_bytes());
+        match dst {
+            Some(ext) => {
+                p.push(3);
+                p.extend_from_slice(&ext.to_le_bytes());
+                p.push(1);
+            }
+            None => p.extend_from_slice(&[1, 0x34, 0x12]),
+        }
+        p
+    }
+
+    #[test]
+    fn output_clusters_are_listed_and_matched() {
+        let mut rig = Rig::joined(Dimmer::default());
+        let me = rig.short().to_le_bytes();
+        let simple = [me[0], me[1], EP];
+        assert_eq!(
+            rig.zdo(0x0004, &simple),
+            [0x00, me[0], me[1], 14, EP, 0x04, 0x01, 0x01, 0x00, 1, 1, 0x00, 0x00, 2, 0x06, 0x00, 0x08, 0x00],
+            "Simple_Desc_rsp: Basic in, On/Off and Level out (R22 2.3.2.5)"
+        );
+        let match_desc = |ins: &[u16], outs: &[u16]| {
+            let mut p = vec![me[0], me[1], 0x04, 0x01, ins.len() as u8];
+            ins.iter().for_each(|c| p.extend_from_slice(&c.to_le_bytes()));
+            p.push(outs.len() as u8);
+            outs.iter().for_each(|c| p.extend_from_slice(&c.to_le_bytes()));
+            p
+        };
+        let found = [0x00, me[0], me[1], 1, EP];
+        let none = [0x00, me[0], me[1], 0];
+        assert_eq!(rig.zdo(0x0006, &match_desc(&[], &[ON_OFF])), found, "by the client of On/Off");
+        assert_eq!(rig.zdo(0x0006, &match_desc(&[], &[LEVEL, 0x0300])), found, "by the client of Level among others");
+        assert_eq!(rig.zdo(0x0006, &match_desc(&[ON_OFF], &[])), none, "not by the server of On/Off");
+        assert_eq!(rig.zdo(0x0006, &match_desc(&[BASIC], &[])), found, "by the server of Basic");
+        assert_eq!(rig.zdo(0x0006, &match_desc(&[], &[BASIC])), none, "not by the client of Basic");
+    }
+
+    #[test]
+    fn the_application_hears_of_a_binding_made_and_removed() {
+        let mut rig = Rig::joined(Dimmer::default());
+        assert_eq!(rig.zdo(0x0021, &binding(EP, ON_OFF, Some(COORD_EXT)))[0], 0x00);
+        assert_eq!(rig.stack.app().bound, [(EP, ON_OFF, true)], "made");
+        assert_eq!(rig.zdo(0x0021, &binding(EP, ON_OFF, Some(COORD_EXT)))[0], 0x00);
+        assert_eq!(rig.stack.app().bound.len(), 1, "the same binding again changes nothing");
+        assert_eq!(rig.zdo(0x0021, &binding(EP, LEVEL, None))[0], 0x00);
+        assert_eq!(rig.zdo(0x0021, &binding(9, LEVEL, None))[0], 0x82, "an endpoint it does not have");
+        assert_eq!(rig.zdo(0x0022, &binding(EP, ON_OFF, None))[0], 0x88, "no such binding");
+        assert_eq!(rig.zdo(0x0022, &binding(EP, ON_OFF, Some(COORD_EXT)))[0], 0x00);
+        assert_eq!(rig.stack.app().bound, [(EP, ON_OFF, true), (EP, LEVEL, true), (EP, ON_OFF, false)], "removed, and the refusals told nothing");
+    }
+}

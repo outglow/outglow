@@ -33,6 +33,7 @@ pub enum Outcome {
     Delivered,
     NoAck,
     NoParent,
+    NoAddress,
     Expired,
 }
 #[doc = include_str!("../../docs/event.md")]
@@ -60,12 +61,14 @@ pub struct SendOptions {
     pub disable_default_response: bool,
     pub aps_ack: bool,
     pub await_ms: u16,
+    pub manufacturer: Option<u16>,
 }
 #[doc = include_str!("../../docs/send-error.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendError {
     NotJoined,
     NoBinding,
+    NotOutput,
     Busy,
     TooLong,
 }
@@ -74,7 +77,9 @@ impl<H: Hal> Core<H> {
     pub(crate) fn step_told(&mut self, app: &mut impl Application) {
         let before = Link::of(self.state);
         self.awake_expire();
+        self.client_tell(app);
         self.step(app);
+        self.client_tell(app);
         let after = Link::of(self.state);
         if after != before {
             app.event(&mut Cx::new(self), Event::Link(after)); crate::fwlog!(self.hal, app_link(before, after));

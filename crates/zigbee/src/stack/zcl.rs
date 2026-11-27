@@ -152,6 +152,12 @@ fn execute_if_off(attribute: u8, r: &mut Reader) -> bool {
     (if mask & EXECUTE_IF_OFF != 0 { over } else { attribute }) & EXECUTE_IF_OFF != 0
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Target {
+    Group(u16),
+    Node(u16, u8),
+}
+
 #[derive(Clone, Copy)]
 struct Ctx {
     ep: u8,
@@ -533,6 +539,17 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn send_to_bindings(&mut self, ep: u8, profile: u16, cluster: u16, frame: &[u8]) -> u8 {
+        self.to_bindings(ep, cluster, |core, t| core.zcl_send_to(t, cluster, profile, ep, frame))
+    }
+
+    pub(crate) fn zcl_send_to(&mut self, t: Target, cluster: u16, profile: u16, ep: u8, frame: &[u8]) {
+        match t {
+            Target::Group(group) => self.aps_group(group, cluster, profile, ep, frame),
+            Target::Node(short, dst_ep) => self.aps_data(short, dst_ep, cluster, profile, ep, frame),
+        }
+    }
+
+    pub(crate) fn to_bindings(&mut self, ep: u8, cluster: u16, mut send: impl FnMut(&mut Self, Target)) -> u8 {
         let now = self.hal.now_ms();
         let mut unknown = None;
         let mut owed = 0u8;
@@ -545,8 +562,8 @@ impl<H: Hal> Core<H> {
                 continue;
             }
             match short {
-                None => self.aps_group(b.dst as u16, cluster, profile, ep, frame),
-                Some(Some(short)) => self.aps_data(short, b.dst_ep, cluster, profile, ep, frame),
+                None => send(self, Target::Group(b.dst as u16)),
+                Some(Some(short)) => send(self, Target::Node(short, b.dst_ep)),
                 Some(None) => owed |= 1 << i,
             }
         }

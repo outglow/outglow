@@ -233,6 +233,7 @@ gate" is the plan.
 | `sleepy` | | polling the parent and sleeping |
 | `power-config` | | the Power Configuration cluster (ZCL-07): the module [`power_config`](crate::stack::power_config), which a battery application serves; the core holds none of its state, so without the feature nothing changes |
 | `poll-control` | `sleepy` | the Poll Control cluster |
+| `zcl-client` | | commands of the application in the client role ([`Cx::send`](crate::stack::Cx::send)) and the table of their transactions (ZCL-04, ZCL-05); without it the core keeps no table and refuses every send |
 
 Features only add code. A stack with no feature is meant to become an end
 device with its receiver always on; there is no `end-device` feature. `router`
@@ -340,8 +341,8 @@ A profile is a feature that only enables others.
 
 | Profile | Expands to | Meant for |
 |---|---|---|
-| `profile-end-device` | `groups` | a mains-powered end device, receiver always on |
-| `profile-sleepy-sensor` | `sleepy`, `power-config`, `poll-control` | a battery sensor or switch |
+| `profile-end-device` | `groups`, `zcl-client` | a mains-powered end device, receiver always on |
+| `profile-sleepy-sensor` | `sleepy`, `power-config`, `poll-control`, `zcl-client` | a battery sensor or switch |
 | `profile-router` | `router`, `parent`, `green-power-proxy`, `groups`, `fragmentation` | a mains-powered router |
 | `profile-router-light` | `profile-router`, `touchlink-target`, `ota-client`, `diagnostics`, `blackbox` | the Outglow bulb as it is today |
 

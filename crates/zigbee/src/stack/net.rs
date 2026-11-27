@@ -1,5 +1,5 @@
 use super::diag::k;
-use super::{Application, Core, Neighbor, Seen, State, AGE_LIMIT};
+use super::{Application, Core, Neighbor, Outcome, Seen, State, AGE_LIMIT};
 use crate::aes::Aes128;
 use crate::hal::{trace, Hal, Trace, TxStatus};
 use crate::mac::{self, Addr};
@@ -115,11 +115,15 @@ impl<H: Hal> Core<H> {
             self.trace(trace::TX, trace::TX_FOR_CHILD, h, mac_dst, 0);
             if h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {
                 self.diag.add(k::APS_TX_UCAST_SUCCESS);
+                self.tx_seen(Outcome::Delivered);
             }
             return TxStatus::Sent;
         }
         self.stats.tx = self.stats.tx.wrapping_add(1);
         let status = self.mac_transmit(f.as_slice());
+        if h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {
+            self.tx_seen(if status.delivered() { Outcome::Delivered } else { Outcome::NoAck });
+        }
         if !nwk::is_broadcast(h.dst) && h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {
             let retries = self.diag.last_attempts.saturating_sub(1) as u32;
             self.diag.add_n(k::APS_MAC_RETRIES, retries);
@@ -211,6 +215,7 @@ impl<H: Hal> Core<H> {
         if self.waits_for_a_rejoin() {
             let detail = if rejoining { trace::DROP_NO_PARENT } else { trace::DROP_PARENT_LAPSED };
             self.trace(trace::DROP, detail, h, self.nib.parent, 0);
+            self.tx_seen(Outcome::NoParent);
             return;
         }
         if nwk::is_broadcast(h.dst) {

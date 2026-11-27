@@ -69,7 +69,7 @@ impl<H: Hal> Core<H> {
             State::Down | State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey => self.join_deadline(now),
             State::Rejoin => soonest(now, [self.rejoin_wait.map_or(self.timer, |w| w.1)]),
         };
-        let deadlines = [self.touchlink_deadline(now), app.next_deadline(now, self.state == State::Up), by_state, self.poll_deadline(now)];
+        let deadlines = [self.touchlink_deadline(now), app.next_deadline(now, self.state == State::Up), by_state, self.poll_deadline(now), self.client_deadline(now)];
         soonest(now, deadlines.into_iter().flatten())
     }
 
@@ -191,13 +191,14 @@ impl<H: Hal> Core<H> {
             awake,
             window,
             poll,
+            client,
         } = self;
         let black_box = hal.black_box_ref();
         dump!(w: black_box ext state timer scan_index scan_found join_lqi steering bdb nib fc_out fc_stored aps_fc_out aps_fc_stored tc_fc_next);
         dump!(w: mac_seq nwk_seq aps_counter zdo_seq zcl_seq neighbors routing seen aps_dups groups bindings addr_map addr_next addr_asked_at);
         dump!(w: addr_asked_slot parent ota ota_client gp conflict conflict_due pan_report_at manager booted touchlink frag reports report_defaults reports_dirty);
         dump!(w: report_at rx_signal tables_dirty reply_secured deferred announce_at beacon_at heard_at searching leave_at leave_rejoin rejoin rejoin_wait unknown_key_frames);
-        dump!(w: channel_at pan_at tclk_step tclk_at tclk_tries ed_timeout stats diag awake window poll);
+        dump!(w: channel_at pan_at tclk_step tclk_at tclk_tries ed_timeout stats diag awake window poll client);
         Ok(())
     }
 }

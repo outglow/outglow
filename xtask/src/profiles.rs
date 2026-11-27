@@ -50,5 +50,6 @@ pub const FEATURES: &[&str] = &[
     "sleepy",
     "power-config",
     "poll-control",
+    "zcl-client",
     "fwlog",
 ];

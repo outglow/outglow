@@ -85,6 +85,12 @@ pub const LINK_FRAMES: usize = 64;
 pub const RING: usize = 64;
 pub const ROWS: usize = 360;
 
+#[cfg(feature = "zcl-client")]
+pub const TRANSACTIONS: usize = 4;
+#[cfg(not(feature = "zcl-client"))]
+pub const TRANSACTIONS: usize = 0;
+pub const CLIENT_ENDPOINTS: usize = if TRANSACTIONS == 0 { 0 } else { 4 };
+
 const TABLES_LEN: usize = 1 + 2 * GROUPS + 12 * BINDINGS + 6 * DEFAULT_REPORTS + 3 + 1;
 const SCENE_LEN: usize = 17;
 

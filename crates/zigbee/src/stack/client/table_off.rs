@@ -1,0 +1,32 @@
+use super::super::{Application, Core, Dest, Handle, Outcome, SendError, SendOptions};
+use crate::hal::Hal;
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Client;
+
+impl Client {
+    pub(crate) const fn new() -> Client {
+        Client
+    }
+}
+
+impl<H: Hal> Core<H> {
+    #[inline(always)]
+    pub(crate) fn client_endpoints(&mut self, _app: &impl Application) {}
+
+    #[inline(always)]
+    pub(crate) fn tx_seen(&mut self, _outcome: Outcome) {}
+
+    #[inline(always)]
+    pub(crate) fn client_send(&mut self, _ep: u8, _to: Dest, _cluster: u16, _command: u8, _payload: &[u8], _options: SendOptions) -> Result<Handle, SendError> {
+        Err(SendError::Busy)
+    }
+
+    #[inline(always)]
+    pub(crate) fn client_deadline(&self, _now: u32) -> Option<u32> {
+        None
+    }
+
+    #[inline(always)]
+    pub(crate) fn client_tell(&mut self, _app: &mut impl Application) {}
+}

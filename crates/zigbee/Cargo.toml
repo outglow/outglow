@@ -42,6 +42,9 @@ sleepy = []
 power-config = []
 # Poll Control cluster.
 poll-control = ["sleepy"]
+# Commands of the application in the client role (Cx::send) and the
+# transactions that wait for their answers.
+zcl-client = []
 
 # The firmware log for the website's emulator (src/fwlog.rs): the events of
 # the stack written through Platform::trace by the macro fwlog!, which
@@ -50,8 +53,8 @@ poll-control = ["sleepy"]
 fwlog = []
 
 # Profiles: aliases without code of their own.
-profile-end-device = ["groups"]
-profile-sleepy-sensor = ["sleepy", "power-config", "poll-control"]
+profile-end-device = ["groups", "zcl-client"]
+profile-sleepy-sensor = ["sleepy", "power-config", "poll-control", "zcl-client"]
 profile-router = ["router", "parent", "green-power-proxy", "groups", "fragmentation"]
 # The bulb as it is today; motion sensing (the crate zigbee-sense) and BLE
 # are the product's to add.

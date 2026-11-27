@@ -26,6 +26,11 @@ by the application; whatever it changes takes effect in the core at once.
 
 # Sending
 
+- [`send`](Cx::send): a cluster command of the application's client side
+  to its bindings, a group or a node, with the core's ZCL header and
+  transaction number; the payloads of the usual ones are built by
+  [`client`](crate::stack::client). The result comes as an
+  [`Event`](crate::stack::Event).
 - [`aps_data`](Cx::aps_data): an APS data frame with the payload as it is
   (a ZCL frame the application built: frame control, sequence number,
   command), from endpoint `src_ep` to `dst_ep` of the short address `dst`

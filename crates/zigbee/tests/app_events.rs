@@ -22,6 +22,7 @@ struct Remote {
     deadline: Option<u32>,
     links: Vec<Link>,
     commands: Vec<(u8, u16, u8, bool, bool, Vec<u8>)>,
+    bound: Vec<(u8, u16)>,
 }
 
 impl Application for Remote {
@@ -50,9 +51,8 @@ impl Application for Remote {
                 assert_eq!(link, cx.link(), "the link told is the one the core has");
                 self.links.push(link);
             }
-            Event::Sent { .. } | Event::DefaultResponse { .. } | Event::Response { .. } | Event::Unanswered { .. } | Event::Bound { .. } => {
-                panic!("not made by the core yet: {event:?}")
-            }
+            Event::Bound { ep, cluster } => self.bound.push((ep, cluster)),
+            Event::Sent { .. } | Event::DefaultResponse { .. } | Event::Response { .. } | Event::Unanswered { .. } => panic!("this application sends nothing: {event:?}"),
             Event::Rejoined | Event::RejoinFailed { .. } => panic!("a router does not rejoin at its start: {event:?}"),
         }
     }
@@ -190,6 +190,7 @@ fn the_application_sees_its_bindings() {
     unbind.push(1);
     assert_eq!(rig.zdo(0x0022, &unbind)[0], 0x00);
     assert_eq!(bound(&mut rig), [false, true, false, false, false, false], "unbound");
+    assert_eq!(rig.stack.app().bound, [(EP, ON_OFF), (EP, LEVEL), (EP, ON_OFF)], "told of each change");
 }
 
 fn name(who: Holder) -> &'static str {

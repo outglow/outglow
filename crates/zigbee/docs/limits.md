@@ -41,7 +41,9 @@ Fixed, whatever the role (the features that drop the code drop the tables):
 `INDIRECT_PER_CHILD` 4, `PROXIES` 5 (0 without the feature
 `green-power-proxy`), `SINKS` 2, `SINK_GROUPS` 2, `GP_SEEN` 4, `GP_PENDING`
 2, `MAX_TRANSFER` 250, `EVENTS` 30, `LINK_FRAMES` 64, `RING` 64, `ROWS`
-360. `PENDING_SHORTS` is derived: a short address for every child
+360; with the feature `zcl-client` `TRANSACTIONS` 4 (the
+application's open client transactions, none without it) and
+`CLIENT_ENDPOINTS` 4 (the endpoints it sends from). `PENDING_SHORTS` is derived: a short address for every child
 and every frame kept, `CHILDREN + INDIRECT`.
 
 # Setting a size for a build

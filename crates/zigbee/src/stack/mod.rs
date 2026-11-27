@@ -546,6 +546,7 @@ pub struct Core<H: Hal> {
     pub(crate) awake: awake::Awake,
     pub(crate) window: window::Window,
     pub(crate) poll: poll::Poll,
+    pub(crate) client: client::Client,
 }
 
 #[derive(Clone, Copy)]
@@ -796,11 +797,13 @@ impl<H: Hal> Core<H> {
             awake: awake::Awake::new(),
             window: window::Window::new(),
             poll: poll::Poll::new(now),
+            client: client::Client::new(),
         }
     }
 
     fn restore(&mut self, app: &mut impl Application, now: u32) {
         self.ota_client = app::endpoints(app).find(|e| e.out_clusters.contains(&ota::OTA)).map(|e| (e.id, e.profile));
+        self.client_endpoints(app);
         self.bdb.configure(app.commissioning());
         self.report_defaults = app.default_reports();
         self.reset_default_reports();
@@ -1299,6 +1302,8 @@ impl<H: Hal, A: Application> Stack<H, A> {
 
 mod awake;
 mod window;
+#[doc = include_str!("../../docs/client.md")]
+pub mod client;
 #[doc = include_str!("../../docs/basic.md")]
 pub mod basic;
 #[doc = include_str!("../../docs/power-config.md")]

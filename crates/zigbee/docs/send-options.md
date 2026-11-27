@@ -1,9 +1,10 @@
-How a frame of the application is sent (for `Cx::send`, ZCL-04).
+How a frame of the application is sent, for [`Cx::send`](crate::stack::Cx::send).
 
 | Field | Meaning |
 |---|---|
 | `disable_default_response` | bit 4 of the frame control (ZCL8 2.4.1.1.4): the receiver answers with a Default Response only on an error |
-| `aps_ack` | ask for an APS acknowledgement of the destination |
+| `aps_ack` | ask for an APS acknowledgement of the destination; not made yet (the APS acknowledgement of data is SEC-10's), so it changes nothing |
+| `manufacturer` | a manufacturer code: the command is manufacturer-specific (bit 2 of the frame control, ZCL8 2.4.1.1.2, and the code after it) |
 | `await_ms` | 0: nothing is awaited; otherwise the core holds the node awake ([`Holder::Transaction`](crate::stack::Holder::Transaction)) for this long or until the answer, then tells [`Event::DefaultResponse`](crate::stack::Event::DefaultResponse), [`Event::Response`](crate::stack::Event::Response) or [`Event::Unanswered`](crate::stack::Event::Unanswered) |
 
 `Default` is all off.

@@ -1,6 +1,6 @@
 use super::aps::{PROFILE_WILDCARD, PROFILE_ZDO};
 use super::app::endpoints;
-use super::{Application, Binding, Core, Endpoint};
+use super::{Application, Binding, Core, Cx, Endpoint, Event};
 use crate::hal::Hal;
 use crate::mac;
 use crate::nwk;
@@ -54,7 +54,7 @@ fn logical_type(role: mac::Role) -> u8 {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn on_zdo(&mut self, app: &impl Application, src: u16, cluster: u16, p: &[u8], unicast: bool) {
+    pub(crate) fn on_zdo(&mut self, app: &mut impl Application, src: u16, cluster: u16, p: &[u8], unicast: bool) {
         let mut r = Reader::new(p);
         let Some(seq) = r.u8() else {
             return;
@@ -79,8 +79,14 @@ impl<H: Hal> Core<H> {
         self.window_extend();
         let mut rsp = Buf::new();
         rsp.u8(seq);
+        let before = matches!(cluster, BIND_REQ | UNBIND_REQ).then_some(self.bindings);
         if self.zdo_request(app, cluster, r, unicast, &mut rsp).is_some() {
             self.aps_data(src, 0, pack(&[(cluster, 0), (RESPONSE, 0)]), PROFILE_ZDO, 0, rsp.as_slice());
+        }
+        let changed = before.and_then(|before| before.into_iter().zip(self.bindings).find(|(was, b)| was != b));
+        if let Some((was, b)) = changed {
+            let b = if b.used { b } else { was };
+            app.event(&mut Cx::new(self), Event::Bound { ep: b.src_ep, cluster: b.cluster });
         }
     }
 

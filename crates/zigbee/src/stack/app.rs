@@ -1,6 +1,6 @@
 use super::basic::BasicInfo;
 use super::bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode};
-use super::{zcl, Core, Event, Holder, Link, NodeInfo, OtaState, PollRate, State};
+use super::{zcl, Core, Dest, Event, Handle, Holder, Link, NodeInfo, OtaState, PollRate, SendError, SendOptions, State};
 use crate::hal::{AppItem, Hal, TxStatus, Wake};
 use crate::util::Long;
 #[doc = include_str!("../../docs/status.md")]
@@ -374,6 +374,11 @@ impl<'a, H: Hal> Cx<'a, H> {
 
     pub fn random(&mut self) -> u32 {
         self.core.hal.random()
+    }
+
+    #[doc = include_str!("../../docs/cx-send.md")]
+    pub fn send(&mut self, ep: u8, to: Dest, cluster: u16, command: u8, payload: &[u8], options: SendOptions) -> Result<Handle, SendError> {
+        self.core.client_send(ep, to, cluster, command, payload, options)
     }
 
     pub fn aps_data(&mut self, dst: u16, dst_ep: u8, cluster: u16, profile: u16, src_ep: u8, payload: &[u8]) {
