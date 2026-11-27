@@ -239,3 +239,45 @@ test("tshark opens the pcap and, with NWK_KEY, decrypts the On/Off On", { skip: 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const traceDir = resolve(root, "target/tc32-lilygo_t_zigbee-1.00-trace");
+const traceSkip = skip || (!existsSync(resolve(traceDir, "bulb-tc32.emu.json")) && "no LILYGO trace build (cargo xtask build --board LILYGO_T_ZigBee-1.00 --profile bulb-trace)");
+
+test("the LILYGO trace build, given ZB_TRACE from its manifest as the page does, logs its boot, its way up and a MAC entry per transmission in 10 s", { skip: traceSkip }, async () => {
+  const { fwEntries, firmwareOf } = await import("../src/emulator/log/firmware.ts");
+  const m = JSON.parse(readFileSync(resolve(traceDir, "bulb-tc32.emu.json"), "utf8")) as { flash_offset: number; idle: [number, number]; symbols: Record<string, number> };
+  const x = await instantiate(readFileSync(wasmPath));
+  put(x, x.image_buf, readFileSync(resolve(traceDir, "bulb-tc32.bin")));
+  check(x, x.sim_new(3, 11, 1, 0, m.flash_offset, m.idle[0], m.idle[1]), "sim_new");
+  assert.equal(x.sim_fwlog(0x84_0001 + 0.5), E.arg, "an address that is no word of SRAM is refused");
+  check(x, x.sim_fwlog(m.symbols.ZB_TRACE!), "sim_fwlog");
+  const lines: string[] = [];
+  let macs = 0, attempts = 0, dutFrames = 0;
+  while (x.sim_now() < 10_000) {
+    check(x, x.sim_run(50), "sim_run");
+    for (const r of takeRecords(x).records) {
+      if (r.kind === KIND.frame) {
+        const f = frameOf(r);
+        if (f.who === 0 && ((f.psdu[0] ?? 0) & 7) !== 2) dutFrames++;
+      }
+      if (r.kind !== KIND.firmware) continue;
+      const fw = firmwareOf(r);
+      for (const e of fwEntries(r)) lines.push(`${e.level} ${e.sub} ${e.text}`);
+      if (lines.at(-1)!.includes(" mac MAC seq")) {
+        macs++;
+        attempts += (fw.aux & 0xff) - ((fw.aux >>> 8) & 0xff);
+      }
+    }
+  }
+  assert.ok(lines.slice(0, 5).some((l) => /^info sys boot after power on \(cold start\)/.test(l)), lines.slice(0, 5).join("\n"));
+  assert.ok(lines.some((l) => l === "info net state waiting for the key → up: network key"), lines.slice(0, 30).join("\n"));
+  assert.ok(lines.some((l) => l.startsWith("info nbr neighbour 0x0000 (coordinator) added as its parent")));
+  assert.ok(!lines.some((l) => l.includes("lost")), "no event lost");
+  assert.ok(macs > 0 && Math.abs(attempts - dutFrames) <= 2, `${attempts} attempts on air in ${macs} MAC entries, ${dutFrames} frames of the device but ACKs`);
+});
+
+test("an image without the ring gives no firmware record", { skip }, async () => {
+  const x = await start(false);
+  check(x, x.sim_run(3000), "sim_run");
+  assert.ok(takeRecords(x).records.every((r) => r.kind !== KIND.firmware));
+});
