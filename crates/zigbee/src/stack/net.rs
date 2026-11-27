@@ -118,7 +118,7 @@ impl<H: Hal> Core<H> {
             mac::FRAME_BEACON => self.on_beacon(&h, payload, lqi),
             mac::FRAME_CMD => self.on_mac_command(&h, payload),
             mac::FRAME_DATA => {
-                if self.state == State::Up && payload.first().is_some_and(|b| (b >> 2) & 0x0F == 3) {
+                if self.state == State::Up && self.routes() && payload.first().is_some_and(|b| (b >> 2) & 0x0F == 3) {
                     let _ = self.on_gpdf(h.seq, h.src, payload, lqi, end_us);
                     return;
                 }

@@ -52,7 +52,14 @@ association with the receiver on.** On this branch the role changes:
   1 of the processing of that bit), and ignores the Route Request, Route
   Reply, Rejoin Request, Link Status and End Device Timeout Request it hears,
   secured or not. The Network Status addressed to it is taken as before,
-  and as its routing table stays empty it removes no route.
+  and as its routing table stays empty it removes no route;
+- the Green Power proxy, which BDB 3.0.1 clause 6.10 asks of a coordinator
+  and a router only: an end device takes no Green Power device frame off the
+  air, so it tunnels nothing to a sink and answers no device. Its endpoint
+  242 is still described and still takes the commands of a sink (entering
+  commissioning mode, a response to send on), and the proxy's timers still
+  run to end what those start; leaving the endpoint and the timers out of an
+  end device is the `green-power-proxy` feature (CFG-13).
 
 | Role | Mains powered | Capability information |
 |---|---|---|

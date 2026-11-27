@@ -2618,6 +2618,12 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "Some(&id @ nwk::CMD_REJOIN_REQUEST) if ",
     },
     Mutation {
+        name: "ED: an end device takes Green Power device frames as a proxy",
+        file: "stack/net.rs",
+        old: "if self.state == State::Up && self.routes() && payload.first()",
+        new: "if self.state == State::Up && payload.first()",
+    },
+    Mutation {
         name: "join: the network is opened before the link key exchange is complete",
         file: "stack/join.rs",
         old: "        if self.steering == STEERING_JOINING && self.nib.tclk_state == 3 {",

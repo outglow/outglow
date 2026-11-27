@@ -402,3 +402,19 @@ fn an_end_device_sends_no_route_record_to_a_concentrator() {
     assert!(net.coord.route_records.iter().any(|(src, relays)| *src == se && relays.as_slice() == [sr]), "{:?}", net.coord.route_records);
     assert!(net.coord.last_zcl(se, 0x0006, 0x01).is_some());
 }
+
+#[test]
+fn an_end_device_is_no_green_power_proxy() {
+    let mut net = Net::new();
+    let r = net.join_node();
+    let n = end_device_heard_by_the_coordinator(&mut net);
+    let (sr, se) = (net.nodes[r].short(), net.nodes[n].short());
+    net.coord.gp_commissioning_mode(true, true);
+    net.run(100);
+    let mut gpd = Gpd::new(&net.air, 0x0171_2345, None);
+    gpd.send(0xE0, &[0x02, 0x81, 0x00]);
+    net.run(1_000);
+    let tunnelled: Vec<u16> = net.coord.zcl_rx.iter().filter(|(_, c, f)| *c == 0x0021 && f[2] == 0x04).map(|(s, ..)| *s).collect();
+    assert!(tunnelled.contains(&sr), "the router beside it tunnels the frame: {tunnelled:04X?}");
+    assert!(!tunnelled.contains(&se), "{tunnelled:04X?}");
+}
