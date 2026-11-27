@@ -34,7 +34,12 @@ dependencies = [
  "scenarios",
  "tc32emu",
  "zbnode",
+ "zigbee",
 ]
+
+[[package]]
+name = "zb-crypto"
+version = "0.1.0"
 
 [[package]]
 name = "zbnode"
@@ -42,4 +47,12 @@ version = "0.1.0"
 dependencies = [
  "ble",
  "tc32emu",
+]
+
+[[package]]
+name = "zigbee"
+version = "0.1.0"
+dependencies = [
+ "bulb-core",
+ "zb-crypto",
 ]

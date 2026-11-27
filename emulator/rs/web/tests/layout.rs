@@ -45,7 +45,7 @@ fn every_record_slot_lies_apart_and_inside_its_fixed_part() {
         ("JOINED", 10),
         ("WORLD", 0),
         ("STOPPED", 0),
-        ("FIRMWARE", 0),
+        ("FIRMWARE", FIRMWARE_LEN),
         ("ZCL", ZCL_LEN),
         ("ATTRS", ATTRS_LEN),
         ("ATTR", ATTR_LEN),
@@ -90,6 +90,17 @@ fn names_gen_ts_is_current() {
     }
     let have = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(have == want, "{} differs from zcl.rs: WEBEMU_WRITE_PROTOCOL=1 cargo test rewrites it", path.display());
+}
+
+#[test]
+fn fwlog_gen_ts_is_current() {
+    let want = webemu::fwlog::fwlog_ts();
+    let path = gen_path().with_file_name("fwlog.gen.ts");
+    if std::env::var_os("WEBEMU_WRITE_PROTOCOL").is_some() {
+        std::fs::write(&path, &want).unwrap();
+    }
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(have == want, "{} differs from crates/zigbee/src/fwlog.rs: WEBEMU_WRITE_PROTOCOL=1 cargo test rewrites it", path.display());
 }
 
 #[test]

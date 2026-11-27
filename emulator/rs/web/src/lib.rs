@@ -13,6 +13,7 @@ use tc32emu::{PinFunction, Range};
 use zbnode::{Node, Pin, Port};
 
 pub mod exports;
+pub mod fwlog;
 pub mod layout;
 pub mod records;
 pub mod zcl;
@@ -23,6 +24,7 @@ use records::{FrameRing, Ring, RING_BYTES};
 pub const AIR_KEEP: usize = 8;
 pub const LOG_KEEP: usize = 8;
 pub const TEXT_BYTES: usize = 64 * 1024;
+pub const FWLOG_STEP_MS: f64 = 50.0;
 
 pub const CUT_MS: f64 = 1000.0;
 pub const SHORT_ON_MS: f64 = LONG_MS as f64 / 6.0;
@@ -122,6 +124,8 @@ pub struct Sim {
     last_aps: Option<(u16, u8)>,
     pub log_frames: bool,
     pub obs: [f64; OBS_LEN],
+    pub fw: Option<fwlog::Reader>,
+    fw_resets: i64,
 }
 
 pub fn elf_idle(elf: &[u8]) -> Option<(u32, u32)> {
@@ -316,6 +320,8 @@ impl Sim {
             last_aps: None,
             log_frames: o.log_frames,
             obs: [0.0; OBS_LEN],
+            fw: None,
+            fw_resets: 0,
         };
         s.world_line(format!("image {} B, link offset {shift:#x}, cpi {}, idle loop {:?}", img.len(), o.cpi, o.idle));
         s.sync();
@@ -345,9 +351,30 @@ impl Sim {
         self.w.air.block(NodeId::Dut, NodeId::Coord, !present);
     }
 
+    pub fn set_fwlog(&mut self, addr: Option<u32>) {
+        self.fw = addr.map(fwlog::Reader::new);
+        self.fw_resets = self.w.air.dut.resets;
+        self.read_fwlog();
+    }
+
+    fn read_fwlog(&mut self) {
+        let Some(fw) = self.fw.as_mut() else { return };
+        let dut = &self.w.air.dut;
+        if dut.resets != self.fw_resets {
+            self.fw_resets = dut.resets;
+            fw.restart();
+        }
+        let mut out = Vec::new();
+        fw.read(&dut.m.sram, dut.m.ms() + self.w.air.t_off, dut.m.stimer_now(), &mut out);
+        for e in &out {
+            self.ring.push(K_FIRMWARE, e.t, fwlog::body(e));
+        }
+    }
+
     pub fn run(&mut self, ms: f64) -> Result<(), String> {
         let t = self.w.now() + ms;
         let r = self.run_to(t);
+        self.read_fwlog();
         self.sync();
         if let Err(e) = &r {
             let now = self.now();
@@ -361,7 +388,9 @@ impl Sim {
         loop {
             self.plan_due()?;
             let to = self.plan_next().map_or(t, |p| p.min(t));
+            let to = if self.fw.is_some() { to.min(self.now() + FWLOG_STEP_MS) } else { to };
             self.w.run_ms(to)?;
+            self.read_fwlog();
             if self.now() >= t {
                 return self.plan_due();
             }

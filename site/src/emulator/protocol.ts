@@ -2,7 +2,7 @@ export * from "./protocol.gen.ts";
 import type { Reply } from "./controls/zcl.ts";
 
 export type ToWorker =
-  | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; shift: number; idle: [number, number] | null; cpi: number; coordinator: boolean; counterAt: number }
+  | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; shift: number; idle: [number, number] | null; cpi: number; coordinator: boolean; counterAt: number; fwlog: number | null }
   | { type: "speed"; value: number }
   | { type: "pause"; paused: boolean }
   | { type: "hidden"; hidden: boolean }
@@ -43,6 +43,7 @@ export interface Exports {
   sim_zcl_ex(ep: number, addrMode: number, dst: number, cluster: number, cmd: number, mfg: number, general: number): number;
   sim_zdo(cluster: number): number;
   sim_ring(bytes: number): number;
+  sim_fwlog(addr: number): number;
   sim_records(): number;
   sim_pcap(): number;
   sim_observe(): number;

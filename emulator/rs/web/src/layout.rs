@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-pub const API_VERSION: u32 = 6;
+pub const API_VERSION: u32 = 7;
 
 pub const OBS_LEN: usize = 80;
 pub const OBS_PINS: usize = 32;
@@ -349,6 +349,18 @@ pub const RESET_LEN: usize = 6;
 pub const JOINED: [Slot; 2] = [s("short", 0, Ty::U16), s("ext", 2, Ty::U64)];
 pub const TEXT: [Slot; 1] = [s("text", 0, Ty::Bytes)];
 
+pub const FIRMWARE: [Slot; 8] = [
+    s("kind", 0, Ty::U8),
+    s("detail", 1, Ty::U8),
+    s("seq", 2, Ty::U8),
+    s("src", 4, Ty::U16),
+    s("peer", 6, Ty::U16),
+    s("aux", 8, Ty::U32),
+    s("lost", 12, Ty::U32),
+    s("tick", 16, Ty::U32),
+];
+pub const FIRMWARE_LEN: usize = 20;
+
 pub const RECORDS: [(&str, &[Slot]); 12] = [
     ("BUF_HEAD", &BUF_HEAD),
     ("REC_HEAD", &REC_HEAD),
@@ -358,7 +370,7 @@ pub const RECORDS: [(&str, &[Slot]); 12] = [
     ("JOINED", &JOINED),
     ("WORLD", &TEXT),
     ("STOPPED", &TEXT),
-    ("FIRMWARE", &TEXT),
+    ("FIRMWARE", &FIRMWARE),
     ("ZCL", &ZCL),
     ("ATTRS", &ATTRS),
     ("ATTR", &ATTR),
@@ -421,6 +433,7 @@ pub fn protocol_ts() -> String {
     let _ = writeln!(o, "export const ATTRS_LEN = {ATTRS_LEN};");
     let _ = writeln!(o, "export const ATTR_LEN = {ATTR_LEN};");
     let _ = writeln!(o, "export const PCAP_FRAMES = {PCAP_FRAMES};");
+    let _ = writeln!(o, "export const FIRMWARE_LEN = {FIRMWARE_LEN};");
     let key: Vec<String> = scenarios::coord::NWK_KEY.iter().map(|b| format!("{b:02x}")).collect();
     let _ = writeln!(o, "/** The network key of the emulated coordinator: a test key of the emulator, for Wireshark. */");
     let _ = writeln!(o, "export const NWK_KEY = \"{}\";", key.join(":"));

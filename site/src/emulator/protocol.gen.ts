@@ -1,7 +1,7 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 6;
+export const API_VERSION = 7;
 export const OBS_LEN = 80;
 export const OBS_PINS = 32;
 
@@ -236,6 +236,7 @@ export const ATTRS_TRUNCATED = 1;
 export const ATTRS_LEN = 8;
 export const ATTR_LEN = 6;
 export const PCAP_FRAMES = 10000;
+export const FIRMWARE_LEN = 20;
 /** The network key of the emulated coordinator: a test key of the emulator, for Wireshark. */
 export const NWK_KEY = "01:03:05:07:09:0b:0d:0f:00:02:04:06:08:0a:0c:0d";
 
@@ -330,7 +331,14 @@ export const STOPPED = {
 } as const;
 
 export const FIRMWARE = {
-  text: { at: 0, ty: "bytes" },
+  kind: { at: 0, ty: "u8" },
+  detail: { at: 1, ty: "u8" },
+  seq: { at: 2, ty: "u8" },
+  src: { at: 4, ty: "u16" },
+  peer: { at: 6, ty: "u16" },
+  aux: { at: 8, ty: "u32" },
+  lost: { at: 12, ty: "u32" },
+  tick: { at: 16, ty: "u32" },
 } as const;
 
 export const ZCL = {

@@ -145,6 +145,7 @@ function fakeModule(clock: FakeClock, cap: number, joinAfter: number): Exports &
     sim_counter_at: () => E.ok,
     sim_zdo: () => E.ok,
     sim_ring: () => E.ok,
+    sim_fwlog: () => E.ok,
     sim_pcap: () => E.ok,
     sim_records: () => {
       const v = new DataView(memory.buffer, outAt, BUF_HEAD_LEN);

@@ -141,6 +141,7 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
       return E.ok;
     },
     sim_ring: () => E.ok,
+    sim_fwlog: () => E.ok,
     sim_pcap: () => {
       new Uint8Array(memory.buffer, outAt, 24).set([0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 195, 0, 0, 0]);
       outLen = 24;

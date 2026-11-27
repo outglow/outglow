@@ -86,6 +86,9 @@ pub extern "C" fn sim_new(cpi: i32, channel: i32, coordinator: i32, log_frames: 
         match Sim::new(&s.image, o) {
             Ok(mut sim) => {
                 sim.set_coordinator(coordinator != 0);
+                if elf {
+                    sim.set_fwlog(scenarios::image::elf_symbol(&s.elf, "ZB_TRACE"));
+                }
                 s.sim = Some(sim);
                 E_OK
             }
@@ -185,6 +188,21 @@ pub extern "C" fn sim_ring(bytes: i32) -> i32 {
             Ok(())
         }
         _ => Err((E_ARG, format!("ring of {bytes} bytes"))),
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_fwlog(addr: f64) -> i32 {
+    with_sim(|sim, _, _| match addr {
+        a if a == 0.0 => {
+            sim.set_fwlog(None);
+            Ok(())
+        }
+        a if a.fract() == 0.0 && (tc32emu::SRAM_BASE as f64..(tc32emu::SRAM_BASE as f64 + 0x10000 as f64)).contains(&a) => {
+            sim.set_fwlog(Some(a as u32));
+            Ok(())
+        }
+        a => Err((E_ARG, format!("ZB_TRACE at {a}: 0 (none) or an address of SRAM"))),
     })
 }
 

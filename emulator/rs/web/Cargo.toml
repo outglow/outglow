@@ -16,6 +16,8 @@ crate-type = ["cdylib", "rlib"]
 tc32emu = { path = "../tc32emu" }
 zbnode = { path = "../zbnode" }
 scenarios = { path = "../scenarios" }
+# the firmware log's ring layout and its table of events, generated into the page's fwlog.gen.ts
+zigbee = { path = "../../../crates/zigbee", default-features = false, features = ["fwlog"] }
 # the factory reset's power-on sequence and its counter, as the firmware has them; in tests also what the
 # firmware computes for a colour, held against the PWM of the emulated colour bulb
 bulb-core = { path = "../../../crates/bulb-core" }
