@@ -68,6 +68,7 @@ impl Rig {
         }
     }
 
+    #[cfg(feature = "sleepy")]
     fn run_to(&mut self, since_join: u32) {
         while self.net.now().wrapping_sub(self.joined_at) < since_join {
             self.run(1);

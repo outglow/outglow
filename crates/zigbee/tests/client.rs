@@ -5,7 +5,9 @@ use crate::sim::*;
 use zigbee::hal::Hal;
 use zigbee::nwk;
 use zigbee::stack::client::{self, Direction};
-use zigbee::mac::{self, Role};
+#[cfg(feature = "sleepy")]
+use zigbee::mac;
+use zigbee::mac::Role;
 use zigbee::stack::{Application, Attr, AttrInfo, CommissioningStatus, Cx, Dest, Endpoint, Event, Handle, NodeInfo, Outcome, SendError, SendOptions, Stack, State, Status, ZclCommand};
 use zigbee::util::Long;
 
@@ -101,6 +103,7 @@ fn add_to_group(rig: &mut Rig<Switch>, n: usize, group: u16) {
 }
 
 pub(crate) struct Aps {
+    #[cfg(feature = "router")]
     pub(crate) group: Option<u16>,
     pub(crate) dst: u16,
     pub(crate) cluster: u16,
@@ -121,7 +124,13 @@ pub(crate) fn sent_frames(rig: &Rig<Switch>, since: u32) -> Vec<Aps> {
             continue;
         }
         seqs.push(h.seq);
-        out.push(Aps { group: group.then(|| u16::from_le_bytes([p[1], p[2]])), dst: h.dst, cluster, zcl: p[at + 6..].to_vec() });
+        out.push(Aps {
+            #[cfg(feature = "router")]
+            group: group.then(|| u16::from_le_bytes([p[1], p[2]])),
+            dst: h.dst,
+            cluster,
+            zcl: p[at + 6..].to_vec(),
+        });
     }
     out
 }

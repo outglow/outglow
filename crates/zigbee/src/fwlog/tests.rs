@@ -79,7 +79,7 @@ impl crate::hal::Platform for Counting {
 
 #[test]
 fn the_macro_writes_an_event_only_with_the_feature_and_evaluates_nothing_without() {
-    let mut h = Counting(0);
+    let h = &mut Counting(0);
     #[allow(unused_mut)]
     let mut evaluated = 0;
     crate::fwlog!(h, scan({
