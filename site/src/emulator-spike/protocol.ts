@@ -1,25 +1,4 @@
-export const OBS_LEN = 64;
-export const OBS_PINS = 32;
-
-export const O = {
-  now: 0,
-  cycles: 1,
-  resets: 2,
-  frames: 3,
-  joined: 4,
-  short: 5,
-  awakeMs: 6,
-  sleepMs: 7,
-  stallMs: 8,
-  rxOnMs: 9,
-  txMs: 10,
-  pads: 11,
-  duty: 15,
-  pwmEn: 21,
-  dutFrames: 22,
-  pc: 24,
-  pins: OBS_LEN - OBS_PINS,
-} as const;
+export * from "./protocol.gen.ts";
 
 export type ToWorker =
   | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; cpi: number; coordinator: boolean }
@@ -35,17 +14,23 @@ export type FromWorker =
 
 export interface Exports {
   memory: WebAssembly.Memory;
+  api_version(): number;
   image_buf(len: number): number;
   elf_buf(len: number): number;
   arg_buf(len: number): number;
   sim_new(cpi: number, channel: number, coordinator: number, logFrames: number): number;
   sim_run(ms: number): number;
   sim_now(): number;
-  sim_coordinator(present: number): void;
-  sim_permit(seconds: number): void;
+  sim_coordinator(present: number): number;
+  sim_permit(seconds: number): number;
   sim_zcl(cluster: number, cmd: number): number;
+  sim_ring(bytes: number): number;
+  sim_records(): number;
   sim_observe(): number;
   sim_log(): number;
   out_ptr(): number;
+  out_len(): number;
   out_clear(): void;
+  regs_ptr(): number;
+  sram_ptr(): number;
 }

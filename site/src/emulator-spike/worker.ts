@@ -1,4 +1,6 @@
-import { OBS_LEN, type Exports, type FromWorker, type ToWorker } from "./protocol.ts";
+import { E, type Exports, type FromWorker, type ToWorker } from "./protocol.ts";
+import { lines } from "./records.ts";
+import { check, errorName, instantiate, observe, outText, put, takeRecords } from "./webemu.ts";
 
 interface Scope {
   postMessage(m: FromWorker, transfer?: Transferable[]): void;
@@ -6,7 +8,6 @@ interface Scope {
 }
 
 const scope = self as unknown as Scope;
-const decoder = new TextDecoder();
 const yieldPort = new MessageChannel();
 
 let x: Exports | null = null;
@@ -22,19 +23,16 @@ let windowStart = 0;
 let rate = 0;
 let capacity = 0;
 let log = "";
+let dropped = 0;
 
-function put(alloc: (n: number) => number, bytes: Uint8Array): void {
+function drain(): void {
   if (!x) return;
-  const p = alloc(bytes.length);
-  new Uint8Array(x.memory.buffer, p, bytes.length).set(bytes);
-}
-
-function takeText(): string {
-  if (!x) return "";
-  const n = x.sim_log();
-  const s = decoder.decode(new Uint8Array(x.memory.buffer, x.out_ptr(), n));
-  x.out_clear();
-  return s;
+  const b = takeRecords(x);
+  if (b.dropped > dropped) {
+    log += `(${b.dropped - dropped} records lost: the page fell behind)\n`;
+    dropped = b.dropped;
+  }
+  for (const l of lines(b, true)) log += `${l.text}\n`;
 }
 
 function rebase(): void {
@@ -45,8 +43,8 @@ function rebase(): void {
 
 function post(): void {
   if (!x) return;
-  const obs = new Float64Array(x.memory.buffer, x.sim_observe(), OBS_LEN).slice();
-  log += takeText();
+  const obs = observe(x);
+  drain();
   scope.postMessage({ type: "state", obs, log, rate, capacity, paused }, [obs.buffer]);
   log = "";
 }
@@ -61,10 +59,12 @@ function tick(): void {
       const now = x.sim_now();
       const target = speed === 0 ? Infinity : simBase + (performance.now() - wallBase) * speed;
       if (now >= target) break;
-      if (!x.sim_run(Math.min(speed === 0 ? 1000 / 60 : 5, target - now))) {
+      const code = x.sim_run(Math.min(speed === 0 ? 1000 / 60 : 5, target - now));
+      if (code !== E.ok) {
         running = false;
+        const text = outText(x);
         post();
-        scope.postMessage({ type: "error", text: "the emulation stopped, see the log" });
+        scope.postMessage({ type: "error", text: `the emulation stopped (${errorName(code)}): ${text}` });
         return;
       }
     }
@@ -95,16 +95,14 @@ yieldPort.port2.onmessage = tick;
 
 async function load(m: Extract<ToWorker, { type: "load" }>): Promise<void> {
   running = false;
+  x = null;
   const bytes = await (await fetch(m.wasmUrl)).arrayBuffer();
-  const { instance } = await WebAssembly.instantiate(bytes, {});
-  x = instance.exports as unknown as Exports;
-  put(x.image_buf, new Uint8Array(m.image));
-  if (m.elf) put(x.elf_buf, new Uint8Array(m.elf));
-  if (!x.sim_new(m.cpi, 11, m.coordinator ? 1 : 0, 1)) {
-    scope.postMessage({ type: "error", text: takeText() });
-    x = null;
-    return;
-  }
+  const ex = await instantiate(bytes);
+  put(ex, ex.image_buf, new Uint8Array(m.image));
+  if (m.elf) put(ex, ex.elf_buf, new Uint8Array(m.elf));
+  check(ex, ex.sim_new(m.cpi, 11, m.coordinator ? 1 : 0, 0), "sim_new");
+  x = ex;
+  dropped = 0;
   running = true;
   paused = false;
   rebase();
@@ -116,7 +114,7 @@ async function load(m: Extract<ToWorker, { type: "load" }>): Promise<void> {
 scope.onmessage = (e) => {
   const m = e.data;
   if (m.type === "load") {
-    load(m).catch((err: unknown) => scope.postMessage({ type: "error", text: String(err) }));
+    load(m).catch((err: unknown) => scope.postMessage({ type: "error", text: err instanceof Error ? err.message : String(err) }));
     return;
   }
   if (!x) return;
@@ -131,7 +129,8 @@ scope.onmessage = (e) => {
   } else if (m.type === "permit") {
     x.sim_permit(m.seconds);
   } else if (m.type === "zcl") {
-    put(x.arg_buf, new Uint8Array(m.payload));
-    if (!x.sim_zcl(m.cluster, m.cmd)) log += "not joined yet: the command was not sent\n";
+    put(x, x.arg_buf, new Uint8Array(m.payload));
+    const code = x.sim_zcl(m.cluster, m.cmd);
+    if (code !== E.ok) log += `${outText(x)}\n`;
   }
 };
