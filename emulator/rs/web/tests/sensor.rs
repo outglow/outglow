@@ -4,6 +4,8 @@ use tc32emu::Sleep;
 use webemu::*;
 
 const PD7: usize = 3 * 8 + 7;
+const BASIC: u16 = 0x0000;
+const POWER: u16 = 0x0001;
 const TEMPERATURE: u16 = 0x0402;
 const SAMPLE_MS: f64 = 30_000.0;
 const POLL_MS: f64 = 5_000.0;
@@ -141,6 +143,25 @@ fn read_attributes_reaches_the_sleeping_sensor_through_the_coordinator_which_hol
     assert_eq!(&p[..4], &[0x00, 0x00, 0x00, 0x29], "MeasuredValue, SUCCESS, int16");
     let v = i16::from_le_bytes([p[4], p[5]]);
     assert!((1500..3000).contains(&v) && rsp[0].t - asked <= POLL_MS + 100.0, "{v} after {} ms", rsp[0].t - asked);
+}
+
+#[test]
+fn the_battery_reads_through_power_configuration_held_until_the_next_poll_and_basic_says_battery() {
+    let Some(mut s) = sensor() else { return };
+    joined(&mut s);
+    s.run(SAMPLE_MS).unwrap();
+    assert_eq!(reports(&records(&mut s)).len(), 1, "the first sample goes to the binding the coordinator made on the sensor's Device_annce");
+    let asked = s.now();
+    assert!(s.zcl_to(To::Endpoint(1), POWER, 0x00, &[0x20, 0x00, 0x21, 0x00], None, true).is_some());
+    assert!(s.zcl_to(To::Endpoint(1), BASIC, 0x00, &[0x07, 0x00], None, true).is_some());
+    s.run(2.0 * POLL_MS).unwrap();
+    let recs = records(&mut s);
+    let rsp = |cluster: u16| -> Vec<Vec<u8>> {
+        recs.iter().filter(|r| r.kind == K_ZCL && u16::from_le_bytes([r.body[4], r.body[5]]) == cluster && r.body[10] == 0x01).map(|r| r.body[ZCL_LEN..].to_vec()).collect()
+    };
+    assert_eq!(rsp(POWER), [vec![0x20, 0x00, 0x00, 0x20, 28, 0x21, 0x00, 0x00, 0x20, 160]], "BatteryVoltage 2.8 V and BatteryPercentageRemaining 80 % of the stand-in reading");
+    assert_eq!(rsp(BASIC), [vec![0x07, 0x00, 0x00, 0x30, 0x03]], "PowerSource battery");
+    assert!(recs.iter().filter(|r| r.kind == K_ZCL).all(|r| r.t - asked <= 2.0 * POLL_MS));
 }
 
 #[test]

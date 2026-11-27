@@ -47,6 +47,7 @@ const WAIT_POLL_MS: f64 = 100.0;
 const COUNTED_MS: f64 = 50.0;
 const SECTOR: usize = 0x1000;
 const HELD_FROM: f64 = -1.0e300;
+pub const SENSOR_BINDS: [(u8, u16); 2] = [(1, 0x0402), (1, 0x0001)];
 
 pub struct Options {
     pub shift: Option<i64>,
@@ -295,6 +296,7 @@ impl Sim {
         keys.add_link(TCLK_DEFAULT);
         let mut coord = Coord::new(o.channel, NWK_KEY);
         coord.holds_for_sleepy = true;
+        coord.binds = SENSOR_BINDS.to_vec();
         let ext = coord.ext;
         let world_lines = Rc::new(RefCell::new(Vec::new()));
         let sink = world_lines.clone();
