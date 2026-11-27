@@ -7,7 +7,7 @@
 import { replyOf, type Reply } from "./controls/zcl.ts";
 import { ADDR, E, KIND, O, type Exports, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
 import { batchHead, parseBatch } from "./records.ts";
-import { errorName, observe, outText, pcapBytes, pins, put, takeRecordBytes } from "./webemu.ts";
+import { activity, errorName, observe, outText, pcapBytes, pins, put, takeRecordBytes } from "./webemu.ts";
 
 export interface Clock {
   now(): number;
@@ -79,6 +79,7 @@ export class Runner {
   postState(): void {
     const obs = observe(this.x);
     const p = pins(this.x);
+    const act = activity(this.x);
     this.drain();
     const notes = this.pending;
     const records = this.batches;
@@ -87,8 +88,8 @@ export class Runner {
     this.batches = [];
     this.replies = [];
     this.post(
-      { type: "state", obs, pins: p, records, notes, replies, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden },
-      [obs.buffer, p.buffer, ...records.map((r) => r.buffer)],
+      { type: "state", obs, pins: p, act, records, notes, replies, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden },
+      [obs.buffer, p.buffer, act.buffer, ...records.map((r) => r.buffer)],
     );
   }
 

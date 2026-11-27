@@ -15,10 +15,12 @@ use zbnode::{Node, Pin, Port};
 pub mod exports;
 pub mod fwlog;
 pub mod layout;
+pub mod meter;
 pub mod records;
 pub mod zcl;
 
 pub use layout::*;
+use meter::Meter;
 use records::{FrameRing, Ring, RING_BYTES};
 
 pub const AIR_KEEP: usize = 8;
@@ -126,6 +128,7 @@ pub struct Sim {
     pub obs: [f64; OBS_LEN],
     pub fw: Option<fwlog::Reader>,
     fw_resets: i64,
+    meter: Meter,
 }
 
 pub fn elf_idle(elf: &[u8]) -> Option<(u32, u32)> {
@@ -322,6 +325,7 @@ impl Sim {
             obs: [0.0; OBS_LEN],
             fw: None,
             fw_resets: 0,
+            meter: Meter::new(0.0),
         };
         s.world_line(format!("image {} B, link offset {shift:#x}, cpi {}, idle loop {:?}", img.len(), o.cpi, o.idle));
         s.sync();
@@ -387,10 +391,11 @@ impl Sim {
     fn run_to(&mut self, t: f64) -> Result<(), String> {
         loop {
             self.plan_due()?;
-            let to = self.plan_next().map_or(t, |p| p.min(t));
+            let to = self.plan_next().map_or(t, |p| p.min(t)).min(self.meter.next());
             let to = if self.fw.is_some() { to.min(self.now() + FWLOG_STEP_MS) } else { to };
             self.w.run_ms(to)?;
             self.read_fwlog();
+            self.meter_step();
             if self.now() >= t {
                 return self.plan_due();
             }
@@ -454,16 +459,21 @@ impl Sim {
         if on == self.powered {
             return Ok(());
         }
+        let now = self.now();
+        self.meter.integrate(now);
+        self.meter.power(on, now);
         self.log_start();
         if !on {
             self.w.power_off(NodeId::Dut);
             self.powered = false;
+            self.meter.resample(&mut self.w.air.dut.m, false);
             self.note("power off".into());
             return Ok(());
         }
         self.w.air.dut.m.sram.fill(0);
         self.w.power_on(NodeId::Dut)?;
         self.powered = true;
+        self.meter.resample(&mut self.w.air.dut.m, true);
         self.note("power on".into());
         let now = self.now();
         self.started(C_POWER_ON, now);
@@ -843,6 +853,19 @@ impl Sim {
         }
         self.obs = o;
         &self.obs
+    }
+
+    fn meter_step(&mut self) {
+        let now = self.now();
+        self.meter.integrate(now);
+        self.meter.resample(&mut self.w.air.dut.m, self.powered);
+    }
+
+    pub fn activity(&mut self, out: &mut [f64; ACT_LEN]) {
+        self.meter_step();
+        let a = self.w.air.dut.activity();
+        let now = self.now();
+        self.meter.read(now, &a, &self.w.air.dut.m, out);
     }
 
     pub fn pins(&mut self, out: &mut [f64; PINS_LEN]) {

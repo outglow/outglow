@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Emulator · Outglow</title>
-<meta name="description" content="Outglow's firmware images running on an emulated TLSR8258 in the browser: a drawn LILYGO T-Zigbee board with its LEDs, its supply and reset, the state of every pin and PWM channel, and a log of the radio frames and, for the trace build, of what the firmware does.">
+<meta name="description" content="Outglow's firmware images running on an emulated TLSR8258 in the browser: a drawn LILYGO T-Zigbee board with its LEDs, its supply and reset, the state of every pin and PWM channel, an estimate of the chip's current, and a log of the radio frames and, for the trace build, of what the firmware does.">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="stylesheet" href="/src/style.css">
 <link rel="stylesheet" href="/src/emulator/emulator.css">
@@ -123,6 +123,14 @@
         <h2 id="pins-title">Pins and PWM</h2>
       </div>
       <div id="pins"></div>
+    </section>
+
+    <section class="card emu-current" aria-labelledby="current-title">
+      <div class="card-head">
+        <h2 id="current-title">Estimated current</h2>
+        <span class="muted small">TLSR8258, from the datasheet</span>
+      </div>
+      <div id="current"></div>
     </section>
 
     <section class="card emu-log" aria-labelledby="log-title">

@@ -34,6 +34,9 @@
 //     with the network key after the join and the coordinator as neighbour,
 //     the level filter hides the debug lines and counts them, and the log
 //     downloads as text;
+//   - the estimated current of the LILYGO image lies between RX and RX with
+//     the CPU and its green LED on top, TX at its +10.46 dBm is left out and
+//     named, the chart is drawn and no battery time is given;
 //   - ?bench ends and hands over its JSON with every phase of every run
 //     (written to --bench FILE for the speed matrix);
 // with --long, the page then runs as fast as it can to 30 min of emulated
@@ -218,7 +221,7 @@ async function screenshot(p, file, { width, height, scale, dark }) {
   const overflow = await p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth");
   const { data } = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: h, scale: 1 } });
   writeFileSync(file, Buffer.from(data, "base64"));
-  for (const [sel, part] of [[".emu-view", "board"], [".emu-pins", "pins"], [".emu-log", "log"]]) {
+  for (const [sel, part] of [[".emu-view", "board"], [".emu-pins", "pins"], [".emu-current", "current"], [".emu-log", "log"]]) {
     const r = await p.evaluate(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return [b.x, b.y + scrollY, b.width, b.height]; })()`);
     const zoom = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: r[0], y: r[1], width: r[2], height: r[3], scale: width < 600 ? 1 : 2 } });
     writeFileSync(file.replace(/\.png$/, `-${part}.png`), Buffer.from(zoom.data, "base64"));
@@ -333,6 +336,18 @@ try {
     const lrate = ((await p.evaluate(now)) - l0) / (Date.now() - lw);
     const cap = await p.evaluate("document.getElementById('st-capacity').textContent");
     check("with 30 min of log the page still holds x1.00", lrate >= 0.97, `30 min in ${((Date.now() - t0) / 1000).toFixed(0)} s of wall time, log ${lines}, then ×${lrate.toFixed(3)}, capacity ${cap}`);
+  }
+
+  {
+    const start = await p.evaluate(now);
+    await p.until("3 s of the current's chart", `${now} > ${start} + 3000`, 10_000);
+    const cur = await p.evaluate(`(() => { const h = document.getElementById('current'); return { state: h.dataset.state, mean: JSON.parse(h.dataset.mean ?? 'null'), missing: h.querySelector('.current-missing').textContent, hidden: h.querySelector('.current-missing').hidden, rows: [...h.querySelectorAll('.current-table tbody tr td:first-child')].map((t) => t.textContent), band: h.querySelector('.current-band').getAttribute('d') ?? '', battery: document.getElementById('current-battery-out').textContent, board: h.querySelector('.current-board').textContent, stats: [...h.querySelectorAll('.current-stats dd')].map((d) => d.textContent) }; })()`);
+    const [lo, hi] = cur.mean ?? [NaN, NaN];
+    check(
+      "the current panel: the LILYGO image between RX and RX with the CPU and its green LED, TX at level 0x3f left out and named, no battery time",
+      cur.state === "missing" && lo >= 0.99 * 5.3 && lo <= 5.3 + 1 && hi >= 5.3 + 7 && hi <= 5.3 + 7 + 2 && !cur.hidden && cur.missing.includes("level 0x3f") && cur.rows.includes("Receiving") && cur.rows.includes("Green LED (PA0)") && cur.band.length > 0 && cur.battery.startsWith("No battery time") && cur.board.startsWith("Not in the estimate"),
+      `${cur.stats.join(" | ")}; rows ${cur.rows.join(", ")}; ${cur.missing.slice(0, 90)}…`,
+    );
   }
 
   if (shots) {

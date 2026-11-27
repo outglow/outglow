@@ -1,7 +1,7 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 7;
+export const API_VERSION = 8;
 export const OBS_LEN = 80;
 export const OBS_PINS = 32;
 
@@ -121,6 +121,63 @@ export const E = {
   notJoined: 4,
   arg: 5,
   off: 6,
+} as const;
+
+export const ACT_LEN = 52;
+export const ACT_PINS = 32;
+export const METER_STEP_MS = 10.0;
+
+export const A = {
+  t: 0,
+  offMs: 1,
+  awakeMs: 2,
+  stallMs: 3,
+  slept: 4,
+  rxOnMs: 14,
+  txModeMs: 15,
+  txMs: 16,
+  flashProgramMs: 17,
+  flashEraseMs: 18,
+  txLevel: 19,
+  pinDrivenMs: 20,
+} as const;
+
+export const A_LEN = {
+  t: 1,
+  offMs: 1,
+  awakeMs: 1,
+  stallMs: 1,
+  slept: 10,
+  rxOnMs: 1,
+  txModeMs: 1,
+  txMs: 1,
+  flashProgramMs: 1,
+  flashEraseMs: 1,
+  txLevel: 1,
+  pinDrivenMs: 32,
+} as const;
+
+export const A_UNIT = {
+  t: "ms, the emulated time of these totals",
+  offMs: "ms without supply",
+  awakeMs: "ms the CPU ran (everything powered but sleep and stall)",
+  stallMs: "ms the CPU stalled until an interrupt",
+  slept: "ms in each SLEEP kind, pads alone then with the 32 k clock running",
+  rxOnMs: "ms the receiver was on and the chip awake",
+  txModeMs: "ms the radio was in TX mode by its registers",
+  txMs: "ms on air of the chip's own frames",
+  flashProgramMs: "ms the flash was busy programming",
+  flashEraseMs: "ms the flash was busy erasing",
+  txLevel: "the TX power level now, as rf_set_power_level writes it (0x80 VANT, 0x3f the level)",
+  pinDrivenMs: "ms times the level each of PA0..PD7 was driven at, as an output or by PWM",
+} as const;
+
+export const SLEEP = {
+  suspend: 0,
+  deep: 1,
+  deep8k: 2,
+  deep16k: 3,
+  deep32k: 4,
 } as const;
 
 export const PIN_STRIDE = 8;

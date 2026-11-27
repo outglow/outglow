@@ -20,6 +20,7 @@ import { LILYGO } from "./board/lilygo.ts";
 import { pinRoles } from "./bulb/model.ts";
 import { ZclPanel } from "./controls/panel.ts";
 import { PowerPanel } from "./controls/power.ts";
+import { CurrentPanel, ledsOf } from "./power/panel.ts";
 import { About } from "./about.ts";
 import { benchRuns } from "./bench/options.ts";
 import { runBenchPage } from "./bench/page.ts";
@@ -109,6 +110,7 @@ pins.onHover((pin) => view?.highlight?.(pin));
 pins.onHold((pin, level) => hold(pin, level));
 const zcl = new ZclPanel(controls, (m) => send(m), (text) => log.note(text));
 const power = new PowerPanel(powerBox, (m) => send(m));
+const current = new CurrentPanel($("current"));
 const about = new About();
 const speed = new SpeedNotice($("st-speed"), $("speed-note"), (cpi) => {
   cpiSel.value = String(cpi);
@@ -266,6 +268,7 @@ async function start(): Promise<void> {
   view.onPin?.((pin) => pins.highlight(pin));
   view.onAction?.((a) => (a.type === "hold" ? hold(a.pin, a.level) : a.type === "power" ? power.power(a.on) : send(a)));
   power.reset(p.info.devboard !== null);
+  current.reset(ledsOf(p.info.devboard === LILYGO.id ? LILYGO : null));
   const bulb = p.info.devboard ? null : boardOf(p.info.board);
   pins.reset(p.info.devboard === LILYGO.id ? LILYGO : null, bulb ? pinRoles(bulb) : undefined);
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
@@ -275,6 +278,7 @@ async function start(): Promise<void> {
     const m = e.data;
     if (m.type === "state") {
       latest = m;
+      current.update(m.act);
       logState(m);
       zcl.update(m.obs, m.replies);
     } else if (m.type === "pcap") {

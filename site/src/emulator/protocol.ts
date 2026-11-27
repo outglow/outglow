@@ -18,7 +18,7 @@ export type ToWorker =
   | { type: "eraseNv" };
 
 export type FromWorker =
-  | { type: "state"; obs: Float64Array; pins: Float64Array; records: Uint8Array[]; notes: LogLine[]; replies: Reply[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
+  | { type: "state"; obs: Float64Array; pins: Float64Array; act: Float64Array; records: Uint8Array[]; notes: LogLine[]; replies: Reply[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
   | { type: "pcap"; bytes: Uint8Array; frames: number }
   | { type: "error"; text: string };
 
@@ -49,6 +49,7 @@ export interface Exports {
   sim_observe(): number;
   sim_log(): number;
   sim_pins(): number;
+  sim_activity(): number;
   sim_pin_hold(pin: number, level: number): number;
   sim_power(on: number): number;
   sim_reset(): number;

@@ -161,6 +161,7 @@ function fakeModule(clock: FakeClock, cap: number, joinAfter: number): Exports &
     },
     sim_log: () => 0,
     sim_pins: () => 16384,
+    sim_activity: () => 20480,
     sim_pin_hold: () => E.ok,
     out_ptr: () => outAt,
     out_len: () => BUF_HEAD_LEN,

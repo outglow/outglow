@@ -1,4 +1,4 @@
-import { API_VERSION, E, OBS_LEN, PINS_LEN, type Exports } from "./protocol.ts";
+import { ACT_LEN, API_VERSION, E, OBS_LEN, PINS_LEN, type Exports } from "./protocol.ts";
 import { parseBatch, type Batch } from "./records.ts";
 
 export class ApiError extends Error {}
@@ -72,4 +72,9 @@ export function observe(x: Exports): Float64Array {
 
 export function pins(x: Exports): Float64Array {
   return new Float64Array(x.memory.buffer, x.sim_pins(), PINS_LEN).slice();
+}
+
+/** The totals of time in each state since the start, for the current estimate. */
+export function activity(x: Exports): Float64Array {
+  return new Float64Array(x.memory.buffer, x.sim_activity(), ACT_LEN).slice();
 }

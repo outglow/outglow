@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-pub const API_VERSION: u32 = 7;
+pub const API_VERSION: u32 = 8;
 
 pub const OBS_LEN: usize = 80;
 pub const OBS_PINS: usize = 32;
@@ -121,6 +121,40 @@ pub const PWM: [Field; 8] = [
     f("clockHz", 6, 1, "the PWM clock, Hz"),
     f("held", 7, 1, "unused, 0"),
 ];
+
+pub const ACT_PINS: usize = 32;
+pub const SLEEP_KINDS: usize = 5;
+
+pub const A_T: usize = 0;
+pub const A_OFF_MS: usize = 1;
+pub const A_AWAKE_MS: usize = 2;
+pub const A_STALL_MS: usize = 3;
+pub const A_SLEPT: usize = 4;
+pub const A_RX_ON_MS: usize = A_SLEPT + 2 * SLEEP_KINDS;
+pub const A_TX_MODE_MS: usize = A_RX_ON_MS + 1;
+pub const A_TX_MS: usize = A_TX_MODE_MS + 1;
+pub const A_FLASH_PROGRAM_MS: usize = A_TX_MS + 1;
+pub const A_FLASH_ERASE_MS: usize = A_FLASH_PROGRAM_MS + 1;
+pub const A_TX_LEVEL: usize = A_FLASH_ERASE_MS + 1;
+pub const A_PIN_DRIVEN_MS: usize = A_TX_LEVEL + 1;
+pub const ACT_LEN: usize = A_PIN_DRIVEN_MS + ACT_PINS;
+
+pub const ACT: [Field; 12] = [
+    f("t", A_T, 1, "ms, the emulated time of these totals"),
+    f("offMs", A_OFF_MS, 1, "ms without supply"),
+    f("awakeMs", A_AWAKE_MS, 1, "ms the CPU ran (everything powered but sleep and stall)"),
+    f("stallMs", A_STALL_MS, 1, "ms the CPU stalled until an interrupt"),
+    f("slept", A_SLEPT, 2 * SLEEP_KINDS, "ms in each SLEEP kind, pads alone then with the 32 k clock running"),
+    f("rxOnMs", A_RX_ON_MS, 1, "ms the receiver was on and the chip awake"),
+    f("txModeMs", A_TX_MODE_MS, 1, "ms the radio was in TX mode by its registers"),
+    f("txMs", A_TX_MS, 1, "ms on air of the chip's own frames"),
+    f("flashProgramMs", A_FLASH_PROGRAM_MS, 1, "ms the flash was busy programming"),
+    f("flashEraseMs", A_FLASH_ERASE_MS, 1, "ms the flash was busy erasing"),
+    f("txLevel", A_TX_LEVEL, 1, "the TX power level now, as rf_set_power_level writes it (0x80 VANT, 0x3f the level)"),
+    f("pinDrivenMs", A_PIN_DRIVEN_MS, ACT_PINS, "ms times the level each of PA0..PD7 was driven at, as an output or by PWM"),
+];
+
+pub const SLEEPS: [(&str, u8); SLEEP_KINDS] = [("suspend", 0), ("deep", 1), ("deep8k", 2), ("deep16k", 3), ("deep32k", 4)];
 
 pub const E_OK: i32 = 0;
 pub const E_NO_SIM: i32 = 1;
@@ -398,6 +432,16 @@ pub fn protocol_ts() -> String {
     let units: Vec<(&str, String)> = OBS.iter().map(|x| (x.name, format!("{:?}", x.unit))).collect();
     consts(&mut o, "O_UNIT", &units);
     consts(&mut o, "E", &ERRORS);
+    let _ = writeln!(o, "\nexport const ACT_LEN = {ACT_LEN};");
+    let _ = writeln!(o, "export const ACT_PINS = {ACT_PINS};");
+    let _ = writeln!(o, "export const METER_STEP_MS = {:?};", crate::meter::METER_STEP_MS);
+    let idx: Vec<(&str, usize)> = ACT.iter().map(|x| (x.name, x.index)).collect();
+    consts(&mut o, "A", &idx);
+    let lens: Vec<(&str, usize)> = ACT.iter().map(|x| (x.name, x.len)).collect();
+    consts(&mut o, "A_LEN", &lens);
+    let units: Vec<(&str, String)> = ACT.iter().map(|x| (x.name, format!("{:?}", x.unit))).collect();
+    consts(&mut o, "A_UNIT", &units);
+    consts(&mut o, "SLEEP", &SLEEPS);
     let _ = writeln!(o, "\nexport const PIN_STRIDE = {PIN_STRIDE};");
     let _ = writeln!(o, "export const PWM_STRIDE = {PWM_STRIDE};");
     let _ = writeln!(o, "export const PINS_PWM_AT = {PINS_PWM_AT};");

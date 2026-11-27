@@ -162,6 +162,7 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
     },
     sim_log: () => 0,
     sim_pins: () => 16384,
+    sim_activity: () => 20480,
     sim_pin_hold: (pin: number, level: number) => {
       x.holds.push([pin, level]);
       return pin < 32 ? E.ok : E.arg;

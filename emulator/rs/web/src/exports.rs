@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 use crate::layout::{ADDR_DEVICE, ADDR_GROUP, API_VERSION, E_ARG, E_IMAGE, E_NOT_JOINED, E_NO_SIM, E_OFF, E_OK, E_STOPPED};
-use crate::{elf_idle, elf_shift, Options, Sim, To, OBS_LEN, PINS_LEN};
+use crate::{elf_idle, elf_shift, Options, Sim, To, ACT_LEN, OBS_LEN, PINS_LEN};
 
 struct State {
     sim: Option<Sim>,
@@ -11,11 +11,12 @@ struct State {
     out: Vec<u8>,
     obs: [f64; OBS_LEN],
     pins: [f64; PINS_LEN],
+    act: [f64; ACT_LEN],
 }
 
 thread_local! {
     static ST: RefCell<State> = const {
-        RefCell::new(State { sim: None, image: Vec::new(), elf: Vec::new(), arg: Vec::new(), out: Vec::new(), obs: [0.0; OBS_LEN], pins: [0.0; PINS_LEN] })
+        RefCell::new(State { sim: None, image: Vec::new(), elf: Vec::new(), arg: Vec::new(), out: Vec::new(), obs: [0.0; OBS_LEN], pins: [0.0; PINS_LEN], act: [0.0; ACT_LEN] })
     };
 }
 
@@ -239,6 +240,16 @@ pub extern "C" fn sim_pins() -> *const f64 {
             sim.pins(&mut s.pins);
         }
         s.pins.as_ptr()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_activity() -> *const f64 {
+    with(|s| {
+        if let Some(sim) = s.sim.as_mut() {
+            sim.activity(&mut s.act);
+        }
+        s.act.as_ptr()
     })
 }
 
