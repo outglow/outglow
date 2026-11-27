@@ -29,10 +29,17 @@ pub struct Args {
     #[doc = " write xtask/web-size.tsv: the commit declares that the module may be this large"]
     #[arg(long)]
     write_budget: bool,
-    #[doc = " also put the module and our images built in target/ (each with its manifest and its board tag) into"]
-    #[doc = " site/public/emulator/ with their index.json, for the emulator page"]
+    #[doc = " also put the module and our images of the emulator's list built in target/ (each with its manifest of the"]
+    #[doc = " commit checked out and its board tag) into site/public/emulator/ with their index.json, for the emulator page;"]
+    #[doc = " refused from a tree with changes, and an image built from another commit or from changes is refused"]
     #[arg(long)]
     site: bool,
+    #[doc = " with --site: a tree with changes and images built from it pass, for a local look only (index.json says so)"]
+    #[arg(long, requires = "site")]
+    allow_dirty: bool,
+    #[doc = " with --site: every image of the emulator's list (EMULATOR_IMAGES, xtask/src/emu.rs) must be there, as in CI"]
+    #[arg(long, requires = "site")]
+    all_images: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +53,7 @@ pub fn run(a: Args) -> Result<()> {
 }
 
 pub fn run_in(c: &mut Ctx, a: &Args) -> Result<String> {
+    let site = if a.site { Some(site_source(c, a)?) } else { None };
     let cargo = sh::var(c.env, "CARGO").unwrap_or_else(|| "cargo".into());
     let target_dir = c.root.join("emulator/rs/web/target");
     let mut cmd = Command::new(&cargo);
@@ -91,10 +99,33 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<String> {
     let listed = out_dir.join(licenses::FILE);
     let n = licenses::write(c.sh, &cargo, &c.root.join(MANIFEST), &listed)?;
     let _ = write!(report, "\n{}: {n} packages of Cargo.lock, each under a license compatible with GPL-3.0", listed.display());
-    if a.site {
-        let _ = write!(report, "\n{}", crate::emu::publish(&c.root, &out, &c.root.join("site/public/emulator"))?);
+    if let Some(p) = site {
+        let _ = write!(report, "\n{}", crate::emu::publish(&c.root, &out, &c.root.join("site/public/emulator"), &p)?);
     }
     Ok(report)
+}
+
+fn site_source(c: &mut Ctx, a: &Args) -> Result<crate::emu::Publish> {
+    let commit = crate::emu::source_commit(&c.root).ok_or_else(|| anyhow!("{}: no commit checked out, and the site's images must name theirs", c.root.display()))?;
+    let changes = crate::emu::changes(c.sh, &c.root).ok_or_else(|| anyhow!("git status: cannot tell whether the tree has changes, and the site's images come from a clean one"))?;
+    if !changes.is_empty() && !a.allow_dirty {
+        let shown: Vec<&str> = changes.iter().take(10).map(String::as_str).collect();
+        let more = if changes.len() > shown.len() { format!("\n  and {} more", changes.len() - shown.len()) } else { String::new() };
+        bail!(
+            "the tree has changes beside commit {}, and the site's images are those of a commit: commit them or put them aside, \
+             or --allow-dirty for a local look only\n  {}{more}",
+            &commit[..12],
+            shown.join("\n  ")
+        );
+    }
+    let stock = [sh::var(c.env, "OUTGLOW_STOCK_DIR").map(PathBuf::from), Some(c.root.join("stock")), Some(c.root.join("site/public/original"))];
+    Ok(crate::emu::Publish {
+        commit,
+        tree_dirty: !changes.is_empty(),
+        allow_dirty: a.allow_dirty,
+        all_images: a.all_images,
+        stock: stock.into_iter().flatten().filter(|d| d.is_dir()).collect(),
+    })
 }
 
 fn gzip_size(c: &mut Ctx, file: &Path) -> Result<u64> {
@@ -307,6 +338,10 @@ mod tests {
     const METADATA: &str = r#"{"packages":[{"name":"webemu","version":"0.1.0","license":"GPL-3.0-or-later"},{"name":"tc32emu","version":"0.1.0","license":"Apache-2.0"}]}"#;
 
     fn web(t: &Tmp, a: &Args, linked: &[u8], gzip: &str) -> (Result<String>, Vec<String>) {
+        web_in(t, a, linked, gzip, "")
+    }
+
+    fn web_in(t: &Tmp, a: &Args, linked: &[u8], gzip: &str, git_status: &str) -> (Result<String>, Vec<String>) {
         t.put("emulator/rs/web/Cargo.lock", LOCK);
         let e = env(&[("CARGO", "/bin/cargo")]);
         let root = t.0.clone();
@@ -322,6 +357,7 @@ mod tests {
                 (0, String::new())
             }
             "sh" => (0, gzip.into()),
+            "git" => (0, git_status.into()),
             _ => (1, String::new()),
         });
         let mut c = Ctx { root, sh: &mut fake, env: &e, exe: "/x".into(), toolchain: "/t".into() };
@@ -337,7 +373,7 @@ mod tests {
         let mut linked = module(&[]);
         linked.push(0);
         let n = linked.len() as u64 - 1;
-        let a = Args { out_dir: None, no_opt: false, write_budget: true, site: false };
+        let a = Args { out_dir: None, no_opt: false, write_budget: true, site: false, allow_dirty: false, all_images: false };
         let (rep, log) = web(&t, &a, &linked, "7\n");
         let rep = rep.unwrap();
         assert!(rep.starts_with(&format!("{r}/emulator/rs/web/pkg/webemu.wasm: {} B linked, {n} B after wasm-opt -O3, 7 B gzipped, no imports\nsha256 ", n + 1)), "{rep}");
@@ -362,7 +398,7 @@ mod tests {
         let e = web(&t, &a, &linked, "many").0.unwrap_err().to_string();
         assert_eq!(e, "gzip | wc -c printed \"many\"");
         let out = t.path("elsewhere");
-        let a = Args { out_dir: Some(out.clone()), no_opt: true, write_budget: false, site: false };
+        let a = Args { out_dir: Some(out.clone()), no_opt: true, write_budget: false, site: false, allow_dirty: false, all_images: false };
         let mut big = linked.clone();
         big.extend([0; 63]);
         let (rep, log) = web(&t, &a, &big, "99");
@@ -375,11 +411,54 @@ mod tests {
     }
 
     #[test]
+    fn the_site_is_published_only_from_a_clean_tree_of_a_commit() {
+        let t = Tmp::new("web-site");
+        std::fs::create_dir_all(t.path("xtask")).unwrap();
+        let r = t.0.display().to_string();
+        let mut linked = module(&[]);
+        linked.push(0);
+        let site = Args { out_dir: None, no_opt: false, write_budget: true, site: true, allow_dirty: false, all_images: false };
+        let (res, log) = web_in(&t, &site, &linked, "7", "");
+        assert_eq!(res.unwrap_err().to_string(), format!("{r}: no commit checked out, and the site's images must name theirs"));
+        assert!(log.is_empty(), "{log:?}");
+        let h = "0123456789abcdef0123456789abcdef01234567";
+        t.put(".git/HEAD", format!("{h}\n"));
+        let changes: String = (0..12).map(|i| format!(" M crates/f{i}.rs\n")).collect();
+        let (res, log) = web_in(&t, &site, &linked, "7", &changes);
+        let e = res.unwrap_err().to_string();
+        assert!(
+            e.starts_with(
+                "the tree has changes beside commit 0123456789ab, and the site's images are those of a commit: commit them or put them aside, \
+                 or --allow-dirty for a local look only\n   M crates/f0.rs\n"
+            ),
+            "{e}"
+        );
+        assert!(e.ends_with("\n   M crates/f9.rs\n  and 2 more"), "{e}");
+        assert_eq!(log, [format!("git -C {r} status --porcelain")]);
+        let out = |a: &Args, status: &str| web_in(&t, a, &linked, "7", status).0;
+        let index = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(t.path("site/public/emulator/index.json")).unwrap()).unwrap() };
+        let rep = out(&site, "").unwrap();
+        assert!(rep.contains(&format!("\n{r}/target/tc32: not built (cargo xtask build --board ESMLFzm_w6_Dimm-4.63), left out\n")), "{rep}");
+        assert!(rep.ends_with(&format!("0 image(s) and the module in {r}/site/public/emulator")), "{rep}");
+        assert_eq!((index()["source_commit"].as_str(), index()["source_dirty"].as_bool()), (Some(h), Some(false)));
+        let local = Args { out_dir: None, no_opt: false, write_budget: true, site: true, allow_dirty: true, all_images: false };
+        out(&local, " M a.rs\n").unwrap();
+        assert_eq!(index()["source_dirty"], true);
+        let every = Args { out_dir: None, no_opt: false, write_budget: true, site: true, allow_dirty: false, all_images: true };
+        assert!(out(&every, "").unwrap_err().to_string().starts_with("not published, 6 image(s) of the emulator's list refused:\n"));
+        let mut fake = Fake::new(|_: &Command| (128, "fatal".into()));
+        let e = env(&[]);
+        let mut c = Ctx { root: t.0.clone(), sh: &mut fake, env: &e, exe: "/x".into(), toolchain: "/t".into() };
+        let err = run_in(&mut c, &site).unwrap_err().to_string();
+        assert_eq!(err, "git status: cannot tell whether the tree has changes, and the site's images come from a clean one");
+    }
+
+    #[test]
     fn a_module_with_an_import_is_refused_with_its_name() {
         let t = Tmp::new("web-import");
         let mut linked = module(&[("env", "now", &[0, 0]), ("wasi_snapshot_preview1", "fd_write", &[0, 0])]);
         linked.push(0);
-        let a = Args { out_dir: None, no_opt: false, write_budget: true, site: false };
+        let a = Args { out_dir: None, no_opt: false, write_budget: true, site: false, allow_dirty: false, all_images: false };
         let e = web(&t, &a, &linked, "1").0.unwrap_err().to_string();
         assert_eq!(e, "webemu.wasm imports env.now, wasi_snapshot_preview1.fd_write: something of std that needs a system (a thread, a file, a clock) is on the page's path");
         assert!(!t.path(BUDGET).exists());
@@ -391,7 +470,7 @@ mod tests {
         let e = env(&[]);
         let mut fake = Fake::new(|_: &Command| (101, String::new()));
         let mut c = Ctx { root: t.0.clone(), sh: &mut fake, env: &e, exe: "/x".into(), toolchain: "/t".into() };
-        let a = Args { out_dir: None, no_opt: false, write_budget: false, site: false };
+        let a = Args { out_dir: None, no_opt: false, write_budget: false, site: false, allow_dirty: false, all_images: false };
         assert_eq!(format!("{:#}", run_in(&mut c, &a).unwrap_err()), "building webemu for wasm32-unknown-unknown: \"cargo\" failed (exit status: 101)");
         assert_eq!(fake.log.len(), 1);
         t.put("emulator/rs/web/target/wasm32-unknown-unknown/release/webemu.wasm", MAGIC);

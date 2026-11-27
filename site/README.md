@@ -44,11 +44,20 @@ npm run boards     # public/boards.json (cargo xtask boards: all board tables)
 ## Emulator page
 
 `emulator.html` runs our firmware images on the emulated TLSR8258 (`emulator/rs/web`, compiled to
-WebAssembly) in a Web Worker. The page loads `emulator/webemu.wasm` and `emulator/index.json` with
-the images and their manifests (`<image>.emu.json`, written by `cargo xtask build` beside each
-`.bin`); `cargo xtask web --site` puts the module and every image of `target/` that has a manifest
-and our board tag into `public/emulator/` (not committed). Never a vendor or stock image: the page
-lists only ours, and a file the user opens stays in the browser.
+WebAssembly) in a Web Worker. The page loads `emulator/index.json`, which names the module
+(`webemu-<sha256>.wasm`) and the images with their manifests (`images/<id>-<sha256>.bin` and
+`.emu.json`, the manifest written by `cargo xtask build` beside each `.bin`); the names carry the
+start of each file's SHA-256, so that a browser's cache never mixes two versions.
+`cargo xtask web --site` puts the module and the images of the emulator's list (`EMULATOR_IMAGES`
+in `xtask/src/emu.rs`: LILYGO T-Zigbee and the dimmable bulb, each with its `-trace` build for the
+firmware log, a tunable white and a colour bulb) that are built in `target/` into `public/emulator/` (not committed). It refuses a tree
+with changes, and an image whose manifest names another commit than the one checked out or a tree
+with changes: a stale image left by a build that failed never reaches the page. `--allow-dirty`
+lets both through for a local look (`index.json` then says `source_dirty`), `--all-images` wants
+every image of the list (CI). Never a vendor or stock image: `cargo xtask web-assets --check DIR`,
+run by `--site`, by CI and by the site's workflow before it deploys, refuses any file with the
+SHA-256 of an original image, anything under or pointing to `original/`, and anything
+`index.json` does not list. The page lists only ours, and a file the user opens stays in the browser.
 
 ```sh
 cargo xtask build --board LILYGO_T_ZigBee-1.00 && cargo xtask web --site

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::build::tests::{code, tc32_elf_with};
@@ -123,70 +123,187 @@ fn the_source_is_dirty_with_any_change_git_reports_and_unknown_without_git() {
     assert_eq!(Source::of(&mut fake, &t.path("nothing")), Source { commit: None, dirty: None });
 }
 
-fn put_image(t: &Tmp, dir: &str, board_name: &str, variant: &[&str], body: &[u8]) {
+const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+const OLD: &str = "fedcba9876543210fedcba9876543210fedcba98";
+
+fn clean() -> Source {
+    Source { commit: Some(HEAD.into()), dirty: Some(false) }
+}
+
+fn put_image(t: &Tmp, dir: &str, board_name: &str, variant: &[&str], body: &[u8], source: &Source) -> Vec<u8> {
     let mut bin = body.to_vec();
     bin.extend_from_slice(format!("outglow-board:{board_name}\0").as_bytes());
     let elf = tc32_elf_with(&code(), &[("FW_OFFSET", board::known(board_name).unwrap().fw_offset, 0), ("bulb_idle", 0x101, 4)]);
-    let m = manifest(&elf, &bin, board::known(board_name).unwrap(), variant, &Source::default()).unwrap();
+    let m = manifest(&elf, &bin, board::known(board_name).unwrap(), variant, source).unwrap();
     t.put(&format!("target/{dir}/bulb-tc32.bin"), &bin);
     t.put(&format!("target/{dir}/bulb-tc32.emu.json"), serde_json::to_string(&m).unwrap());
+    bin
+}
+
+fn site(t: &Tmp) -> PathBuf {
+    t.put("pkg/licenses.json", "{}");
+    t.put("pkg/webemu.wasm", crate::web::MAGIC)
+}
+
+fn publishing() -> Publish {
+    Publish { commit: HEAD.into(), tree_dirty: false, allow_dirty: false, all_images: false, stock: Vec::new() }
+}
+
+fn all_built(t: &Tmp, dimm: &Source) {
+    put_image(t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense"], b"dimm", dimm);
+    put_image(t, "tc32-trace", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense", "trace"], b"dimt", &clean());
+    put_image(t, "tc32-lilygo_t_zigbee-1.00", "LILYGO_T_ZigBee-1.00", &["ble", "sense"], b"lily", &clean());
+    put_image(t, "tc32-lilygo_t_zigbee-1.00-trace", "LILYGO_T_ZigBee-1.00", &["ble", "sense", "trace"], b"lilt", &clean());
+    put_image(t, "tc32-eglo_zm_tw-4.60", "EGLO_ZM_TW-4.60", &["ble", "sense"], b"tw", &clean());
+    put_image(t, "tc32-eglo_zm_rgb_tw-4.60", "EGLO_ZM_RGB_TW-4.60", &["ble", "sense"], b"rgb", &clean());
 }
 
 #[test]
-fn our_images_and_the_module_are_published_for_the_page() {
+fn the_images_of_the_emulators_list_and_the_module_are_published_for_the_page() {
     let t = Tmp::new("emu-publish");
-    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense"], b"dimm");
-    put_image(&t, "tc32-lilygo_t_zigbee-1.00", "LILYGO_T_ZigBee-1.00", &["ble", "sense"], b"lily");
-    put_image(&t, "tc32-lilygo_t_zigbee-1.00-trace", "LILYGO_T_ZigBee-1.00", &["ble", "sense", "trace"], b"lilt");
-    put_image(&t, "tc32-copy", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense"], b"dimm2");
+    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense"], b"dimm", &clean());
+    let lily = put_image(&t, "tc32-lilygo_t_zigbee-1.00", "LILYGO_T_ZigBee-1.00", &["ble", "sense"], b"lily", &clean());
+    put_image(&t, "tc32-lilygo_t_zigbee-1.00-trace", "LILYGO_T_ZigBee-1.00", &["ble", "sense", "trace"], b"lilt", &clean());
+    put_image(&t, "tc32-esmlzm_c9-4.62", "ESMLzm_c9-4.62", &["ble", "sense"], b"other", &Source { commit: Some(OLD.into()), dirty: Some(true) });
     t.put("target/tc32-cargo/x", "");
-    t.put("target/no-manifest/bulb-tc32.bin", "x");
-    let module = t.put("pkg/webemu.wasm", "\0asm");
-    t.put("pkg/licenses.json", "{}");
-    let h = "0123456789abcdef0123456789abcdef01234567";
-    t.put(".git/HEAD", format!("{h}\n"));
+    let module = site(&t);
     t.put("out/stale", "");
-    let report = publish(&t.0, &module, &t.path("out")).unwrap();
-    assert!(report.ends_with(&format!("3 image(s) and the module in {}", t.path("out").display())), "{report}");
-    assert!(report.contains("tc32-copy: skipped, ESMLFzm_w6_Dimm-4.63 is already published"), "{report}");
+    let report = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap();
+    let r = t.0.display().to_string();
+    assert!(report.starts_with(&format!(
+        "{r}/target/tc32-trace: not built (cargo xtask build --board ESMLFzm_w6_Dimm-4.63 --profile bulb-trace), left out\n\
+         {r}/target/tc32-eglo_zm_tw-4.60: not built (cargo xtask build --board EGLO_ZM_TW-4.60), left out\n\
+         {r}/target/tc32-eglo_zm_rgb_tw-4.60: not built (cargo xtask build --board EGLO_ZM_RGB_TW-4.60), left out\n\
+         LILYGO_T_ZigBee-1.00: "
+    )), "{report}");
+    assert!(report.contains(&format!("\n{r}/out: 3 image(s) of commit 0123456789ab, each with its manifest and our board tag")), "{report}");
+    assert!(report.ends_with(&format!("3 image(s) and the module in {r}/out")), "{report}");
     assert!(!t.path("out/stale").exists());
-    assert_eq!(std::fs::read(t.path("out/webemu.wasm")).unwrap(), b"\0asm");
     let index: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/index.json")).unwrap()).unwrap();
+    let module_name = format!("webemu-{}.wasm", &sha256(&crate::web::MAGIC)[..12]);
+    assert_eq!(index["module"], module_name.as_str());
+    assert_eq!(std::fs::read(t.path("out").join(&module_name)).unwrap(), crate::web::MAGIC);
     assert_eq!(index["schema"], 1);
     assert_eq!(index["default"], "LILYGO_T_ZigBee-1.00");
-    assert_eq!((index["source_commit"].as_str(), index["license"].as_str(), index["licenses"].as_str()), (Some(h), Some("GPL-3.0-or-later"), Some("licenses.json")));
+    assert_eq!((index["source_commit"].as_str(), index["source_dirty"].as_bool()), (Some(HEAD), Some(false)));
+    assert_eq!((index["license"].as_str(), index["licenses"].as_str()), (Some("GPL-3.0-or-later"), Some("licenses.json")));
     assert_eq!(std::fs::read_to_string(t.path("out/licenses.json")).unwrap(), "{}");
     let ids: Vec<&str> = index["images"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["ESMLFzm_w6_Dimm-4.63", "LILYGO_T_ZigBee-1.00", "LILYGO_T_ZigBee-1.00-trace"]);
-    let lily = &index["images"][1];
-    assert_eq!(lily["trace"], "LILYGO_T_ZigBee-1.00-trace");
-    assert_eq!((index["images"][0].get("trace"), index["images"][2].get("trace")), (None, None));
+    assert_eq!(ids, ["LILYGO_T_ZigBee-1.00", "LILYGO_T_ZigBee-1.00-trace", "ESMLFzm_w6_Dimm-4.63"]);
+    let l = &index["images"][0];
+    assert_eq!(l["trace"], "LILYGO_T_ZigBee-1.00-trace");
+    assert_eq!((index["images"][1].get("trace"), index["images"][2].get("trace")), (None, None));
     assert!(report.contains("ESMLFzm_w6_Dimm-4.63: no trace build beside it for the page's firmware log (cargo xtask build --board ESMLFzm_w6_Dimm-4.63 --profile bulb-trace)"), "{report}");
-    assert_eq!(lily["bin"], "images/LILYGO_T_ZigBee-1.00.bin");
-    assert_eq!(lily["manifest"], "images/LILYGO_T_ZigBee-1.00.emu.json");
-    let bin = std::fs::read(t.path("out/images/LILYGO_T_ZigBee-1.00.bin")).unwrap();
-    assert!(bin.starts_with(b"lily"));
-    assert_eq!(lily["sha256"], sha256(&bin));
-    assert_eq!(lily["source_commit"], Value::Null);
-    let m: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/images/LILYGO_T_ZigBee-1.00.emu.json")).unwrap()).unwrap();
-    assert_eq!(m["sha256"], sha256(&bin));
+    let name = format!("images/LILYGO_T_ZigBee-1.00-{}", &sha256(&lily)[..12]);
+    assert_eq!(l["bin"], format!("{name}.bin"));
+    assert_eq!(l["manifest"], format!("{name}.emu.json"));
+    assert_eq!(std::fs::read(t.path("out").join(format!("{name}.bin"))).unwrap(), lily);
+    assert_eq!((l["sha256"].as_str(), l["source_commit"].as_str()), (Some(sha256(&lily).as_str()), Some(HEAD)));
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out").join(format!("{name}.emu.json"))).unwrap()).unwrap();
+    assert_eq!((m["sha256"].as_str(), m["source_dirty"].as_bool()), (Some(sha256(&lily).as_str()), Some(false)));
+    let mut files: Vec<String> = std::fs::read_dir(t.path("out/images")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    files.sort();
+    assert_eq!(files.len(), 6, "{files:?}");
+    let all = Publish { all_images: true, ..publishing() };
+    let e = publish(&t.0, &module, &t.path("out"), &all).unwrap_err().to_string();
+    assert!(e.starts_with("not published, 3 image(s) of the emulator's list refused:\n"), "{e}");
+    assert!(e.ends_with("tc32-eglo_zm_rgb_tw-4.60: not built (cargo xtask build --board EGLO_ZM_RGB_TW-4.60)"), "{e}");
+    assert!(!t.path("out").exists());
+    all_built(&t, &clean());
+    let report = publish(&t.0, &module, &t.path("out"), &all).unwrap();
+    assert!(report.contains("\n6 image(s) and the module in "), "{report}");
+    let index: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/index.json")).unwrap()).unwrap();
+    let traces: Vec<(&str, &Value)> = index["images"].as_array().unwrap().iter().map(|i| (i["id"].as_str().unwrap(), &i["trace"])).collect();
+    assert_eq!(traces[2], ("ESMLFzm_w6_Dimm-4.63", &json!("ESMLFzm_w6_Dimm-4.63-trace")));
+}
+
+#[test]
+fn a_stale_image_is_refused_with_its_commit_and_how_to_build_it_again() {
+    let t = Tmp::new("emu-stale");
+    let module = site(&t);
+    all_built(&t, &Source { commit: Some(OLD.into()), dirty: Some(false) });
+    t.put("out/index.json", "{}");
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
+    assert_eq!(
+        e,
+        format!(
+            "not published, 1 image(s) of the emulator's list refused:\n{}/target/tc32/bulb-tc32.bin: built from commit fedcba987654, the checkout is at 0123456789ab: \
+             a stale image (did its build fail?); cargo xtask build --board ESMLFzm_w6_Dimm-4.63",
+            t.0.display()
+        )
+    );
+    assert!(!t.path("out").exists(), "nothing of an earlier --site stays");
+    let allowed = Publish { allow_dirty: true, ..publishing() };
+    assert!(publish(&t.0, &module, &t.path("out"), &allowed).unwrap_err().to_string().contains("a stale image"));
+    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble"], b"dimm", &Source::default());
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
+    assert!(e.contains("/target/tc32/bulb-tc32.bin: built from commit unknown, the checkout is at 0123456789ab"), "{e}");
+    put_image(&t, "tc32-lilygo_t_zigbee-1.00-trace", "LILYGO_T_ZigBee-1.00", &["ble", "sense", "trace"], b"lilt", &Source { commit: Some(OLD.into()), dirty: None });
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
+    assert!(e.starts_with("not published, 2 image(s)"), "{e}");
+    assert!(e.contains("cargo xtask build --board LILYGO_T_ZigBee-1.00 --profile bulb-trace\n"), "{e}");
+    all_built(&t, &clean());
+    put_image(&t, "tc32-trace", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense", "trace"], b"dimt", &Source { commit: Some(OLD.into()), dirty: Some(false) });
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
+    assert_eq!(
+        e,
+        format!(
+            "not published, 1 image(s) of the emulator's list refused:\n{}/target/tc32-trace/bulb-tc32.bin: built from commit fedcba987654, the checkout is at 0123456789ab: \
+             a stale image (did its build fail?); cargo xtask build --board ESMLFzm_w6_Dimm-4.63 --profile bulb-trace",
+            t.0.display()
+        )
+    );
+}
+
+#[test]
+fn an_image_of_a_tree_with_changes_is_refused_but_for_a_local_look() {
+    let t = Tmp::new("emu-dirty-image");
+    let module = site(&t);
+    all_built(&t, &Source { commit: Some(HEAD.into()), dirty: Some(true) });
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
+    assert!(
+        e.ends_with(
+            "/target/tc32/bulb-tc32.bin: built from commit 0123456789ab with changes in the tree: cargo xtask build --board ESMLFzm_w6_Dimm-4.63 \
+             from a clean tree (or --allow-dirty for a local look only)"
+        ),
+        "{e}"
+    );
+    let local = Publish { allow_dirty: true, tree_dirty: true, ..publishing() };
+    publish(&t.0, &module, &t.path("out"), &local).unwrap();
+    let index: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/index.json")).unwrap()).unwrap();
+    assert_eq!(index["source_dirty"], true);
+    all_built(&t, &Source { commit: Some(HEAD.into()), dirty: None });
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
+    assert!(e.contains("built from commit 0123456789ab from a tree that git could not tell clean"), "{e}");
 }
 
 #[test]
 fn an_image_without_our_board_tag_or_not_matching_its_manifest_is_never_published() {
     let t = Tmp::new("emu-refuse");
-    let module = t.put("pkg/webemu.wasm", "\0asm");
-    t.put("pkg/licenses.json", "{}");
-    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble"], b"dimm");
+    let module = site(&t);
+    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble"], b"dimm", &clean());
     t.put("target/tc32/bulb-tc32.bin", "a stock image, no tag");
-    let e = publish(&t.0, &module, &t.path("out")).unwrap_err().to_string();
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
     assert!(e.contains("does not describe"), "{e}");
     let elf = tc32_elf_with(&code(), &[("FW_OFFSET", 0x6a000, 0)]);
     let stock = b"KNLT a stock image".to_vec();
     t.put("target/tc32/bulb-tc32.bin", &stock);
-    t.put("target/tc32/bulb-tc32.emu.json", serde_json::to_string(&manifest(&elf, &stock, dimm(), &[], &Source::default()).unwrap()).unwrap());
-    let e = publish(&t.0, &module, &t.path("out")).unwrap_err().to_string();
+    t.put("target/tc32/bulb-tc32.emu.json", serde_json::to_string(&manifest(&elf, &stock, dimm(), &[], &clean()).unwrap()).unwrap());
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
     assert!(e.contains("carries no Outglow board tag of \"ESMLFzm_w6_Dimm-4.63\": only our own images go on the site"), "{e}");
+}
+
+#[test]
+fn assets_that_fail_the_guard_are_removed() {
+    let t = Tmp::new("emu-guard");
+    let module = site(&t);
+    let lily = put_image(&t, "tc32-lilygo_t_zigbee-1.00", "LILYGO_T_ZigBee-1.00", &["ble", "sense"], b"lily", &clean());
+    t.put("stock/firmware/x.bin", &lily);
+    let p = Publish { stock: vec![t.path("stock")], ..publishing() };
+    let e = format!("{:#}", publish(&t.0, &module, &t.path("out"), &p).unwrap_err());
+    assert!(e.starts_with("the assets written fail their check, and are removed: "), "{e}");
+    assert!(e.contains(" of the original firmware (SHA-256 "), "{e}");
+    assert!(!t.path("out").exists());
 }
 
 #[test]

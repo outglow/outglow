@@ -105,7 +105,35 @@ pub fn image_id(board_name: &str, variant: &[String]) -> String {
     suffix.iter().filter(|x| x.0).fold(board_name.to_string(), |s, x| s + x.1)
 }
 
-fn ours(dir: &Path) -> Result<Option<(Vec<u8>, Value)>> {
+pub const EMULATOR_IMAGES: [(&str, &str); 6] = [
+    ("LILYGO_T_ZigBee-1.00", "bulb"),
+    ("LILYGO_T_ZigBee-1.00", "bulb-trace"),
+    ("ESMLFzm_w6_Dimm-4.63", "bulb"),
+    ("ESMLFzm_w6_Dimm-4.63", "bulb-trace"),
+    ("EGLO_ZM_TW-4.60", "bulb"),
+    ("EGLO_ZM_RGB_TW-4.60", "bulb"),
+];
+
+pub struct Publish {
+    pub commit: String,
+    pub tree_dirty: bool,
+    pub allow_dirty: bool,
+    pub all_images: bool,
+    pub stock: Vec<PathBuf>,
+}
+
+pub fn build_command(board_name: &str, profile: &str) -> String {
+    match profile {
+        "bulb" => format!("cargo xtask build --board {board_name}"),
+        p => format!("cargo xtask build --board {board_name} --profile {p}"),
+    }
+}
+
+fn short(c: &str) -> &str {
+    c.get(..12).unwrap_or(c)
+}
+
+fn ours(dir: &Path, p: &Publish, again: &str) -> Result<Option<(Vec<u8>, Value)>> {
     let (bin_path, m_path) = (dir.join("bulb-tc32.bin"), dir.join(format!("bulb-tc32{SUFFIX}")));
     if !m_path.exists() || !bin_path.exists() {
         return Ok(None);
@@ -114,43 +142,69 @@ fn ours(dir: &Path) -> Result<Option<(Vec<u8>, Value)>> {
     let m: Value = serde_json::from_str(&std::fs::read_to_string(&m_path)?)?;
     let board_name = m["board"].as_str().unwrap_or_default();
     if m["schema"] != SCHEMA || m["sha256"] != sha256(&bin) || m["size"] != bin.len() {
-        bail!("{}: does not describe {} (cargo xtask build writes both)", m_path.display(), bin_path.display());
+        bail!("{}: does not describe {} (cargo xtask build writes both): {again}", m_path.display(), bin_path.display());
     }
     if board::tag(&bin).as_deref() != Some(board_name) || board::known(board_name).is_none() {
         bail!("{}: carries no Outglow board tag of {board_name:?}: only our own images go on the site", bin_path.display());
     }
+    match m["source_commit"].as_str() {
+        Some(c) if c == p.commit => {}
+        c => bail!(
+            "{}: built from commit {}, the checkout is at {}: a stale image (did its build fail?); {again}",
+            bin_path.display(),
+            c.map_or("unknown", short),
+            short(&p.commit)
+        ),
+    }
+    if !p.allow_dirty && m["source_dirty"] != false {
+        let why = if m["source_dirty"] == true { "with changes in the tree" } else { "from a tree that git could not tell clean" };
+        bail!("{}: built from commit {} {why}: {again} from a clean tree (or --allow-dirty for a local look only)", bin_path.display(), short(&p.commit));
+    }
     Ok(Some((bin, m)))
 }
 
-pub fn publish(root: &Path, module: &Path, out: &Path) -> Result<String> {
+pub fn publish(root: &Path, module: &Path, out: &Path, p: &Publish) -> Result<String> {
     let _ = std::fs::remove_dir_all(out);
+    let mut found = Vec::new();
+    let (mut missing, mut refused) = (Vec::new(), Vec::new());
+    for (board_name, profile) in EMULATOR_IMAGES {
+        let d = root.join("target").join(format!("{}{}", crate::build::dir_name(board_name), crate::build::Variant::named(profile)?.suffix()));
+        let again = build_command(board_name, profile);
+        match ours(&d, p, &again) {
+            Ok(Some(x)) => found.push((d, x)),
+            Ok(None) => missing.push(format!("{}: not built ({again})", d.display())),
+            Err(e) => refused.push(e.to_string()),
+        }
+    }
+    if p.all_images {
+        refused.append(&mut missing);
+    }
+    if !refused.is_empty() {
+        bail!("not published, {} image(s) of the emulator's list refused:\n{}", refused.len(), refused.join("\n"));
+    }
     std::fs::create_dir_all(out.join("images"))?;
-    std::fs::copy(module, out.join("webemu.wasm"))?;
+    let wasm = std::fs::read(module)?;
+    let module_name = format!("webemu-{}.wasm", short(&sha256(&wasm)));
+    std::fs::write(out.join(&module_name), &wasm)?;
     let listed = module.with_file_name(crate::licenses::FILE);
     std::fs::copy(&listed, out.join(crate::licenses::FILE)).map_err(|e| anyhow!("{}: {e} (cargo xtask web writes it beside the module)", listed.display()))?;
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("target")).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
-    dirs.sort();
     let mut images: Vec<Value> = Vec::new();
-    let mut report = Vec::new();
-    for d in dirs {
-        let Some((bin, m)) = ours(&d)? else { continue };
+    let mut report: Vec<String> = missing.iter().map(|m| format!("{m}, left out")).collect();
+    for (d, (bin, m)) in found {
         let variant: Vec<String> = m["variant"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
         let board_name = m["board"].as_str().unwrap_or_default();
         let id = image_id(board_name, &variant);
-        if images.iter().any(|i| i["id"] == id.as_str()) {
-            report.push(format!("{}: skipped, {id} is already published", d.display()));
-            continue;
-        }
-        std::fs::write(out.join(format!("images/{id}.bin")), &bin)?;
-        std::fs::write(out.join(format!("images/{id}{SUFFIX}")), serde_json::to_string_pretty(&m)? + "\n")?;
+        let name = format!("images/{id}-{}", short(&sha256(&bin)));
+        std::fs::write(out.join(format!("{name}.bin")), &bin)?;
+        std::fs::write(out.join(format!("{name}{SUFFIX}")), serde_json::to_string_pretty(&m)? + "\n")?;
         report.push(format!("{id}: {} B from {}", bin.len(), d.display()));
         images.push(json!({
             "id": id,
             "board": board_name,
             "kind": m["kind"],
             "variant": variant,
-            "bin": format!("images/{id}.bin"),
-            "manifest": format!("images/{id}{SUFFIX}"),
+            "bin": format!("{name}.bin"),
+            "manifest": format!("{name}{SUFFIX}"),
             "size": bin.len(),
             "sha256": m["sha256"],
             "source_commit": m["source_commit"],
@@ -179,14 +233,23 @@ pub fn publish(root: &Path, module: &Path, out: &Path) -> Result<String> {
         .unwrap_or(Value::Null);
     let index = json!({
         "schema": INDEX_SCHEMA,
-        "module": "webemu.wasm",
+        "module": module_name,
         "licenses": crate::licenses::FILE,
         "license": "GPL-3.0-or-later",
-        "source_commit": source_commit(root),
+        "source_commit": p.commit,
+        "source_dirty": p.tree_dirty,
         "default": default,
         "images": images,
     });
     std::fs::write(out.join("index.json"), serde_json::to_string_pretty(&index)? + "\n")?;
+    let forbidden = crate::web_assets::forbidden(root, &p.stock)?;
+    match crate::web_assets::check(out, &p.commit, p.allow_dirty, &forbidden) {
+        Ok(checked) => report.push(checked),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(out);
+            return Err(e.context("the assets written fail their check, and are removed"));
+        }
+    }
     report.push(format!("{} image(s) and the module in {}", images.len(), out.display()));
     Ok(report.join("\n"))
 }
