@@ -14,17 +14,27 @@ A device states its role in [`NodeInfo::role`](crate::stack::NodeInfo):
   on while idle (`true`) or switched off between polls of its parent
   (`false`, a sleepy device).
 
-**Only the router is implemented.** On this branch the role changes what the
-device *says* and, of what it *does*, only the parent it joins:
+**The router is implemented; of the end device, joining through
+association with the receiver on.** On this branch the role changes:
 
 - the capability information sent when associating and rejoining
   ([`capability`]),
-- the logical type in the node descriptor, and
+- the logical type in the node descriptor,
 - the parent asked to associate: of the beacons heard in a scan a router
   takes only those with room for routers, an end device only those with room
   for end devices ([`Beacon::room_for`]; R22 3.6.1.4.1, the Router capacity
-  and End device capacity fields of Table 3-71). A parent that refuses the
-  association is passed over for the next one heard.
+  and End device capacity fields of Table 3-71 in 3.6.7). A parent that
+  refuses the association is passed over for the next one heard;
+- the duties of a parent and of a router, which an end device does not take
+  up once it has its network key: it answers no Association Request, Data
+  Request, Orphan Notification or Beacon Request (only a coordinator or a
+  router that permits joining runs the parent procedure of 3.6.1.4.1), sends
+  no Link Status and does not age its neighbours (3.6.3.4), hands no list
+  of children to the radio and, started again with children in its table,
+  sends no `Parent_annce` for them;
+- what follows the join (BDB 3.0.1 clause 8.2): every node broadcasts
+  `Mgmt_Permit_Joining_req` (step 14), but only a router opens itself for
+  joining (step 15).
 
 | Role | Mains powered | Capability information |
 |---|---|---|
@@ -35,10 +45,12 @@ device *says* and, of what it *does*, only the parent it joins:
 | `EndDevice { rx_on_when_idle: false }` | yes | `0x84` |
 | `EndDevice { rx_on_when_idle: false }` | no | `0x80` |
 
-A stack given an end-device role still routes, rebroadcasts, sends Link
-Status and accepts children, while telling the network it is an end device.
-Do not ship that. The end-device behaviour (all traffic through one parent,
-polling, keep-alive, parent loss, sleep) is in progress.
+A stack given an end-device role still sends its own unicasts by routes it
+discovers, relays and rebroadcasts the frames of others, and as a sleepy
+device does not poll its parent after the association, so the network key it
+is held never reaches it. Do not ship that. The rest of the end-device
+behaviour (all traffic through one parent, polling, keep-alive, parent loss,
+sleep) is in progress.
 
 # Cargo features
 

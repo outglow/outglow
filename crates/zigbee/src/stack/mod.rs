@@ -1301,11 +1301,13 @@ impl<H: Hal> Core<H> {
             self.search_network(now);
             return;
         }
-        self.routing_timers(now);
+        if self.routes() {
+            self.routing_timers(now);
+        }
         self.net_timers(now);
         self.key_timer(now);
         self.parent_timers(now);
-        if core::mem::take(&mut self.parent.unpublished) {
+        if core::mem::take(&mut self.parent.unpublished) && self.routes() {
             self.publish_children();
         }
         self.frag_timers(now);

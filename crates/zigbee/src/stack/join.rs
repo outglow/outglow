@@ -34,6 +34,10 @@ impl<H: Hal> Core<H> {
         self.node.role
     }
 
+    pub(crate) fn routes(&self) -> bool {
+        self.node.role == Role::Router
+    }
+
     pub(crate) fn capability(&self) -> u8 {
         mac::capability(self.node.role, self.node.mains_powered)
     }
@@ -383,6 +387,7 @@ impl<H: Hal> Core<H> {
                 self.state = State::WaitKey;
                 self.timer = now.wrapping_add(KEY_WAIT_MS);
             }
+            Some(&(mac::CMD_ASSOC_REQ | mac::CMD_DATA_REQ | mac::CMD_ORPHAN | mac::CMD_BEACON_REQ)) if !self.routes() => {}
             Some(&mac::CMD_ASSOC_REQ) if self.state == State::Up => {
                 if let (Addr::Short(dst), Addr::Ext(ext), Some(&capability)) = (h.dst, h.src, payload.get(1)) {
                     if dst == self.nib.short && h.dst_pan == self.nib.pan {
@@ -500,7 +505,9 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn open_after_join(&mut self, now: u32) {
         self.steering = 0;
-        self.permit_join_until(Some(now.wrapping_add(bdb::MIN_COMMISSIONING_TIME_S as u32 * 1000)));
+        if self.routes() {
+            self.permit_join_until(Some(now.wrapping_add(bdb::MIN_COMMISSIONING_TIME_S as u32 * 1000)));
+        }
         self.zdo_permit_joining_request(bdb::MIN_COMMISSIONING_TIME_S);
         self.bdb.finish(CommissioningStatus::Success);
     }
@@ -550,7 +557,9 @@ impl<H: Hal> Core<H> {
         self.timers_fresh(now);
         self.announce_at = Some(now.wrapping_add(200 + self.hal.random() % 300));
         self.booted = now;
-        self.parent_annce_resume(now);
+        if self.routes() {
+            self.parent_annce_resume(now);
+        }
         self.routing_start(now, RESUME_LINK_STATUS_MS);
         self.tclk_tries = 0;
         self.tclk_at = now.wrapping_add(1000);

@@ -128,3 +128,97 @@ fn a_refused_association_moves_on_to_the_next_parent() {
     let c = net.parents[far].child_by_ext(ext_of(&net, n)).cloned().unwrap();
     assert_eq!((net.nodes[n].short(), net.nodes[n].stack.pan_id()), (c.short, PARENT_PAN));
 }
+
+fn stranger(net: &mut Net, ext: u64) -> usize {
+    net.air.borrow_mut().add_port(ext)
+}
+
+fn mac_command_from(net: &mut Net, from: usize, dst: Addr, dst_pan: u16, src: Addr, payload: &[u8]) {
+    let mut f = zigbee::util::Buf::new();
+    let ack_request = dst != Addr::Short(0xFFFF);
+    mac::Header { frame_type: mac::FRAME_CMD, security: false, pending: false, ack_request, seq: 0x31, dst_pan, dst, src_pan: 0xFFFF, src }.write(&mut f);
+    f.bytes(payload);
+    net.air.borrow_mut().transmit(from, f.as_slice());
+    net.run(50);
+}
+
+fn beacons(net: &Net, port: usize, since: u32) -> usize {
+    net.sent_by(port, since).iter().filter(|f| mac::Header::parse(f).is_some_and(|(h, _)| h.frame_type == mac::FRAME_BEACON)).count()
+}
+
+fn link_status(net: &Net, port: usize, since: u32) -> usize {
+    net.nwk_sent_by(port, since).iter().filter(|(_, h, p)| h.frame_type == zigbee::nwk::FRAME_CMD && p.first() == Some(&zigbee::nwk::CMD_LINK_STATUS)).count()
+}
+
+#[test]
+fn an_end_device_never_sends_link_status_or_beacons() {
+    let mut net = Net::new();
+    let r = net.join_node();
+    let n = end_device_heard_by_the_coordinator(&mut net);
+    let (ed, router) = (net.nodes[n].id, net.nodes[r].id);
+    let t = net.now();
+    net.run(30_000);
+    let s = stranger(&mut net, 0x00124B00_0000_5555);
+    mac_command_from(&mut net, s, Addr::Short(0xFFFF), 0xFFFF, Addr::None, &[mac::CMD_BEACON_REQ]);
+    net.run(30_000);
+    assert_eq!((beacons(&net, ed, t), link_status(&net, ed, t)), (0, 0));
+    assert!(beacons(&net, router, t) >= 1 && link_status(&net, router, t) >= 3, "the router beside it does both");
+    assert_eq!(net.air.borrow().ports[ed].poll_children, None, "no children handed to the radio");
+    assert!(net.air.borrow().ports[router].poll_children.is_some());
+    let now = net.now();
+    let next = net.nodes[n].stack.next_deadline(now).unwrap();
+    assert!(next.wrapping_sub(now) > 0, "no Link Status or ageing long due keeps it awake");
+}
+
+#[test]
+fn an_end_device_ignores_association_and_data_requests() {
+    let mut net = Net::new();
+    let r = net.join_node();
+    let n = end_device_heard_by_the_coordinator(&mut net);
+    let stranger_ext = 0x00124B00_0000_5555;
+    let s = stranger(&mut net, stranger_ext);
+    for (node, answers) in [(n, false), (r, true)] {
+        let (id, short) = (net.nodes[node].id, net.nodes[node].short());
+        let t = net.now();
+        mac_command_from(&mut net, s, Addr::Short(short), PAN, Addr::Ext(stranger_ext), &[mac::CMD_ASSOC_REQ, 0x80]);
+        mac_command_from(&mut net, s, Addr::Short(short), PAN, Addr::Ext(stranger_ext), &[mac::CMD_DATA_REQ]);
+        mac_command_from(&mut net, s, Addr::Short(short), PAN, Addr::Short(0x5555), &[mac::CMD_DATA_REQ]);
+        let assoc = mac_commands(&net, id, t, mac::CMD_ASSOC_RSP).len();
+        let leaves = net.nwk_sent_by(id, t).iter().filter(|(_, h, p)| h.dst == 0x5555 && p.first() == Some(&zigbee::nwk::CMD_LEAVE)).count();
+        assert_eq!((assoc, leaves), (answers as usize, answers as usize), "{:?}", net.nodes[node].stack.role());
+    }
+    assert_eq!(net.nodes[n].stack.child_count(), 0);
+    assert_eq!(net.air.borrow().ports[net.nodes[n].id].pending, (vec![], vec![]));
+}
+
+fn children_record(ext: u64, short: u16) -> Vec<u8> {
+    let mut blob = vec![1u8];
+    blob.extend_from_slice(&ext.to_le_bytes());
+    blob.extend_from_slice(&short.to_le_bytes());
+    blob.extend_from_slice(&[0x80, 8]);
+    blob
+}
+
+#[test]
+fn an_end_device_started_with_children_in_its_table_neither_announces_them_nor_realigns_them() {
+    let child = 0x00124B00_0000_6666;
+    let mut net = Net::new();
+    let r = net.join_node();
+    let n = end_device_heard_by_the_coordinator(&mut net);
+    let s = stranger(&mut net, child);
+    let ed_identity = zigbee::stack::Identity { role: AWAKE, ..net.identity };
+    for (node, identity, answers) in [(n, ed_identity, false), (r, net.identity, true)] {
+        let id = net.nodes[node].id;
+        net.air.borrow_mut().ports[id].nv.insert(zigbee::hal::NvItem::children(0) as u8, children_record(child, 0x3333));
+        net.power_cycle_as(node, identity);
+        assert_eq!(net.nodes[node].stack.role(), identity.role);
+        let t = net.now();
+        net.run(25_000);
+        let short = net.nodes[node].short();
+        let annce = net.coord.zdo_rx.iter().filter(|(src, cluster, _)| *src == short && *cluster == 0x001F).count();
+        mac_command_from(&mut net, s, Addr::Short(0xFFFF), 0xFFFF, Addr::Ext(child), &[mac::CMD_ORPHAN]);
+        let realigned = mac_commands(&net, id, t, mac::CMD_REALIGNMENT).len();
+        assert_eq!((annce > 0, realigned), (answers, answers as usize), "{:?}", identity.role);
+        net.coord.zdo_rx.clear();
+    }
+}

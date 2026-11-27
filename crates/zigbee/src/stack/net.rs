@@ -1590,7 +1590,8 @@ impl<H: Hal> Core<H> {
         let queued = r.bcast.iter().chain(r.held.iter()).filter(|e| e.used).map(|e| e.at);
         let routes = r.routes.iter().filter(|r| r.status == ROUTE_DISCOVERY).map(|r| r.at.wrapping_add(DISCOVERY_MS));
         let discoveries = r.discoveries.iter().filter(|d| d.used).map(|d| d.expires);
-        super::deadline::soonest(now, [r.link_status_at, r.age_at].into_iter().chain(queued).chain(routes).chain(discoveries))
+        let ticks = [r.link_status_at, r.age_at].into_iter().filter(|_| self.routes());
+        super::deadline::soonest(now, ticks.chain(queued).chain(routes).chain(discoveries))
     }
 
     pub(crate) fn net_deadline(&self, now: u32) -> Option<u32> {

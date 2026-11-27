@@ -525,3 +525,73 @@ fn a_round_that_ends_without_a_network_is_counted_once_it_is_down() {
     core.timers(app, 60_000);
     assert_eq!((s.state, s.hal.sent.len()), (State::Down, sent), "no round after the last");
 }
+
+#[test]
+fn an_end_device_that_is_up_answers_no_mac_command_of_a_parent() {
+    let mut s = end_device();
+    (s.state, s.nib.short, s.nib.pan) = (State::Up, 0x0042, 0x1A62);
+    s.parent.permit_until = Some(100_000);
+    let c = &mut s.parent.children[0];
+    (c.used, c.joined, c.short, c.ext) = (true, true, 0x2000, 0x77);
+    mac_cmd(&mut s, Addr::Short(0x0042), 0x1A62, Addr::Ext(0x99), &[mac::CMD_ASSOC_REQ, 0x8E]);
+    mac_cmd(&mut s, Addr::Short(0x0042), 0x1A62, Addr::Short(0x5555), &[mac::CMD_DATA_REQ]);
+    mac_cmd(&mut s, Addr::Short(0xFFFF), 0xFFFF, Addr::Ext(0x77), &[mac::CMD_ORPHAN]);
+    mac_cmd(&mut s, Addr::Short(0xFFFF), 0xFFFF, Addr::None, &[mac::CMD_BEACON_REQ]);
+    assert!(s.hal.sent.is_empty());
+    assert!(s.beacon_at.is_none() && s.parent.children[1..].iter().all(|c| !c.used));
+}
+
+#[test]
+fn a_router_that_is_up_answers_each_mac_command_of_a_parent() {
+    let up = || {
+        let mut s = stack();
+        (s.state, s.nib.short, s.nib.pan) = (State::Up, 0x0042, 0x1A62);
+        s.parent.permit_until = Some(100_000);
+        let c = &mut s.parent.children[0];
+        (c.used, c.joined, c.short, c.ext) = (true, true, 0x2000, 0x77);
+        s
+    };
+    let mut s = up();
+    mac_cmd(&mut s, Addr::Short(0x0042), 0x1A62, Addr::Ext(0x99), &[mac::CMD_ASSOC_REQ, 0x8E]);
+    assert!(s.parent.children[1].used, "an Association Request");
+    let mut s = up();
+    mac_cmd(&mut s, Addr::Short(0x0042), 0x1A62, Addr::Short(0x5555), &[mac::CMD_DATA_REQ]);
+    assert_eq!(s.hal.sent.len(), 1, "a Data Request of a stranger: leave and rejoin");
+    let mut s = up();
+    mac_cmd(&mut s, Addr::Short(0xFFFF), 0xFFFF, Addr::Ext(0x77), &[mac::CMD_ORPHAN]);
+    assert_eq!(s.hal.sent.len(), 1, "an Orphan Notification of a child: realignment");
+    let mut s = up();
+    mac_cmd(&mut s, Addr::Short(0xFFFF), 0xFFFF, Addr::None, &[mac::CMD_BEACON_REQ]);
+    assert!(s.beacon_at.is_some(), "a Beacon Request");
+}
+
+#[test]
+fn after_its_join_an_end_device_asks_the_network_to_open_but_does_not_open_itself() {
+    for (mut s, opens) in [(end_device(), false), (stack(), true)] {
+        s.state = State::Up;
+        s.open_after_join(1_000);
+        assert_eq!(s.parent.permit_until.is_some(), opens, "{:?}", s.role());
+        assert_eq!(s.hal.sent.len(), 1, "Mgmt_Permit_Joining_req from {:?}", s.role());
+        assert_eq!(s.bdb.status, crate::stack::CommissioningStatus::Success);
+    }
+}
+
+#[test]
+fn a_resumed_end_device_does_not_announce_the_end_devices_in_its_table() {
+    for (mut s, announces) in [(end_device(), false), (stack(), true)] {
+        s.parent.children[4].used = true;
+        s.parent.children[4].capability = 0x80;
+        s.resume(1_000);
+        assert_eq!(s.parent.annce_at.is_some(), announces, "{:?}", s.role());
+    }
+}
+
+#[test]
+fn an_end_device_has_no_deadline_for_link_status_or_the_ageing_of_neighbours() {
+    let mut s = end_device();
+    s.routing_start(1_000, 1_000);
+    assert_eq!(s.routing_deadline(1_000), None);
+    let mut s = stack();
+    s.routing_start(1_000, 1_000);
+    assert!(s.routing_deadline(1_000).is_some());
+}
