@@ -1,6 +1,181 @@
 use super::Mutation;
 
-pub const WITHOUT_FEATURES: &[Mutation] = &[];
+pub const WITHOUT_FEATURES: &[Mutation] = &[
+    Mutation {
+        name: "sleep: a device without the feature sleepy switches its receiver off while it exchanges the Trust Center link key",
+        file: "stack/poll.rs",
+        old: "        self.tclk_step != 0\n",
+        new: "        false\n",
+    },
+    Mutation {
+        name: "sleep: a device without the feature sleepy listens for the link key it no longer waits for",
+        file: "stack/poll.rs",
+        old: "        self.tclk_step != 0\n",
+        new: "        true\n",
+    },
+    Mutation {
+        name: "sleep: a device without the feature sleepy listens for a rejoin it no longer waits for",
+        file: "stack/poll.rs",
+        old: "        self.state == super::State::Rejoin && self.rejoin_wait.is_some()\n",
+        new: "        self.state == super::State::Rejoin\n",
+    },
+    Mutation {
+        name: "sleep: a device without the feature sleepy switches its receiver off while it waits for the Rejoin Response",
+        file: "stack/poll.rs",
+        old: "        self.state == super::State::Rejoin && self.rejoin_wait.is_some()\n",
+        new: "        false\n",
+    },
+    Mutation {
+        name: "GP off: a Device_annce without IEEE address at our own short address is no conflict",
+        file: "stack/gp_off.rs",
+        old: "            self.address_conflict(short);\n",
+        new: "",
+    },
+    Mutation {
+        name: "GP off: a Device_annce of a device with an IEEE address at our short address taken for a GPD's alias",
+        file: "stack/gp_off.rs",
+        old: "if ext == NO_IEEE && short == self.nib.short {",
+        new: "if short == self.nib.short {",
+    },
+    Mutation {
+        name: "GP off: a Device_annce without IEEE address at another short address taken for a conflict",
+        file: "stack/gp_off.rs",
+        old: "if ext == NO_IEEE && short == self.nib.short {",
+        new: "if ext == NO_IEEE {",
+    },
+    Mutation {
+        name: "parent off: a device without children says it permits none",
+        file: "stack/parent_off.rs",
+        old: "    pub fn allows_children(&self) -> bool {\n        true\n",
+        new: "    pub fn allows_children(&self) -> bool {\n        false\n",
+    },
+    Mutation {
+        name: "parent off: the table of children is not published after it is loaded",
+        file: "stack/parent_off.rs",
+        old: "    pub(crate) fn load_children(&mut self, _now: u32) {\n        self.parent.unpublished = true;\n",
+        new: "    pub(crate) fn load_children(&mut self, _now: u32) {\n",
+    },
+    Mutation {
+        name: "parent off: the table of children is not marked for publishing",
+        file: "stack/parent_off.rs",
+        old: "    pub(crate) fn children_to_publish(&mut self) {\n        self.parent.unpublished = true;\n",
+        new: "    pub(crate) fn children_to_publish(&mut self) {\n",
+    },
+    Mutation {
+        name: "parent off: the table of children stays to publish once published",
+        file: "stack/parent_off.rs",
+        old: "core::mem::take(&mut self.parent.unpublished)",
+        new: "self.parent.unpublished",
+    },
+    Mutation {
+        name: "parent off: the table of children to publish from the start",
+        file: "stack/parent_off.rs",
+        old: "Parent { unpublished: false }",
+        new: "Parent { unpublished: true }",
+    },
+    Mutation {
+        name: "parent off: a neighbour heard is not taken",
+        file: "stack/parent_off.rs",
+        old: "        Some(0)\n",
+        new: "        None\n",
+    },
+    Mutation {
+        name: "routing off: an end device has no next hop",
+        file: "stack/routing_off.rs",
+        old: "        Some(self.nib.parent)\n",
+        new: "        None\n",
+    },
+    Mutation {
+        name: "routing off: an end device sends a frame straight to its destination",
+        file: "stack/routing_off.rs",
+        old: "    pub(super) fn next_hop(&self, _dst: u16) -> Option<u16> {\n        Some(self.nib.parent)\n",
+        new: "    pub(super) fn next_hop(&self, _dst: u16) -> Option<u16> {\n        Some(_dst)\n",
+    },
+    Mutation {
+        name: "routing off: Mgmt_Rtg_rsp without its status NOT_SUPPORTED",
+        file: "stack/routing_off.rs",
+        old: "        rsp.u8(NOT_SUPPORTED);\n",
+        new: "",
+    },
+    Mutation {
+        name: "frag off: an attribute that does not fit is left in the response",
+        file: "stack/frag_off.rs",
+        old: "    !rsp.ok()\n",
+        new: "    false\n",
+    },
+    Mutation {
+        name: "frag off: a record that just fits is left out",
+        file: "stack/frag_off.rs",
+        old: "    rsp.room() >= octets\n",
+        new: "    rsp.room() > octets\n",
+    },
+    Mutation {
+        name: "frag off: room kept back for a read",
+        file: "stack/frag_off.rs",
+        old: "pub(crate) fn read_reserve(_table: bool) -> usize {\n    0\n",
+        new: "pub(crate) fn read_reserve(_table: bool) -> usize {\n    8\n",
+    },
+    Mutation {
+        name: "frag off: the largest ASDU one octet short",
+        file: "stack/frag_off.rs",
+        old: "pub(crate) const MAX_ASDU: usize = super::aps::SINGLE_MAX;",
+        new: "pub(crate) const MAX_ASDU: usize = super::aps::SINGLE_MAX - 1;",
+    },
+    Mutation {
+        name: "diag off: the uptime in tenths of a second",
+        file: "stack/diag_off.rs",
+        old: "        now.wrapping_sub(self.started) / 1000\n",
+        new: "        now.wrapping_sub(self.started) / 100\n",
+    },
+    Mutation {
+        name: "diag off: the uptime counted from the start of the clock",
+        file: "stack/diag_off.rs",
+        old: "        now.wrapping_sub(self.started) / 1000\n",
+        new: "        now / 1000\n",
+    },
+    Mutation {
+        name: "diag off: the frame counters are not written",
+        file: "stack/diag_off.rs",
+        old: "        self.nv_put(item, data)\n",
+        new: "        true\n",
+    },
+    Mutation {
+        name: "diag off: the frame counters are not written at boot",
+        file: "stack/diag_off.rs",
+        old: "        self.nv_put(NvItem::Counters, counters)\n",
+        new: "        true\n",
+    },
+    Mutation {
+        name: "diag off: a write of the frame counters at boot taken for failed",
+        file: "stack/diag_off.rs",
+        old: "        self.nv_put(NvItem::Counters, counters)\n",
+        new: "        self.nv_put(NvItem::Counters, counters) && false\n",
+    },
+    Mutation {
+        name: "client off: a command of the client says it is too long instead of busy",
+        file: "stack/client/table_off.rs",
+        old: "        Err(SendError::Busy)\n",
+        new: "        Err(SendError::TooLong)\n",
+    },
+    Mutation {
+        name: "limits: an end device keeps one broadcast fewer",
+        file: "stack/limits.rs",
+        old: "    pub const BTT: usize = 9;\n",
+        new: "    pub const BTT: usize = 8;\n",
+    },
+    Mutation {
+        name: "limits: an end device keeps one APS counter fewer",
+        file: "stack/limits.rs",
+        old: "    pub const APS_DUPS: usize = 4;\n",
+        new: "    pub const APS_DUPS: usize = 3;\n",
+    },
+    Mutation {
+        name: "limits: an end device maps one address fewer",
+        file: "stack/limits.rs",
+        old: "    pub const ADDR_MAP: usize = 2;\n",
+        new: "    pub const ADDR_MAP: usize = 1;\n",
+    },
+];
 
 pub const MUTATIONS: &[Mutation] = &[
     Mutation {
@@ -254,12 +429,6 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/sleep.rs",
         old: "        joining || self.listens_for_the_link_key() || self.listens_for_the_rejoin() || self.receive_window_open() || !matches!",
         new: "        self.listens_for_the_link_key() || self.listens_for_the_rejoin() || self.receive_window_open() || !matches!",
-    },
-    Mutation {
-        name: "sleep: a sleepy end device switches its receiver off while it exchanges the Trust Center link key",
-        file: "stack/poll.rs",
-        old: "        self.tclk_step != 0\n",
-        new: "        false\n",
     },
     Mutation {
         name: "sleep: the receiver is not switched off for the sleep",
