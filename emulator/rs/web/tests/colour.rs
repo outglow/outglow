@@ -93,3 +93,49 @@ fn a_colour_temperature_lights_the_whites_as_bulb_core_computes() {
         assert_eq!([of(&p, "r"), of(&p, "g"), of(&p, "b")], [0; 3], "the colour is off in white");
     }
 }
+
+fn zcl_records(s: &mut Sim) -> Vec<Vec<u8>> {
+    let mut buf = Vec::new();
+    s.take_records(&mut buf);
+    let mut out = Vec::new();
+    let mut at = BUF_HEAD_LEN;
+    while at < buf.len() {
+        let len = u16::from_le_bytes([buf[at + 2], buf[at + 3]]) as usize;
+        if buf[at] == K_ZCL {
+            out.push(buf[at + REC_HEAD_LEN..at + REC_HEAD_LEN + len].to_vec());
+        }
+        at += REC_HEAD_LEN + len;
+    }
+    out
+}
+
+#[test]
+fn read_attributes_and_group_commands_go_out_and_the_replies_come_back_as_records_once() {
+    let Some(mut s) = sim() else { return };
+    let (short, _) = s.joined.unwrap();
+    send(&mut s, 0x0300, 0x0a, &[250, 0, 0, 0]);
+    zcl_records(&mut s);
+    assert!(s.zcl_to(To::Endpoint(1), 0x0300, 0x00, &[0x07, 0x00], None, true).is_some());
+    s.run(1500.0).unwrap();
+    let recs = zcl_records(&mut s);
+    let rsp: Vec<&Vec<u8>> = recs.iter().filter(|r| u16::from_le_bytes([r[4], r[5]]) == 0x0300 && r[10] == 0x01).collect();
+    assert_eq!(rsp.len(), 1, "one Read Attributes Response: {recs:02x?}");
+    let r = rsp[0];
+    assert_eq!(u16::from_le_bytes([r[0], r[1]]), short);
+    assert_eq!((r[2], u16::from_le_bytes([r[6], r[7]]), r[8] & 0x03), (1, 0x0104, 0), "endpoint 1, HA, a general command");
+    assert_eq!(&r[ZCL_LEN..], &[0x07, 0x00, 0x00, 0x21, 250, 0], "ColorTemperatureMireds, SUCCESS, uint16, 250");
+    assert!(s.zdo(0x0005, &short.to_le_bytes()).is_some());
+    s.run(1000.0).unwrap();
+    let recs = zcl_records(&mut s);
+    let ep = recs.iter().find(|r| u16::from_le_bytes([r[6], r[7]]) == 0 && u16::from_le_bytes([r[4], r[5]]) == 0x8005).expect("Active_EP_rsp");
+    assert_eq!(ep[ZCL_LEN + 1], 0, "SUCCESS");
+    send(&mut s, 0x0006, 0x00, &[]);
+    assert!(s.zcl_to(To::Group(0x0777), 0x0006, 0x01, &[], None, false).is_some());
+    s.run(1000.0).unwrap();
+    assert_eq!(read(&mut s).cmp.iter().map(|c| c.1).sum::<f64>(), 0.0, "On to a group the bulb is not in");
+    assert!(s.zcl_to(To::Endpoint(1), 0x0004, 0x00, &[0x77, 0x07, 0], None, false).is_some());
+    s.run(1000.0).unwrap();
+    assert!(s.zcl_to(To::Group(0x0777), 0x0006, 0x01, &[], None, false).is_some());
+    s.run(1000.0).unwrap();
+    assert!(read(&mut s).cmp.iter().map(|c| c.1).sum::<f64>() > 0.0, "On to its group");
+}

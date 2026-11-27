@@ -1,4 +1,5 @@
 export * from "./protocol.gen.ts";
+import type { Reply } from "./controls/zcl.ts";
 
 export type ToWorker =
   | { type: "load"; wasmUrl: string; image: ArrayBuffer; elf: ArrayBuffer | null; shift: number; idle: [number, number] | null; cpi: number; coordinator: boolean }
@@ -7,11 +8,12 @@ export type ToWorker =
   | { type: "hidden"; hidden: boolean }
   | { type: "coordinator"; present: boolean }
   | { type: "permit"; seconds: number }
-  | { type: "zcl"; cluster: number; cmd: number; payload: number[] }
+  | { type: "zcl"; cluster: number; cmd: number; payload: number[]; ep?: number; group?: number | null; mfg?: number | null; general?: boolean }
+  | { type: "zdo"; cluster: number; payload: number[] }
   | { type: "hold"; pin: number; level: -1 | 0 | 1 };
 
 export type FromWorker =
-  | { type: "state"; obs: Float64Array; pins: Float64Array; lines: LogLine[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
+  | { type: "state"; obs: Float64Array; pins: Float64Array; lines: LogLine[]; replies: Reply[]; rate: number; capacity: number; paused: boolean; hidden: boolean }
   | { type: "error"; text: string };
 
 export interface LogLine {
@@ -32,6 +34,8 @@ export interface Exports {
   sim_coordinator(present: number): number;
   sim_permit(seconds: number): number;
   sim_zcl(cluster: number, cmd: number): number;
+  sim_zcl_ex(ep: number, addrMode: number, dst: number, cluster: number, cmd: number, mfg: number, general: number): number;
+  sim_zdo(cluster: number): number;
   sim_ring(bytes: number): number;
   sim_records(): number;
   sim_observe(): number;

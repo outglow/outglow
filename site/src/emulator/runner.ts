@@ -4,7 +4,8 @@
 // measures the speed reached and the capacity, and posts the state at most
 // 60 times a second. Paused or hidden, the emulation stands still and resumes
 // from where it is, without catching up.
-import { E, type Exports, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
+import { replyOf, type Reply } from "./controls/zcl.ts";
+import { ADDR, E, KIND, type Exports, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
 import { lines } from "./records.ts";
 import { errorName, observe, outText, pins, put, takeRecords } from "./webemu.ts";
 
@@ -35,6 +36,7 @@ export class Runner {
   private busy = 0;
   private windowStart: number;
   private pending: LogLine[] = [];
+  private replies: Reply[] = [];
   private dropped = 0;
 
   constructor(
@@ -66,6 +68,8 @@ export class Runner {
       this.dropped = b.dropped;
     }
     this.pending.push(...lines(b, true));
+    for (const r of b.records) if (r.kind === KIND.zcl) this.replies.push(replyOf(r.t, r.body));
+    if (this.replies.length > MAX_LINES_PER_POST) this.replies.splice(0, this.replies.length - MAX_LINES_PER_POST);
     if (this.pending.length > MAX_LINES_PER_POST * 4) this.pending.splice(0, this.pending.length - MAX_LINES_PER_POST * 4);
   }
 
@@ -74,8 +78,10 @@ export class Runner {
     const p = pins(this.x);
     this.drain();
     const out = this.pending;
+    const replies = this.replies;
     this.pending = [];
-    this.post({ type: "state", obs, pins: p, lines: out, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden }, [obs.buffer, p.buffer]);
+    this.replies = [];
+    this.post({ type: "state", obs, pins: p, lines: out, replies, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden }, [obs.buffer, p.buffer]);
   }
 
   step(): Step {
@@ -147,8 +153,17 @@ export class Runner {
       }
       case "zcl": {
         put(this.x, this.x.arg_buf, new Uint8Array(m.payload));
-        const code = this.x.sim_zcl(m.cluster, m.cmd);
+        const group = m.group ?? null;
+        const code = this.x.sim_zcl_ex(m.ep ?? 1, group === null ? ADDR.device : ADDR.group, group ?? 0, m.cluster, m.cmd, m.mfg ?? -1, m.general ? 1 : 0);
         if (code !== E.ok) this.pending.push({ t: this.x.sim_now(), kind: 0, text: outText(this.x) });
+        else this.x.out_clear();
+        break;
+      }
+      case "zdo": {
+        put(this.x, this.x.arg_buf, new Uint8Array(m.payload));
+        const code = this.x.sim_zdo(m.cluster);
+        if (code !== E.ok) this.pending.push({ t: this.x.sim_now(), kind: 0, text: outText(this.x) });
+        else this.x.out_clear();
         break;
       }
     }

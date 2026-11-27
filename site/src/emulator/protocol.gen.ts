@@ -1,7 +1,7 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 3;
+export const API_VERSION = 4;
 export const OBS_LEN = 64;
 export const OBS_PINS = 32;
 
@@ -141,6 +141,7 @@ export const KIND = {
   joined: 5,
   stopped: 6,
   firmware: 7,
+  zcl: 8,
 } as const;
 
 export const WHO = {
@@ -171,6 +172,11 @@ export const FLAG = {
   apsSecured: 1,
   apsAckReq: 2,
   apsFragment: 4,
+} as const;
+
+export const ADDR = {
+  device: 0,
+  group: 1,
 } as const;
 
 export const BUF_HEAD_LEN = 16;
@@ -263,4 +269,17 @@ export const STOPPED = {
 
 export const FIRMWARE = {
   text: { at: 0, ty: "bytes" },
+} as const;
+
+export const ZCL = {
+  src: { at: 0, ty: "u16" },
+  srcEp: { at: 2, ty: "u8" },
+  dstEp: { at: 3, ty: "u8" },
+  cluster: { at: 4, ty: "u16" },
+  profile: { at: 6, ty: "u16" },
+  fc: { at: 8, ty: "u8" },
+  seq: { at: 9, ty: "u8" },
+  cmd: { at: 10, ty: "u8" },
+  mfg: { at: 12, ty: "u16" },
+  payload: { at: 14, ty: "bytes" },
 } as const;

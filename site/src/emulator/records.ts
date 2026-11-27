@@ -211,6 +211,8 @@ export function lines(b: Batch, withFrames: boolean): Line[] {
       out.push({ t: r.t, kind: r.kind, text: `${ms(r.t)} joined as ${h4(j.short)} (${j.ext.toString(16).padStart(16, "0")})` });
     } else if (r.kind === KIND.reset) {
       out.push({ t: r.t, kind: r.kind, text: `${ms(r.t)} reset #${resetsOf(r)}` });
+    } else if (r.kind === KIND.zcl) {
+      continue;
     } else if (r.kind === KIND.stopped) {
       out.push({ t: r.t, kind: r.kind, text: `${ms(r.t)} stopped: ${textOf(r)}` });
     } else {

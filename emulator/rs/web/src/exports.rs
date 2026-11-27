@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
-use crate::layout::{API_VERSION, E_ARG, E_IMAGE, E_NOT_JOINED, E_NO_SIM, E_OK, E_STOPPED};
-use crate::{elf_idle, elf_shift, Options, Sim, OBS_LEN, PINS_LEN};
+use crate::layout::{ADDR_DEVICE, ADDR_GROUP, API_VERSION, E_ARG, E_IMAGE, E_NOT_JOINED, E_NO_SIM, E_OK, E_STOPPED};
+use crate::{elf_idle, elf_shift, Options, Sim, To, OBS_LEN, PINS_LEN};
 
 struct State {
     sim: Option<Sim>,
@@ -137,6 +137,43 @@ pub extern "C" fn sim_zcl(cluster: i32, cmd: i32) -> i32 {
         } else {
             Err((E_NOT_JOINED, "not joined yet: the command was not sent".into()))
         }
+    })
+}
+
+fn not_joined() -> (i32, String) {
+    (E_NOT_JOINED, "not joined yet: the command was not sent".into())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_zcl_ex(ep: i32, addr_mode: i32, dst: i32, cluster: i32, cmd: i32, mfg: i32, general: i32) -> i32 {
+    with_sim(|sim, out, arg| {
+        let (Ok(ep), Ok(cluster), Ok(cmd)) = (u8::try_from(ep), u16::try_from(cluster), u8::try_from(cmd)) else {
+            return Err((E_ARG, format!("endpoint {ep}, cluster {cluster} or command {cmd} out of range")));
+        };
+        let to = match (u8::try_from(addr_mode), u16::try_from(dst)) {
+            (Ok(ADDR_DEVICE), _) => To::Endpoint(ep),
+            (Ok(ADDR_GROUP), Ok(g)) => To::Group(g),
+            _ => return Err((E_ARG, format!("address mode {addr_mode} with {dst}: {ADDR_DEVICE} (device) or {ADDR_GROUP} (group 0..0xffff)"))),
+        };
+        let mfg = match mfg {
+            -1 => None,
+            m => Some(u16::try_from(m).map_err(|_| (E_ARG, format!("manufacturer code {m}: -1 or 0..0xffff")))?),
+        };
+        let seq = sim.zcl_to(to, cluster, cmd, &arg, mfg, general != 0).ok_or_else(not_joined)?;
+        out.clear();
+        out.push(seq);
+        Ok(())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_zdo(cluster: i32) -> i32 {
+    with_sim(|sim, out, arg| {
+        let Ok(cluster) = u16::try_from(cluster) else { return Err((E_ARG, format!("ZDO cluster {cluster} out of range"))) };
+        let seq = sim.zdo(cluster, &arg).ok_or_else(not_joined)?;
+        out.clear();
+        out.push(seq);
+        Ok(())
     })
 }
 

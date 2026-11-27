@@ -35,6 +35,12 @@ impl Default for Options {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum To {
+    Endpoint(u8),
+    Group(u16),
+}
+
 pub struct Sim {
     pub w: World,
     world_lines: Rc<RefCell<Vec<String>>>,
@@ -46,6 +52,7 @@ pub struct Sim {
     resets: u64,
     pub ring: Ring,
     pub joined: Option<(u16, u64)>,
+    last_aps: Option<(u16, u8)>,
     pub log_frames: bool,
     pub obs: [f64; OBS_LEN],
 }
@@ -168,6 +175,28 @@ pub fn layers_body(frame_seq: u32, c: &CapFrame) -> Vec<u8> {
     b
 }
 
+pub fn zcl_body(src: u16, a: &scenarios::frames::Aps, c: &CapFrame) -> Option<Vec<u8>> {
+    let payload = a.payload.as_ref()?;
+    let mut b = vec![0u8; ZCL_LEN];
+    put_u16(&mut b, 0, src);
+    put_u8(&mut b, 2, a.src_ep.unwrap_or(0));
+    put_u8(&mut b, 3, a.dst_ep.unwrap_or(0));
+    put_u16(&mut b, 4, a.cluster.unwrap_or(0xFFFF));
+    let profile = a.profile.unwrap_or(0xFFFF);
+    put_u16(&mut b, 6, profile);
+    if profile == 0 {
+        b.extend_from_slice(payload);
+        return Some(b);
+    }
+    let z = c.zcl()?;
+    put_u8(&mut b, 8, z.fc);
+    put_u8(&mut b, 9, z.seq);
+    put_u8(&mut b, 10, z.cmd);
+    put_u16(&mut b, 12, z.mfg.unwrap_or(0));
+    b.extend_from_slice(&z.payload);
+    Some(b)
+}
+
 pub fn frame_body(f: &AirFrame) -> Vec<u8> {
     let (who, idx) = who_code(f.who);
     let n = f.psdu.len().min(u8::MAX as usize);
@@ -207,6 +236,7 @@ impl Sim {
             resets: 0,
             ring: Ring::new(RING_BYTES),
             joined: None,
+            last_aps: None,
             log_frames: o.log_frames,
             obs: [0.0; OBS_LEN],
         };
@@ -297,6 +327,11 @@ impl Sim {
             let frame_seq = self.ring.push(K_FRAME, t0, frame_body(&f));
             let c = self.decode(f);
             self.ring.push(K_LAYERS, t0, layers_body(frame_seq, &c));
+            if c.who == NodeId::Dut {
+                if let Some(b) = self.zcl_body(&c) {
+                    self.ring.push(K_ZCL, t0, b);
+                }
+            }
             if self.log_frames {
                 let line = format!("[{:9.3} ms] ch{} {}", c.t0, c.ch, c.brief());
                 self.line(&line);
@@ -378,6 +413,45 @@ impl Sim {
         }
         f.aps = a;
         f
+    }
+
+    fn zcl_body(&mut self, c: &CapFrame) -> Option<Vec<u8>> {
+        let a = c.aps.as_ref().filter(|a| a.ty == APS_DATA && a.frag.unwrap_or(0) == 0)?;
+        let src = c.nwk.as_ref()?.src;
+        let key = (src, a.counter?);
+        if self.last_aps == Some(key) {
+            return None;
+        }
+        let b = zcl_body(src, a, c)?;
+        self.last_aps = Some(key);
+        Some(b)
+    }
+
+    pub fn zcl_to(&mut self, to: To, cluster: u16, cmd: u8, payload: &[u8], mfg: Option<u16>, general: bool) -> Option<u8> {
+        let (short, _) = self.joined?;
+        let mut o = Tx::new();
+        if let Some(m) = mfg {
+            o = o.mfg(m);
+        }
+        o.general = general;
+        let dst = match to {
+            To::Endpoint(ep) => {
+                o = o.ep(ep);
+                short
+            }
+            To::Group(g) => {
+                o = o.group(g);
+                0xFFFD
+            }
+        };
+        let (st, air) = self.w.st(NodeId::Coord);
+        st.tx_zcl(air, dst, cluster, cmd, payload, &o).zcl_seq
+    }
+
+    pub fn zdo(&mut self, cluster: u16, payload: &[u8]) -> Option<u8> {
+        let (short, _) = self.joined?;
+        let (st, air) = self.w.st(NodeId::Coord);
+        st.tx_zdo(air, short, cluster, payload, &Tx::new()).zdo_seq
     }
 
     pub fn zcl(&mut self, cluster: u16, cmd: u8, payload: &[u8]) -> bool {

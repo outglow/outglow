@@ -11,6 +11,7 @@ import { Status, type Frame } from "./status.ts";
 import { makeView, type ImageInfo, type View } from "./view.ts";
 import { LILYGO } from "./board/lilygo.ts";
 import { pinRoles } from "./bulb/model.ts";
+import { ZclPanel } from "./controls/panel.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -26,9 +27,6 @@ const cpiSel = $<HTMLSelectElement>("cpi");
 const coordBox = $<HTMLInputElement>("coord");
 const errorEl = $("error");
 const controls = $<HTMLFieldSetElement>("controls");
-const level = $<HTMLInputElement>("level");
-const levelOut = $<HTMLOutputElement>("level-value");
-const permitBtn = $<HTMLButtonElement>("permit");
 const viewHost = $("view");
 const viewTitle = $("view-title");
 const viewNote = $("view-note");
@@ -38,6 +36,7 @@ const status = new Status();
 const pins = new PinsPanel($("pins"), $("pins-head"));
 pins.onHover((pin) => view?.highlight?.(pin));
 pins.onHold((pin, level) => send({ type: "hold", pin, level }));
+const zcl = new ZclPanel(controls, (m) => send(m), (text) => log.note(text));
 
 interface Own {
   bin: File;
@@ -128,6 +127,7 @@ async function start(): Promise<void> {
   stop();
   showError(null);
   log.clear();
+  zcl.reset();
   status.state("loading", "Loading the image…");
   let p: Prepared | null;
   try {
@@ -159,6 +159,7 @@ async function start(): Promise<void> {
     if (m.type === "state") {
       latest = m;
       log.add(m.lines);
+      zcl.update(m.obs, m.replies);
     } else {
       showError(m.text);
       status.state("stopped", "Stopped");
@@ -261,12 +262,6 @@ cpiSel.addEventListener("change", () => {
   if (worker) void start();
 });
 coordBox.addEventListener("change", () => send({ type: "coordinator", present: coordBox.checked }));
-permitBtn.addEventListener("click", () => send({ type: "permit", seconds: 60 }));
-for (const b of controls.querySelectorAll<HTMLButtonElement>("button[data-cluster]")) {
-  b.addEventListener("click", () => send({ type: "zcl", cluster: Number(b.dataset.cluster), cmd: Number(b.dataset.cmd), payload: [] }));
-}
-level.addEventListener("input", () => (levelOut.value = level.value));
-level.addEventListener("change", () => send({ type: "zcl", cluster: 8, cmd: 4, payload: [Number(level.value), 5, 0] }));
 document.addEventListener("visibilitychange", () => send({ type: "hidden", hidden: document.hidden }));
 
 function render(): void {

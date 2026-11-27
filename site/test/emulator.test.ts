@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 
 import { parseCatalog, readState, titleOf, writeState } from "../src/emulator/catalog";
-import { API_VERSION, BUF_HEAD_LEN, E, O, OBS_LEN, type Exports, type FromWorker } from "../src/emulator/protocol";
+import { ADDR, API_VERSION, BUF_HEAD_LEN, E, O, OBS_LEN, type Exports, type FromWorker } from "../src/emulator/protocol";
 import { Runner, type Clock } from "../src/emulator/runner";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -93,14 +93,14 @@ class FakeClock implements Clock {
 
 // A module that emulates time by the clock: each sim_run of ms costs ms/cap
 // of wall time.
-function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; zcl: [number, number, number[]][]; holds: [number, number][]; fail: boolean } {
+function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; zcl: [number, number, number[], ...number[]][]; holds: [number, number][]; fail: boolean } {
   const memory = new WebAssembly.Memory({ initial: 1 });
   const obsAt = 1024;
   const outAt = 4096;
   let now = 0;
   let outLen = 0;
   const runs: number[] = [];
-  const zcl: [number, number, number[]][] = [];
+  const zcl: [number, number, number[], ...number[]][] = [];
   const x = {
     memory,
     runs,
@@ -129,6 +129,14 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
     sim_permit: () => E.ok,
     sim_zcl: (cluster: number, cmd: number) => {
       zcl.push([cluster, cmd, [...new Uint8Array(memory.buffer, 8192, 3)]]);
+      return E.ok;
+    },
+    sim_zcl_ex: (ep: number, mode: number, dst: number, cluster: number, cmd: number, mfg: number, general: number) => {
+      zcl.push([cluster, cmd, [...new Uint8Array(memory.buffer, 8192, 3)], ep, mode, dst, mfg, general]);
+      return E.ok;
+    },
+    sim_zdo: (cluster: number) => {
+      zcl.push([cluster, -1, [...new Uint8Array(memory.buffer, 8192, 3)]]);
       return E.ok;
     },
     sim_ring: () => E.ok,
@@ -217,7 +225,15 @@ describe("the worker's loop", () => {
   test("passes commands to the module and stops with the module's message", () => {
     const { clock, x, r, posted } = rig(8);
     r.handle({ type: "zcl", cluster: 8, cmd: 4, payload: [64, 5, 0] });
-    expect(x.zcl).toEqual([[8, 4, [64, 5, 0]]]);
+    r.handle({ type: "zcl", cluster: 6, cmd: 1, payload: [], group: 0x0102 });
+    r.handle({ type: "zcl", cluster: 0x0300, cmd: 0, payload: [7, 0], ep: 2, mfg: 0x1141, general: true });
+    r.handle({ type: "zdo", cluster: 0x0005, payload: [0x21, 0x7a] });
+    expect(x.zcl).toEqual([
+      [8, 4, [64, 5, 0], 1, ADDR.device, 0, -1, 0],
+      [6, 1, [64, 5, 0], 1, ADDR.group, 0x0102, -1, 0],
+      [0x0300, 0, [7, 0, 0], 2, ADDR.device, 0, 0x1141, 1],
+      [0x0005, -1, [0x21, 0x7a, 0]],
+    ]);
     r.handle({ type: "hold", pin: 31, level: 0 });
     r.handle({ type: "hold", pin: 31, level: -1 });
     expect(x.holds).toEqual([[31, 0], [31, -1]]);

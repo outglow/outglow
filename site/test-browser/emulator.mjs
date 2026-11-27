@@ -7,8 +7,13 @@
 //     without a jump, once it is visible again;
 //   - a .bin opened from the disk, with neither manifest nor ELF, starts and
 //     joins;
-//   - the colour bulb EGLO_ZM_RGB_TW-4.60 and the tunable white one (when
-//     built) are drawn as a globe and a filament with their channels, lit;
+//   - the colour bulb EGLO_ZM_RGB_TW-4.60 (when built) is drawn with its five
+//     channels, its panel shows Color Control, and after Move to Hue red, the
+//     purple swatch, xy blue and the warm end the bulb shows that colour with
+//     the channels bulb-core computes; Read Attributes answers in the panel
+//     and the log;
+//   - the tunable white bulb is warmer at the warm end than at the cold one,
+//     the dimmable one's panel has no Color Control;
 // and, with --shots DIR, screenshots in the light and the dark theme and at
 // phone width. CHROME names the browser (default google-chrome, chromium).
 //
@@ -241,20 +246,88 @@ try {
   check("no error in the console", p.errors.length === 0, p.errors.join(" | "));
 
   const index = JSON.parse(readFileSync(join(dist, "emulator/index.json"), "utf8"));
-  for (const [id, shape, names] of [
-    ["EGLO_ZM_RGB_TW-4.60", "globe", "warm white, cold white, red, green, blue"],
-    ["EGLO_ZM_TW-4.60", "filament", "warm white, cold white"],
-  ]) {
-    if (!index.images.some((i) => i.id === id)) {
-      console.log(`skipped - the bulb ${id}: not among the images (cargo xtask build --board ${id})`);
-      continue;
-    }
-    const q = await page(b, `${origin}emulator.html?image=${id}`);
-    await q.until(`${id} joins`, joined, 20_000);
-    await q.until(`${id} is lit`, "document.querySelector('svg.bulb-svg')?.classList.contains('lit')", 10_000);
-    const drawn = await q.evaluate(`[document.querySelector('svg.bulb-svg.${shape}') !== null, [...document.querySelectorAll('.bulb-ch .bulb-ch-name')].map((e) => e.textContent).join(', '), document.querySelector('.bulb-label').textContent]`);
-    check(`${id} is drawn as a ${shape} with its channels and lit from them`, drawn[0] && drawn[1] === names, `${drawn[1]}; ${drawn[2]}`);
-    check(`no error in the console with ${id}`, q.errors.length === 0, q.errors.join(" | "));
+  const has = (id) => index.images.some((i) => i.id === id);
+  const bulbSvg = (k) => `document.querySelector('svg.bulb-svg')?.dataset.${k} ?? ''`;
+  const nums = (s) => s.split(",").filter(Boolean).map(Number);
+  const clustersKnown = "(document.getElementById('controls').dataset.clusters ?? '').length > 0";
+  const slide = (q, id, v) => q.evaluate(`(() => { const l = document.getElementById('${id}'); l.value = '${v}'; l.dispatchEvent(new Event('input')); l.dispatchEvent(new Event('change')); return true; })()`);
+  const swatch = (q, name) => q.evaluate(`[...document.querySelectorAll('.swatch')].find((b) => b.textContent === '${name}').click(), true`);
+  const settled = (q, want) => q.until(`the bulb shows ${want}`, `(${bulbSvg("rgb")}) === '${want}'`, 8000);
+
+  if (has("EGLO_ZM_RGB_TW-4.60")) {
+    const c = await page(b, `${origin}emulator.html?image=EGLO_ZM_RGB_TW-4.60`);
+    await c.until("the colour bulb joins", joined, 20_000);
+    const drawn = await c.evaluate("[document.querySelector('svg.bulb-svg.globe') !== null, [...document.querySelectorAll('.bulb-ch .bulb-ch-name')].map((e) => e.textContent).join(', ')]");
+    check("the colour bulb is drawn as a globe with its five channels", drawn[0] && drawn[1] === "warm white, cold white, red, green, blue", drawn[1]);
+    await c.until("the panel learns the clusters", clustersKnown, 10_000);
+    const sections = await c.evaluate("[...document.querySelectorAll('.zcl-sec')].filter((s) => !s.hidden).map((s) => s.querySelector('h3').textContent).join(', ')");
+    check("the panel of the colour bulb shows its clusters' commands", /Colour/.test(sections) && /White/.test(sections) && /Scenes/.test(sections) && /Groups/.test(sections), `${sections}; ${await c.evaluate("document.querySelector('.zcl-status').textContent + ' | ' + document.getElementById('controls').dataset.clusters")}`);
+    await c.until("the device's colour temperature range is read", "document.getElementById('zcl-ct').max === '370'", 8000);
+    await c.evaluate("[...document.querySelectorAll('#controls button')].find((b) => b.textContent === 'On').click(), true");
+    await slide(c, "level", 254);
+    await swatch(c, "Red");
+    await settled(c, "255,0,0");
+    // bulb_core::colour::hs_duties(0, 254, 254, 48000) = [48000, 0, 0] and (197, 254, 254, 48000) = [17763, 0, 48000],
+    // held to the emulated bulb by emulator/rs/web/tests/colour.rs; the whites are off in colour
+    const red = nums(await c.evaluate(bulbSvg("shares")));
+    check("after Move to Hue red the bulb is red and its channels are bulb-core's", red.join() === [0, 0, 1, 0, 0].join(), `shares ${red.join(" ")}`);
+    if (shots) await screenshot(c, join(shots, "colour-red-light.png"), { width: 1280, height: 900, scale: 1, dark: false });
+    await swatch(c, "Purple");
+    await c.until("purple", `(${bulbSvg("shares")}).startsWith('0.0000,0.0000,0.37')`, 8000);
+    const purple = nums(await c.evaluate(bulbSvg("shares")));
+    const want = [0, 0, 17763 / 48000, 0, 1];
+    check("Purple: the channels are bulb-core's", purple.every((v, i) => Math.abs(v - (want[i] ?? 0)) < 1e-4), `shares ${purple.join(" ")}, rgb ${await c.evaluate(bulbSvg("rgb"))}`);
+    if (shots) await screenshot(c, join(shots, "colour-purple-dark.png"), { width: 1280, height: 900, scale: 1, dark: true });
+    await swatch(c, "Green");
+    await settled(c, "0,255,0");
+    if (shots) await screenshot(c, join(shots, "colour-green-phone.png"), { width: 360, height: 780, scale: 2, dark: false });
+    await c.evaluate("(() => { document.getElementById('zcl-x').value = '0.150'; document.getElementById('zcl-y').value = '0.060'; [...document.querySelectorAll('#controls button')].find((b) => b.textContent.startsWith('Move to Color (xy)')).click(); return true; })()");
+    await wait(2500);
+    const xyBlue = nums(await c.evaluate(bulbSvg("rgb")));
+    check("Move to Color (xy) to blue lights the bulb blue", xyBlue[2] > 200 && xyBlue[0] < 120 && xyBlue[1] < 60, `rgb ${xyBlue.join(",")}, shares ${await c.evaluate(bulbSvg("shares"))}; ${await c.evaluate("document.getElementById('zcl-replies').textContent")}`);
+    if (shots) await screenshot(c, join(shots, "colour-xy-blue-phone-dark.png"), { width: 360, height: 780, scale: 2, dark: true });
+    await c.s("Emulation.clearDeviceMetricsOverride");
+    await c.s("Emulation.setEmulatedMedia", { features: [] });
+    await slide(c, "zcl-ct", 370);
+    await c.until("warm white", `(${bulbSvg("kelvin")}) !== '' && Math.abs(Number(${bulbSvg("kelvin")}) - 2703) < 100`, 8000);
+    if (shots) await screenshot(c, join(shots, "colour-warm-white-light.png"), { width: 1280, height: 900, scale: 1, dark: false });
+    await c.evaluate("document.getElementById('zcl-read-cluster').value = '768'; document.getElementById('zcl-read-cluster').dispatchEvent(new Event('change')); document.getElementById('zcl-read-attr').value = '7'; document.getElementById('zcl-read').click(); true");
+    await c.until("the reply of Read Attributes", "document.getElementById('zcl-replies').firstElementChild?.textContent.includes('ColorTemperatureMireds = 370')", 5000);
+    check("Read Attributes 0x0300/0x0007 answers the temperature set, in the panel and the log", (await c.evaluate("document.getElementById('emu-log').textContent.includes('ColorTemperatureMireds = 370')")) === true);
+    check("no error in the console with the colour bulb", c.errors.length === 0, c.errors.join(" | "));
+  } else {
+    console.log("skipped - the colour bulb: no EGLO_ZM_RGB_TW-4.60 among the images (cargo xtask build --board EGLO_ZM_RGB_TW-4.60)");
+  }
+
+  if (has("EGLO_ZM_TW-4.60")) {
+    const t = await page(b, `${origin}emulator.html?image=EGLO_ZM_TW-4.60`);
+    await t.until("the tunable white bulb joins", joined, 20_000);
+    await t.until("the panel learns the clusters", clustersKnown, 10_000);
+    const shape = await t.evaluate("document.querySelector('svg.bulb-svg.filament') !== null");
+    await t.until("its colour capabilities are read", "[...document.querySelectorAll('.zcl-sec')].find((s) => s.querySelector('h3').textContent === 'Colour').hidden", 8000);
+    const twShown = await t.evaluate("[...document.querySelectorAll('.zcl-sec')].filter((s) => !s.hidden).map((s) => s.querySelector('h3').textContent).join(', ')");
+    check("the panel of the tunable white bulb has its colour temperature, no hue or xy (ColorCapabilities 0x10)", /White/.test(twShown) && !/Colour/.test(twShown), twShown);
+    const ratio = async (mireds) => {
+      await slide(t, "zcl-ct", mireds);
+      await wait(2500);
+      const [r, , bl] = nums(await t.evaluate(bulbSvg("rgb")));
+      return { r, bl, k: Number(await t.evaluate(bulbSvg("kelvin"))) };
+    };
+    const warm = await ratio(370);
+    if (shots) await screenshot(t, join(shots, "tw-warm-dark.png"), { width: 1280, height: 900, scale: 1, dark: true });
+    const cold = await ratio(153);
+    if (shots) await screenshot(t, join(shots, "tw-cold-light.png"), { width: 1280, height: 900, scale: 1, dark: false });
+    await t.s("Emulation.clearDeviceMetricsOverride");
+    check("the tunable white bulb is a filament, warmer (R/B) at the warm end than at the cold one", shape && warm.r / warm.bl > cold.r / cold.bl && Math.abs(warm.k - 2703) < 100 && Math.abs(cold.k - 6536) < 300, `${warm.k} K ${warm.r}/${warm.bl}, ${cold.k} K ${cold.r}/${cold.bl}`);
+    check("no error in the console with the tunable white bulb", t.errors.length === 0, t.errors.join(" | "));
+  }
+
+  if (has("ESMLFzm_w6_Dimm-4.63")) {
+    const d = await page(b, `${origin}emulator.html?image=ESMLFzm_w6_Dimm-4.63`);
+    await d.until("the dimmable bulb joins", joined, 20_000);
+    await d.until("the panel learns the clusters", clustersKnown, 10_000);
+    const shown = await d.evaluate("[...document.querySelectorAll('.zcl-sec')].filter((s) => !s.hidden).map((s) => s.querySelector('h3').textContent).join(', ')");
+    check("the panel of the dimmable bulb shows no Color Control", !/Colour|White/.test(shown) && /On\/Off/.test(shown) && /Level/.test(shown), shown);
   }
 
   if (existsSync(ownBin)) {

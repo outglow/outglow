@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-pub const API_VERSION: u32 = 3;
+pub const API_VERSION: u32 = 4;
 
 pub const OBS_LEN: usize = 64;
 pub const OBS_PINS: usize = 32;
@@ -168,8 +168,9 @@ pub const K_RESET: u8 = 4;
 pub const K_JOINED: u8 = 5;
 pub const K_STOPPED: u8 = 6;
 pub const K_FIRMWARE: u8 = 7;
+pub const K_ZCL: u8 = 8;
 
-pub const KINDS: [(&str, u8); 7] = [
+pub const KINDS: [(&str, u8); 8] = [
     ("frame", K_FRAME),
     ("layers", K_LAYERS),
     ("world", K_WORLD),
@@ -177,6 +178,7 @@ pub const KINDS: [(&str, u8); 7] = [
     ("joined", K_JOINED),
     ("stopped", K_STOPPED),
     ("firmware", K_FIRMWARE),
+    ("zcl", K_ZCL),
 ];
 
 pub const WHO: [(&str, u8); 5] = [("dut", 0), ("coord", 1), ("peer", 2), ("bulb", 3), ("coord2", 4)];
@@ -265,11 +267,29 @@ pub const FLAGS: [(&str, u8); 10] = [
     ("apsFragment", APS_FRAGMENT),
 ];
 
+pub const ZCL: [Slot; 10] = [
+    s("src", 0, Ty::U16),
+    s("srcEp", 2, Ty::U8),
+    s("dstEp", 3, Ty::U8),
+    s("cluster", 4, Ty::U16),
+    s("profile", 6, Ty::U16),
+    s("fc", 8, Ty::U8),
+    s("seq", 9, Ty::U8),
+    s("cmd", 10, Ty::U8),
+    s("mfg", 12, Ty::U16),
+    s("payload", 14, Ty::Bytes),
+];
+pub const ZCL_LEN: usize = 14;
+
+pub const ADDR_DEVICE: u8 = 0;
+pub const ADDR_GROUP: u8 = 1;
+pub const ADDRS: [(&str, u8); 2] = [("device", ADDR_DEVICE), ("group", ADDR_GROUP)];
+
 pub const RESET: [Slot; 1] = [s("resets", 0, Ty::U32)];
 pub const JOINED: [Slot; 2] = [s("short", 0, Ty::U16), s("ext", 2, Ty::U64)];
 pub const TEXT: [Slot; 1] = [s("text", 0, Ty::Bytes)];
 
-pub const RECORDS: [(&str, &[Slot]); 9] = [
+pub const RECORDS: [(&str, &[Slot]); 10] = [
     ("BUF_HEAD", &BUF_HEAD),
     ("REC_HEAD", &REC_HEAD),
     ("FRAME", &FRAME),
@@ -279,6 +299,7 @@ pub const RECORDS: [(&str, &[Slot]); 9] = [
     ("WORLD", &TEXT),
     ("STOPPED", &TEXT),
     ("FIRMWARE", &TEXT),
+    ("ZCL", &ZCL),
 ];
 
 fn consts(out: &mut String, name: &str, items: &[(&str, impl std::fmt::Display)]) {
@@ -317,6 +338,7 @@ pub fn protocol_ts() -> String {
     consts(&mut o, "WHO", &WHO);
     consts(&mut o, "LAYER", &LAYER_BITS);
     consts(&mut o, "FLAG", &FLAGS);
+    consts(&mut o, "ADDR", &ADDRS);
     let _ = writeln!(o, "\nexport const BUF_HEAD_LEN = {BUF_HEAD_LEN};");
     let _ = writeln!(o, "export const REC_HEAD_LEN = {REC_HEAD_LEN};");
     let _ = writeln!(o, "\nexport type SlotType = \"u8\" | \"u16\" | \"u32\" | \"u64\" | \"f64\" | \"bytes\";");

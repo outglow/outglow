@@ -91,18 +91,7 @@
         <span class="muted small" id="view-note"></span>
       </div>
       <div id="view"></div>
-      <fieldset class="emu-controls" id="controls" disabled>
-        <legend class="visually-hidden">Commands from the coordinator</legend>
-        <div class="seg" role="group" aria-label="On/Off">
-          <button type="button" data-cluster="6" data-cmd="1">On</button>
-          <button type="button" data-cluster="6" data-cmd="0">Off</button>
-          <button type="button" data-cluster="6" data-cmd="2">Toggle</button>
-        </div>
-        <label class="field inline level" for="level"><span>Level</span>
-          <input id="level" type="range" min="1" max="254" value="254"><output id="level-value" for="level">254</output>
-        </label>
-        <button type="button" id="permit">Permit joining 60 s</button>
-      </fieldset>
+      <fieldset class="emu-controls zcl" id="controls" disabled></fieldset>
     </section>
 
     <section class="card emu-pins" aria-labelledby="pins-title">

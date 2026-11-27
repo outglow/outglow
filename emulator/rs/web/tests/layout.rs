@@ -46,6 +46,7 @@ fn every_record_slot_lies_apart_and_inside_its_fixed_part() {
         ("WORLD", 0),
         ("STOPPED", 0),
         ("FIRMWARE", 0),
+        ("ZCL", ZCL_LEN),
     ];
     for (name, slots) in RECORDS.iter() {
         let len = fixed.iter().find(|x| x.0 == *name).map(|x| x.1).unwrap();
