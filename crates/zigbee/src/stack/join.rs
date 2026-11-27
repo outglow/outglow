@@ -29,15 +29,15 @@ pub(crate) const RESUME_LINK_STATUS_MS: u32 = 3_000;
 
 impl<H: Hal> Core<H> {
     pub fn role(&self) -> Role {
-        self.node.role
+        H::ROLE.unwrap_or(self.node.role)
     }
 
     pub(crate) fn routes(&self) -> bool {
-        self.node.role.routes()
+        self.role().routes()
     }
 
     pub(crate) fn listens(&self) -> bool {
-        self.node.role.listens()
+        self.role().listens()
     }
 
     pub(crate) fn takes_broadcast(&self, dst: u16) -> bool {
@@ -50,7 +50,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn capability(&self) -> u8 {
-        mac::capability(self.node.role, self.node.mains_powered)
+        mac::capability(self.role(), self.node.mains_powered)
     }
 
     pub(crate) fn search_network(&mut self, now: u32) {
@@ -64,7 +64,7 @@ impl<H: Hal> Core<H> {
 
     fn candidate_add(&mut self, c: Candidate) {
         let rejoin = self.rejoin.is_some();
-        let role = self.node.role;
+        let role = self.role();
         let rank = |c: &Candidate| {
             let suitable = c.beacon.room_for(role) && nwk::cost_from_lqi(c.lqi) <= 3;
             (suitable, if rejoin && suitable { 15 - c.beacon.depth.min(15) } else { 0 }, c.lqi)
@@ -460,10 +460,10 @@ impl<H: Hal> Core<H> {
             if b.ext_pan != self.nib.ext_pan || (b.pan != self.nib.pan && !newer) {
                 return;
             }
-            if !self.routes() && !b.room_for(self.node.role) {
+            if !self.routes() && !b.room_for(self.role()) {
                 return;
             }
-        } else if b.stack_profile != 2 || !b.permit_join || !b.room_for(self.node.role) || b.pan == 0xFFFF || self.bdb.passed_over(b.ext_pan) {
+        } else if b.stack_profile != 2 || !b.permit_join || !b.room_for(self.role()) || b.pan == 0xFFFF || self.bdb.passed_over(b.ext_pan) {
             return;
         }
         self.candidate_add(Candidate { channel: self.nib.channel, lqi, beacon: b });

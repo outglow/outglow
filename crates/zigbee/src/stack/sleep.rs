@@ -44,7 +44,7 @@ impl<H: Hal> Core<H> {
 
     fn listens_in_sleep(&self) -> bool {
         let joining = matches!(self.state, State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey);
-        joining || self.listens_for_the_link_key() || self.listens_for_the_rejoin() || self.receive_window_open() || !matches!(self.node.role, Role::EndDevice { rx_on_when_idle: false })
+        joining || self.listens_for_the_link_key() || self.listens_for_the_rejoin() || self.receive_window_open() || !matches!(self.role(), Role::EndDevice { rx_on_when_idle: false })
     }
 
     fn radio_after_sleep(&mut self) {
@@ -73,7 +73,7 @@ impl<H: Hal + Sleep, A: Application> Stack<H, A> {
     fn sleep_until_woken(&mut self, idle: Idle) -> Wake {
         let now = self.core.hal.now_ms();
         let off = !self.core.listens_in_sleep();
-        let depth = if off { depth(self.core.node.role, idle, now) } else { Depth::Light };
+        let depth = if off { depth(self.core.role(), idle, now) } else { Depth::Light };
         let until = match idle {
             Idle::Until(at) => Some(at),
             Idle::Busy | Idle::Forever => None,

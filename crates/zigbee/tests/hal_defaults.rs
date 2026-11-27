@@ -75,6 +75,8 @@ impl Nv for EndDevice {
 }
 
 impl Platform for EndDevice {
+    const ROLE: Option<Role> = Some(SLEEPY);
+
     fn reset_cause(&mut self) -> ResetCause {
         ResetCause::PowerOn
     }
@@ -137,6 +139,20 @@ fn an_end_device_joins_on_a_hal_without_the_parts_of_a_router() {
         false => assert!(switched.is_empty(), "the stack does not switch the receiver: {switched:?}"),
         true => assert_eq!(switched.last(), Some(&false), "on for each poll of the parent and off after it, off at last: {switched:?}"),
     }
+}
+
+#[test]
+fn a_hal_that_fixes_the_role_is_the_role_the_stack_plays_whatever_its_node_says() {
+    assert_eq!((<SimHal as Platform>::ROLE, <EndDevice as Platform>::ROLE), (None, Some(SLEEPY)));
+    let air = Air::new();
+    let id = air.borrow_mut().add_port(0x00124B00_0000_0E02);
+    let sim = SimHal { air: air.clone(), id, bx: Box::new(zigbee::BlackBox::EMPTY) };
+    let listening = Role::EndDevice { rx_on_when_idle: true };
+    let stack = Stack::new(EndDevice { sim, receiver: vec![] }, zigbee::stack::Identity { role: listening, mains_powered: false, ..IDENTITY });
+    assert_eq!(stack.role(), SLEEPY);
+    let id = air.borrow_mut().add_port(0x00124B00_0000_0E03);
+    let free = Stack::new(SimHal { air: air.clone(), id, bx: Box::new(zigbee::BlackBox::EMPTY) }, zigbee::stack::Identity { role: listening, ..IDENTITY });
+    assert_eq!(free.role(), listening);
 }
 
 fn parts<H: Hal>(h: &mut H) -> (bool, bool, Option<i8>, bool, Option<usize>, Option<u32>, bool, bool) {

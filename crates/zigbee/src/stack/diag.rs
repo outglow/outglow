@@ -760,7 +760,7 @@ impl<H: Hal> Core<H> {
             self.diag.retained_at = now;
             self.diag_retain_now();
         }
-        if let Some(every) = super::snapshot_every_ms(self.node.role).filter(|_| due(now, self.diag.snapshot_at)) {
+        if let Some(every) = super::snapshot_every_ms(self.role()).filter(|_| due(now, self.diag.snapshot_at)) {
             self.diag.snapshot_at = now.wrapping_add(every);
             self.store_diagnostics();
         }
@@ -916,7 +916,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn diag_deadline(&self, now: u32) -> Option<u32> {
         let noise = self.hal.measures_noise().then_some(self.diag.noise_at);
-        let snapshot = super::snapshot_every_ms(self.node.role).map(|_| self.diag.snapshot_at);
+        let snapshot = super::snapshot_every_ms(self.role()).map(|_| self.diag.snapshot_at);
         super::deadline::soonest(now, [self.retain_due_at(), snapshot, noise].into_iter().flatten())
     }
 }

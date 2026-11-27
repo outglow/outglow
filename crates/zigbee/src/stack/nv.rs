@@ -95,7 +95,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn counter_step(&self) -> u32 {
-        counter_step(self.node.role)
+        counter_step(self.role())
     }
 
     pub(crate) fn nv_room(&mut self, records: usize, octets: usize) -> bool {
@@ -129,7 +129,7 @@ impl<H: Hal> Core<H> {
         let mut b = Blob::new();
         b.u32(nwk);
         b.u32(aps);
-        let stored = match snapshot_every_ms(self.node.role) {
+        let stored = match snapshot_every_ms(self.role()) {
             Some(_) => self.nv_put(NvItem::Counters, b.slice()),
             None => self.store_with_diagnostics(NvItem::Counters, b.slice()),
         };

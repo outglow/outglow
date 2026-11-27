@@ -3076,7 +3076,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: an end device is taken for a router",
         file: "stack/join.rs",
-        old: "        self.node.role.routes()\n",
+        old: "        self.role().routes()\n",
         new: "        true\n",
     },
     Mutation {
@@ -3346,7 +3346,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: a sleepy end device counts as listening",
         file: "stack/join.rs",
-        old: "        self.node.role.listens()\n",
+        old: "        self.role().listens()\n",
         new: "        true\n",
     },
     Mutation {
@@ -4204,13 +4204,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "join: an end device ranks parents by their room for routers",
         file: "stack/join.rs",
-        old: "        let role = self.node.role;\n",
+        old: "        let role = self.role();\n",
         new: "        let role = crate::mac::Role::Router;\n",
     },
     Mutation {
         name: "join: an end device takes the beacon of a parent with room for routers only",
         file: "stack/join.rs",
-        old: "!b.permit_join || !b.room_for(self.node.role)",
+        old: "!b.permit_join || !b.room_for(self.role())",
         new: "!b.permit_join || !b.room_for(crate::mac::Role::Router)",
     },
     Mutation {
@@ -5663,13 +5663,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED-09: an end device asks a parent without room for end devices to take it back",
         file: "stack/join.rs",
-        old: "            if !self.routes() && !b.room_for(self.node.role) {\n                return;\n            }\n",
+        old: "            if !self.routes() && !b.room_for(self.role()) {\n                return;\n            }\n",
         new: "",
     },
     Mutation {
         name: "ED-09: a router passes over parents without room for end devices in its search",
         file: "stack/join.rs",
-        old: "            if !self.routes() && !b.room_for(self.node.role) {",
+        old: "            if !self.routes() && !b.room_for(self.role()) {",
         new: "            if !b.room_for(crate::mac::Role::EndDevice { rx_on_when_idle: true }) {",
     },
     Mutation {
@@ -6713,13 +6713,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "PWR-08: the snapshot of a sleepy end device not stored before an OTA image is activated",
         file: "stack/ota.rs",
-        old: "                if super::snapshot_every_ms(self.node.role).is_none() {\n                    self.store_diagnostics();",
+        old: "                if super::snapshot_every_ms(self.role()).is_none() {\n                    self.store_diagnostics();",
         new: "                if false {\n                    self.store_diagnostics();",
     },
     Mutation {
         name: "PWR-08: the wake for the hourly snapshot kept on a sleepy end device",
         file: "stack/diag.rs",
-        old: "let snapshot = super::snapshot_every_ms(self.node.role).map(|_| self.diag.snapshot_at);",
+        old: "let snapshot = super::snapshot_every_ms(self.role()).map(|_| self.diag.snapshot_at);",
         new: "let snapshot = Some(self.diag.snapshot_at);",
     },
     Mutation {

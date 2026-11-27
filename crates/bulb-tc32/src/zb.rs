@@ -377,6 +377,10 @@ impl zigbee::hal::OtaStorage for Tc32Hal {
 
 impl zigbee::hal::Platform for Tc32Hal {
     const AES: Option<zigbee::aes::Engine> = Some(crate::aes::encrypt);
+    const ROLE: Option<zigbee::mac::Role> = match cfg!(feature = "sensor") {
+        true => None,
+        false => Some(IDENTITY.role),
+    };
 
     fn reset_cause(&mut self) -> ResetCause {
         crate::board::reset_cause()

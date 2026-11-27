@@ -234,7 +234,7 @@ impl<H: Hal> Core<H> {
             }
             OtaState::Waiting => {
                 self.ota_forget(); crate::fwlog!(self.hal, ota_apply());
-                if super::snapshot_every_ms(self.node.role).is_none() {
+                if super::snapshot_every_ms(self.role()).is_none() {
                     self.store_diagnostics();
                 }
                 self.diag_retain_now();

@@ -59,7 +59,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn sleeps(&self) -> bool {
-        self.node.role == Role::EndDevice { rx_on_when_idle: false }
+        self.role() == Role::EndDevice { rx_on_when_idle: false }
     }
 
     fn polls(&self) -> bool {

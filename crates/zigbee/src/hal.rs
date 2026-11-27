@@ -293,6 +293,8 @@ pub trait OtaStorage {
 
 pub trait Platform {
     const AES: Option<crate::aes::Engine> = None;
+    #[doc = include_str!("../docs/platform-role.md")]
+    const ROLE: Option<crate::mac::Role> = None;
 
     fn reset_cause(&mut self) -> ResetCause;
     fn counters(&mut self) -> HalCounters;
