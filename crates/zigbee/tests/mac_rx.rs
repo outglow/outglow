@@ -125,6 +125,7 @@ fn a_read_sent_on_another_pan_is_not_answered() {
     assert_eq!(net.coord.last_zcl(short, 0x0006, 0x01).unwrap()[1], seq);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_report_to_a_sleepy_child_counts_as_an_aps_unicast_sent() {
     let mut net = Net::new();

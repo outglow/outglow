@@ -250,6 +250,7 @@ fn a_new_network_key_forgets_the_frame_counters_only_of_devices_last_heard_under
     assert_eq!(fc_failures(&mut net, short), before + 1, "still a replay under the key it was heard with");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_new_network_key_keeps_a_childs_frame_counter_heard_under_another_number() {
     let mut net = Net::new();

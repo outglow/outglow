@@ -1,11 +1,12 @@
 use crate::sim::parent::PARENT_PAN;
 use crate::sim::*;
-use zigbee::mac::{self, Addr, Role, CAP_FFD};
+use zigbee::mac::{self, Addr, Role};
 use zigbee::hal::trace;
 use zigbee::nwk;
 use zigbee::stack::{CommissioningStatus, State};
 
 const AWAKE: Role = Role::EndDevice { rx_on_when_idle: true };
+#[cfg(feature = "parent")]
 const STATUS_UNSECURED_JOIN: u8 = 0x01;
 const PAN_AT_CAPACITY: u8 = 0x01;
 
@@ -56,6 +57,7 @@ fn an_end_device_joins_through_the_coordinator() {
     assert_eq!(net.nodes[n].stack.state(), State::Up);
 }
 
+#[cfg(feature = "parent")]
 fn end_device_behind_our_router(net: &mut Net) -> (usize, usize) {
     let r = net.join_node();
     net.coord.permit(120);
@@ -70,6 +72,7 @@ fn end_device_behind_our_router(net: &mut Net) -> (usize, usize) {
     (r, n)
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_joins_through_our_router() {
     let mut net = Net::new();
@@ -84,7 +87,7 @@ fn an_end_device_joins_through_our_router() {
     assert_eq!(net.nodes[r].stack.child_count(), 1);
     let stored = net.air.borrow().ports[router].nv[&(zigbee::hal::NvItem::children(0) as u8)].clone();
     assert_eq!((stored.len(), u64::from_le_bytes(stored[1..9].try_into().unwrap())), (13, ext));
-    assert_eq!(stored[11] & CAP_FFD, 0, "the router keeps it as an end device");
+    assert_eq!(stored[11] & mac::CAP_FFD, 0, "the router keeps it as an end device");
     assert!(net.coord.updates.contains(&(sr, ext, STATUS_UNSECURED_JOIN)), "{:?}", net.coord.updates);
     assert_eq!(net.coord.devices.iter().find(|d| d.ext == ext).unwrap().parent, Some(sr));
 }
@@ -141,10 +144,12 @@ fn a_refused_association_moves_on_to_the_next_parent() {
     assert_eq!((net.nodes[n].short(), net.nodes[n].stack.pan_id()), (c.short, PARENT_PAN));
 }
 
+#[cfg(feature = "parent")]
 fn stranger(net: &mut Net, ext: u64) -> usize {
     net.air.borrow_mut().add_port(ext)
 }
 
+#[cfg(feature = "parent")]
 fn mac_command_from(net: &mut Net, from: usize, dst: Addr, dst_pan: u16, src: Addr, payload: &[u8]) {
     let mut f = zigbee::util::Buf::new();
     let ack_request = dst != Addr::Short(0xFFFF);
@@ -154,14 +159,17 @@ fn mac_command_from(net: &mut Net, from: usize, dst: Addr, dst_pan: u16, src: Ad
     net.run(50);
 }
 
+#[cfg(feature = "parent")]
 fn beacons(net: &Net, port: usize, since: u32) -> usize {
     net.sent_by(port, since).iter().filter(|f| mac::Header::parse(f).is_some_and(|(h, _)| h.frame_type == mac::FRAME_BEACON)).count()
 }
 
+#[cfg(feature = "parent")]
 fn link_status(net: &Net, port: usize, since: u32) -> usize {
     net.nwk_sent_by(port, since).iter().filter(|(_, h, p)| h.frame_type == zigbee::nwk::FRAME_CMD && p.first() == Some(&zigbee::nwk::CMD_LINK_STATUS)).count()
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_never_sends_link_status_or_beacons() {
     let mut net = Net::new();
@@ -182,6 +190,7 @@ fn an_end_device_never_sends_link_status_or_beacons() {
     assert!(next.wrapping_sub(now) > 0, "no Link Status or ageing long due keeps it awake");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_ignores_association_and_data_requests() {
     let mut net = Net::new();
@@ -203,6 +212,7 @@ fn an_end_device_ignores_association_and_data_requests() {
     assert_eq!(net.air.borrow().ports[net.nodes[n].id].pending, (vec![], vec![]));
 }
 
+#[cfg(feature = "parent")]
 fn children_record(ext: u64, short: u16) -> Vec<u8> {
     let mut blob = vec![1u8];
     blob.extend_from_slice(&ext.to_le_bytes());
@@ -211,6 +221,7 @@ fn children_record(ext: u64, short: u16) -> Vec<u8> {
     blob
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_started_with_children_in_its_table_neither_announces_them_nor_realigns_them() {
     let child = 0x00124B00_0000_6666;
@@ -235,10 +246,12 @@ fn an_end_device_started_with_children_in_its_table_neither_announces_them_nor_r
     }
 }
 
+#[cfg(feature = "parent")]
 fn unicasts_by(net: &Net, port: usize, since: u32) -> Vec<(mac::Header, nwk::Header, Vec<u8>)> {
     net.nwk_sent_by(port, since).into_iter().filter(|(_, h, _)| !nwk::is_broadcast(h.dst)).collect()
 }
 
+#[cfg(feature = "parent")]
 fn read_on_off_straight_from(net: &mut Net, src: u16, n: usize) {
     let se = net.nodes[n].short();
     let aps = net.coord.aps_frame(0x40, 1, 0x0006, 0x0104, 1, &[0x00, 0x55, 0x00, 0x00, 0x00]);
@@ -247,11 +260,13 @@ fn read_on_off_straight_from(net: &mut Net, src: u16, n: usize) {
     net.coord.nwk_send(h, &aps, Some(se));
 }
 
+#[cfg(feature = "parent")]
 fn hears_the_coordinator(net: &mut Net, n: usize) {
     let (id, coord) = (net.nodes[n].id, net.coord.id);
     net.link(id, coord, 255);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn everything_an_end_device_sends_goes_to_its_parent() {
     let mut net = Net::new();
@@ -274,6 +289,7 @@ fn everything_an_end_device_sends_goes_to_its_parent() {
     assert!(net.coord.last_zcl(se, 0x0006, 0x01).is_some() && net.coord.aps_acks > acks, "relayed by the parent");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_never_asks_for_a_route() {
     let mut net = Net::new();
@@ -295,6 +311,7 @@ fn an_end_device_never_asks_for_a_route() {
     assert!(!sent.is_empty() && sent.iter().all(|(mh, h, _)| mh.dst == Addr::Short(sr) && h.dst == 0x6789 && h.discover == 1), "{sent:?}");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_the_parent_does_not_acknowledge_is_counted() {
     let mut net = Net::new();
@@ -315,14 +332,17 @@ fn a_frame_the_parent_does_not_acknowledge_is_counted() {
     assert!(net.coord.last_zcl(net.nodes[n].short(), 0x0006, 0x01).is_none(), "not sent past the parent");
 }
 
+#[cfg(feature = "parent")]
 fn rx_drops(net: &Net, port: usize, since: usize, why: u8) -> usize {
     net.air.borrow().ports[port].traces[since..].iter().filter(|e| (e.kind, e.detail) == (trace::RX_DROP, why)).count()
 }
 
+#[cfg(feature = "parent")]
 fn traced(net: &Net, port: usize) -> usize {
     net.air.borrow().ports[port].traces.len()
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_does_not_relay() {
     let mut net = Net::new();
@@ -338,6 +358,7 @@ fn an_end_device_does_not_relay() {
     assert_eq!(rx_drops(&net, ed, since, trace::RX_FOR_ANOTHER), 1);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_drops_frames_marked_as_sent_by_an_end_device() {
     let mut net = Net::new();
@@ -357,11 +378,13 @@ fn an_end_device_drops_frames_marked_as_sent_by_an_end_device() {
     assert_eq!(net.nodes[n].stack.state(), State::Up);
 }
 
+#[cfg(feature = "parent")]
 fn route_replies_about(net: &Net, port: usize, since: u32, about: u16) -> usize {
     let about = about.to_le_bytes();
     net.nwk_sent_by(port, since).iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_ROUTE_REPLY) && p.get(5..7) == Some(&about[..])).count()
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_does_not_answer_route_requests_for_itself() {
     let mut net = Net::new();
@@ -383,6 +406,7 @@ fn an_end_device_does_not_answer_route_requests_for_itself() {
     assert_eq!(commands, 0);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_sends_no_route_record_to_a_concentrator() {
     let mut net = Net::new();
@@ -419,14 +443,17 @@ fn an_end_device_is_no_green_power_proxy() {
     assert!(!tunnelled.contains(&se), "{tunnelled:04X?}");
 }
 
+#[cfg(feature = "parent")]
 fn broadcasts_by(net: &Net, port: usize, since: u32, src: u16) -> Vec<(mac::Header, nwk::Header, Vec<u8>)> {
     net.nwk_sent_by(port, since).into_iter().filter(|(_, h, _)| h.src == src && nwk::is_broadcast(h.dst)).collect()
 }
 
+#[cfg(feature = "parent")]
 fn is_device_annce(p: &[u8]) -> bool {
     p.first().is_some_and(|fc| fc & 3 == 0) && p.get(2..4) == Some(&[0x13, 0x00])
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_hands_its_broadcasts_to_its_parent() {
     let mut net = Net::new();
@@ -447,6 +474,7 @@ fn an_end_device_hands_its_broadcasts_to_its_parent() {
     assert!(net.coord.devices.iter().any(|d| d.ext == ext && d.announced), "the coordinator heard it from the parent");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_never_repeats_a_broadcast() {
     let mut net = Net::new();
@@ -462,6 +490,7 @@ fn an_end_device_never_repeats_a_broadcast() {
     assert_eq!(repeated, [], "nothing of the coordinator's sent again");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_that_listens_takes_broadcasts_for_listeners_but_not_for_routers() {
     let mut net = Net::new();
@@ -476,6 +505,7 @@ fn an_end_device_that_listens_takes_broadcasts_for_listeners_but_not_for_routers
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_broadcast_heard_twice_is_delivered_once() {
     let mut net = Net::new();
@@ -491,6 +521,7 @@ fn a_broadcast_heard_twice_is_delivered_once() {
     assert_eq!(broadcasts_by(&net, ed, t, 0x0000), []);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_echo_of_its_own_broadcast_is_not_an_address_conflict() {
     let mut net = Net::new();
@@ -517,6 +548,7 @@ fn the_echo_of_its_own_broadcast_is_not_an_address_conflict() {
     assert_eq!(net.coord.devices.iter().find(|d| d.ext == ext).map(|d| d.short), Some(se));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_broadcast_the_parent_does_not_acknowledge_is_sent_once_and_traced_as_a_parent_link_failure() {
     let mut net = Net::new();
@@ -536,10 +568,12 @@ fn a_broadcast_the_parent_does_not_acknowledge_is_sent_once_and_traced_as_a_pare
     assert_eq!(failed, 1);
 }
 
+#[cfg(feature = "parent")]
 fn timeout_requests_by(net: &Net, port: usize, since: u32) -> Vec<(mac::Header, nwk::Header, Vec<u8>)> {
     net.nwk_sent_by(port, since).into_iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_TIMEOUT_REQUEST)).collect()
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn after_joining_an_end_device_asks_its_parent_for_a_timeout() {
     let mut net = Net::new();
@@ -648,6 +682,7 @@ fn the_request_is_sent_again_after_a_rejoin_to_the_same_parent_and_the_rejoin_re
     assert_eq!(net.nodes[n].stack.parent_information(), 0x03);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn our_router_does_not_tell_a_marked_child_to_rejoin() {
     let mut net = Net::new();
@@ -696,6 +731,7 @@ fn with_a_timeout_of_ten_seconds_under(short: u16, info: Option<u8>) -> (Net, us
     (net, p, n)
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_keeps_its_place_with_data_polls() {
     let mut net = Net::new();
@@ -818,6 +854,7 @@ fn an_end_device_that_hears_nothing_for_minutes_does_not_search() {
 const REJOIN_WAIT_MS: u32 = 2_000;
 const SCAN_MS: u32 = 140;
 const REJOIN_INTERVAL_MS: u32 = 30_000;
+#[cfg(feature = "parent")]
 const SECURED_REJOIN: u8 = 0x00;
 
 fn beacon_requests_at(net: &Net, port: usize, since: u32) -> Vec<u32> {
@@ -898,6 +935,7 @@ fn a_busy_channel_is_not_a_lost_parent() {
     assert_eq!(data_polls_by(&net, ed, t).len(), 3, "the busy one was never sent");
 }
 
+#[cfg(feature = "parent")]
 fn end_device_with_a_short_timeout_behind_our_router(net: &mut Net) -> (usize, usize) {
     let r = net.join_node();
     net.coord.permit(120);
@@ -915,6 +953,7 @@ fn end_device_with_a_short_timeout_behind_our_router(net: &mut Net) -> (usize, u
     (r, n)
 }
 
+#[cfg(feature = "parent")]
 fn second_router_in_reach(net: &mut Net) -> usize {
     net.coord.permit(120);
     let r2 = net.join_node();
@@ -922,6 +961,7 @@ fn second_router_in_reach(net: &mut Net) -> usize {
     r2
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_moves_to_another_router_when_its_parent_is_gone() {
     let mut net = Net::new();
@@ -954,6 +994,7 @@ fn an_end_device_moves_to_another_router_when_its_parent_is_gone() {
     assert!(net.coord.last_zcl(se, 0x0006, 0x01).is_some(), "the coordinator reaches it through the new parent and has its answer");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_old_parent_gives_the_child_up_when_it_announces_itself_elsewhere() {
     let mut net = Net::new();

@@ -26,6 +26,7 @@ fn present_value(net: &mut Net, short: u16, ep: u8) -> f32 {
     f32::from_le_bytes([rsp[7], rsp[8], rsp[9], rsp[10]])
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_end_device_children_object_counts_them() {
     let mut net = Net::new();
@@ -263,6 +264,7 @@ fn after_a_restart_a_configured_colour_is_reported_only_when_it_changes() {
     assert_eq!(reports(&net, 0x00).last(), Some(&vec![0x00, 0x00, 0x20, 100]));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_present_value_is_reported_only_for_a_change_of_at_least_the_reportable_change() {
     for (step, reported) in [(5.0f32, false), (0.5, true)] {
@@ -286,6 +288,7 @@ fn a_present_value_is_reported_only_for_a_change_of_at_least_the_reportable_chan
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn end_devices_are_allowed_until_written_otherwise() {
     let mut net = Net::new();

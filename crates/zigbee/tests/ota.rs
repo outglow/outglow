@@ -249,6 +249,7 @@ fn nothing_is_asked_of_a_server_that_was_not_found() {
     assert_eq!(net.coord.ota_asked_on, Some(9));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_server_on_another_node_is_found_by_asking_everyone() {
     let mut net = Net::new();

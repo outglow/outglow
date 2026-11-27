@@ -177,6 +177,7 @@ fn asking_again_while_scanning_counts_the_rounds_anew() {
     assert_eq!(r.results(), [CommissioningStatus::NoNetwork]);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn steering_while_already_joined_follows_the_on_network_procedure() {
     let mut r = Rig::waiting();
@@ -199,6 +200,7 @@ fn steering_while_already_joined_follows_the_on_network_procedure() {
     assert!(!permits_joining(&mut r), "for bdbcMinCommissioningTime");
 }
 
+#[cfg(feature = "parent")]
 fn permits_joining(r: &mut Rig) -> bool {
     let probe = r.net.air.borrow_mut().add_port(0x00AB_CDEF_0000_0001);
     let channel = r.stack.channel();

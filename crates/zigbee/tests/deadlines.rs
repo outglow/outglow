@@ -188,6 +188,7 @@ fn a_network_key_that_never_comes_is_waited_for_the_same_however_the_stack_is_po
     every_way(a_key_that_never_comes);
 }
 
+#[cfg(feature = "parent")]
 fn a_parent_with_children() -> Net {
     let (mut net, n, short) = joined();
     net.coord.permit(254);
@@ -212,11 +213,13 @@ fn a_parent_with_children() -> Net {
     net
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_parent_keeps_frames_for_its_children_and_announces_them_the_same_however_it_is_polled() {
     every_way(a_parent_with_children);
 }
 
+#[cfg(feature = "parent")]
 fn a_parent_without_a_trust_center() -> Net {
     let mut net = Net::new();
     net.coord.join_key = DISTRIBUTED_LINK_KEY;
@@ -235,6 +238,7 @@ fn a_parent_without_a_trust_center() -> Net {
     net
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_parent_without_a_trust_center_sends_the_key_at_the_same_time_however_it_is_polled() {
     every_way(a_parent_without_a_trust_center);
@@ -582,6 +586,7 @@ fn the_ticks_of_a_bulb_that_have_drifted_apart_each_come_at_the_same_time_howeve
     every_way(ticks_out_of_step);
 }
 
+#[cfg(feature = "parent")]
 fn a_mesh_of_three() -> Net {
     let mut net = Net::new();
     let a = net.add_node();
@@ -608,6 +613,7 @@ fn a_mesh_of_three() -> Net {
     net
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn routes_held_frames_and_rebroadcasts_of_a_mesh_are_the_same_however_the_stacks_are_polled() {
     every_way(a_mesh_of_three);

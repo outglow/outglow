@@ -3009,9 +3009,9 @@ pub const MUTATIONS: &[Mutation] = &[
     },
     Mutation {
         name: "NWK: the link to a router that joined through us counts as unknown until its Link Status",
-        file: "stack/net.rs",
-        old: "            Some(ChildKind::Router) => out_cost = nwk::cost_from_lqi(lqi),",
-        new: "            Some(ChildKind::Router) => {}",
+        file: "stack/parent.rs",
+        old: "        Some(nwk::cost_from_lqi(lqi))",
+        new: "        Some(0)",
     },
     Mutation {
         name: "join: only the best beacon of a scan is tried",
@@ -5671,5 +5671,23 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/join.rs",
         old: "            if !self.routes() && !b.room_for(self.node.role) {",
         new: "            if !b.room_for(crate::mac::Role::EndDevice { rx_on_when_idle: true }) {",
+    },
+    Mutation {
+        name: "CFG-15: a frame of a device that is no child keeps it out of the neighbour table",
+        file: "stack/parent.rs",
+        old: "        let Some(i) = self.child_by_ext(ext) else {\n            return Some(0);\n        };",
+        new: "        let Some(i) = self.child_by_ext(ext) else {\n            return None;\n        };",
+    },
+    Mutation {
+        name: "CFG-15: a frame of a device that is no child makes it a confirmed neighbour",
+        file: "stack/parent.rs",
+        old: "        let Some(i) = self.child_by_ext(ext) else {\n            return Some(0);\n        };",
+        new: "        let Some(i) = self.child_by_ext(ext) else {\n            return Some(1);\n        };",
+    },
+    Mutation {
+        name: "CFG-15: a Remove Device naming a child dismisses nothing",
+        file: "stack/aps.rs",
+        old: "                        false => self.on_remove_device(ext),",
+        new: "                        false => {}",
     },
 ];

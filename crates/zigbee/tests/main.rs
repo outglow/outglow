@@ -2,6 +2,7 @@ use memcap as _;
 
 mod sim;
 
+#[cfg(feature = "parent")]
 type Bulb = zigbee::stack::LightApp;
 
 mod app_events;
@@ -33,10 +34,12 @@ mod memory;
 mod neighbors;
 mod network;
 mod nv;
+#[cfg(feature = "parent")]
 mod nv_snapshot;
 mod nwk_commands;
 mod objects;
 mod ota;
+#[cfg(feature = "parent")]
 mod parent;
 mod persistence;
 mod receive;

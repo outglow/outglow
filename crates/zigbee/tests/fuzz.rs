@@ -875,6 +875,7 @@ fn long_run_n(seed: u64, days: u32, start: u32, bulbs: usize) {
     std::eprintln!("long seed {seed}: {days} days from {start:#x} to {:#x}, {hours} hours, events {events:?}", l.net.now());
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_week_of_use_power_cuts_updates_and_rejoins_across_the_clock_wrap_keeps_every_bulb_reachable() {
     let days = 7;
@@ -1226,6 +1227,7 @@ fn outsider(seed: u64, frames: u64, refuse_tc_rejoins: bool) {
     std::eprintln!("outsider seed {seed}: {frames} frames ok");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn frames_from_an_outsider_without_the_key_change_no_bulb_and_cut_off_no_one() {
     outsider(0x9E37_79B9_7F4A_7C15, 10_000, false);
@@ -1249,6 +1251,7 @@ fn many_outsiders() {
     assert!(bad.is_empty(), "failing seeds {bad:?}");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn one_unsecured_rejoin_in_the_name_of_a_router_out_of_range_cuts_it_off_from_no_one() {
     let mut a = arena();

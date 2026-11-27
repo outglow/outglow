@@ -1,5 +1,5 @@
 use super::reporting::DEFAULT_REPORTS;
-use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
+use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, COUNTER_STEP, GROUPS};
 use crate::aes::Aes128;
 use crate::hal::{AppItem, Hal, NvId, NvItem};
 use crate::util::{pack, Reader};
@@ -7,14 +7,8 @@ use crate::util::{pack, Reader};
 const NETWORK_VERSION: u8 = 1;
 const TABLES_VERSION: u8 = 2;
 const SCENES_VERSION: u8 = 3;
-pub(crate) const CHILDREN_VERSION: u8 = 1;
 const SETTINGS_VERSION: u8 = 1;
 pub(crate) const ITEM_MAX: usize = 160;
-pub(crate) const CHILDREN_PER_ITEM: usize = 13;
-const _: () = assert!(CHILDREN_PER_ITEM == (ITEM_MAX - 1) / 12, "children of 12 bytes after the version byte");
-const _: () = assert!(CHILDREN <= 3 * CHILDREN_PER_ITEM, "three items (NvItem::children) hold the child table");
-pub(crate) const CHILDREN_PARTS: usize = CHILDREN.div_ceil(CHILDREN_PER_ITEM);
-pub(crate) const NO_CHILDREN: u32 = digest(&[CHILDREN_VERSION]);
 
 pub(crate) const fn digest(b: &[u8]) -> u32 {
     let mut h = 0x811C_9DC5u32;

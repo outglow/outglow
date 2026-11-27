@@ -81,6 +81,7 @@ fn the_event_log_round_trips_and_one_with_an_impossible_head_or_length_or_cut_sh
     assert_eq!(e.ev_len, 0, "cut short");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_sent_is_counted_as_unicast_or_broadcast_and_one_not_sent_on_a_busy_channel_is_not() {
     let stack = || Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
@@ -212,6 +213,7 @@ fn a_hop_that_is_no_address_is_not_measured_even_by_a_neighbour_listed_under_it(
     assert_eq!((rows[at + 8] & 0x08, rows[at + 9]), (0, 0));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_neighbour_page_lists_its_four_neighbours_and_marks_those_that_are_children() {
     let mut s = with_neighbors();
@@ -227,6 +229,7 @@ fn a_neighbour_page_lists_its_four_neighbours_and_marks_those_that_are_children(
     assert_eq!((e(0)[5] & 0x08, e(1)[5] & 0x08), (0, 0x08), "the second is a child");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn end_devices_counted_are_joined_children_that_are_no_routers() {
     let mut s = with_neighbors();

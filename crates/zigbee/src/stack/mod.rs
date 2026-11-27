@@ -19,6 +19,10 @@ mod net;
 mod nv;
 mod objects;
 mod ota;
+#[cfg(feature = "parent")]
+mod parent;
+#[cfg(not(feature = "parent"))]
+#[path = "parent_off.rs"]
 mod parent;
 mod poll;
 mod reporting;

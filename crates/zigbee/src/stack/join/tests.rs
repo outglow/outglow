@@ -203,6 +203,7 @@ fn an_association_starts_the_tables_anew_with_the_parent_as_the_one_confirmed_ne
 use crate::mac::{self, Addr};
 use crate::stack::State;
 
+#[cfg(feature = "parent")]
 fn mac_cmd(s: &mut Stack<Scripted>, dst: Addr, dst_pan: u16, src: Addr, payload: &[u8]) {
     let h = mac::Header { frame_type: mac::FRAME_CMD, security: false, pending: false, ack_request: true, seq: 1, dst_pan, dst, src_pan: dst_pan, src };
     s.on_mac_command(&h, payload);
@@ -287,6 +288,7 @@ fn an_association_request_that_is_not_sent_moves_on_to_the_next_candidate() {
     assert_eq!(s.state, State::AssocPoll);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn mac_commands_of_a_bulb_that_is_up_answer_only_its_own_address_and_its_children() {
     let mut s = stack();
@@ -330,6 +332,7 @@ fn a_bulb_that_goes_down_tries_again_after_up_to_two_more_seconds() {
     assert_eq!((s.state, s.timer), (State::Down, 1_000 + super::RETRY_MS + 1_999));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn association_answers_requests_and_polls_count_only_in_the_state_they_belong_to() {
     let mut s = stack();
@@ -364,6 +367,7 @@ fn a_network_up_without_a_trust_center_opens_after_a_join_only() {
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_association_through_a_router_makes_it_the_neighbour_and_a_request_for_another_address_is_not_taken() {
     let mut s = stack();
@@ -385,6 +389,7 @@ fn an_association_through_a_router_makes_it_the_neighbour_and_a_request_for_anot
     assert!(s.parent.children[0].used, "its own address and PAN");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_resumed_bulb_announces_its_children_only_when_it_has_end_devices() {
     let mut s = stack();
@@ -412,6 +417,7 @@ fn with_every_channel_scanned_and_no_candidate_the_bulb_goes_down() {
     assert_eq!(s.state, State::Down);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_poll_for_another_address_or_an_orphan_notice_before_the_bulb_is_up_is_not_answered() {
     let mut s = stack();
@@ -526,6 +532,7 @@ fn a_round_that_ends_without_a_network_is_counted_once_it_is_down() {
     assert_eq!((s.state, s.hal.sent.len()), (State::Down, sent), "no round after the last");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_that_is_up_answers_no_mac_command_of_a_parent() {
     let mut s = end_device();
@@ -541,6 +548,7 @@ fn an_end_device_that_is_up_answers_no_mac_command_of_a_parent() {
     assert!(s.beacon_at.is_none() && s.parent.children[1..].iter().all(|c| !c.used));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_router_that_is_up_answers_each_mac_command_of_a_parent() {
     let up = || {
@@ -565,6 +573,7 @@ fn a_router_that_is_up_answers_each_mac_command_of_a_parent() {
     assert!(s.beacon_at.is_some(), "a Beacon Request");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn after_its_join_an_end_device_asks_the_network_to_open_but_does_not_open_itself() {
     for (mut s, opens) in [(end_device(), false), (stack(), true)] {
@@ -576,6 +585,7 @@ fn after_its_join_an_end_device_asks_the_network_to_open_but_does_not_open_itsel
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_resumed_end_device_does_not_announce_the_end_devices_in_its_table() {
     for (mut s, announces) in [(end_device(), false), (stack(), true)] {

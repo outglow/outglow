@@ -478,6 +478,7 @@ fn the_object_endpoints_describe_themselves() {
     assert_eq!(net.coord.last_zcl_ep(short, 2, ANALOG_INPUT, 0x04).unwrap(), vec![0x18, seq, 0x04, 0x88, 0x55, 0x00]);
 }
 
+#[cfg(feature = "parent")]
 fn beacon(net: &mut Net, n: usize) -> zigbee::mac::Beacon {
     let id = net.nodes[n].id;
     let t = net.now();
@@ -497,6 +498,7 @@ fn write_ep(net: &mut Net, short: u16, ep: u8, cluster: u16, ty: u8, value: &[u8
     net.coord.last_zcl_ep(short, ep, cluster, 0x04).unwrap()[3..].to_vec()
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn with_end_devices_not_allowed_none_joins_and_those_there_stay() {
     let mut net = Net::new();
@@ -1205,6 +1207,7 @@ fn the_noise_peak_is_the_loudest_measured() {
     assert_eq!((noise[&0x501A].1[0] as i8, noise[&0x501B].1[0] as i8), (-90, -80));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_bulb_behind_another_names_it_as_its_way_to_the_coordinator_and_counts_its_children_and_restarts() {
     let mut net = Net::new();
@@ -1364,6 +1367,7 @@ fn the_black_box_lays_its_parts_out_one_after_the_other_and_says_what_each_frame
     assert!(ring.iter().any(|e| kind_of(e) == (0x00 | 0x04 | 0x60, ON_OFF)), "the APS acknowledgement of the read");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_passed_on_for_another_device_is_marked_relayed_in_the_black_box() {
     let mut net = Net::new();
@@ -1411,6 +1415,7 @@ fn the_black_box_keeps_each_unicasts_attempts_and_outcome_oldest_first() {
     assert!(ring.iter().any(|e| e[14] == 1), "one attempt, delivered");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_black_box_tells_the_cluster_of_a_groupcast_and_of_an_ack_with_its_fields_only() {
     let mut net = Net::new();

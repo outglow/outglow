@@ -1,6 +1,5 @@
 use super::diag::k;
 use super::join::RESUME_LINK_STATUS_MS;
-use super::parent::ChildKind;
 use super::{
     Application, Core, Discovery, Held, Neighbor, Route, Seen, State, AGE_LIMIT, BCAST, DISCOVERIES, HELD, LINK_STATUS_MS,
     MAX_NWK_PAYLOAD, ROUTED, ROUTES, ROUTE_ACTIVE, ROUTE_DISCOVERY, ROUTE_FREE,
@@ -1441,12 +1440,9 @@ impl<H: Hal> Core<H> {
     }
 
     fn neighbor_heard(&mut self, short: u16, ext: u64, lqi: u8, counter: u32, key_seq: u8) {
-        let mut out_cost = 0;
-        match self.child_heard(ext, counter, key_seq) {
-            Some(ChildKind::EndDevice) => return,
-            Some(ChildKind::Router) => out_cost = nwk::cost_from_lqi(lqi),
-            None => {}
-        }
+        let Some(out_cost) = self.child_heard(ext, counter, key_seq, lqi) else {
+            return;
+        };
         let known = self.neighbor_by_ext(ext).or_else(|| self.neighbor_index(short));
         let i = match known {
             Some(i) => i,

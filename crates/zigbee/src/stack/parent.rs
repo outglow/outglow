@@ -1,14 +1,26 @@
-use super::aps::PROFILE_ZDO;
-use super::join::{PARENT_ANNCE_BASE_MS, PARENT_ANNCE_JITTER_MS};
-use super::nv::{digest, Blob, CHILDREN_PARTS, CHILDREN_PER_ITEM, CHILDREN_VERSION, ITEM_MAX, NO_CHILDREN};
-use super::zdo::{PARENT_ANNCE, PARENT_ANNCE_CHILDREN};
+use super::aps::{aps_key, CMD_TRANSPORT_KEY, KEY_NETWORK, PROFILE_ZDO};
+use super::nv::{digest, Blob, ITEM_MAX};
+use super::zdo::PARENT_ANNCE;
 use super::{Core, CHILDREN, INDIRECT, INDIRECT_PER_CHILD, PENDING_SHORTS};
+use crate::aes::Aes128;
+use crate::crypto;
 use crate::hal::{Hal, NvItem};
 use crate::mac::{self, Addr, CAP_FFD, CAP_RX_ON};
 use crate::nwk::{self, Header};
 use crate::util::{due, elapsed, pack, Buf, Reader};
 
 const CAP_ROUTER: u8 = 0x0A;
+const CMD_UPDATE_DEVICE: u8 = 0x06;
+pub(crate) const PARENT_ANNCE_BASE_MS: u32 = 10_000;
+pub(crate) const PARENT_ANNCE_JITTER_MS: u32 = 10_000;
+pub(crate) const PARENT_ANNCE_CHILDREN: usize = (super::frag::SINGLE_MAX - 2) / 8;
+
+const CHILDREN_VERSION: u8 = 1;
+const CHILDREN_PER_ITEM: usize = 13;
+const _: () = assert!(CHILDREN_PER_ITEM == (ITEM_MAX - 1) / 12, "children of 12 bytes after the version byte");
+const _: () = assert!(CHILDREN <= 3 * CHILDREN_PER_ITEM, "three items (NvItem::children) hold the child table");
+const CHILDREN_PARTS: usize = CHILDREN.div_ceil(CHILDREN_PER_ITEM);
+const NO_CHILDREN: u32 = digest(&[CHILDREN_VERSION]);
 pub(crate) const CHILD_ADDRESSES: core::ops::Range<u16> = 0x0001..0xFFF8;
 
 const INDIRECT_MS: u32 = 7_680;
@@ -152,11 +164,6 @@ impl Parent {
     }
 }
 
-pub(crate) enum ChildKind {
-    EndDevice,
-    Router,
-}
-
 const _: () = assert!(CHILDREN <= 32);
 
 const MAC_SEQ: usize = 2;
@@ -222,8 +229,10 @@ impl<H: Hal> Core<H> {
         self.child_by_ext(ext).map(|i| (self.parent.children[i].fc_seq, self.parent.children[i].fc_next))
     }
 
-    pub(crate) fn child_heard(&mut self, ext: u64, counter: u32, key_seq: u8) -> Option<ChildKind> {
-        let i = self.child_by_ext(ext)?;
+    pub(crate) fn child_heard(&mut self, ext: u64, counter: u32, key_seq: u8, lqi: u8) -> Option<u8> {
+        let Some(i) = self.child_by_ext(ext) else {
+            return Some(0);
+        };
         self.parent.children[i].fc_next = counter.wrapping_add(1);
         self.parent.children[i].fc_seq = key_seq;
         let now = self.hal.now_ms();
@@ -233,9 +242,9 @@ impl<H: Hal> Core<H> {
             self.store_children();
         }
         if self.parent.children[i].capability & CAP_FFD == 0 {
-            return Some(ChildKind::EndDevice);
+            return None;
         }
-        Some(ChildKind::Router)
+        Some(nwk::cost_from_lqi(lqi))
     }
 
     pub(crate) fn children_forget_counters(&mut self, seq: u8) {
@@ -750,7 +759,7 @@ impl<H: Hal> Core<H> {
             return;
         }
         let mut p = Buf::new();
-        p.u8(super::aps::CMD_UPDATE_DEVICE);
+        p.u8(CMD_UPDATE_DEVICE);
         p.u64(ext);
         p.u16(self.parent.children[i].short);
         p.u8(status);
@@ -758,6 +767,37 @@ impl<H: Hal> Core<H> {
         if self.nib.tclk == super::DEFAULT_TCLK {
             self.aps_command(p.as_slice(), false);
         }
+    }
+
+    pub(crate) fn distribute_key(&mut self, short: u16, ext: u64) {
+        let mut body = Buf::new();
+        body.u8(CMD_TRANSPORT_KEY);
+        body.u8(KEY_NETWORK);
+        body.bytes(&self.nib.key);
+        body.u8(self.nib.key_seq);
+        body.u64(ext);
+        body.u64(super::NO_TRUST_CENTER);
+        let key = aps_key(&super::DISTRIBUTED_LINK_KEY, 2).unwrap_or([0; 16]);
+        let counter = self.next_aps_fc();
+        self.aps_counter = self.aps_counter.wrapping_add(1);
+        let mut f = Buf::new();
+        f.u8(0x21);
+        f.u8(self.aps_counter);
+        let aux_at = f.len();
+        f.u8(0x35);
+        f.u32(counter);
+        f.u64(self.ext);
+        let body_at = f.len();
+        f.bytes(body.as_slice());
+        f.bytes(&[0; crypto::MIC_LEN]);
+        let nonce = nwk::nonce(self.ext, counter, 0x35);
+        let (head, tail) = f.as_mut_slice().split_at_mut(body_at);
+        let _ = crypto::ccm_encrypt(&Aes128::with_engine(&key, H::AES), &nonce, head, tail, body.len());
+        f.set(aux_at, 0x30);
+        let seq = self.next_nwk_seq();
+        let mut h = nwk::Header::new(nwk::FRAME_DATA, short, self.nib.short, 1, seq);
+        h.security = false;
+        self.transmit_nwk(short, &h, f.as_slice());
     }
 
     pub(crate) fn on_tunnel(&mut self, ext: u64, inner: &[u8]) {

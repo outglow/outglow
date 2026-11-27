@@ -394,6 +394,7 @@ fn reports_to_a_neighbouring_router_go_straight_to_its_address() {
     assert!(!sent.iter().any(|(_, h, p)| h.dst == 0xFFFD && p.get(2..4) == Some(&[0, 0][..])), "no address asked for");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_router_whose_children_were_all_heard_since_the_restart_announces_none() {
     let mut net = Net::new();
@@ -455,6 +456,7 @@ fn the_zdo_requests_of_the_bulb_number_themselves() {
     assert!(seqs.len() >= 2, "a sequence number of its own each: {seqs:?}");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_parent_announce_response_naming_a_child_heard_lately_keeps_it() {
     let mut net = Net::new();

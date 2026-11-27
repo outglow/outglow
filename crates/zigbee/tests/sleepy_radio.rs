@@ -222,6 +222,7 @@ fn a_node_with_its_receiver_off_still_runs() {
     assert!(net.air.borrow().ports[port].queue.is_empty());
 }
 
+#[cfg(feature = "parent")]
 fn with_sleepy_child() -> (Net, Zed) {
     let mut net = Net::new();
     let a = net.join_node();
@@ -236,6 +237,7 @@ fn with_sleepy_child() -> (Net, Zed) {
     (net, zed)
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_simulated_end_device_listens_with_its_receiver_and_keeps_its_power() {
     let (mut net, mut zed) = with_sleepy_child();
@@ -246,6 +248,7 @@ fn the_simulated_end_device_listens_with_its_receiver_and_keeps_its_power() {
     assert!(net.air.borrow().ports[awake.id].rx_on);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_parent_acknowledges_a_poll_with_the_pending_bit_only_while_it_holds_a_frame_for_the_child() {
     let (mut net, mut zed) = with_sleepy_child();

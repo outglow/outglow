@@ -115,6 +115,7 @@ fn scenes_of_the_older_format_are_read_too_and_a_record_cut_short_ends_them() {
     assert_eq!(scene_ids(&mut net, short), Vec::<u8>::new(), "an unknown version");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn children_stored_in_another_version_are_not_restored() {
     let mut net = Net::new();
@@ -173,6 +174,7 @@ fn the_previous_key_flags_come_back_from_the_stored_network_as_they_were() {
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_child_that_listens_comes_back_as_one_and_gets_its_frames_at_once() {
     let mut net = Net::new();
@@ -195,6 +197,7 @@ fn a_child_that_listens_comes_back_as_one_and_gets_its_frames_at_once() {
     assert!(zed.rx.iter().any(|(h, _)| h.dst == zed.short && h.src == 0x0000));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_child_comes_back_with_its_timeout_counted_from_the_restart() {
     let mut net = Net::new();

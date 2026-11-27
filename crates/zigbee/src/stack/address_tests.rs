@@ -1,7 +1,7 @@
 extern crate std;
 use std::vec::Vec;
 
-use super::{Identity, Stack, ROUTE_ACTIVE};
+use super::{Identity, Stack};
 use crate::hal::{
     BlackBoxStore, Clock, Entropy, ExtraPanRadio, HalCounters, NoiseRadio, Nv, NvId, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, TxStatus, ZclObserver,
 };
@@ -173,6 +173,7 @@ fn the_scripted_hal_has_no_energy_scan_no_timed_transmission_no_image_store_and_
     assert!(h.sent.is_empty());
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_new_address_is_none_of_those_in_use_and_never_a_reserved_one() {
     let mut s = Stack::new(Scripted { random: Vec::new(), now: 0, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
@@ -182,7 +183,7 @@ fn a_new_address_is_none_of_those_in_use_and_never_a_reserved_one() {
     s.parent.children[4].short = 0x0606;
     s.neighbors[2].used = true;
     s.neighbors[2].short = 0x0303;
-    s.routing.routes[1].status = ROUTE_ACTIVE;
+    s.routing.routes[1].status = super::ROUTE_ACTIVE;
     s.routing.routes[1].dst = 0x0404;
     s.addr_map[0] = (0x00124B0000000099, 0x0505);
     s.addr_map[1] = (0, 0x0707);
@@ -194,6 +195,7 @@ fn a_new_address_is_none_of_those_in_use_and_never_a_reserved_one() {
     assert!(s.new_address() < 0xFFF7);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn after_eight_taken_draws_the_lowest_free_address_is_given() {
     let mut s = Stack::new(Scripted { random: Vec::new(), now: 0, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
@@ -211,6 +213,7 @@ fn the_sequence_numbers_start_from_the_bytes_of_one_random_number() {
     assert_eq!((s.mac_seq, s.nwk_seq, s.aps_counter, s.zdo_seq), (0x78, 0x56, 0x34, 0x12));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_network_opens_after_a_join_only_once_the_device_announce_is_out() {
     let mut s = Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);

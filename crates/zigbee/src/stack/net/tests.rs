@@ -1,9 +1,8 @@
 use super::super::address_tests::{Scripted, IDENTITY};
 use super::super::diag::k;
 use super::NEIGHBOR_FORGET;
-use crate::hal::trace;
 use crate::nwk;
-use crate::stack::{Stack, State, AGE_LIMIT, MAX_NWK_PAYLOAD, NEIGHBORS, ROUTES};
+use crate::stack::{Stack, State, AGE_LIMIT, NEIGHBORS, ROUTES};
 extern crate std;
 use std::vec::Vec;
 
@@ -48,6 +47,7 @@ fn a_new_neighbour_starts_from_what_was_heard() {
     assert_eq!((n.lqi, n.rssi_avg, n.rssi_min, n.rx), (175, -13, -61, 2), "a quarter of the new value to three quarters of the old");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_joined_router_child_is_a_confirmed_neighbour_with_its_link_cost() {
     let mut s = stack();
@@ -133,6 +133,7 @@ fn a_link_status_lists_only_as_many_entries_as_its_count_says() {
     assert_eq!(s.neighbors[0].out_cost, 3);
 }
 
+#[cfg(feature = "parent")]
 fn up() -> Stack<Scripted> {
     let mut s = stack();
     s.state = State::Up;
@@ -155,6 +156,7 @@ fn up() -> Stack<Scripted> {
     s
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_address_seen_with_another_extended_address_than_the_one_known_for_it_is_a_conflict() {
     let cases: [(u16, u64, bool); 17] = [
@@ -186,6 +188,7 @@ fn an_address_seen_with_another_extended_address_than_the_one_known_for_it_is_a_
     assert!(!s.address_seen(0x0042, 0x99), "not before the bulb is up");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_conflicting_address_of_a_neighbour_is_forgotten_everywhere() {
     let mut s = up();
@@ -201,6 +204,7 @@ fn a_conflicting_address_of_a_neighbour_is_forgotten_everywhere() {
     assert_eq!(s.routing.routes[0].status, super::ROUTE_FREE);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_network_status_about_a_conflict_is_taken_only_with_its_address_and_forgets_it() {
     let mut s = up();
@@ -213,6 +217,7 @@ fn a_network_status_about_a_conflict_is_taken_only_with_its_address_and_forgets_
     assert_eq!(s.conflict.0, 0x1000);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_unknown_nwk_command_is_answered_only_when_addressed_to_the_bulb() {
     for (dst, id, answered) in [(0x0042, 0x0D, true), (0x0042, 0x0C, false), (0x0042, 0x01, false), (0xFFFD, 0x0D, false)] {
@@ -261,6 +266,7 @@ fn a_many_to_one_route_learned_through_another_hop_wants_a_route_record() {
     assert_eq!((s.routing.routes[0].status, s.routing.routes[0].many_to_one, s.routing.routes[0].record_due), (super::ROUTE_ACTIVE, false, false));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_route_record_goes_before_every_frame_to_a_concentrator_further_away_and_once_to_one_next_door() {
     for (next, sent) in [(0x1000, [2, 4, 6]), (0x0000, [2, 3, 4])] {
@@ -345,25 +351,28 @@ fn another_router_is_one_that_is_live_and_neither_of_the_two_to_avoid() {
     assert_eq!(s.random_router(0x1002, 0x1001), None);
 }
 
+#[cfg(feature = "parent")]
 fn data_from(src: u16) -> nwk::Header {
     nwk::Header::new(nwk::FRAME_DATA, 0x5000, src, 30, 1)
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_for_a_retry_or_a_route_is_held_only_up_to_the_largest_nwk_payload() {
     let mut s = up();
     s.hal.random = [super::NWK_RETRY_SPREAD_MS].to_vec();
-    assert!(s.hold_retry(&data_from(0x1000), &[0x55; MAX_NWK_PAYLOAD], 0x1000, 2));
+    assert!(s.hold_retry(&data_from(0x1000), &[0x55; crate::stack::MAX_NWK_PAYLOAD], 0x1000, 2));
     let e = s.routing.held[0];
-    assert_eq!((e.used, e.len, e.left, e.next, e.at), (true, MAX_NWK_PAYLOAD as u8, 2, 0x1000, 1_000 + super::NWK_RETRY_MIN_MS + super::NWK_RETRY_SPREAD_MS));
-    assert!(!s.hold_retry(&data_from(0x1000), &[0x55; MAX_NWK_PAYLOAD + 1], 0x1000, 2));
+    assert_eq!((e.used, e.len, e.left, e.next, e.at), (true, crate::stack::MAX_NWK_PAYLOAD as u8, 2, 0x1000, 1_000 + super::NWK_RETRY_MIN_MS + super::NWK_RETRY_SPREAD_MS));
+    assert!(!s.hold_retry(&data_from(0x1000), &[0x55; crate::stack::MAX_NWK_PAYLOAD + 1], 0x1000, 2));
     assert!(!s.routing.held[1].used);
-    s.hold(&data_from(0x0042), &[0x66; MAX_NWK_PAYLOAD]);
-    assert_eq!((s.routing.held[1].used, s.routing.held[1].len, s.routing.held[1].at), (true, MAX_NWK_PAYLOAD as u8, 1_000 + super::HOLD_MS));
-    s.hold(&data_from(0x0042), &[0x66; MAX_NWK_PAYLOAD + 1]);
+    s.hold(&data_from(0x0042), &[0x66; crate::stack::MAX_NWK_PAYLOAD]);
+    assert_eq!((s.routing.held[1].used, s.routing.held[1].len, s.routing.held[1].at), (true, crate::stack::MAX_NWK_PAYLOAD as u8, 1_000 + super::HOLD_MS));
+    s.hold(&data_from(0x0042), &[0x66; crate::stack::MAX_NWK_PAYLOAD + 1]);
     assert!(!s.routing.held[2].used);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_full_hold_gives_up_the_frame_waiting_for_a_route_that_expires_first_never_one_waiting_for_a_retry() {
     let mut s = up();
@@ -388,17 +397,18 @@ fn a_full_hold_gives_up_the_frame_waiting_for_a_route_that_expires_first_never_o
     assert!(s.routing.held.iter().all(|e| e.len != 1 || e.payload[0] != 2));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_held_frame_that_failed_is_counted_by_whose_it_was_and_why() {
     let b = k::BUFFER_ALLOCATE_FAILURES;
     let (no_route, full, aps) = (k::RELAY_DROP_NO_ROUTE, k::RELAY_DROP_QUEUE_FULL, k::APS_TX_UCAST_FAIL);
     let cases: [(u16, u8, u8, [u32; 4], bool); 6] = [
-        (0x1000, nwk::FRAME_DATA, trace::FAIL_EXPIRED, [0, 1, 0, 0], true),
-        (0x1000, nwk::FRAME_DATA, trace::FAIL_EVICTED, [1, 0, 1, 0], true),
-        (0x1000, nwk::FRAME_CMD, trace::FAIL_NO_ROOM, [1, 0, 1, 0], false),
-        (0x0042, nwk::FRAME_DATA, trace::FAIL_EXPIRED, [0, 0, 0, 1], false),
-        (0x0042, nwk::FRAME_DATA, trace::FAIL_NO_ROOM, [1, 0, 0, 1], false),
-        (0x0042, nwk::FRAME_CMD, trace::FAIL_EXPIRED, [0, 0, 0, 0], false),
+        (0x1000, nwk::FRAME_DATA, crate::hal::trace::FAIL_EXPIRED, [0, 1, 0, 0], true),
+        (0x1000, nwk::FRAME_DATA, crate::hal::trace::FAIL_EVICTED, [1, 0, 1, 0], true),
+        (0x1000, nwk::FRAME_CMD, crate::hal::trace::FAIL_NO_ROOM, [1, 0, 1, 0], false),
+        (0x0042, nwk::FRAME_DATA, crate::hal::trace::FAIL_EXPIRED, [0, 0, 0, 1], false),
+        (0x0042, nwk::FRAME_DATA, crate::hal::trace::FAIL_NO_ROOM, [1, 0, 0, 1], false),
+        (0x0042, nwk::FRAME_CMD, crate::hal::trace::FAIL_EXPIRED, [0, 0, 0, 0], false),
     ];
     for (src, frame_type, why, counts, status) in cases {
         let mut s = up();
@@ -411,6 +421,7 @@ fn a_held_frame_that_failed_is_counted_by_whose_it_was_and_why() {
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_network_status_is_never_sent_to_the_bulb_itself_or_to_a_broadcast_address() {
     for (to, sent) in [(0x1000, true), (0x0042, false), (0xFFFD, false)] {
@@ -441,6 +452,7 @@ fn a_discovery_takes_the_first_free_slot_and_when_forced_the_live_one_that_ends_
     assert_eq!(s.discovery_slot(1_000, true), Some(2));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_late_copy_of_the_bulbs_own_frame_is_one_with_its_extended_address_or_one_of_its_last_64_numbers() {
     let mut s = up();
@@ -458,6 +470,7 @@ fn a_late_copy_of_the_bulbs_own_frame_is_one_with_its_extended_address_or_one_of
     assert!(!s.own_late_copy(&h(101, Some(0x99))));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_broadcast_heard_again_from_a_neighbour_marks_only_its_own_copies() {
     let mut s = up();
@@ -494,6 +507,7 @@ fn a_full_broadcast_table_takes_a_new_broadcast_only_in_place_of_one_kept_at_mos
     assert_eq!(s.seen[4].src, 0x2001);
 }
 
+#[cfg(feature = "parent")]
 fn rreq(s: &mut Stack<Scripted>, i: usize, src: u16, id: u8) {
     let e = &mut s.routing.bcast[i];
     e.used = true;
@@ -502,6 +516,7 @@ fn rreq(s: &mut Stack<Scripted>, i: usize, src: u16, id: u8) {
     e.len = 6;
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_route_request_passed_on_replaces_the_queued_copy_of_the_same_request_and_waits_a_jitter() {
     let mut s = up();
@@ -527,16 +542,18 @@ fn a_route_request_passed_on_replaces_the_queued_copy_of_the_same_request_and_wa
     assert!(s.routing.discoveries[0].used);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_broadcast_is_queued_only_up_to_the_largest_nwk_payload() {
     let mut s = up();
     let h = nwk::Header::new(nwk::FRAME_DATA, 0xFFFD, 0x2000, 5, 2);
-    s.queue_broadcast(&h, &[1; MAX_NWK_PAYLOAD], 2_000, 3);
-    assert_eq!((s.routing.bcast[0].used, s.routing.bcast[0].len, s.routing.bcast[0].at, s.routing.bcast[0].left), (true, MAX_NWK_PAYLOAD as u8, 2_000, 3));
-    s.queue_broadcast(&h, &[1; MAX_NWK_PAYLOAD + 1], 2_000, 3);
+    s.queue_broadcast(&h, &[1; crate::stack::MAX_NWK_PAYLOAD], 2_000, 3);
+    assert_eq!((s.routing.bcast[0].used, s.routing.bcast[0].len, s.routing.bcast[0].at, s.routing.bcast[0].left), (true, crate::stack::MAX_NWK_PAYLOAD as u8, 2_000, 3));
+    s.queue_broadcast(&h, &[1; crate::stack::MAX_NWK_PAYLOAD + 1], 2_000, 3);
     assert!(!s.routing.bcast[1].used);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_route_reply_to_the_bulbs_own_request_stops_its_rebroadcasts() {
     let mut s = up();
@@ -554,6 +571,7 @@ fn a_route_reply_to_the_bulbs_own_request_stops_its_rebroadcasts() {
     assert_eq!((s.routing.routes[0].status, s.routing.routes[0].next, s.routing.discoveries[0].residual_cost), (super::ROUTE_ACTIVE, 0x1000, 2));
 }
 
+#[cfg(feature = "parent")]
 fn relaying() -> Stack<Scripted> {
     let mut s = up();
     fill(&mut s);
@@ -565,15 +583,18 @@ fn relaying() -> Stack<Scripted> {
     s
 }
 
+#[cfg(feature = "parent")]
 fn relay_status(s: &mut Stack<Scripted>, dst: u16, status: u8) {
     let h = nwk::Header::new(nwk::FRAME_CMD, dst, 0x3000, 5, 1);
     s.relay(h, 0x1000, &[nwk::CMD_NETWORK_STATUS, status, 0x00, 0x50]);
 }
 
+#[cfg(feature = "parent")]
 fn relay_counts(s: &Stack<Scripted>) -> [u32; 3] {
     [s.diag.n[k::RELAYED_UCAST], s.diag.n[k::RELAY_DROP_MAC_FAIL], s.diag.n[k::RELAY_DROP_NO_ROUTE]]
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_network_status_passed_on_takes_its_route_or_another_router_and_a_link_failure_for_a_child_drops_the_route_it_tells_of() {
     let mut s = relaying();
@@ -625,6 +646,7 @@ fn a_network_status_passed_on_takes_its_route_or_another_router_and_a_link_failu
     assert_eq!(relay_counts(&s), [0, 0, 1]);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_source_routed_frame_is_passed_on_only_by_the_relay_its_index_points_at() {
     for (count, index, relayed) in [(2u8, 1u8, true), (2, 2, false), (2, 0, false)] {
@@ -638,8 +660,10 @@ fn a_source_routed_frame_is_passed_on_only_by_the_relay_its_index_points_at() {
     }
 }
 
+#[cfg(feature = "parent")]
 const SENDER: u64 = 0x00124B00_0000_1000;
 
+#[cfg(feature = "parent")]
 fn secured(h: nwk::Header, ext: u64, counter: u32, key_seq: u8, key: &[u8; 16], payload: &[u8]) -> Vec<u8> {
     let mut h = h;
     h.security = true;
@@ -649,11 +673,13 @@ fn secured(h: nwk::Header, ext: u64, counter: u32, key_seq: u8, key: &[u8; 16], 
     f.as_slice().to_vec()
 }
 
+#[cfg(feature = "parent")]
 fn heard(s: &mut Stack<Scripted>, h: nwk::Header, counter: u32, payload: &[u8]) {
     let f = secured(h, SENDER, counter, 0, &[0; 16], payload);
     s.core.on_nwk(&mut s.app, 0x1000, true, &f, 200);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_from_another_pan_is_not_taken() {
     for (pan, taken) in [(0x1234, true), (0x4321, false)] {
@@ -678,6 +704,7 @@ fn a_frame_from_another_pan_is_not_taken() {
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_under_a_key_number_neither_current_nor_kept_is_one_with_an_unknown_key() {
     for (alt_valid, alt_seq, key_seq, unknown) in [(true, 1, 2, true), (false, 2, 2, true), (true, 2, 2, false)] {
@@ -690,6 +717,7 @@ fn a_frame_under_a_key_number_neither_current_nor_kept_is_one_with_an_unknown_ke
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_bulbs_own_address_from_another_device_is_a_conflict_nine_seconds_after_the_start_but_its_own_late_broadcast_is_not() {
     for (seq, since_start, conflict) in [(36, 9_000, false), (36, 9_001, true), (37, 9_001, false), (100, 9_001, false)] {
@@ -702,6 +730,7 @@ fn the_bulbs_own_address_from_another_device_is_a_conflict_nine_seconds_after_th
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_broadcast_data_frame_from_an_address_in_conflict_is_not_passed_on_but_a_command_is() {
     for (frame_type, src_ext, passed_on) in [
@@ -718,6 +747,7 @@ fn a_broadcast_data_frame_from_an_address_in_conflict_is_not_passed_on_but_a_com
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_from_an_end_device_that_is_no_child_tells_it_to_rejoin_unless_it_is_a_rejoin_request() {
     for (frame_type, payload, told) in
@@ -733,6 +763,7 @@ fn a_frame_from_an_end_device_that_is_no_child_tells_it_to_rejoin_unless_it_is_a
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_kept_for_a_sleepy_child_counts_as_sent_only_when_it_is_the_bulbs_own_data() {
     for (frame_type, src, counted) in [(nwk::FRAME_DATA, 0x0042, true), (nwk::FRAME_DATA, 0x3000, false), (nwk::FRAME_CMD, 0x0042, false)] {
@@ -746,6 +777,7 @@ fn a_frame_kept_for_a_sleepy_child_counts_as_sent_only_when_it_is_the_bulbs_own_
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_source_routed_frame_that_fails_is_counted_by_why_and_reported_unless_it_is_a_status_itself() {
     let full = k::RELAY_DROP_QUEUE_FULL;
@@ -778,6 +810,7 @@ fn a_source_routed_frame_that_fails_is_counted_by_why_and_reported_unless_it_is_
     assert_eq!(s.diag.n[k::RELAYED_UCAST], 1);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_network_status_of_a_missing_route_or_a_failed_link_drops_the_route_it_tells_of() {
     for (status, dropped) in [
@@ -795,6 +828,7 @@ fn a_network_status_of_a_missing_route_or_a_failed_link_drops_the_route_it_tells
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_leave_without_its_options_is_ignored_and_a_neighbours_own_leave_forgets_it() {
     let mut s = relaying();
@@ -808,6 +842,7 @@ fn a_leave_without_its_options_is_ignored_and_a_neighbours_own_leave_forgets_it(
     assert_eq!(s.leave_at, Some(1_100));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_network_update_is_taken_only_for_the_bulbs_extended_pan_and_with_all_its_fields() {
     let update = |ext_pan: u64| {
@@ -825,6 +860,7 @@ fn a_network_update_is_taken_only_for_the_bulbs_extended_pan_and_with_all_its_fi
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_conflict_is_reported_after_a_jitter_of_up_to_64_ms_and_the_same_one_is_quiet_for_five_seconds() {
     let mut s = up();
@@ -839,6 +875,7 @@ fn a_conflict_is_reported_after_a_jitter_of_up_to_64_ms_and_the_same_one_is_quie
     assert!(s.conflict_due.is_some());
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_conflict_over_the_bulbs_own_address_or_an_end_device_childs_gives_a_new_one() {
     let mut s = up();
@@ -857,6 +894,7 @@ fn a_conflict_over_the_bulbs_own_address_or_an_end_device_childs_gives_a_new_one
     assert_eq!((s.parent.children[0].short, s.hal.sent.len(), s.nib.short), (0x2000, 0, 0x0042), "a router child picks its own");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_route_reply_is_taken_only_when_addressed_to_the_bulb_and_a_link_status_also_when_unicast() {
     for (dst, taken) in [(0x0042, true), (0x7777, false)] {
@@ -872,12 +910,14 @@ fn a_route_reply_is_taken_only_when_addressed_to_the_bulb_and_a_link_status_also
     assert_eq!(s.neighbors[1].age, 0);
 }
 
+#[cfg(feature = "parent")]
 struct Tried {
     counts: [u32; 4],
     to: Vec<u16>,
     held: bool,
 }
 
+#[cfg(feature = "parent")]
 fn try_route(s: &mut Stack<Scripted>, frame_type: u8, src: u16, discover: u8, payload: &[u8], retries: u8) -> Tried {
     let mut h = nwk::Header::new(frame_type, 0x5000, src, 5, 1);
     h.discover = discover;
@@ -889,6 +929,7 @@ fn try_route(s: &mut Stack<Scripted>, frame_type: u8, src: u16, discover: u8, pa
     }
 }
 
+#[cfg(feature = "parent")]
 fn routed(many_to_one: bool, deaf: &[u16]) -> Stack<Scripted> {
     let mut s = relaying();
     route(&mut s, 0, 0x5000, 0x1002, many_to_one, 0);
@@ -897,6 +938,7 @@ fn routed(many_to_one: bool, deaf: &[u16]) -> Stack<Scripted> {
     s
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_route_record_that_fails_is_dropped_and_another_command_waits_for_a_new_route() {
     let mut s = routed(false, &[0x1002]);
@@ -916,6 +958,7 @@ fn a_route_record_that_fails_is_dropped_and_another_command_waits_for_a_new_rout
     assert_eq!(t.counts, [0, 0, 0, 0]);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_many_to_one_route_whose_hop_failed_goes_through_another_router() {
     let mut s = routed(true, &[]);
@@ -930,6 +973,7 @@ fn a_many_to_one_route_whose_hop_failed_goes_through_another_router() {
     assert_eq!(t.to, std::vec![0x1002], "not a many-to-one route");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn relayed_data_that_fails_on_a_many_to_one_route_is_reported_and_sent_through_another_router() {
     let mut s = routed(true, &[0x1002]);
@@ -950,6 +994,7 @@ fn relayed_data_that_fails_on_a_many_to_one_route_is_reported_and_sent_through_a
     assert_eq!((t.counts, t.held), ([0, 0, 0, 0], true), "the bulb's own waits for a new route");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn relayed_data_that_fails_is_reported_to_its_source_and_counted_by_why() {
     let mut s = routed(false, &[0x1002]);
@@ -966,6 +1011,7 @@ fn relayed_data_that_fails_is_reported_to_its_source_and_counted_by_why() {
     assert_eq!((t.to, t.counts, t.held), (std::vec![0x1002, 0xFFFF], [0, 0, 0, 0], true), "the bulb's own waits for a route request");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_unsecured_rejoin_request_is_answered_only_by_a_bulb_that_is_up() {
     for (state, answered) in [(State::Up, true), (State::WaitKey, false)] {
@@ -983,6 +1029,7 @@ fn an_unsecured_rejoin_request_is_answered_only_by_a_bulb_that_is_up() {
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_empty_command_from_an_end_device_that_is_no_child_is_no_rejoin_request_whatever_its_mic() {
     let mut s = up();
@@ -994,6 +1041,7 @@ fn an_empty_command_from_an_end_device_that_is_no_child_is_no_rejoin_request_wha
     assert!(s.hal.sent.iter().any(|f| f.len() > 9 && f[5..7] == [0x00, 0x10]), "told to rejoin");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn frames_that_cannot_be_read_are_dropped() {
     let mut s = relaying();
@@ -1011,6 +1059,7 @@ fn frames_that_cannot_be_read_are_dropped() {
     assert!(s.hal.sent.is_empty(), "a reserved frame type is delivered nowhere");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_too_long_to_send_is_left_unsent() {
     let mut s = relaying();
@@ -1021,6 +1070,7 @@ fn a_frame_too_long_to_send_is_left_unsent() {
     assert_eq!(s.hal.sent.len(), 1);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn relayed_data_that_fails_and_may_discover_waits_for_a_new_route() {
     let mut s = routed(false, &[0x1002]);
@@ -1028,6 +1078,7 @@ fn relayed_data_that_fails_and_may_discover_waits_for_a_new_route() {
     assert_eq!((t.counts, t.held), ([0, 0, 0, 0], true));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn route_commands_cut_short_and_route_requests_no_better_than_one_heard_are_dropped() {
     let mut s = relaying();
@@ -1046,6 +1097,7 @@ fn route_commands_cut_short_and_route_requests_no_better_than_one_heard_are_drop
     assert_eq!(s.routing.discoveries[1].residual_cost, 0xFF, "no cost");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_reply_to_the_bulbs_own_request_no_cheaper_than_one_taken_is_dropped_and_one_passed_on_costs_the_way_back() {
     let mut s = relaying();
@@ -1062,6 +1114,7 @@ fn a_reply_to_the_bulbs_own_request_no_cheaper_than_one_taken_is_dropped_and_one
     assert_eq!(s.hal.sent[0][5..7], [0x01, 0x70]);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_link_status_from_a_device_that_is_no_neighbour_or_without_options_is_ignored() {
     let mut s = relaying();
@@ -1071,6 +1124,7 @@ fn a_link_status_from_a_device_that_is_no_neighbour_or_without_options_is_ignore
     assert_eq!(s.neighbors[0].age, 2);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_link_status_from_a_neighbour_takes_it_off_the_children_joined_or_not() {
     for joined in [false, true] {
@@ -1083,6 +1137,7 @@ fn a_link_status_from_a_neighbour_takes_it_off_the_children_joined_or_not() {
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn unsecured_aps_data_while_waiting_for_the_key_is_not_taken() {
     let read_basic = [0x00, 0x01, 0x00, 0x00, 0x04, 0x01, 0x01, 0x05, 0x00, 0x07, 0x00, 0x05, 0x00];
@@ -1097,6 +1152,7 @@ fn unsecured_aps_data_while_waiting_for_the_key_is_not_taken() {
     assert!(s.hal.sent.is_empty());
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn frames_of_other_types_or_without_a_payload_are_sent_as_they_are() {
     let mut s = relaying();
@@ -1107,6 +1163,7 @@ fn frames_of_other_types_or_without_a_payload_are_sent_as_they_are() {
     assert_eq!(s.hal.sent.len(), 4);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_cheaper_copy_of_a_route_request_heard_is_passed_on() {
     let mut s = relaying();
@@ -1118,6 +1175,7 @@ fn a_cheaper_copy_of_a_route_request_heard_is_passed_on() {
     assert_eq!(s.routing.bcast.iter().filter(|e| e.used).count(), 1);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_busy_channel_is_a_failed_transmission_but_not_a_failure_of_the_link() {
     let mut s = relaying();
@@ -1145,6 +1203,7 @@ fn a_busy_channel_is_a_failed_transmission_but_not_a_failure_of_the_link() {
     assert_eq!(s.neighbors[1].failures, 0);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_broadcast_lost_to_a_busy_channel_goes_out_again_with_its_retry() {
     let mut s = relaying();
@@ -1159,6 +1218,7 @@ fn a_broadcast_lost_to_a_busy_channel_goes_out_again_with_its_retry() {
     assert_eq!(s.hal.sent[1][9..17], s.hal.sent[0][9..17], "the same NWK frame");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_for_a_child_not_yet_joined_is_not_passed_on() {
     let mut s = relaying();
@@ -1169,6 +1229,7 @@ fn a_frame_for_a_child_not_yet_joined_is_not_passed_on() {
     assert_eq!((t.to, t.counts), (Vec::new(), [0, 0, 0, 0]));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_child_not_yet_joined_hides_neither_a_route_nor_a_neighbour_with_its_address() {
     for neighbour in [false, true] {
@@ -1189,6 +1250,7 @@ fn a_child_not_yet_joined_hides_neither_a_route_nor_a_neighbour_with_its_address
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_that_fails_with_retries_left_is_held_for_a_retry() {
     let mut s = routed(false, &[0x1002]);
@@ -1197,6 +1259,7 @@ fn a_frame_that_fails_with_retries_left_is_held_for_a_retry() {
     assert_eq!((s.routing.held[0].left, s.routing.held[0].next), (2, super::super::ROUTED));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn relayed_data_on_a_many_to_one_route_with_no_other_router_is_dropped() {
     let mut s = routed(true, &[0x1002]);
@@ -1207,6 +1270,7 @@ fn relayed_data_on_a_many_to_one_route_with_no_other_router_is_dropped() {
     assert_eq!((t.to, t.counts), (std::vec![0x1002], [0, 1, 0, 0]));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn relayed_data_with_no_route_and_no_discovery_is_reported_and_other_frames_are_dropped() {
     let mut s = relaying();
@@ -1218,6 +1282,7 @@ fn relayed_data_with_no_route_and_no_discovery_is_reported_and_other_frames_are_
     assert_eq!((t.to, t.counts, t.held), (Vec::new(), [0, 0, 0, 1], false));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_old_broadcast_of_the_bulbs_own_still_remembered_is_its_echo_not_a_conflict() {
     let mut s = up();
@@ -1229,6 +1294,7 @@ fn an_old_broadcast_of_the_bulbs_own_still_remembered_is_its_echo_not_a_conflict
     assert_ne!(s.conflict.0, 0x0042);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_network_status_passed_on_drops_its_route_only_when_the_hop_does_not_answer() {
     for (deaf, kept) in [(false, true), (true, false)] {
@@ -1311,6 +1377,7 @@ fn a_full_table_keeps_the_next_hop_of_a_route_even_when_it_is_the_oldest() {
     assert_eq!(all.neighbors[7].short, 0x2222, "the oldest when every one carries a route");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_conflict_about_the_same_address_waits_out_its_quiet_time_and_is_handled_again_however_long_after() {
     let mut s = up();
@@ -1330,6 +1397,7 @@ fn a_conflict_about_the_same_address_waits_out_its_quiet_time_and_is_handled_aga
     assert!(s.conflict_due.is_some(), "24.9 days later");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_broadcast_remembered_long_ago_does_not_make_a_new_one_with_the_same_number_a_duplicate() {
     let mut s = up();
@@ -1346,6 +1414,7 @@ fn a_broadcast_remembered_long_ago_does_not_make_a_new_one_with_the_same_number_
     assert_eq!(s.seen_before(0x0000, 5, later, false), Some(false), "24.9 days later it is a new broadcast");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_broadcast_table_filled_long_ago_takes_new_broadcasts() {
     let mut s = up();
@@ -1373,6 +1442,7 @@ fn an_early_link_status_still_comes_early_after_25_days_of_uptime() {
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_conflict_heard_about_another_address_does_not_replace_the_own_one_waiting_for_its_jitter() {
     let mut s = up();
@@ -1386,6 +1456,7 @@ fn a_conflict_heard_about_another_address_does_not_replace_the_own_one_waiting_f
     assert_eq!(s.nib.short, 0x0777, "the bulb's own address, found in conflict first, is never given up");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_relayed_on_a_busy_channel_keeps_the_route_and_reports_no_link_failure() {
     let mut s = relaying();
@@ -1402,6 +1473,7 @@ fn a_frame_relayed_on_a_busy_channel_keeps_the_route_and_reports_no_link_failure
     assert_eq!(statuses, 0, "a network status (link failure) went back to the source");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_lost_to_a_busy_channel_is_counted_by_whose_it_was_and_starts_no_route_discovery() {
     let cases: [(u8, u16, u8, [u32; 4], u32); 4] = [
@@ -1420,6 +1492,7 @@ fn a_frame_lost_to_a_busy_channel_is_counted_by_whose_it_was_and_starts_no_route
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_source_routed_frame_lost_to_a_busy_channel_is_not_reported_as_a_failed_route() {
     let mut s = relaying();
@@ -1429,6 +1502,7 @@ fn a_source_routed_frame_lost_to_a_busy_channel_is_not_reported_as_a_failed_rout
     assert_eq!((s.hal.sent.len(), s.diag.n[k::RELAY_DROP_MAC_FAIL], s.routing.routes[0].status), (1, 1, super::ROUTE_ACTIVE));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_network_status_lost_to_a_busy_channel_keeps_its_route_and_takes_no_other_router() {
     for status in [nwk::STATUS_NO_ROUTE, nwk::STATUS_MANY_TO_ONE_FAILURE] {
@@ -1441,6 +1515,7 @@ fn a_network_status_lost_to_a_busy_channel_keeps_its_route_and_takes_no_other_ro
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_next_hop_that_never_acked_before_the_channel_went_busy_still_loses_its_route() {
     let mut s = relaying();
@@ -1456,6 +1531,7 @@ fn a_next_hop_that_never_acked_before_the_channel_went_busy_still_loses_its_rout
     assert_eq!(s.routing.routes[0].status, super::ROUTE_FREE, "three unacked frames then one CCA failure: the route is kept");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_sent_unacknowledged_before_the_channel_went_busy_counts_against_its_link() {
     let mut s = relaying();
@@ -1466,6 +1542,7 @@ fn a_frame_sent_unacknowledged_before_the_channel_went_busy_counts_against_its_l
     assert_eq!(s.neighbors[1].failures, 1);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_frame_lost_to_a_busy_channel_with_no_room_to_wait_for_a_retry_counts_as_a_full_queue() {
     let full = |s: &mut Stack<Scripted>| {
@@ -1486,6 +1563,7 @@ fn a_frame_lost_to_a_busy_channel_with_no_room_to_wait_for_a_retry_counts_as_a_f
     assert_eq!(got, (1, 0, 1, super::ROUTE_ACTIVE));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_router_child_whose_link_fails_is_no_longer_a_child_and_an_end_device_child_stays() {
     for (capability, kept) in [(crate::mac::CAP_FFD, false), (0x00, true), (crate::mac::CAP_FFD | 0x08, false), (0x08, true)] {
@@ -1497,6 +1575,7 @@ fn a_router_child_whose_link_fails_is_no_longer_a_child_and_an_end_device_child_
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_unsecured_rejoin_request_not_sent_straight_to_the_bulb_is_not_answered() {
     for (mac_src, unicast, answered) in [(0x7001, true, true), (0x7001, false, false), (0x4444, true, false)] {
@@ -1560,6 +1639,7 @@ fn mac_dsts(s: &Stack<Scripted>) -> Vec<u16> {
     s.hal.sent.iter().map(|f| u16::from_le_bytes([f[5], f[6]])).collect()
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_sends_every_unicast_to_its_parent_and_asks_for_no_route() {
     for dst in [0x0000, 0x1001, PARENT, 0x5555] {
@@ -1601,6 +1681,7 @@ fn a_frame_the_parent_does_not_acknowledge_is_given_up_at_once_and_counted_when_
     assert_eq!(s.diag.n[k::APS_TX_UCAST_FAIL], 1, "the channel busy");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_answers_an_unknown_command_through_its_parent() {
     let h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, 0x2222, 30, 1);
@@ -1612,6 +1693,7 @@ fn an_end_device_answers_an_unknown_command_through_its_parent() {
     assert!(s.hal.sent.is_empty(), "a router without a route to the sender");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_passes_on_no_unicast_for_another_and_drops_it() {
     for (mut s, relayed) in [(end_device(), false), (relaying(), true)] {
@@ -1621,6 +1703,7 @@ fn an_end_device_passes_on_no_unicast_for_another_and_drops_it() {
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_drops_a_frame_marked_as_sent_by_an_end_device_and_tells_nobody_to_rejoin() {
     let unsecured = || {
@@ -1648,6 +1731,7 @@ fn an_end_device_drops_a_frame_marked_as_sent_by_an_end_device_and_tells_nobody_
     }
 }
 
+#[cfg(feature = "parent")]
 fn takes(s: &mut Stack<Scripted>, h: nwk::Header, payload: &[u8]) -> bool {
     s.routing.discoveries[0] = super::Discovery { used: true, id: 7, src: 0x3000, sender: 0x1002, forward_cost: 3, residual_cost: 0xFF, expires: 9_000 };
     s.neighbors[0].age = AGE_LIMIT;
@@ -1655,6 +1739,7 @@ fn takes(s: &mut Stack<Scripted>, h: nwk::Header, payload: &[u8]) -> bool {
     !s.hal.sent.is_empty() || s.routing.bcast.iter().any(|e| e.used) || s.routing.discoveries[1].used || s.routing.discoveries[0].residual_cost != 0xFF || s.neighbors[0].age == 0
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_ignores_the_commands_for_routers_and_takes_the_others() {
     let to_me = |src: u16| nwk::Header::new(nwk::FRAME_CMD, 0x0042, src, 5, 9);
@@ -1674,6 +1759,7 @@ fn an_end_device_ignores_the_commands_for_routers_and_takes_the_others() {
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_answers_no_unsecured_rejoin_request() {
     for (mut s, answered) in [(end_device(), false), (up(), true)] {
@@ -1688,14 +1774,17 @@ fn an_end_device_answers_no_unsecured_rejoin_request() {
     }
 }
 
+#[cfg(feature = "parent")]
 const SLEEPY: crate::mac::Role = crate::mac::Role::EndDevice { rx_on_when_idle: false };
 
+#[cfg(feature = "parent")]
 fn end_device_as(role: crate::mac::Role) -> Stack<Scripted> {
     let mut s = end_device();
     s.node.role = role;
     s
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_hands_its_broadcast_to_its_parent_once_and_keeps_a_record_of_it_only_while_it_listens() {
     for (role, recorded) in [(AWAKE, true), (SLEEPY, false)] {
@@ -1730,6 +1819,7 @@ fn a_broadcast_its_parent_does_not_acknowledge_is_a_parent_link_failure_and_no_f
     assert_eq!(s.neighbors[3].failures, 1);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_broadcast_heard_by_an_end_device_is_never_sent_on_and_its_record_is_kept_only_while_it_listens() {
     for (role, recorded) in [(AWAKE, true), (SLEEPY, false)] {
@@ -1750,6 +1840,7 @@ fn a_broadcast_heard_by_an_end_device_is_never_sent_on_and_its_record_is_kept_on
     assert!(s.neighbors[0].relays, "and notes who relays");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_marks_no_neighbour_as_relaying_when_its_own_broadcast_comes_back() {
     for (mut s, relays) in [(end_device(), false), (relaying(), true)] {
@@ -1761,6 +1852,7 @@ fn an_end_device_marks_no_neighbour_as_relaying_when_its_own_broadcast_comes_bac
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_leaves_through_its_parent() {
     for (mut s, mac_dst) in [(end_device(), PARENT), (relaying(), 0xFFFF)] {

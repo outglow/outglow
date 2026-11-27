@@ -1,7 +1,6 @@
 use super::super::address_tests::{Scripted, IDENTITY};
 use super::super::reporting::DEFAULT_REPORTS;
 use super::super::Report;
-use super::ANALOG_INPUT;
 use crate::stack::{Application, Identity, Stack};
 extern crate std;
 use std::vec::Vec;
@@ -52,6 +51,7 @@ fn a_configuration_kept_for_an_attribute_that_is_not_reportable_sends_nothing() 
     assert!(reported(&mut stack(), Report { cluster: 0x0300, attr: 0x0003, ..on_level }), "one that is reportable is sent when its time is up");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_objects_show_the_frames_lost_the_retries_and_whether_end_devices_may_join() {
     use crate::stack::diag::k;
@@ -68,9 +68,10 @@ fn the_objects_show_the_frames_lost_the_retries_and_whether_end_devices_may_join
     assert_eq!(present(&mut s, 7), 0);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_single_value_is_reported_for_a_change_either_way_of_at_least_the_reportable_change() {
-    let r = Report { ep: 6, cluster: ANALOG_INPUT, attr: 0x0055, mfr: false, min_s: 0, max_s: 0, change: 0, last: 0, last_sent: 0, ..Report::EMPTY };
+    let r = Report { ep: 6, cluster: super::ANALOG_INPUT, attr: 0x0055, mfr: false, min_s: 0, max_s: 0, change: 0, last: 0, last_sent: 0, ..Report::EMPTY };
     for (children, last, step, want) in [(4usize, 5.0f32, 1.2f32, false), (4, 5.0, 1.0, true), (6, 5.0, 1.0, true), (4, 5.0, 3.0, false)] {
         let mut s = stack();
         for c in s.parent.children[..children].iter_mut() {

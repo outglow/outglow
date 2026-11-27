@@ -581,7 +581,7 @@ fn leaving_the_network_forgets_the_children_their_frames_and_the_open_window_and
     assert!(s.parent.children.iter().all(|c| !c.used), "no child of the old network");
     assert!(s.parent.indirect.iter().all(|e| !e.used), "no frame kept for one");
     assert_eq!((s.parent.permit_until, s.parent.allow_children), (None, true));
-    assert_eq!(s.parent.children_stored, [crate::stack::nv::NO_CHILDREN; crate::stack::nv::CHILDREN_PARTS], "the erased store holds no child");
+    assert_eq!(s.parent.children_stored, [super::NO_CHILDREN; super::CHILDREN_PARTS], "the erased store holds no child");
 }
 
 pub(crate) const TIMERS: [(&str, crate::stack::deadline::tests::Set); 4] = [

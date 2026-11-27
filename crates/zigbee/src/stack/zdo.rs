@@ -41,7 +41,6 @@ const MGMT_PERMIT_JOINING_REQ: u16 = 0x0036;
 const MGMT_NWK_UPDATE_REQ: u16 = 0x0038;
 const RESPONSE: u16 = 0x8000;
 const PARENT_ANNCE_RSP: u16 = 0x801F;
-pub(crate) const PARENT_ANNCE_CHILDREN: usize = (super::frag::SINGLE_MAX - 2) / 8;
 const PARENT_ANNCE_RSP_CHILDREN: usize = (super::frag::SINGLE_MAX - 3) / 8;
 
 const STACK_REVISION: u16 = 22;

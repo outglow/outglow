@@ -206,15 +206,16 @@ their dependency would switch code on in a device that did not ask for it.
 
 **Most of these features gate no code yet.** They were declared ahead of the
 code so that consumers can name what they use. `router` sizes the tables,
-`sleepy` holds the configuration window and the fast polling, and
-`power-config` adds the module [`power_config`](crate::stack::power_config);
-for the rest a build with the feature and one without contain the same stack.
-The column "will gate" is the plan.
+`parent` holds the role of a parent of end devices (below), `sleepy` holds
+the configuration window and the fast polling, and `power-config` adds the
+module [`power_config`](crate::stack::power_config); for the rest a build
+with the feature and one without contain the same stack. The column "will
+gate" is the plan.
 
 | Feature | Enables | Will gate |
 |---|---|---|
 | `router` | `green-power-proxy` | mesh routing, route discovery, Link Status, rebroadcasting |
-| `parent` | `router` | end-device children, indirect (held) frames, their rejoin, `Parent_annce` |
+| `parent` | `router` | gates (CFG-15): end-device and router children, indirect (held) frames, their association, rejoin, timeout and ageing, `Parent_annce`, the children's NV records |
 | `green-power-proxy` | | the Green Power proxy (basic), endpoint 242 |
 | `touchlink-target` | | the touchlink target (inter-PAN commissioning) |
 | `touchlink-initiator` | | nothing: a reserved name, the stack has no touchlink initiator |
@@ -231,6 +232,38 @@ Features only add code. A stack with no feature is meant to become an end
 device with its receiver always on; there is no `end-device` feature. `router`
 enables `green-power-proxy` because a Zigbee 3.0 router has to be a Green
 Power proxy (BDB 3.0.1 clause 6.10), not because the code needs it.
+
+## Without `parent`
+
+The core has no children (R22 3.5.2, Table 3-58: `nwkMaxChildren` may be
+0): no child table, no frames kept for children, no list of them for the
+radio, and the constants `CHILDREN` and `INDIRECT` of
+[`limits`](crate::stack::limits) are 0, so a radio driver that sizes its
+tables by them has none either. What a parent does is not compiled; in its
+place `parent_off.rs` answers every question about a child with none, so:
+
+- the beacon of a router says it has room for neither routers nor end
+  devices (R22 3.6.7) and `Mgmt_Permit_Joining_req` opens nothing, though a
+  router still passes the broadcast on;
+- an Association Request, a Data Request, an Orphan Notification, a Rejoin
+  Request and an End Device Timeout Request of another device are not
+  answered (3.6.1.4.1, 3.6.1.4.2 and 3.6.10 are duties of a device with
+  room), and a frame from an end device that takes the device for its
+  parent is dropped without telling it to rejoin;
+- a Tunnel, an Update Device and a Remove Device of a child do not occur;
+  a Remove Device naming the device itself still makes it leave;
+- `Parent_annce` is neither sent nor answered, `Mgmt_Lqi` lists the
+  neighbours only and the address requests answer for the device itself;
+- the records `NvItem::Children`, `Children1` and `Children2` keep their
+  numbers but are neither read nor written; the byte "allow end devices" of
+  `NvItem::Tables` is written as 1, its default, and not read, so the record
+  keeps its 135 octets ([`Core::allows_children`](crate::stack::Core::allows_children)
+  is `true`, [`Core::child_count`](crate::stack::Core::child_count) 0).
+
+A device that ran an image with `parent` and gets one without it orphans its
+children, which find another parent when it no longer answers; going back,
+the image with the feature reads the old records and the children age out
+after their timeouts.
 
 ## Profiles
 

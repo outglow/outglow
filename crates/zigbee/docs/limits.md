@@ -24,8 +24,8 @@ byte the same.
 | `GROUPS` | group table | 8 | 8 |
 | `BINDINGS` | binding table | 8 | 8 |
 | `ADDR_MAP` | address map | 4 | 4 |
-| `CHILDREN` | children (end devices) | 32 | 32 |
-| `INDIRECT` | frames kept for children | 24 | 24 |
+| `CHILDREN` | children (end devices) | 32 with `parent`, 0 without | 0 |
+| `INDIRECT` | frames kept for children | 24 with `parent`, 0 without | 0 |
 | `CANDIDATES` | parents found by a scan | 4 | 4 |
 
 Without `router` the stack is still the router of today: the feature gates
@@ -80,7 +80,8 @@ with its reason:
   `NvItem::Tables`, the eight scenes the record `NvItem::Scenes`;
 - `PROXIES` is at most 5, the records `NvItem::proxy` hold;
 - `INDIRECT` is at most 255, `CHILDREN` at most 32 (`parent`), the children
-  fit three records.
+  fit three records; without the feature `parent` both are 0, and a build
+  that sets either above 0 stops.
 
 With the feature `profile-router-light` (the bulb) the sizes of its NV
 records are pinned: 8 groups, 8 bindings, 3 default reports, 8 scenes, 32

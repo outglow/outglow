@@ -538,6 +538,7 @@ fn route_repairs_after_the_relay_disappears() {
     assert_eq!(net.coord.last_zcl(sc, ON_OFF, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x01, 0x00]);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn answers_beacon_requests_after_a_random_pause() {
     let mut net = Net::new();
@@ -2331,6 +2332,7 @@ fn permit_requests(net: &Net, n: usize) -> Vec<(u16, Vec<u8>)> {
         .collect()
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_network_is_opened_for_others_once_the_bulb_has_joined() {
     let mut net = Net::new();
@@ -2363,6 +2365,7 @@ fn the_network_is_opened_for_others_once_the_bulb_has_joined() {
     assert_eq!(permit_requests(&net, n).len(), 2);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_trust_center_that_exchanges_no_link_keys_is_no_reason_to_wait_with_opening_the_network() {
     let mut net = Net::new();
@@ -2640,6 +2643,7 @@ fn every_retransmission_of_an_aps_frame_is_known_for_one() {
     assert_eq!(net.nodes[n].commands.len(), before + 4);
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_rejoin_that_one_router_does_not_grant_is_asked_of_the_next() {
     let mut net = Net::new();
@@ -2714,6 +2718,7 @@ fn a_reset_by_a_local_action_tells_the_network_before_it_forgets_it() {
     assert_eq!(net.nodes[n].stack.state(), State::Down, "nothing of the network is stored");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn permit_joining_for_255_seconds_means_254() {
     let mut net = Net::new();
@@ -2726,6 +2731,7 @@ fn permit_joining_for_255_seconds_means_254() {
     assert!(!beacon_of(&mut net, n).permit_join, "R22 2.4.3.3.7");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn for_a_rejoin_the_router_nearest_the_coordinator_is_asked_first() {
     let mut net = Net::new();

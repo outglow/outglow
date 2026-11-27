@@ -12,9 +12,8 @@ mod role {
     pub const GROUPS: usize = 8;
     pub const BINDINGS: usize = 8;
     pub const ADDR_MAP: usize = 4;
-    pub const CHILDREN: usize = 32;
-    pub const INDIRECT: usize = 24;
     pub const CANDIDATES: usize = 4;
+    pub use super::children::{CHILDREN, INDIRECT};
 }
 
 #[cfg(not(feature = "router"))]
@@ -29,9 +28,20 @@ mod role {
     pub const GROUPS: usize = 8;
     pub const BINDINGS: usize = 8;
     pub const ADDR_MAP: usize = 4;
+    pub const CANDIDATES: usize = 4;
+    pub use super::children::{CHILDREN, INDIRECT};
+}
+
+#[cfg(feature = "parent")]
+mod children {
     pub const CHILDREN: usize = 32;
     pub const INDIRECT: usize = 24;
-    pub const CANDIDATES: usize = 4;
+}
+
+#[cfg(not(feature = "parent"))]
+mod children {
+    pub const CHILDREN: usize = 0;
+    pub const INDIRECT: usize = 0;
 }
 
 mod set {
@@ -81,6 +91,7 @@ const _: () = assert!(TABLES_LEN <= super::nv::ITEM_MAX, "groups, bindings and t
 const _: () = assert!(1 + SCENE_LEN * super::SCENES <= super::nv::ITEM_MAX, "the scenes fit the record NvItem::Scenes");
 const _: () = assert!(PROXIES <= 5, "five records (NvItem::proxy) hold the proxy table");
 const _: () = assert!(INDIRECT <= u8::MAX as usize, "the frames kept for one child are counted in a u8");
+const _: () = assert!(cfg!(feature = "parent") || CHILDREN + INDIRECT == 0, "without the feature parent there are no children and no frames kept for them");
 
 #[cfg(feature = "profile-router-light")]
 const _: () = assert!(

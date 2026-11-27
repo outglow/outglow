@@ -1,5 +1,5 @@
 use super::super::address_tests::{Scripted, IDENTITY};
-use super::{MGMT_LQI_REQ, NODE_DESC_REQ, PARENT_ANNCE, RESPONSE};
+use super::{MGMT_LQI_REQ, NODE_DESC_REQ, RESPONSE};
 use crate::util::Buf;
 use crate::stack::Stack;
 use crate::util::Reader;
@@ -28,6 +28,7 @@ fn a_node_descriptor_that_failed_or_is_not_the_coordinators_leaves_the_key_step_
     }
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_parent_announce_response_takes_away_only_children_not_heard_lately() {
     let mut s = stack();
@@ -43,10 +44,11 @@ fn a_parent_announce_response_takes_away_only_children_not_heard_lately() {
     for ext in [0xAu64, 0xB, 0xC] {
         p.extend_from_slice(&ext.to_le_bytes());
     }
-    let _ = s.on_zdo_response(0x1000, PARENT_ANNCE | RESPONSE, Reader::new(&p));
+    let _ = s.on_zdo_response(0x1000, super::PARENT_ANNCE | RESPONSE, Reader::new(&p));
     assert_eq!((s.parent.children[0].used, s.parent.children[1].used), (false, true));
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn the_neighbour_table_lists_the_neighbours_and_the_joined_end_device_children() {
     let mut s = stack();
@@ -91,6 +93,7 @@ fn the_depth_of_a_neighbour_is_known_only_for_the_coordinator_and_the_parent() {
     assert_eq!(got, [(2, 0), (0, 1), (2, 0x0F)], "relation and depth: the coordinator, the parent one above us, the rest unknown");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_child_heard_after_25_days_of_uptime_is_still_claimed_in_a_parent_announce() {
     for uptime in [5_000u32, 0x8000_1000] {

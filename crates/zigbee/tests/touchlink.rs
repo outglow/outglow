@@ -489,6 +489,7 @@ fn a_request_under_a_key_the_bulb_does_not_have_is_refused() {
     assert!(i.received(&mut net).is_empty());
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_new_bulb_starts_a_network_for_the_initiator_and_admits_devices_to_it() {
     let mut net = Net::new();

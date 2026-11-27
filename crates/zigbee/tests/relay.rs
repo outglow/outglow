@@ -117,6 +117,7 @@ fn a_network_status_passed_on_goes_to_its_router_or_another_and_is_dropped_witho
     assert!(net.sent_by(net.nodes[n].id, t).iter().all(|f| f[5..7] != [0x44, 0x44]), "no route, not passed on");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_network_status_of_a_link_failure_for_an_end_device_child_drops_the_route_it_tells_of() {
     let mut net = Net::new();

@@ -70,6 +70,7 @@ fn until_the_next_poll(net: &mut Net, n: usize) -> u32 {
     polls(net, n, 0)[before].0
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn a_sleeping_end_device_joins_by_polling() {
     let mut net = Net::new();

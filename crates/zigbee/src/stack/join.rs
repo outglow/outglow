@@ -24,8 +24,6 @@ pub(crate) struct Candidate {
 pub(crate) const STEERING_JOINING: u8 = 1;
 pub(crate) const STEERING_OPEN_DUE: u8 = 2;
 
-pub(crate) const PARENT_ANNCE_BASE_MS: u32 = 10_000;
-pub(crate) const PARENT_ANNCE_JITTER_MS: u32 = 10_000;
 const PAN_REPORT_QUIET_MS: u32 = 60_000;
 pub(crate) const RESUME_LINK_STATUS_MS: u32 = 3_000;
 

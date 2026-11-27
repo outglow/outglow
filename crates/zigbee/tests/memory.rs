@@ -29,6 +29,23 @@ const POLL: usize = 24;
 #[cfg(not(feature = "sleepy"))]
 const POLL: usize = 0;
 
+#[cfg(feature = "parent")]
+const CHILDREN: (usize, usize, usize) = (40, 32, 24);
+#[cfg(not(feature = "parent"))]
+const CHILDREN: (usize, usize, usize) = (0, 0, 0);
+#[cfg(feature = "parent")]
+const INDIRECT: usize = 152;
+#[cfg(not(feature = "parent"))]
+const INDIRECT: usize = 0;
+#[cfg(feature = "parent")]
+const PARENT: (usize, usize) = (5064, 5056);
+#[cfg(not(feature = "parent"))]
+const PARENT: (usize, usize) = (1, 1);
+#[cfg(feature = "parent")]
+const WITHOUT_THE_PARENT: usize = 0;
+#[cfg(not(feature = "parent"))]
+const WITHOUT_THE_PARENT: usize = 5056;
+
 const WITHOUT_THE_ROUTER_S_TABLES: usize = (80 - BTT) * 8;
 
 const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
@@ -48,9 +65,9 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
     ("stack.core.groups", 2, 8),
     ("stack.core.bindings", 16, 8),
     ("stack.core.addr_map", 16, 4),
-    ("stack.core.parent.children", 40, 32),
-    ("stack.core.parent.polled", 2, 32),
-    ("stack.core.parent.indirect", 152, 24),
+    ("stack.core.parent.children", CHILDREN.0, CHILDREN.1),
+    ("stack.core.parent.polled", 2, CHILDREN.1),
+    ("stack.core.parent.indirect", INDIRECT, CHILDREN.2),
     ("stack.core.ota", 64, 1),
     ("stack.core.gp", 920, 1),
     ("stack.core.gp.proxies", 96, 5),
@@ -67,11 +84,11 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
 ];
 
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 14608 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES, 14536 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES),
-    ("stack.core", 14224 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES, 14152 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES),
+    ("stack", 14608 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT, 14536 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT),
+    ("stack.core", 14224 + AWAKE + POLL + WINDOW_ON_A_HOST - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT, 14152 + AWAKE + POLL + WINDOW - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
-    ("stack.core.parent", 5064, 5056),
+    ("stack.core.parent", PARENT.0, PARENT.1),
     ("stack.core.frag", 840, 820),
 ];
 

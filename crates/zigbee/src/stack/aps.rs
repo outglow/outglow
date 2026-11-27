@@ -16,8 +16,7 @@ pub(crate) const PROFILE_WILDCARD: u16 = 0xFFFF;
 pub(crate) const ENDPOINT: u8 = 1;
 const BROADCAST_EP: u8 = 0xFF;
 
-const CMD_TRANSPORT_KEY: u8 = 0x05;
-pub(crate) const CMD_UPDATE_DEVICE: u8 = 0x06;
+pub(crate) const CMD_TRANSPORT_KEY: u8 = 0x05;
 const CMD_REMOVE_DEVICE: u8 = 0x07;
 const CMD_TUNNEL: u8 = 0x0E;
 const CMD_REQUEST_KEY: u8 = 0x08;
@@ -25,14 +24,14 @@ const CMD_SWITCH_KEY: u8 = 0x09;
 const CMD_VERIFY_KEY: u8 = 0x0F;
 const CMD_CONFIRM_KEY: u8 = 0x10;
 
-const KEY_NETWORK: u8 = 0x01;
+pub(crate) const KEY_NETWORK: u8 = 0x01;
 const KEY_TC_LINK: u8 = 0x04;
 
 pub(crate) const SECURITY_OVERHEAD: usize = 13 + crypto::MIC_LEN;
 
 const DUPLICATE_MS: u32 = 6_400;
 
-fn aps_key(link: &[u8; 16], key_id: u8) -> Option<[u8; 16]> {
+pub(crate) fn aps_key(link: &[u8; 16], key_id: u8) -> Option<[u8; 16]> {
     match key_id {
         0 => Some(*link),
         2 => Some(crypto::hmac_mmo(link, &[0x00])),
@@ -470,37 +469,6 @@ impl<H: Hal> Core<H> {
         self.key = Aes128::with_engine(&self.nib.key, H::AES);
         self.store_network();
         self.log_event(super::diag::ev::KEY_SWITCH, self.nib.key_seq as u16, 0);
-    }
-
-    pub(crate) fn distribute_key(&mut self, short: u16, ext: u64) {
-        let mut body = Buf::new();
-        body.u8(CMD_TRANSPORT_KEY);
-        body.u8(KEY_NETWORK);
-        body.bytes(&self.nib.key);
-        body.u8(self.nib.key_seq);
-        body.u64(ext);
-        body.u64(super::NO_TRUST_CENTER);
-        let key = aps_key(&super::DISTRIBUTED_LINK_KEY, 2).unwrap_or([0; 16]);
-        let counter = self.next_aps_fc();
-        self.aps_counter = self.aps_counter.wrapping_add(1);
-        let mut f = Buf::new();
-        f.u8(0x21);
-        f.u8(self.aps_counter);
-        let aux_at = f.len();
-        f.u8(0x35);
-        f.u32(counter);
-        f.u64(self.ext);
-        let body_at = f.len();
-        f.bytes(body.as_slice());
-        f.bytes(&[0; crypto::MIC_LEN]);
-        let nonce = nwk::nonce(self.ext, counter, 0x35);
-        let (head, tail) = f.as_mut_slice().split_at_mut(body_at);
-        let _ = crypto::ccm_encrypt(&Aes128::with_engine(&key, H::AES), &nonce, head, tail, body.len());
-        f.set(aux_at, 0x30);
-        let seq = self.next_nwk_seq();
-        let mut h = nwk::Header::new(nwk::FRAME_DATA, short, self.nib.short, 1, seq);
-        h.security = false;
-        self.transmit_nwk(short, &h, f.as_slice());
     }
 
     pub(crate) fn aps_command(&mut self, payload: &[u8], secure: bool) {

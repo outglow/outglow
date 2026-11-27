@@ -167,6 +167,7 @@ fn an_end_device_joins_a_centralized_network_and_ends_with_success() {
     assert_eq!((r.stack.state(), r.stack.commissioning_status()), (State::Up, CommissioningStatus::Success), "BDB 8.2 step 16");
 }
 
+#[cfg(feature = "parent")]
 #[test]
 fn an_end_device_joins_through_our_router_and_ends_with_success() {
     let mut r = Rig::new(AWAKE, Commissioning::ON_REQUEST);
