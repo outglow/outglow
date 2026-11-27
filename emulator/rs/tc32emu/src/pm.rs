@@ -112,6 +112,13 @@ impl Chip {
         }
     }
 
+    pub fn adc_misc_input(self) -> usize {
+        match self {
+            Chip::Tlsr8258 => 0xE8,
+            Chip::Tlsr8278 => 0xEB,
+        }
+    }
+
     pub fn retention_default(self) -> usize {
         match self {
             Chip::Tlsr8258 => 0,

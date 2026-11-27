@@ -76,6 +76,7 @@ check it against values worked out another way:
 | `pke` | P-256 point multiplication and verification | Bluetooth Core P-256 test keys |
 | `flash_spi`, `flash_lock`, `flash_busy` | the SPI NOR flash: JEDEC ID, WEL, program can only clear bits, page wrap, sector erase scope, deep power-down, protection, busy times | SPI NOR flash behaviour |
 | `irq`, `sleep`, `timers`, `stall`, `gpio`, `pwm`, `serial` | interrupt entry and return, suspend and deep-sleep wakes, timers, watchdog, system timer, pads, PWM duty and IR FIFO, UART, I2C, quadrature decoder, audio FIFO, PGA | the chip's documented behaviour, stated in our words |
+| `adc` | the SAR ADC's Misc channel: the input selected in analog 0xe8 (8258) or 0xeb (8278), conversions into DFIFO2 and through 0xf7/0xf8, the noise models of VBAT, a GPIO driven high reading the supply | the SDK's `adc.h` register map and conversion `code * pre-scale * vref >> 13` |
 
 ### Conformance suites (`cargo spec`, `cargo ble-spec`)
 
@@ -440,8 +441,20 @@ starts acting on another register must add it to the mask.**
   watchdog, PWM and the radio go on; an interrupt source in the wake mask at
   `0x78` wakes it. Time jumps to the next event that may wake it (at most
   1 ms per jump).
+- The ADC's Misc channel takes its input from the high nibble of analog
+  0xe8 on the 8258 and of 0xeb on the 8278 (`Chip::adc_misc_input`; the SDK's
+  `adc.h` of each chip). VBAT (input 0xf) gives the codes of `TC32EMU_ADC`,
+  the noise models of the random seed. A GPIO input (1..8 PB0..PB7, 9 PC4,
+  10 PC5) gives the code set for it at 0xffe4 if there is one; otherwise, when
+  the pin is a GPIO output driven high, the supply `Machine::vdd_mv` (3300 mV,
+  the LILYGO T-Zigbee's regulator, by default) through the reference of analog
+  0xe7 (0.6, 0.9 or 1.2 V, the last taken as 1175 mV, the vendor's typical
+  value) and the pre-scaling of 0xfa, rounded to the nearest code, as the
+  vendor's way of measuring the supply wants it (handbook 5.2.1.1); any other
+  pin reads `Machine::adc_code`.
 - Not modelled: analog front-end details beyond what the firmware reads,
-  the USB block.
+  the USB block, the ADC's settling after power-up and its noise on a GPIO
+  input.
 
 ### Sleep
 

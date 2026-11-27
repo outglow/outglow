@@ -5,6 +5,9 @@ use crate::rbg::splitmix64;
 pub const ADC_MODES: &[&str] = &["noise", "off", "stuck", "biased", "ramp", "two", "attacker", "never", "level"];
 
 pub const ADC_VBAT_CODE: i64 = 0x1DF5;
+pub const VDD_MV: u32 = 3300;
+pub const VREF_1P2_MV: u32 = 1175;
+const ADC_VBAT: u8 = 0xF;
 const ADC_SD_X10: i64 = 378372;
 
 fn floor_div(a: i64, b: i64) -> i64 {
@@ -84,13 +87,9 @@ impl Machine {
             return;
         }
         let (o, size) = (o as usize, size as usize);
-        if self.analog[0xEB] >> 4 != 0xF {
+        if self.adc_input() != ADC_VBAT {
             self.adc_on = false;
-            let code = match self.adc_pin_codes.get(&((self.analog[0xEB] >> 4) as i64)) {
-                Some(&c) => c,
-                None => self.adc_code,
-            };
-            let sample = code.to_le_bytes();
+            let sample = self.adc_pin_code().to_le_bytes();
             let mut i = 0;
             while i + 4 <= size {
                 self.sram[o + i..o + i + 4].copy_from_slice(&sample);
@@ -156,13 +155,42 @@ impl Machine {
     }
 
     pub(crate) fn adc_polled_code(&mut self) -> u32 {
-        if self.analog[0xEB] >> 4 == 0xF {
+        if self.adc_input() == ADC_VBAT {
             return self.adc_next() & 0x3FFF;
         }
-        if let Some(&c) = self.adc_pin_codes.get(&((self.analog[0xEB] >> 4) as i64)) {
-            return c & 0x3FFF;
+        self.adc_pin_code() & 0x3FFF
+    }
+
+    pub fn adc_input(&self) -> u8 {
+        self.analog[self.cfg.chip.adc_misc_input()] >> 4
+    }
+
+    fn adc_pin_code(&self) -> u32 {
+        let input = self.adc_input();
+        if let Some(&c) = self.adc_pin_codes.get(&(input as i64)) {
+            return c;
         }
-        self.adc_code & 0x3FFF
+        self.adc_driven_high(input).then(|| self.adc_vdd_code()).flatten().unwrap_or(self.adc_code)
+    }
+
+    fn adc_driven_high(&self, input: u8) -> bool {
+        let (port, pin) = match input {
+            1..=8 => (1, input as usize - 1),
+            9 | 10 => (2, input as usize - 5),
+            _ => return false,
+        };
+        self.pin_function(port, pin) == crate::PinFunction::Gpio { output: true } && self.pin_output_level(port, pin)
+    }
+
+    fn adc_vdd_code(&self) -> Option<u32> {
+        let vref = match self.analog[0xE7] >> 4 & 3 {
+            0 => 600,
+            1 => 900,
+            2 => VREF_1P2_MV,
+            _ => return None,
+        };
+        let below = vref << (self.analog[0xFA] >> 6);
+        Some(((self.vdd_mv as u64 * 0x2000 + below as u64 / 2) / below as u64).min(0x1FFF) as u32)
     }
 
     fn dfifo2_period(&self) -> i64 {

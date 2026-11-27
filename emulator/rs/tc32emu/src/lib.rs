@@ -24,7 +24,7 @@ mod uart;
 mod tests;
 
 pub use activity::{k32_on, Activity, Sleep, Slept, WakeSource};
-pub use adc::{ADC_MODES, ADC_VBAT_CODE};
+pub use adc::{ADC_MODES, ADC_VBAT_CODE, VDD_MV, VREF_1P2_MV};
 pub use config::{parse_go_int, parse_go_uint, Config, CHIPS};
 pub use cpu::Stepped;
 pub use error::{emu_err, other_err, stop_err, Error};
