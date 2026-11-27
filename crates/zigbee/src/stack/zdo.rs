@@ -266,7 +266,8 @@ impl<H: Hal> Core<H> {
             }
             MGMT_LQI_REQ => {
                 let start = r.u8()? as usize;
-                let neighbors = self.neighbors.iter().filter(|n| n.used).count();
+                let routers = || self.neighbors.iter().filter(|n| n.used).map(|n| (n.ext, n.short, n.lqi)).chain(self.upstream.routers());
+                let neighbors = routers().count();
                 let children = self.end_devices().count();
                 rsp.u8(SUCCESS);
                 rsp.u8((neighbors + children) as u8);
@@ -276,14 +277,14 @@ impl<H: Hal> Core<H> {
                 let mut count = 0;
                 for index in start..(start + 3).min(neighbors + children) {
                     let (ext, short, device, rx_on, relation, depth, lqi) = if index < neighbors {
-                        let n = self.neighbors.iter().filter(|n| n.used).nth(index)?;
-                        let relation = if n.short == self.nib.parent { 0 } else { 2 };
-                        let depth = match (n.short == 0, n.short == self.nib.parent) {
+                        let (ext, short, lqi) = routers().nth(index)?;
+                        let relation = if short == self.nib.parent { 0 } else { 2 };
+                        let depth = match (short == 0, short == self.nib.parent) {
                             (true, _) => 0,
                             (false, true) => self.nib.depth.saturating_sub(1),
                             (false, false) => UNKNOWN_DEPTH,
                         };
-                        (n.ext, n.short, if n.short == 0 { 0 } else { 1 }, 1, relation, depth, n.lqi)
+                        (ext, short, if short == 0 { 0 } else { 1 }, 1, relation, depth, lqi)
                     } else {
                         let c = self.end_devices().nth(index - neighbors)?;
                         (c.ext(), c.short(), 2, if c.sleepy() { 0 } else { 1 }, 1, self.nib.depth + 1, 255)
@@ -535,6 +536,9 @@ impl<H: Hal> Core<H> {
         }
         if let Some(n) = self.neighbors.iter().find(|n| n.used && n.ext == ext) {
             return Some(n.short);
+        }
+        if let Some(short) = self.upstream.short_of(ext) {
+            return Some(short);
         }
         self.addr_map.iter().find(|e| e.0 == ext && e.1 != 0xFFFF).map(|e| e.1)
     }

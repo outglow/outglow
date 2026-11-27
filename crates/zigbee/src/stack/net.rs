@@ -212,7 +212,8 @@ impl<H: Hal> Core<H> {
         if let Some(ext) = self.child_ext(short) {
             return Some(ext);
         }
-        self.neighbor_index(short).map(|i| self.neighbors[i].ext).filter(|e| *e != 0)
+        let neighbor = self.neighbor_index(short).map(|i| self.neighbors[i].ext).filter(|e| *e != 0);
+        neighbor.or_else(|| self.upstream.ext_of(short))
     }
 
     pub(crate) fn nwk_send(&mut self, h: &Header, payload: &[u8]) {
@@ -305,10 +306,14 @@ impl<H: Hal> Core<H> {
                 self.diag.add(k::PACKET_VALIDATE_DROPS);
                 return;
             };
+            if !self.takes_secured_from(mac_src) {
+                self.trace_rx(trace::RX_NOT_FROM_PARENT, &h, mac_src, 0);
+                return;
+            }
             let (fc_seq, fc_next) = match (self.child_frame_counter(aux.ext), self.neighbor_by_ext(aux.ext)) {
                 (Some(counter), _) => counter,
                 (None, Some(i)) => (self.neighbors[i].fc_seq, self.neighbors[i].fc_next),
-                (None, None) => (aux.key_seq, 0),
+                (None, None) => self.upstream.counter(aux.ext).unwrap_or((aux.key_seq, 0)),
             };
             let previous = self.nib.alt_valid && self.nib.alt_old && aux.key_seq == self.nib.alt_seq;
             let moved_on = previous && fc_seq == self.nib.key_seq && fc_next != 0;
@@ -369,7 +374,10 @@ impl<H: Hal> Core<H> {
                 }
                 return;
             }
-            self.neighbor_heard(mac_src, aux.ext, lqi, aux.counter, aux.key_seq);
+            match self.routes() {
+                true => self.neighbor_heard(mac_src, aux.ext, lqi, aux.counter, aux.key_seq),
+                false => self.upstream_heard(mac_src, aux.ext, lqi, aux.counter, aux.key_seq),
+            }
             self.heard_at = now;
             if h.dst == me && h.dst_ext.is_some_and(|e| e != self.ext) {
                 self.trace_rx(trace::RX_OWN_ADDRESS, &h, mac_src, 1);

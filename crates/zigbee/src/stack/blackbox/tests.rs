@@ -1,4 +1,6 @@
-use super::{BlackBox, RowNow, Totals, BOX_LEN, BOX_PAGES, LINKS_AT, LINK_ENTRY, ROWS_AT};
+use super::{BlackBox, RowNow, Totals, BOX_LEN, BOX_PAGES, ROWS_AT};
+#[cfg(feature = "router")]
+use super::{LINKS_AT, LINK_ENTRY};
 use crate::stack::NEIGHBORS;
 extern crate std;
 use std::vec::Vec;
@@ -23,6 +25,7 @@ fn the_box_is_held_until_the_hold_ends() {
     assert_eq!(b.hold_until, None);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_links_frames_are_read_back_oldest_first_two_to_a_byte_after_its_address_and_count() {
     let mut b = BlackBox::EMPTY;
@@ -86,6 +89,7 @@ fn reading_the_first_page_holds_the_box_until_the_last_page_is_read() {
     assert_eq!(b.hold_until, None);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_link_history_one_past_full_reads_back_the_last_64_with_the_oldest_kept_intact() {
     let mut b = BlackBox::EMPTY;

@@ -658,6 +658,7 @@ fn the_network_tables_and_the_event_log_can_be_read() {
     assert_eq!(rsp[5], 0x8C, "UNREPORTABLE_ATTRIBUTE");
 }
 
+#[cfg(feature = "router")]
 fn entry(net: &mut Net, short: u16, of: u16) -> Option<(u8, bool, u8, u8)> {
     for page in 0x5050..=0x5053u16 {
         let seq = net.coord.zcl_mfr(short, DIAG, 0x00, MFR, 0x00, &ids(&[page]));
@@ -677,6 +678,7 @@ fn entry(net: &mut Net, short: u16, of: u16) -> Option<(u8, bool, u8, u8)> {
     None
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_link_cost_comes_from_the_measured_delivery_once_there_is_enough() {
     let mut net = Net::new();

@@ -15,8 +15,10 @@ fn as_role(role: Role) -> Stack<Scripted> {
     let scripted = Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None };
     let mut s = Stack::new(scripted, Identity { role, ..IDENTITY });
     (s.state, s.nib.short, s.ext, s.nib.parent) = (State::Up, 0x0042, 0x00124B00_0000_0042, PARENT);
-    let n = &mut s.neighbors[0];
-    (n.used, n.short, n.ext) = (true, PARENT, PARENT_EXT);
+    match role.routes() {
+        true => s.neighbors.iter_mut().take(1).for_each(|n| (n.used, n.short, n.ext) = (true, PARENT, PARENT_EXT)),
+        false => s.adopt_parent(PARENT, PARENT_EXT, 0),
+    }
     s
 }
 

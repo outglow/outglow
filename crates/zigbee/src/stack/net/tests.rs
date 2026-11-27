@@ -1,6 +1,8 @@
 use super::super::address_tests::{Scripted, IDENTITY};
 use super::super::diag::k;
-use crate::stack::{Stack, State, AGE_LIMIT};
+use crate::stack::{Stack, State};
+#[cfg(feature = "router")]
+use crate::stack::AGE_LIMIT;
 extern crate std;
 use std::vec::Vec;
 
@@ -31,6 +33,7 @@ fn a_new_neighbour_in_a_full_table_takes_the_place_of_the_first_of_the_oldest() 
     assert_eq!(s.diag.n[k::NEIGHBOR_REMOVED], 1);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_new_neighbour_starts_from_what_was_heard() {
     let mut s = stack();
@@ -1827,7 +1830,7 @@ fn a_broadcast_its_parent_does_not_acknowledge_is_a_parent_link_failure_and_no_f
     s.nwk_data(0xFFFD, &[0x08, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x01]);
     assert_eq!(mac_dsts(&s), [PARENT]);
     assert_eq!(s.diag.n[k::APS_TX_UCAST_FAIL], 0);
-    assert_eq!(s.neighbors[3].failures, 1);
+    assert_eq!(s.parent_link_failures(), 1);
 }
 
 #[cfg(feature = "parent")]

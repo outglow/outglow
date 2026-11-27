@@ -223,7 +223,10 @@ impl<H: Hal> Core<H> {
         self.nib.short = short;
         self.nib.parent = parent;
         self.nib.depth = depth.saturating_add(1).min(15);
-        self.link_proven(parent);
+        match self.routes() {
+            true => self.link_proven(parent),
+            false => self.adopt_parent(parent, h.src_ext.unwrap_or(0), self.rx_signal.0),
+        }
         self.hal.set_filter(self.nib.pan, short);
         if self.state == State::Rejoin {
             self.rejoined_at_start(now);
@@ -524,8 +527,14 @@ impl<H: Hal> Core<H> {
                 self.hal.set_filter(self.nib.pan, short);
                 self.clear_tables();
                 let parent_ext = if let Addr::Ext(e) = h.src { e } else { 0 };
-                self.neighbors[0] =
-                    Neighbor { used: true, short: self.nib.parent, ext: parent_ext, lqi: self.join_lqi, ..Neighbor::EMPTY };
+                match self.routes() {
+                    true => {
+                        if let Some(n) = self.neighbors.first_mut() {
+                            *n = Neighbor { used: true, short: self.nib.parent, ext: parent_ext, lqi: self.join_lqi, ..Neighbor::EMPTY };
+                        }
+                    }
+                    false => self.adopt_parent(self.nib.parent, parent_ext, self.join_lqi),
+                }
                 crate::fwlog!(self.hal, parent(self.join_lqi, self.nib.parent));
                 self.link_proven(self.nib.parent);
                 self.tc_fc_next = 0;
@@ -757,6 +766,7 @@ impl<H: Hal> Core<H> {
 
     fn clear_tables(&mut self) {
         self.neighbors = [Neighbor::EMPTY; super::NEIGHBORS];
+        self.upstream.forget();
         self.routing.reset();
         self.seen = [super::Seen::EMPTY; super::BTT];
         self.aps_dups = [super::Seen::EMPTY; super::APS_DUPS];

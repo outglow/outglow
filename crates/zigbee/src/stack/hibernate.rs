@@ -2,7 +2,8 @@ use super::nv::digest;
 use super::reporting::REPORTS;
 use super::timeout::EndDeviceTimeout;
 use super::bdb::Rejoining;
-use super::{Core, Neighbor, State};
+use super::upstream::ParentLink;
+use super::{Core, State};
 use crate::hal::{Hal, NvItem, ResetCause};
 use crate::util::{Buffer, Reader};
 
@@ -19,18 +20,7 @@ const REPORT_KEPT: usize = 4 + 4 + 1 + 1;
 pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REJOIN_PARENT + REPORTS * REPORT_KEPT + 4;
 const _: () = assert!(HIBERNATE_MAX == 242, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the rejoin, the reports and the digest");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ParentLink {
-    pub short: u16,
-    pub ext: u64,
-    pub lqi: u8,
-    pub fc_next: u32,
-    pub fc_seq: u8,
-}
-
-impl ParentLink {
-    const NONE: ParentLink = ParentLink { short: 0, ext: 0, lqi: 0, fc_next: 0, fc_seq: 0 };
-}
+const NO_PARENT: ParentLink = ParentLink { short: 0, ext: 0, lqi: 0, fc_next: 0, fc_seq: 0 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Rejoin {
@@ -79,7 +69,7 @@ impl Hibernation {
         for v in [self.fc_out, self.aps_fc_out, self.tc_fc_next] {
             b.u32(v);
         }
-        let p = self.parent.unwrap_or(ParentLink::NONE);
+        let p = self.parent.unwrap_or(NO_PARENT);
         b.u8(self.parent.is_some() as u8);
         b.u16(p.short);
         b.u64(p.ext);
@@ -175,10 +165,7 @@ impl Hibernation {
 
 impl<H: Hal> Core<H> {
     pub(crate) fn hibernation(&self) -> Hibernation {
-        let parent = self.neighbor_index(self.nib.parent).map(|i| {
-            let n = &self.neighbors[i];
-            ParentLink { short: n.short, ext: n.ext, lqi: n.lqi, fc_next: n.fc_next, fc_seq: n.fc_seq }
-        });
+        let parent = self.upstream.parent;
         let mut reports = [(0, 0, false, 0); REPORTS];
         for (slot, r) in reports.iter_mut().zip(self.reports.iter()) {
             *slot = (r.last, r.last_sent, r.pending, r.owed);
@@ -278,9 +265,7 @@ impl<H: Hal> Core<H> {
         if let Some(r) = h.rejoin {
             self.thaw_rejoin(r);
         }
-        if let (Some(p), Some(slot)) = (h.parent, self.neighbors.iter_mut().find(|n| !n.used)) {
-            *slot = Neighbor { used: true, short: p.short, ext: p.ext, lqi: p.lqi, fc_next: p.fc_next, fc_seq: p.fc_seq, ..Neighbor::EMPTY };
-        }
+        self.upstream.parent = h.parent;
         for (r, (last, sent, pending, owed)) in self.reports.iter_mut().zip(h.reports) {
             (r.last, r.last_sent, r.pending, r.owed) = (last, sent, pending, owed);
         }

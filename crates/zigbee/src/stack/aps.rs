@@ -400,6 +400,7 @@ impl<H: Hal> Core<H> {
                             for n in self.neighbors.iter_mut().filter(|n| n.fc_seq == seq) {
                                 n.fc_next = 0;
                             }
+                            self.upstream.forget_counters(seq);
                             self.children_forget_counters(seq);
                             self.store_network();
                         }

@@ -78,6 +78,7 @@ fn a_node_descriptor_nobody_asked_for_changes_nothing() {
     assert_eq!((s.tclk_step, s.nib.tclk_state), (0, 1));
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn the_depth_of_a_neighbour_is_known_only_for_the_coordinator_and_the_parent() {
     let mut s = stack();
@@ -108,4 +109,20 @@ fn a_child_heard_after_25_days_of_uptime_is_still_claimed_in_a_parent_announce()
         let _ = s.on_parent_announce(0x1000, 7, Reader::new(&p));
         assert!(!s.hal.sent.is_empty(), "uptime {uptime:#X} ms: no Parent_annce_rsp for a child heard just now");
     }
+}
+
+#[test]
+fn an_end_device_lists_its_parent_first_one_above_it_and_then_the_routers_it_hears() {
+    let mut s = Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, crate::stack::Identity { role: crate::mac::Role::EndDevice { rx_on_when_idle: true }, ..IDENTITY });
+    (s.nib.parent, s.nib.depth, s.nib.ext_pan) = (0x1111, 3, 0x0E);
+    s.adopt_parent(0x1111, 0xAAAA, 180);
+    s.upstream_heard(0x2222, 0xBBBB, 90, 5, 0);
+    let mut rsp = Buf::new();
+    let _ = s.core.zdo_request(&s.app, 0, MGMT_LQI_REQ, Reader::new(&[0]), true, &mut rsp);
+    let r = rsp.as_slice();
+    assert_eq!(&r[..4], [0x00, 2, 0, 2], "two entries, from the first, both in this response");
+    let entry = |k: usize| &r[4 + k * 22..4 + (k + 1) * 22];
+    assert_eq!(entry(0)[8..16], 0xAAAAu64.to_le_bytes());
+    assert_eq!((u16::from_le_bytes([entry(0)[16], entry(0)[17]]), entry(0)[18], entry(0)[20], entry(0)[21]), (0x1111, 0x01 | 0x04, 2, 180), "a router with its receiver on, the parent, one above");
+    assert_eq!((u16::from_le_bytes([entry(1)[16], entry(1)[17]]), entry(1)[18], entry(1)[20], entry(1)[21]), (0x2222, 0x01 | 0x04 | 0x20, 0x0F, 90), "a sibling of a depth not known");
 }

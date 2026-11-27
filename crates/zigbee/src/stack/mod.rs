@@ -33,6 +33,7 @@ mod routing;
 mod routing;
 mod timeout;
 mod touchlink;
+mod upstream;
 mod zcl;
 mod zdo;
 
@@ -58,6 +59,7 @@ pub(crate) use routing::{Discovery, Held, Route};
 #[doc = include_str!("../../docs/limits.md")]
 pub mod limits;
 pub(crate) use limits::NEIGHBORS;
+pub(crate) use limits::HEARD;
 pub(crate) use limits::ROUTES;
 pub(crate) use limits::DISCOVERIES;
 pub(crate) use limits::BTT;
@@ -496,6 +498,7 @@ pub struct Core<H: Hal> {
     pub(crate) zdo_seq: u8,
     pub(crate) zcl_seq: u8,
     pub(crate) neighbors: [Neighbor; NEIGHBORS],
+    pub(crate) upstream: upstream::Upstream,
     pub(crate) routing: routing::Routing,
     pub(crate) seen: [Seen; BTT],
     pub(crate) aps_dups: [Seen; APS_DUPS],
@@ -749,6 +752,7 @@ impl<H: Hal> Core<H> {
             zdo_seq: (seed >> 24) as u8,
             zcl_seq: 0,
             neighbors: [Neighbor::EMPTY; NEIGHBORS],
+            upstream: upstream::Upstream::new(),
             routing: routing::Routing::new(now),
             seen: [Seen::EMPTY; BTT],
             aps_dups: [Seen::EMPTY; APS_DUPS],
@@ -819,7 +823,9 @@ impl<H: Hal> Core<H> {
         app.restore(&mut Cx::new(self), joined);
         self.reports_restarted(app, now, joined);
         if joined {
-            self.load_proxies();
+            if self.routes() {
+                self.load_proxies();
+            }
             self.load_children(now);
             match thawed.is_some() || self.routes() {
                 true => self.resume(now),

@@ -375,6 +375,9 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn load_children(&mut self, now: u32) {
         self.parent.unpublished = true;
+        if !self.routes() {
+            return;
+        }
         for k in 0..CHILDREN_PARTS {
             let mut raw = [0u8; ITEM_MAX];
             let Some(len) = self.hal.nv_load(NvItem::children(k).into(), &mut raw) else {

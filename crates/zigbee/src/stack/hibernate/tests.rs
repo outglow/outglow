@@ -1,5 +1,5 @@
 use super::super::deadline::tests::{quiet, Bulb};
-use super::super::Neighbor;
+use super::super::upstream::Heard;
 use super::{Hibernation, ParentLink, HIBERNATE_MAX, REPORTS};
 
 fn every(v: u32, b: u8, on: bool) -> Hibernation {
@@ -92,7 +92,7 @@ fn a_longer_buffer_is_read_up_to_the_record() {
 fn stack_of(h: &Hibernation, parent: u16) -> Bulb {
     let mut s = quiet(1_000);
     s.core.nib.parent = parent;
-    s.core.neighbors[3] = Neighbor { used: true, short: 0x0BAD, ext: 9, fc_next: 99, ..Neighbor::EMPTY };
+    s.core.upstream.heard[0] = Some(Heard { short: 0x0BAD, ext: 9, lqi: 0, fc_next: 99, fc_seq: 0 });
     s.core.thaw(*h);
     (s.core.fc_out, s.core.aps_fc_out) = (h.fc_out, h.aps_fc_out);
     s
@@ -105,22 +105,20 @@ fn what_a_stack_hibernates_another_takes_back_field_by_field() {
         let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), polled_at, ..every(v, b, true) };
         let thawed = stack_of(&h, 0x4A2C);
         assert_eq!(thawed.core.hibernation(), h, "every field set by thaw and read by hibernation");
-        assert!(thawed.core.neighbors[3].used, "the other neighbours stay");
+        assert_eq!(thawed.core.heard_routers(), 1, "the routers heard stay");
         let none = Hibernation { parent: None, ..h };
         assert_eq!(stack_of(&none, 0x4A2C).core.hibernation(), none, "no parent is added without one");
     }
 }
 
 #[test]
-fn the_parent_is_found_by_its_short_address_among_the_neighbours() {
+fn the_parent_is_the_end_devices_entry_of_its_parent_and_no_router_heard() {
     let mut s = quiet(1_000);
     s.core.nib.parent = 0x1234;
-    s.core.neighbors[2] = Neighbor { used: true, short: 0x1234, ext: 77, lqi: 200, fc_next: 4_000, fc_seq: 3, ..Neighbor::EMPTY };
-    s.core.neighbors[1] = Neighbor { used: true, short: 0x9999, ext: 78, fc_next: 1, ..Neighbor::EMPTY };
-    let got = s.core.hibernation();
-    assert_eq!(got.parent, Some(ParentLink { short: 0x1234, ext: 77, lqi: 200, fc_next: 4_000, fc_seq: 3 }));
-    s.core.nib.parent = 0x5555;
+    s.core.upstream.heard[0] = Some(Heard { short: 0x9999, ext: 78, lqi: 0, fc_next: 1, fc_seq: 0 });
     assert_eq!(s.core.hibernation().parent, None);
+    s.core.upstream.parent = Some(ParentLink { short: 0x1234, ext: 77, lqi: 200, fc_next: 4_000, fc_seq: 3 });
+    assert_eq!(s.core.hibernation().parent, Some(ParentLink { short: 0x1234, ext: 77, lqi: 200, fc_next: 4_000, fc_seq: 3 }));
 }
 
 #[test]

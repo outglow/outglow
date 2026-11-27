@@ -3,6 +3,7 @@ use super::reporting::DEFAULT_REPORTS;
 #[cfg(feature = "router")]
 mod role {
     pub const NEIGHBORS: usize = 16;
+    pub const HEARD: usize = 4;
     pub const ROUTES: usize = 16;
     pub const DISCOVERIES: usize = 6;
     pub const BTT: usize = 80;
@@ -18,7 +19,8 @@ mod role {
 
 #[cfg(not(feature = "router"))]
 mod role {
-    pub const NEIGHBORS: usize = 4;
+    pub const NEIGHBORS: usize = 0;
+    pub const HEARD: usize = 4;
     pub const ROUTES: usize = 0;
     pub const DISCOVERIES: usize = 0;
     pub const BTT: usize = 9;
@@ -56,6 +58,7 @@ const fn or(set: Option<usize>, role: usize) -> usize {
 }
 
 pub const NEIGHBORS: usize = or(set::NEIGHBORS, role::NEIGHBORS);
+pub const HEARD: usize = or(set::HEARD, role::HEARD);
 pub const ROUTES: usize = or(set::ROUTES, role::ROUTES);
 pub const DISCOVERIES: usize = or(set::DISCOVERIES, role::DISCOVERIES);
 pub const BTT: usize = or(set::BTT, role::BTT);
@@ -94,7 +97,7 @@ pub const CLIENT_ENDPOINTS: usize = if TRANSACTIONS == 0 { 0 } else { 4 };
 const TABLES_LEN: usize = 1 + 2 * GROUPS + 12 * BINDINGS + 6 * DEFAULT_REPORTS + 3 + 1;
 const SCENE_LEN: usize = 17;
 
-const _: () = assert!(NEIGHBORS <= 16, "a held frame marks the neighbours that relayed it in a u16");
+const _: () = assert!(NEIGHBORS < 17, "a held frame marks the neighbours that relayed it in a u16");
 const _: () = assert!(NEIGHBORS.is_multiple_of(super::diag::NEIGHBORS_PER_PAGE), "the diagnostics show whole pages of neighbours");
 const _: () = assert!(TABLES_LEN <= super::nv::ITEM_MAX, "groups, bindings and the default reports fit the record NvItem::Tables");
 const _: () = assert!(SCENE_LEN * super::SCENES < super::nv::ITEM_MAX, "the scenes fit the record NvItem::Scenes");

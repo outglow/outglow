@@ -44,7 +44,7 @@ mod role {
 }
 #[cfg(not(feature = "router"))]
 mod role {
-    pub const NEIGHBORS: (usize, usize) = (48, 4);
+    pub const NEIGHBORS: (usize, usize) = (48, 0);
     pub const ROUTING: usize = 0;
     pub const ROUTES: (usize, usize) = (0, 0);
     pub const DISCOVERIES: (usize, usize) = (0, 0);
@@ -52,8 +52,8 @@ mod role {
     pub const BCAST: (usize, usize) = (0, 0);
     pub const APS_DUPS: usize = 4;
     pub const ADDR_MAP: usize = 2;
-    pub const BLACK_BOX: usize = 5544;
-    pub const WITHOUT_THE_ROUTER: usize = 4408;
+    pub const BLACK_BOX: usize = 5400;
+    pub const WITHOUT_THE_ROUTER: usize = 4592;
 }
 use role::*;
 
@@ -96,13 +96,15 @@ use proxy::*;
 
 const WITHOUT_THE_ROUTER_S_TABLES: usize = (80 - BTT) * 8;
 
-const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
+const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 34] = [
     ("stack.app", 412, 1),
     ("stack.app.scenes", 20, 8),
     ("stack.app.cmds", 12, 8),
     ("stack.core.nib", 96, 1),
     ("stack.core.scan_found", 32, 4),
     ("stack.core.neighbors", NEIGHBORS.0, NEIGHBORS.1),
+    ("stack.core.upstream", 120, 1),
+    ("stack.core.upstream.heard", 24, 4),
     ("stack.core.routing", ROUTING, 1),
     ("stack.core.routing.routes", ROUTES.0, ROUTES.1),
     ("stack.core.routing.discoveries", DISCOVERIES.0, DISCOVERIES.1),
@@ -132,8 +134,8 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 32] = [
 ];
 
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 7] = [
-    ("stack", 14616 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY, 14536 + AWAKE + POLL + WINDOW + CLIENT.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY),
-    ("stack.core", 14232 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY, 14152 + AWAKE + POLL + WINDOW + CLIENT.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY),
+    ("stack", 14728 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY, 14648 + AWAKE + POLL + WINDOW + CLIENT.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY),
+    ("stack.core", 14344 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY, 14264 + AWAKE + POLL + WINDOW + CLIENT.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY),
     ("stack.core.client", CLIENT.0, CLIENT.1),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),

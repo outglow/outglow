@@ -14,7 +14,8 @@ byte the same.
 
 | Constant | Table | With `router` | Without |
 |---|---|---|---|
-| `NEIGHBORS` | neighbour table | 16 | 4 |
+| `NEIGHBORS` | neighbour table | 16 | 0 |
+| `HEARD` | routers an end device that listens keeps a frame counter for | 4 | 4 |
 | `ROUTES` | routing table | 16 | 0 |
 | `DISCOVERIES` | route discoveries in progress | 6 | 0 |
 | `BTT` | broadcast transaction table | 80 | 9 |
@@ -30,10 +31,13 @@ byte the same.
 
 Without `router` the stack is an end device (CFG-16): it has no routing
 table, no discoveries, no held frames and no broadcast queue (a build that
-sets one of them above 0 stops), and the values of an end device: a
-neighbour table of 4 (its parent and a few routers heard while it looks for
-one; a multiple of the four neighbours of a diagnostics page), 4 APS
-duplicates, 2 address map entries, and the 9 entries of the broadcast
+sets one of them above 0 stops), and the values of an end device: no
+neighbour table of a router (ED-12: an end device keeps its parent in an
+entry of its own, without the costs, the ages, the Link Status and the
+delivery samples of a router's neighbour, and the incoming frame counters
+of the last `HEARD` routers it heard directly when its receiver is on, Zigbee
+R22 4.3.1.2 step 6; a sleepy end device takes secured frames from its parent
+only and keeps none of them), 4 APS duplicates, 2 address map entries, and the 9 entries of the broadcast
 transaction table BDB 3.0.1, 6.6 recommends for a node that is not a sleepy
 end device.
 
@@ -48,7 +52,7 @@ and every frame kept, `CHILDREN + INDIRECT`.
 
 # Setting a size for a build
 
-The build script reads, for each of the thirteen tables of the first table,
+The build script reads, for each of the fourteen tables of the first table,
 an environment variable `ZIGBEE_<NAME>` (`ZIGBEE_NEIGHBORS`,
 `ZIGBEE_CHILDREN`, ...): a decimal number of entries from 0 to 255, the
 most a ZDO management response counts in its octet. A variable that is set

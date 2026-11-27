@@ -328,7 +328,7 @@ pub(crate) const MANUFACTURER: [(u16, Attr); 57] = [
     (0x505C, Attr::Octets(Octets::EventPage(4))),
     (0x505D, Attr::Octets(Octets::EventPage(5))),
 ];
-const _: () = assert!(NEIGHBOR_PAGES <= 4 && EVENT_PAGES == 6, "the attribute table lists every page");
+const _: () = assert!(NEIGHBOR_PAGES < 5 && EVENT_PAGES == 6, "the attribute table lists every page");
 
 const COUNTERS_MFR: usize = 21;
 const COUNTERS_VERSION: u8 = 1;
@@ -897,7 +897,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn live_neighbors(&self) -> usize {
-        self.neighbors.iter().filter(|n| n.used && n.age <= super::AGE_LIMIT).count()
+        self.neighbors.iter().filter(|n| n.used && n.age <= super::AGE_LIMIT).count() + self.upstream.routers().count()
     }
 
     pub(crate) fn diag_value(&mut self, src: Src) -> u32 {

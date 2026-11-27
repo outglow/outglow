@@ -431,3 +431,49 @@ fn a_sleeping_end_device_gets_its_new_address_at_the_next_poll() {
     assert_eq!(net.coord.devices.iter().find(|d| d.ext == ext).map(|d| d.short), Some(new), "its Device_annce through its parent");
     assert_eq!((net.nodes[n].stack.state(), net.nodes[r].stack.child_count()), (State::Up, 1));
 }
+
+
+fn a_router_beside(net: &mut Net, p: usize, n: usize) -> Zed {
+    let (ed, me, pan) = (net.nodes[n].id, net.nodes[n].short(), net.nodes[n].stack.pan_id());
+    let mut z = Zed::router(&net.air, 0x2B00, me);
+    (z.pan, z.key, z.key_seq) = (pan, Some(net.parents[p].key), net.parents[p].key_seq);
+    net.air.borrow_mut().ports[z.id].pan = pan;
+    net.link(ed, z.id, 150);
+    z
+}
+
+fn not_from_the_parent(net: &Net, n: usize) -> usize {
+    net.air.borrow().ports[net.nodes[n].id].traces.iter().filter(|t| (t.kind, t.detail) == (zigbee::hal::trace::RX_DROP, zigbee::hal::trace::RX_NOT_FROM_PARENT)).count()
+}
+
+#[test]
+fn a_secured_frame_from_a_router_that_is_not_the_parent_is_not_taken_by_a_sleeping_end_device() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let (ed, se) = (net.nodes[n].id, net.nodes[n].short());
+    let mut z = a_router_beside(&mut net, p, n);
+    let h = z.header(nwk::FRAME_DATA, se);
+    z.mac_send(se, h, &[0x00, 0x01, 0x06, 0x00, 0x04, 0x01, 0x01, 0x42, 0x00, 0x42, 0x00, 0x00, 0x00]);
+    let frame = net.sent_by(z.id, 0).pop().unwrap();
+    let (t, before) = (net.now(), not_from_the_parent(&net, n));
+    net.air.borrow_mut().ports[ed].queue.push_back((frame, 200));
+    net.run(200);
+    assert_eq!(not_from_the_parent(&net, n), before + 1, "dropped and traced");
+    assert!(net.nwk_sent_by(ed, t).iter().all(|(_, h, _)| h.frame_type != nwk::FRAME_DATA), "no answer to it");
+    let s = &net.nodes[n].stack;
+    assert_eq!((s.heard_routers(), s.neighbor_counts().routers, s.stats.replays), (0, 1, 0), "the router is not kept and its frame not counted");
+}
+
+#[test]
+fn a_sleeping_end_device_keeps_only_its_parent_among_routers_it_hears() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let mut z = a_router_beside(&mut net, p, n);
+    leap::under(leap::Polling::Leaping, || {
+        for _ in 0..240 {
+            z.link_status(&[]);
+            net.run(15_000);
+        }
+    });
+    let s = &net.nodes[n].stack;
+    assert_eq!((s.state(), s.heard_routers(), s.neighbor_counts().routers), (State::Up, 0, 1));
+    assert_eq!(s.parent_ieee(), Some(net.parents[p].ext));
+}

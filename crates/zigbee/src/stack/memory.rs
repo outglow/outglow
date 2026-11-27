@@ -4,14 +4,14 @@ use bulb_core::command::Command;
 
 use super::{
     diag, gp, join, ota, parent, touchlink, Binding, Core, Deferred, Discovery, Held, LightApp, NodeInfo, Neighbor, Nib, Report, Route, Scene, Seen, Stack, ADDR_MAP,
-    APS_DUPS, BCAST, BINDINGS, BTT, CHILDREN, CMDS, DISCOVERIES, GROUPS, HELD, INDIRECT, NEIGHBORS, REPORTS, ROUTES, SCENES,
+    APS_DUPS, BCAST, BINDINGS, BTT, CHILDREN, CMDS, DISCOVERIES, GROUPS, HEARD, HELD, INDIRECT, NEIGHBORS, REPORTS, ROUTES, SCENES,
 };
 use crate::aes::Aes128;
 use crate::hal::Hal;
 
 pub type Part = (&'static str, usize, usize);
 
-pub const PARTS: usize = 40;
+pub const PARTS: usize = 42;
 
 impl<H: Hal> Stack<H> {
     pub const MEMORY: [Part; PARTS] = [
@@ -26,6 +26,8 @@ impl<H: Hal> Stack<H> {
         ("stack.core.key", size_of::<Aes128>(), 1),
         ("stack.core.scan_found", size_of::<Option<join::Candidate>>(), join::CANDIDATES),
         ("stack.core.neighbors", size_of::<Neighbor>(), NEIGHBORS),
+        ("stack.core.upstream", size_of::<super::upstream::Upstream>(), 1),
+        ("stack.core.upstream.heard", size_of::<Option<super::upstream::Heard>>(), HEARD),
         ("stack.core.routing", size_of::<super::routing::Routing>(), 1),
         ("stack.core.routing.routes", size_of::<Route>(), ROUTES),
         ("stack.core.routing.discoveries", size_of::<Discovery>(), DISCOVERIES),

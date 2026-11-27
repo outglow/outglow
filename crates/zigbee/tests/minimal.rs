@@ -45,7 +45,7 @@ fn a_stack_without_the_feature_router_has_no_tables_of_a_router_or_a_parent() {
     assert_eq!([limits::ROUTES, limits::DISCOVERIES, limits::HELD, limits::BCAST].iter().all(|&n| n == 0), !router);
     assert_eq!(limits::CHILDREN + limits::INDIRECT + limits::PENDING_SHORTS == 0, !parent);
     if !router {
-        assert_eq!((limits::NEIGHBORS, limits::APS_DUPS, limits::ADDR_MAP, limits::BTT), (4, 4, 2, 9), "the sizes of an end device");
+        assert_eq!((limits::NEIGHBORS, limits::HEARD, limits::APS_DUPS, limits::ADDR_MAP, limits::BTT), (0, 4, 4, 2, 9), "the sizes of an end device");
     }
 }
 
