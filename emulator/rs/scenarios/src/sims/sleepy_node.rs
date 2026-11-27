@@ -398,10 +398,14 @@ fn routines() -> Vec<Op> {
     ops
 }
 
-fn program() -> Vec<u16> {
+fn program_ops() -> Vec<Op> {
     use Op::*;
     let start = [Is(ldr(1, 7, TICK)), Is(mov(0, 0x01)), Is(strb(0, 1, TICK_CTRL))];
-    assemble(&[&start[..], &enter(), &leave(), &listen(), &routines()].concat())
+    [&start[..], &enter(), &leave(), &listen(), &routines()].concat()
+}
+
+fn program() -> Vec<u16> {
+    assemble(&program_ops())
 }
 
 fn power_down(sources: u8) -> u32 {
@@ -548,6 +552,71 @@ pub fn deep_sleeper(cpi: i64) -> Result<Node, String> {
     m.analog[0x7F] = 0x00;
     m.reg_write(0x6F, 1, 0x81).map_err(|e| e.to_string())?;
     Ok(node)
+}
+
+const IMAGE_BOOT: usize = 0x20;
+const IMAGE_SLOTS: usize = 0xF00;
+const IMAGE_TABLE: usize = 0x1000;
+const IMAGE_LEN: usize = IMAGE_TABLE + 4 * TABLE_WORDS;
+const SLOT_TABLE: u16 = 0;
+const SLOT_FROM: u16 = 1;
+const SLOT_STACK: u16 = 2;
+const SLOT_TX: u16 = 3;
+const SLOT_RADIO: u16 = 4;
+
+fn mov_sp(rm: u16) -> u16 {
+    0x4600 | 0x80 | rm << 3 | 5
+}
+
+fn image_boot() -> Vec<Op> {
+    use Op::*;
+    let mut ops = vec![
+        Is(ldr_literal(6, 0)),
+        Branch("set up"),
+        Is(0),
+        Is(0),
+        Label("set up"),
+        Is(ldr(7, 6, SLOT_TABLE)),
+        Is(ldr(0, 6, SLOT_FROM)),
+        Is(ldr(1, 6, SLOT_STACK)),
+        Is(mov_sp(1)),
+        Is(copy(1, 7)),
+        Is(mov(2, TABLE_WORDS as u16)),
+        Is(mov(4, 4)),
+        Is(mov(5, 1)),
+        Label("copying"),
+        Is(ldr(3, 0, 0)),
+        Is(str_word(3, 1, 0)),
+        Is(add(0, 0, 4)),
+        Is(add(1, 1, 4)),
+        Is(sub(2, 2, 5)),
+        BranchIf(NE, "copying"),
+        Is(ldr(1, 6, SLOT_TX)),
+    ];
+    for (at, byte) in [5u16, 0x02, 0x00].iter().enumerate() {
+        ops.extend([Is(mov(0, *byte)), Is(strb(0, 1, at as u16))]);
+    }
+    for (slot, (_, value)) in radio_setup().iter().enumerate() {
+        ops.extend([Is(ldr(1, 6, SLOT_RADIO + slot as u16)), Is(mov(0, *value as u16)), Is(strb(0, 1, 0))]);
+    }
+    ops
+}
+
+pub fn sleeper_image(period_32k: u32, window_ticks: u32) -> Vec<u8> {
+    let mut img = vec![0u8; IMAGE_LEN];
+    put_code(&mut img, 0, &[0xE000 | (IMAGE_BOOT as u16 / 2 - 2)]);
+    img[8] = 0x4B;
+    let code = assemble(&[image_boot(), program_ops()].concat());
+    assert!(IMAGE_BOOT + 2 * code.len() <= IMAGE_SLOTS, "{} halfwords of code", code.len());
+    put_code(&mut img, IMAGE_BOOT, &code);
+    put_words(&mut img, IMAGE_BOOT + 4, &[IMAGE_SLOTS as u32]);
+    let fixed = [SRAM_BASE + TABLE as u32, IMAGE_TABLE as u32, SRAM_BASE + STACK as u32, SRAM_BASE + TX_BUF as u32 + 4];
+    let radio = radio_setup().map(|(o, _)| REG_BASE + o as u32);
+    put_words(&mut img, IMAGE_SLOTS, &[&fixed[..], &radio[..]].concat());
+    let mut table = table(period_32k, sources_of(&[WakeSource::Timer]));
+    table[WINDOW as usize] = window_ticks;
+    put_words(&mut img, IMAGE_TABLE, &table);
+    img
 }
 
 fn data_to_sleepy(seq: u8) -> Vec<u8> {
@@ -711,6 +780,22 @@ mod tests {
         assert_eq!(first.1.len(), 24 + 4 * (16 + 18) + 2 * (16 + 5));
         assert_eq!(played("second", 8, false), first);
         assert_eq!(played("parallel", 8, true), first);
+    }
+
+    #[test]
+    fn the_sleeper_as_a_flash_image_starts_from_its_reset_vector_and_sleeps_by_its_32k_timer_between_windows() {
+        let img = sleeper_image(32_768, 160_000);
+        let mut s = Sim::new(node_of(&img, 3).unwrap(), "image", Coord::new_plain(CHANNEL, NWK_KEY), None, 1.0);
+        s.w.lockstep(5_050.0, s.quantum).unwrap();
+        let wakes = s.w.wakes(NodeId::Dut);
+        assert_eq!(wakes.len(), 5, "{wakes:?}");
+        assert!(wakes.iter().all(|w| w.1 == WakeSource::Timer.status()), "{wakes:?}");
+        let gaps: Vec<f64> = wakes.windows(2).map(|w| w[1].0 - w[0].0).collect();
+        assert!(gaps.iter().all(|g| near(*g, 1010.0, 1.0)), "a second asleep and 10 ms awake: {gaps:?}");
+        let a = s.w.activity(NodeId::Dut);
+        let slept = a.chip.slept_in(tc32emu::Sleep::Suspend);
+        assert!(near(slept.k32_ms, 5000.0, 6.0) && slept.pad_ms == 0.0, "{:?}", a.chip);
+        assert!(near(a.radio.rx_on_ms, 50.0, 2.0) && a.radio.tx_ms == 0.0, "{:?}", a.radio);
     }
 
     #[test]
