@@ -165,11 +165,24 @@ pub struct Tc32Hal {
     ms: u32,
     rng: [u32; 2],
     black_box: Option<&'static mut zigbee::BlackBox>,
+    #[cfg(feature = "sensor")]
+    supply: crate::sensor::FlashSupply,
 }
 
 impl Tc32Hal {
     pub fn new() -> Self {
-        let mut hal = Tc32Hal { staging_erased: 0, nv: nv::open(), ext: 0, last_tick: reg::tick(), rest: 0, ms: 0, rng: [0; 2], black_box: BLACK_BOX.take_with(|| zigbee::BlackBox::EMPTY) };
+        let mut hal = Tc32Hal {
+            staging_erased: 0,
+            nv: nv::open(),
+            ext: 0,
+            last_tick: reg::tick(),
+            rest: 0,
+            ms: 0,
+            rng: [0; 2],
+            black_box: BLACK_BOX.take_with(|| zigbee::BlackBox::EMPTY),
+            #[cfg(feature = "sensor")]
+            supply: crate::sensor::FlashSupply::new(),
+        };
         let mut seed = [0u8; 8];
         flash::read(MAC_SECTOR, &mut seed);
         hal.rng = [
@@ -287,6 +300,9 @@ impl zigbee::hal::ExtraPanRadio for Tc32Hal {
 }
 
 impl zigbee::hal::Nv for Tc32Hal {
+    #[cfg(feature = "sensor")]
+    const NV_GATED: bool = true;
+
     fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
         self.nv.load(item.get(), buf)
     }
@@ -301,6 +317,23 @@ impl zigbee::hal::Nv for Tc32Hal {
 
     fn nv_erase(&mut self) {
         self.nv.forget_all_but(NvItem::Counters as u8); zigbee::fwlog!(self, nv_erase());
+    }
+
+    #[cfg(feature = "sensor")]
+    fn nv_ready(&mut self) -> bool {
+        self.supply.ready(crate::sensor::supply_mv())
+    }
+
+    #[cfg(feature = "sensor")]
+    fn nv_fits(&mut self, records: usize, octets: usize) -> bool {
+        self.nv.fits(records, octets)
+    }
+
+    #[cfg(feature = "sensor")]
+    fn nv_housekeep(&mut self) {
+        if self.nv.untidy() && zigbee::hal::Nv::nv_ready(self) {
+            self.nv.compact();
+        }
     }
 }
 

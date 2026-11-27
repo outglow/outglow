@@ -45,13 +45,13 @@ fn listed<B: BatteryVoltage>(s: &Sensor<B>, ep: u8, cluster: u16, mfr: Option<u1
 
 fn stand_in() -> Stack<Tc32Hal, Sensor<StandIn>> {
     crate::tests::reset_statics();
-    Stack::with(Tc32Hal::new(), NODE, |now| Sensor::new(now, StandIn))
+    Stack::with(hal(), NODE, |now| Sensor::new(now, StandIn))
 }
 
 fn probed(mv: &Rc<Cell<Option<u16>>>) -> Stack<Tc32Hal, Sensor<Probe>> {
     crate::tests::reset_statics();
     let mv = mv.clone();
-    Stack::with(Tc32Hal::new(), NODE, move |now| Sensor::new(now, Probe(mv)))
+    Stack::with(hal(), NODE, move |now| Sensor::new(now, Probe(mv)))
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn on_the_t_zigbee_the_battery_is_the_supply_read_from_pb6_one_li_ion_cell_behin
     let code = Rc::new(Cell::new(2_876));
     supply(&code);
     crate::tests::reset_statics();
-    let mut stack = Stack::with(Tc32Hal::new(), NODE, |now| Sensor::new(now, TZigbee));
+    let mut stack = Stack::with(hal(), NODE, |now| Sensor::new(now, TZigbee));
     assert_eq!(TZigbee::SENSE, Sense { pin: Pin { port: 1, bit: 6 }, input: 7 });
     assert_eq!(stack.app().battery.millivolts(), Some(3_300), "measured at the start");
     assert_eq!(read(&mut stack, POWER, pc::BATTERY_VOLTAGE), [33]);
@@ -239,4 +239,81 @@ fn a_written_threshold_is_kept_in_nv_and_comes_back_at_the_next_start_and_reset_
     drop(stack);
     let stack = probed(&mv);
     assert_eq!(stack.app().battery.alarm_mask(), 0);
+}
+
+const SUPPLY_3V3: u16 = 2_876;
+const SUPPLY_2V3: u16 = 2_005;
+const SUPPLY_2V1: u16 = 1_830;
+const SUPPLY_1V9: u16 = 1_656;
+
+fn on_the_board(code: &Rc<Cell<u16>>) -> Stack<Tc32Hal, Sensor<TZigbee>> {
+    supply(code);
+    crate::tests::reset_statics();
+    Stack::with(hal(), NODE, |now| Sensor::new(now, TZigbee))
+}
+
+fn record<B: BatteryVoltage>(stack: &mut Stack<Tc32Hal, Sensor<B>>, item: AppItem) -> Option<Vec<u8>> {
+    stack.with_app(|_, cx| {
+        let mut buf = [0u8; 160];
+        cx.nv_load(item, &mut buf).map(|n| buf[..n].to_vec())
+    })
+}
+
+#[test]
+fn the_flash_supply_gate_closes_below_2_0_v_and_opens_again_above_2_2_v() {
+    let mut gate = FlashSupply::new();
+    assert!(gate.ready(None), "open at the start without a reading");
+    assert!(gate.ready(Some(FLASH_STOP_MV)), "2.0 V still writes");
+    assert!(!gate.ready(Some(FLASH_STOP_MV - 1)));
+    assert!(!gate.ready(None), "no reading: as it was");
+    assert!(!gate.ready(Some(FLASH_STOP_MV + 100)), "between the two: still closed");
+    assert!(!gate.ready(Some(FLASH_RESUME_MV)));
+    assert!(gate.ready(Some(FLASH_RESUME_MV + 1)));
+    assert!(gate.ready(Some(FLASH_STOP_MV + 100)), "between the two: still open");
+}
+
+#[test]
+fn a_setting_written_while_the_supply_is_below_2_v_is_stored_once_it_is_back_above_2_2_v() {
+    let _s = sim::session();
+    let code = Rc::new(Cell::new(SUPPLY_3V3));
+    let mut stack = on_the_board(&code);
+    let mask = Attr { id: pc::BATTERY_ALARM_MASK, ..PERCENTAGE_AT };
+    code.set(SUPPLY_1V9);
+    assert!(!zigbee::hal::Nv::nv_ready(&mut stack.hal), "1.9 V: no flash write");
+    stack.with_app(|app, cx| app.write(cx, mask, &[0x01]));
+    assert_eq!((stack.app().unsaved, record(&mut stack, RECORD)), (BATTERY_UNSAVED, None), "kept for later, nothing stored");
+    code.set(SUPPLY_2V1);
+    stack.with_app(|app, cx| app.tick(cx, 1));
+    assert_eq!(stack.app().unsaved, BATTERY_UNSAVED, "2.1 V: below the 2.2 V the gate opens at");
+    code.set(SUPPLY_2V3);
+    stack.with_app(|app, cx| app.tick(cx, 2));
+    assert_eq!(stack.app().unsaved, 0);
+    assert_eq!(record(&mut stack, RECORD), Some(stack.app().battery.record().to_vec()), "stored at the next tick");
+}
+
+#[test]
+fn the_sensor_s_log_is_formatted_at_the_start_and_compacted_only_by_its_housekeeping_with_the_supply_up() {
+    use zigbee::hal::Nv as _;
+    let _s = sim::session();
+    let code = Rc::new(Cell::new(SUPPLY_3V3));
+    let mut stack = on_the_board(&code);
+    assert!(record(&mut stack, RECORD).is_none() && stack.hal.nv_fits(2, 20), "a blank log formatted before the stack starts: the start's counters fit without an erase");
+    let item = RECORD.id();
+    let mut n = 0u8;
+    while stack.hal.nv_fits(1, 150) {
+        stack.hal.nv_store(item, &[n; 150]);
+        n = n.wrapping_add(1);
+    }
+    let erases = crate::flash::ERASES.get();
+    code.set(SUPPLY_1V9);
+    stack.hal.nv_housekeep();
+    assert!(!stack.hal.nv_fits(1, 150) && crate::flash::ERASES.get() == erases, "no compaction below 2 V");
+    code.set(SUPPLY_2V3);
+    stack.hal.nv_housekeep();
+    assert!(stack.hal.nv_fits(1, 150), "room after the compaction");
+    assert!(crate::flash::ERASES.get() <= erases + 1, "one sector erased at most");
+    assert_eq!(record(&mut stack, RECORD), Some(vec![n.wrapping_sub(1); 150]), "the newest record kept");
+    let erases = crate::flash::ERASES.get();
+    stack.hal.nv_housekeep();
+    assert_eq!(crate::flash::ERASES.get(), erases, "nothing to do the next time");
 }

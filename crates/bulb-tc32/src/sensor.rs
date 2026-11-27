@@ -96,6 +96,40 @@ impl BatteryVoltage for TZigbee {
     }
 }
 
+pub const FLASH_STOP_MV: u16 = 2_000;
+pub const FLASH_RESUME_MV: u16 = 2_200;
+#[doc = include_str!("../docs/flash-supply.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlashSupply {
+    pub low: bool,
+}
+
+impl FlashSupply {
+    pub const fn new() -> FlashSupply {
+        FlashSupply { low: false }
+    }
+
+    pub fn ready(&mut self, mv: Option<u16>) -> bool {
+        if let Some(mv) = mv {
+            self.low = match self.low {
+                true => mv <= FLASH_RESUME_MV,
+                false => mv < FLASH_STOP_MV,
+            };
+        }
+        !self.low
+    }
+}
+
+pub fn supply_mv() -> Option<u16> {
+    adc::millivolts(TZigbee::SENSE)
+}
+
+pub fn hal() -> crate::zb::Tc32Hal {
+    let mut hal = crate::zb::Tc32Hal::new();
+    zigbee::hal::Nv::nv_housekeep(&mut hal);
+    hal
+}
+
 pub struct Sensor<B: BatteryVoltage> {
     pub value: i16,
     pub sample_at: u32,
@@ -103,11 +137,15 @@ pub struct Sensor<B: BatteryVoltage> {
     pub battery: Battery,
     pub poll: PollControl,
     pub board: B,
+    pub unsaved: u8,
 }
+
+pub const BATTERY_UNSAVED: u8 = 1;
+pub const POLL_UNSAVED: u8 = 2;
 
 impl<B: BatteryVoltage> Sensor<B> {
     pub fn new(now: u32, board: B) -> Sensor<B> {
-        Sensor { value: FIRST, sample_at: now.wrapping_add(SAMPLE_MS), ready_at: None, battery: Battery::new(EP, B::PROFILE), poll: POLL_SERVER, board }
+        Sensor { value: FIRST, sample_at: now.wrapping_add(SAMPLE_MS), ready_at: None, battery: Battery::new(EP, B::PROFILE), poll: POLL_SERVER, board, unsaved: 0 }
     }
 
     fn measure<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
@@ -127,7 +165,17 @@ impl<B: BatteryVoltage> Sensor<B> {
     }
 
     fn store_poll<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
-        cx.nv_store(POLL_RECORD, &self.poll.record());
+        self.save(cx, POLL_UNSAVED);
+    }
+
+    fn save<H: Hal>(&mut self, cx: &mut Cx<'_, H>, records: u8) {
+        self.unsaved |= records;
+        if self.unsaved & BATTERY_UNSAVED != 0 && cx.nv_store(RECORD, &self.battery.record()) {
+            self.unsaved &= !BATTERY_UNSAVED;
+        }
+        if self.unsaved & POLL_UNSAVED != 0 && cx.nv_store(POLL_RECORD, &self.poll.record()) {
+            self.unsaved &= !POLL_UNSAVED;
+        }
     }
 }
 
@@ -176,7 +224,7 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
         match at.cluster {
             POWER => {
                 self.battery.write(cx, at.id, value);
-                cx.nv_store(RECORD, &self.battery.record());
+                self.save(cx, BATTERY_UNSAVED);
             }
             POLL => {
                 self.poll.write(cx, at.id, value);
@@ -199,6 +247,9 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
     }
 
     fn tick<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
+        if self.unsaved != 0 {
+            self.save(cx, 0);
+        }
         self.poll.tick(cx, now);
         if !cx.joined() {
             return;
@@ -234,9 +285,8 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
 
     fn reset_to_defaults<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         self.fresh_battery(cx);
-        cx.nv_store(RECORD, &self.battery.record());
         self.poll.reset(cx);
-        self.store_poll(cx);
+        self.save(cx, BATTERY_UNSAVED | POLL_UNSAVED);
     }
 
     fn next_deadline(&self, _now: u32, joined: bool) -> Option<u32> {
@@ -300,7 +350,7 @@ pub mod image {
         board::watchdog_start(crate::WATCHDOG_MS);
         radio::init();
         let slot = STACK.take_with(|| None).expect("the sensor's stack is taken once");
-        run(Stack::with_in(slot, Tc32Hal::new(), NODE, |now| Sensor::new(now, TZigbee)))
+        run(Stack::with_in(slot, super::hal(), NODE, |now| Sensor::new(now, TZigbee)))
     }
 
     fn resume() -> ! {
