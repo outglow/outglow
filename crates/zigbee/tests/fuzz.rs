@@ -143,9 +143,9 @@ fn check_counters(w: &mut World) {
     let log = std::mem::take(&mut w.net.air.borrow_mut().log);
     let bulbs: Vec<usize> = w.net.nodes.iter().map(|n| n.id).collect();
     for (_, from, mpdu) in log.iter() {
-        if w.corpus.len() < 4000 && w.frames % 3 == 0 {
+        if w.corpus.len() < 4000 && w.frames.is_multiple_of(3) {
             w.corpus.push(mpdu.clone());
-        } else if !w.corpus.is_empty() && w.frames % 7 == 0 {
+        } else if !w.corpus.is_empty() && w.frames.is_multiple_of(7) {
             let i = (w.frames as usize / 7) % w.corpus.len();
             w.corpus[i] = mpdu.clone();
         }
@@ -1306,7 +1306,7 @@ fn five_undecryptable_frames_then_a_quiet_neighbour_do_not_let_an_outsider_take_
         if stage == 0 && st == State::Scan {
             stage = 1;
         }
-        if stage == 1 && st == State::Scan && w.net.now() % 20 == 0 {
+        if stage == 1 && st == State::Scan && w.net.now().is_multiple_of(20) {
             let b = mac::Beacon { pan: PAN, short: 0x5555, permit_join: false, pan_coordinator: false, stack_profile: 2, protocol_version: 2, router_capacity: true, end_device_capacity: true, depth: 1, ext_pan: EXT_PAN, update_id: 0 };
             let mut f = Buf::new();
             b.write(1, &mut f);
@@ -1350,13 +1350,13 @@ fn an_outsider_answering_a_trust_center_rejoin_leaves_the_bulb_on_its_stored_net
     for _ in 0..60_000 {
         w.net.run(1);
         let st = w.net.nodes[2].stack.state();
-        if st == State::Scan && w.net.now() % 20 == 0 {
+        if st == State::Scan && w.net.now().is_multiple_of(20) {
             let b = mac::Beacon { pan: PAN, short: 0x5555, permit_join: false, pan_coordinator: false, stack_profile: 2, protocol_version: 2, router_capacity: true, end_device_capacity: true, depth: 1, ext_pan: EXT_PAN, update_id: 0 };
             let mut f = Buf::new();
             b.write(1, &mut f);
             inject(&mut w, 2, f.as_slice().to_vec());
         }
-        if st == State::Up && !waited && w.net.now() % 20 == 0 {
+        if st == State::Up && !waited && w.net.now().is_multiple_of(20) {
             let h = nwk::Header::new(nwk::FRAME_CMD, sc, 0x5555, 1, 9);
             let f = unsecured_nwk(0x5555, sc, h, &[nwk::CMD_REJOIN_RESPONSE, 0x66, 0x66, 0x00]);
             inject(&mut w, 2, f);
@@ -1432,14 +1432,14 @@ fn outsider_pan_then(answer: bool, update_id: u8) -> (State, u16, u16, bool) {
     for _ in 0..60_000 {
         w.net.run(1);
         let st = w.net.nodes[2].stack.state();
-        if st == State::Scan && w.net.now() % 20 == 0 {
+        if st == State::Scan && w.net.now().is_multiple_of(20) {
             scanned = true;
             let b = mac::Beacon { pan: 0x7777, short: 0x5555, permit_join: false, pan_coordinator: false, stack_profile: 2, protocol_version: 2, router_capacity: true, end_device_capacity: true, depth: 1, ext_pan: EXT_PAN, update_id };
             let mut f = Buf::new();
             b.write(1, &mut f);
             inject(&mut w, 2, f.as_slice().to_vec());
         }
-        if answer && st == State::Up && scanned && !waited && w.net.now() % 20 == 0 {
+        if answer && st == State::Up && scanned && !waited && w.net.now().is_multiple_of(20) {
             let mut h = nwk::Header::new(nwk::FRAME_CMD, sc, 0x5555, 1, 9);
             h.security = false;
             let mut f = Buf::new();

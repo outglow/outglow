@@ -34,7 +34,7 @@ fn every(v: u32, b: u8, on: bool) -> Hibernation {
         report_at: v ^ 10,
         snapshot_at: v ^ 11,
         polled_at: v ^ 14,
-        rejoin: on.then_some(super::Rejoin { at: v ^ 15, interval: v ^ 16, scanned: b % 2 == 0, waiting: (b % 3 != 0).then_some((v as u16 ^ 17, b ^ 18)) }),
+        rejoin: on.then_some(super::Rejoin { at: v ^ 15, interval: v ^ 16, scanned: b.is_multiple_of(2), waiting: (!b.is_multiple_of(3)).then_some((v as u16 ^ 17, b ^ 18)) }),
         reports,
     }
 }

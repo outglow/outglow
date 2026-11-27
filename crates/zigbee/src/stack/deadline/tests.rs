@@ -556,7 +556,7 @@ fn thirty_days_joined_leaping_from_deadline_to_deadline_wake_the_stack_only_at_t
             let at = s.next_deadline(now).unwrap();
             let gap = at.wrapping_sub(now);
             assert!(gap <= super::MAX_SLEEP_MS, "a deadline {gap} ms ahead at {now}");
-            if gap > 1 && wakes % 97 == 0 {
+            if gap > 1 && wakes.is_multiple_of(97) {
                 assert_eq!(poll_at(&mut s, at.wrapping_sub(1)), (None, false), "a poll a millisecond before {at}");
             }
             now = at;

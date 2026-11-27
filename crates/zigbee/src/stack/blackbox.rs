@@ -112,7 +112,7 @@ impl BlackBox {
         let at = self.link_head[slot] as usize;
         let b = &mut self.links[slot][at / 2];
         let (lo, hi) = ((*b & 0x0F) as u16, (*b >> 4) as u16);
-        *b = if at % 2 == 0 { pack(&[(v, 0), (hi, 4)]) } else { pack(&[(lo, 0), (v, 4)]) } as u8;
+        *b = if at.is_multiple_of(2) { pack(&[(v, 0), (hi, 4)]) } else { pack(&[(lo, 0), (v, 4)]) } as u8;
         self.link_head[slot] = ((at + 1) % LINK_FRAMES) as u8;
         self.link_len[slot] = (self.link_len[slot] + 1).min(LINK_FRAMES as u8);
     }
@@ -201,7 +201,7 @@ impl BlackBox {
                         }
                         let at = (link_head[slot] as usize + LINK_FRAMES - len + i) % LINK_FRAMES;
                         let b = self.links[slot][at / 2];
-                        if at % 2 == 0 { b & 0x0F } else { b >> 4 }
+                        if at.is_multiple_of(2) { b & 0x0F } else { b >> 4 }
                     };
                     let i = (o - 4) * 2;
                     pack(&[(nib(i) as u16, 0), (nib(i + 1) as u16, 4)]) as u8

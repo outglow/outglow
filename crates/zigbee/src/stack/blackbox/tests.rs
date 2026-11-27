@@ -43,7 +43,7 @@ fn a_links_frames_are_read_back_oldest_first_two_to_a_byte_after_its_address_and
     let all = read(&mut b, 0, &shorts);
     let e = &all[LINKS_AT + LINK_ENTRY..LINKS_AT + 2 * LINK_ENTRY];
     assert_eq!(e[2], 64, "the last 64");
-    let v = |k: u8| (k % 8).min(7) | ((k % 3 == 0) as u8) << 3;
+    let v = |k: u8| (k % 8).min(7) | (k.is_multiple_of(3) as u8) << 3;
     assert_eq!(e[4], v(2) | v(3) << 4, "from the third");
     assert_eq!(e[35], v(64) | v(65) << 4);
     b.clear_link(1);
@@ -94,7 +94,7 @@ fn a_link_history_one_past_full_reads_back_the_last_64_with_the_oldest_kept_inta
     }
     let all = read(&mut b, 0, &[(0, 0xFF); NEIGHBORS]);
     let e = &all[LINKS_AT..LINKS_AT + LINK_ENTRY];
-    let v = |k: u8| (k % 8).min(7) | ((k % 2 == 0) as u8) << 3;
+    let v = |k: u8| (k % 8).min(7) | (k.is_multiple_of(2) as u8) << 3;
     assert_eq!(e[2], 64);
     assert_eq!(e[4], v(1) | v(2) << 4, "from the second frame");
     assert_eq!(e[35], v(63) | v(64) << 4);

@@ -318,7 +318,7 @@ pub(super) fn simulate(algo: Algo, seed: u64, hours: f64, fades: bool) -> Outcom
     let explore_ms = algo.explore_s as u64 * 1000;
     let mut t = 0u64;
     while t < end {
-        if t % WINDOW_MS == 0 {
+        if t.is_multiple_of(WINDOW_MS) {
             for n in 1..NODES {
                 let (w, m) = &h.windows[n];
                 let r = w[window_at[n] % w.len()] as f64;
@@ -336,7 +336,7 @@ pub(super) fn simulate(algo: Algo, seed: u64, hours: f64, fades: bool) -> Outcom
                 }
             }
         }
-        if t % MTORR_MS == 0 {
+        if t.is_multiple_of(MTORR_MS) {
             let new = h.routes(false);
             let best = h.routes(true);
             for n in 1..NODES {
@@ -348,7 +348,7 @@ pub(super) fn simulate(algo: Algo, seed: u64, hours: f64, fades: bool) -> Outcom
             }
             route = new;
         }
-        if t % LINK_STATUS_MS as u64 == 0 {
+        if t.is_multiple_of(LINK_STATUS_MS as u64) {
             for a in 0..NODES {
                 for b in 0..NODES {
                     if !h.usable[a][b] {
