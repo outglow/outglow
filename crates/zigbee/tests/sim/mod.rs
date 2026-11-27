@@ -683,6 +683,8 @@ pub struct Node {
     pub colour_fade: Option<u32>,
     pub commands: Vec<Command>,
     pub command_frames: Vec<usize>,
+    pub leaps: bool,
+    pub woken: u64,
 }
 
 impl Node {
@@ -2478,7 +2480,7 @@ impl Net {
         let ext = (BULB_OUI << 40) + self.nodes.len() as u64 + 1;
         let id = self.air.borrow_mut().add_port(ext);
         let stack = Stack::new(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, self.identity);
-        self.nodes.push(Node { id, stack, on: true, level: 254, color_temp: bulb_core::CT_DEFAULT, color_mode: bulb_core::colour::ColorMode::Temperature, hue: 170, sat: 254, x: 0, y: 0, hue_moving: false, off_at: None, level_fade: None, ct_fade: None, colour_fade: None, commands: vec![], command_frames: vec![] });
+        self.nodes.push(Node { id, stack, on: true, level: 254, color_temp: bulb_core::CT_DEFAULT, color_mode: bulb_core::colour::ColorMode::Temperature, hue: 170, sat: 254, x: 0, y: 0, hue_moving: false, off_at: None, level_fade: None, ct_fade: None, colour_fade: None, commands: vec![], command_frames: vec![], leaps: false, woken: 0 });
         self.nodes.last_mut().unwrap().report();
         self.nodes.len() - 1
     }
@@ -2522,13 +2524,15 @@ impl Net {
         for _ in 0..ms {
             let mut air = self.air.borrow_mut();
             air.now = air.now.wrapping_add(1);
+            let now = air.now;
             drop(air);
             self.coord.poll();
             for node in self.nodes.iter_mut() {
                 let powered = node.stack.hal.air.borrow().ports[node.id].powered;
-                if !powered {
+                if !powered || (node.leaps && node.idle(now)) {
                     continue;
                 }
+                node.woken += 1;
                 while let Some(c) = node.stack.poll() {
                     node.apply(c);
                 }

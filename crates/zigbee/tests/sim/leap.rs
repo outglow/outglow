@@ -161,6 +161,7 @@ impl Node {
     }
 
     fn work(&mut self) {
+        self.woken += 1;
         while let Some(c) = self.stack.poll() {
             self.apply(c);
         }

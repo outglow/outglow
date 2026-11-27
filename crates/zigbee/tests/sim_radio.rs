@@ -1,6 +1,9 @@
 use crate::sim::*;
 use zigbee::hal::{SleepyRadio, TxStatus};
 use zigbee::mac::{self, Addr};
+use zigbee::stack::State;
+
+const ON_OFF: u16 = 0x0006;
 
 #[test]
 fn a_receiver_counts_the_time_it_listened_and_how_often_it_was_switched_on() {
@@ -25,6 +28,31 @@ fn a_receiver_counts_the_time_it_listened_and_how_often_it_was_switched_on() {
     pass(&air, 3);
     hal.receiver(false);
     assert_eq!(at(&air), Listening { ms: 50, switched_on: 2 });
+}
+
+
+#[test]
+fn a_node_that_leaps_is_polled_only_when_its_deadline_comes_and_still_keeps_its_network() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let port = net.nodes[n].id;
+    net.nodes[n].leaps = true;
+    let (t, woken) = (net.now(), net.nodes[n].woken);
+    net.run(60_000);
+    let polled = net.nodes[n].woken - woken;
+    assert!(polled > 0 && polled < 2_000, "polled {polled} times in 60 s");
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+    assert!(!net.sent_by(port, t).is_empty(), "its timers ran and it sent its link status");
+    let seq = net.coord.zcl(net.nodes[n].short(), ON_OFF, 0x01, 0x00, &[]);
+    net.run(500);
+    assert!(!net.nodes[n].on, "a frame that arrives wakes it");
+    assert!(net.coord.last_zcl(net.nodes[n].short(), ON_OFF, 0x0B).is_some_and(|z| z[1] == seq));
+    net.nodes[n].leaps = false;
+    let woken = net.nodes[n].woken;
+    net.run(1_000);
+    if leap::polling() == leap::Polling::Every {
+        assert_eq!(net.nodes[n].woken - woken, 1_000, "without leaps every millisecond");
+    }
 }
 
 
