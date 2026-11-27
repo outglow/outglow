@@ -527,11 +527,9 @@ impl<H: Hal> Core<H> {
                     self.on_orphan(ext);
                 }
             }
-            Some(&mac::CMD_BEACON_REQ) if self.state == State::Up => {
-                if self.beacon_at.is_none() {
-                    let now = self.hal.now_ms();
-                    self.beacon_at = Some(now.wrapping_add(4 + self.hal.random() % 28));
-                }
+            Some(&mac::CMD_BEACON_REQ) if self.state == State::Up && self.beacon_at.is_none() => {
+                let now = self.hal.now_ms();
+                self.beacon_at = Some(now.wrapping_add(4 + self.hal.random() % 28));
             }
             _ => {}
         }

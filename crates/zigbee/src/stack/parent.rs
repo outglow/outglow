@@ -683,10 +683,8 @@ impl<H: Hal> Core<H> {
         let waiting = self.parent.indirect.iter().filter(|e| matches(e) && !due(now, e.expires)).count();
         let mut first: Option<usize> = None;
         for (i, e) in self.parent.indirect.iter().enumerate() {
-            if matches(e) && !due(now, e.expires) {
-                if first.is_none_or(|f| e.expires.wrapping_sub(now) < self.parent.indirect[f].expires.wrapping_sub(now)) {
-                    first = Some(i);
-                }
+            if matches(e) && !due(now, e.expires) && first.is_none_or(|f| e.expires.wrapping_sub(now) < self.parent.indirect[f].expires.wrapping_sub(now)) {
+                first = Some(i);
             }
         }
         if let Some(i) = first {
