@@ -1,0 +1,225 @@
+// Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
+// WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
+
+export const API_VERSION = 1;
+export const OBS_LEN = 64;
+export const OBS_PINS = 32;
+
+export const O = {
+  now: 0,
+  cycles: 1,
+  resets: 2,
+  frames: 3,
+  joined: 4,
+  short: 5,
+  awakeMs: 6,
+  sleepMs: 7,
+  stallMs: 8,
+  rxOnMs: 9,
+  txMs: 10,
+  pads: 11,
+  duty: 15,
+  pwmEn: 21,
+  dutFrames: 22,
+  logBytes: 23,
+  pc: 24,
+  version: 25,
+  records: 26,
+  recordsDropped: 27,
+  ringBytes: 28,
+  logDropped: 29,
+  pins: 32,
+} as const;
+
+export const O_LEN = {
+  now: 1,
+  cycles: 1,
+  resets: 1,
+  frames: 1,
+  joined: 1,
+  short: 1,
+  awakeMs: 1,
+  sleepMs: 1,
+  stallMs: 1,
+  rxOnMs: 1,
+  txMs: 1,
+  pads: 4,
+  duty: 6,
+  pwmEn: 1,
+  dutFrames: 1,
+  logBytes: 1,
+  pc: 1,
+  version: 1,
+  records: 1,
+  recordsDropped: 1,
+  ringBytes: 1,
+  logDropped: 1,
+  pins: 32,
+} as const;
+
+export const O_UNIT = {
+  now: "ms",
+  cycles: "cycles",
+  resets: "count",
+  frames: "count",
+  joined: "bool",
+  short: "address, -1 when not joined",
+  awakeMs: "ms",
+  sleepMs: "ms",
+  stallMs: "ms",
+  rxOnMs: "ms",
+  txMs: "ms",
+  pads: "bits of ports A..D",
+  duty: "fraction of PWM0..PWM5",
+  pwmEn: "bits of PWM0..PWM5",
+  dutFrames: "count",
+  logBytes: "bytes",
+  pc: "address",
+  version: "API version",
+  records: "count",
+  recordsDropped: "count",
+  ringBytes: "bytes",
+  logDropped: "bytes",
+  pins: "drive of PA0..PD7, 0..1",
+} as const;
+
+export const E = {
+  ok: 0,
+  noSim: 1,
+  image: 2,
+  stopped: 3,
+  notJoined: 4,
+  arg: 5,
+} as const;
+
+export const KIND = {
+  frame: 1,
+  layers: 2,
+  world: 3,
+  reset: 4,
+  joined: 5,
+  stopped: 6,
+  firmware: 7,
+} as const;
+
+export const WHO = {
+  dut: 0,
+  coord: 1,
+  peer: 2,
+  bulb: 3,
+  coord2: 4,
+} as const;
+
+export const LAYER = {
+  mac: 1,
+  nwk: 2,
+  nwkPlain: 4,
+  aps: 8,
+  apsPlain: 16,
+  zcl: 32,
+} as const;
+
+export const FLAG = {
+  macSec: 1,
+  macPending: 2,
+  macAckReq: 4,
+  macPanComp: 8,
+  nwkSecured: 1,
+  nwkMulticast: 2,
+  nwkSourceRoute: 4,
+  apsSecured: 1,
+  apsAckReq: 2,
+  apsFragment: 4,
+} as const;
+
+export const BUF_HEAD_LEN = 16;
+export const REC_HEAD_LEN = 16;
+
+export type SlotType = "u8" | "u16" | "u32" | "u64" | "f64" | "bytes";
+export interface Slot {
+  readonly at: number;
+  readonly ty: SlotType;
+}
+
+export const BUF_HEAD = {
+  count: { at: 0, ty: "u32" },
+  dropped: { at: 4, ty: "u32" },
+  firstSeq: { at: 8, ty: "u32" },
+  bytes: { at: 12, ty: "u32" },
+} as const;
+
+export const REC_HEAD = {
+  kind: { at: 0, ty: "u8" },
+  len: { at: 2, ty: "u16" },
+  seq: { at: 4, ty: "u32" },
+  t: { at: 8, ty: "f64" },
+} as const;
+
+export const FRAME = {
+  t1: { at: 0, ty: "f64" },
+  ch: { at: 8, ty: "u8" },
+  who: { at: 9, ty: "u8" },
+  whoIndex: { at: 10, ty: "u8" },
+  psduLen: { at: 11, ty: "u8" },
+  psdu: { at: 12, ty: "bytes" },
+} as const;
+
+export const LAYERS = {
+  frame: { at: 0, ty: "u32" },
+  layers: { at: 4, ty: "u8" },
+  macType: { at: 5, ty: "u8" },
+  macSeq: { at: 6, ty: "u8" },
+  macFlags: { at: 7, ty: "u8" },
+  macDstMode: { at: 8, ty: "u8" },
+  macSrcMode: { at: 9, ty: "u8" },
+  macDstPan: { at: 10, ty: "u16" },
+  macDst: { at: 12, ty: "u64" },
+  macSrc: { at: 20, ty: "u64" },
+  macSrcPan: { at: 28, ty: "u16" },
+  nwkType: { at: 30, ty: "u8" },
+  nwkCmd: { at: 31, ty: "u8" },
+  nwkDst: { at: 32, ty: "u16" },
+  nwkSrc: { at: 34, ty: "u16" },
+  nwkRadius: { at: 36, ty: "u8" },
+  nwkSeq: { at: 37, ty: "u8" },
+  nwkFlags: { at: 38, ty: "u8" },
+  apsType: { at: 39, ty: "u8" },
+  apsCounter: { at: 40, ty: "u8" },
+  apsDstEp: { at: 41, ty: "u8" },
+  apsSrcEp: { at: 42, ty: "u8" },
+  apsCmd: { at: 43, ty: "u8" },
+  apsCluster: { at: 44, ty: "u16" },
+  apsProfile: { at: 46, ty: "u16" },
+  apsGroup: { at: 48, ty: "u16" },
+  apsFlags: { at: 50, ty: "u8" },
+  zclFc: { at: 51, ty: "u8" },
+  zclSeq: { at: 52, ty: "u8" },
+  zclCmd: { at: 53, ty: "u8" },
+  zclMfg: { at: 54, ty: "u16" },
+  payloadLen: { at: 56, ty: "u8" },
+  macPayloadLen: { at: 57, ty: "u8" },
+  nwkPayloadLen: { at: 58, ty: "u8" },
+  apsPayloadLen: { at: 59, ty: "u8" },
+  payload: { at: 60, ty: "bytes" },
+} as const;
+
+export const RESET = {
+  resets: { at: 0, ty: "u32" },
+} as const;
+
+export const JOINED = {
+  short: { at: 0, ty: "u16" },
+  ext: { at: 2, ty: "u64" },
+} as const;
+
+export const WORLD = {
+  text: { at: 0, ty: "bytes" },
+} as const;
+
+export const STOPPED = {
+  text: { at: 0, ty: "bytes" },
+} as const;
+
+export const FIRMWARE = {
+  text: { at: 0, ty: "bytes" },
+} as const;

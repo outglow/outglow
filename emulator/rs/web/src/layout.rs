@@ -1,0 +1,283 @@
+use std::fmt::Write as _;
+
+pub const API_VERSION: u32 = 1;
+
+pub const OBS_LEN: usize = 64;
+pub const OBS_PINS: usize = 32;
+
+pub const O_NOW: usize = 0;
+pub const O_CYCLES: usize = 1;
+pub const O_RESETS: usize = 2;
+pub const O_FRAMES: usize = 3;
+pub const O_JOINED: usize = 4;
+pub const O_SHORT: usize = 5;
+pub const O_AWAKE_MS: usize = 6;
+pub const O_SLEEP_MS: usize = 7;
+pub const O_STALL_MS: usize = 8;
+pub const O_RX_ON_MS: usize = 9;
+pub const O_TX_MS: usize = 10;
+pub const O_PADS: usize = 11;
+pub const O_DUTY: usize = 15;
+pub const O_PWM_EN: usize = 21;
+pub const O_DUT_FRAMES: usize = 22;
+pub const O_LOG_BYTES: usize = 23;
+pub const O_PC: usize = 24;
+pub const O_VERSION: usize = 25;
+pub const O_RECORDS: usize = 26;
+pub const O_RECORDS_DROPPED: usize = 27;
+pub const O_RING_BYTES: usize = 28;
+pub const O_LOG_DROPPED: usize = 29;
+pub const O_PINS: usize = OBS_LEN - OBS_PINS;
+
+pub struct Field {
+    pub name: &'static str,
+    pub index: usize,
+    pub len: usize,
+    pub unit: &'static str,
+}
+
+const fn f(name: &'static str, index: usize, len: usize, unit: &'static str) -> Field {
+    Field { name, index, len, unit }
+}
+
+pub const OBS: [Field; 23] = [
+    f("now", O_NOW, 1, "ms"),
+    f("cycles", O_CYCLES, 1, "cycles"),
+    f("resets", O_RESETS, 1, "count"),
+    f("frames", O_FRAMES, 1, "count"),
+    f("joined", O_JOINED, 1, "bool"),
+    f("short", O_SHORT, 1, "address, -1 when not joined"),
+    f("awakeMs", O_AWAKE_MS, 1, "ms"),
+    f("sleepMs", O_SLEEP_MS, 1, "ms"),
+    f("stallMs", O_STALL_MS, 1, "ms"),
+    f("rxOnMs", O_RX_ON_MS, 1, "ms"),
+    f("txMs", O_TX_MS, 1, "ms"),
+    f("pads", O_PADS, 4, "bits of ports A..D"),
+    f("duty", O_DUTY, 6, "fraction of PWM0..PWM5"),
+    f("pwmEn", O_PWM_EN, 1, "bits of PWM0..PWM5"),
+    f("dutFrames", O_DUT_FRAMES, 1, "count"),
+    f("logBytes", O_LOG_BYTES, 1, "bytes"),
+    f("pc", O_PC, 1, "address"),
+    f("version", O_VERSION, 1, "API version"),
+    f("records", O_RECORDS, 1, "count"),
+    f("recordsDropped", O_RECORDS_DROPPED, 1, "count"),
+    f("ringBytes", O_RING_BYTES, 1, "bytes"),
+    f("logDropped", O_LOG_DROPPED, 1, "bytes"),
+    f("pins", O_PINS, OBS_PINS, "drive of PA0..PD7, 0..1"),
+];
+
+pub const E_OK: i32 = 0;
+pub const E_NO_SIM: i32 = 1;
+pub const E_IMAGE: i32 = 2;
+pub const E_STOPPED: i32 = 3;
+pub const E_NOT_JOINED: i32 = 4;
+pub const E_ARG: i32 = 5;
+
+pub const ERRORS: [(&str, i32); 6] =
+    [("ok", E_OK), ("noSim", E_NO_SIM), ("image", E_IMAGE), ("stopped", E_STOPPED), ("notJoined", E_NOT_JOINED), ("arg", E_ARG)];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ty {
+    U8,
+    U16,
+    U32,
+    U64,
+    F64,
+    Bytes,
+}
+
+impl Ty {
+    pub const fn size(self) -> usize {
+        match self {
+            Ty::U8 => 1,
+            Ty::U16 => 2,
+            Ty::U32 => 4,
+            Ty::U64 | Ty::F64 => 8,
+            Ty::Bytes => 0,
+        }
+    }
+
+    fn ts(self) -> &'static str {
+        match self {
+            Ty::U8 => "u8",
+            Ty::U16 => "u16",
+            Ty::U32 => "u32",
+            Ty::U64 => "u64",
+            Ty::F64 => "f64",
+            Ty::Bytes => "bytes",
+        }
+    }
+}
+
+pub struct Slot {
+    pub name: &'static str,
+    pub at: usize,
+    pub ty: Ty,
+}
+
+const fn s(name: &'static str, at: usize, ty: Ty) -> Slot {
+    Slot { name, at, ty }
+}
+
+pub const BUF_HEAD: [Slot; 4] = [s("count", 0, Ty::U32), s("dropped", 4, Ty::U32), s("firstSeq", 8, Ty::U32), s("bytes", 12, Ty::U32)];
+pub const BUF_HEAD_LEN: usize = 16;
+
+pub const REC_HEAD: [Slot; 4] = [s("kind", 0, Ty::U8), s("len", 2, Ty::U16), s("seq", 4, Ty::U32), s("t", 8, Ty::F64)];
+pub const REC_HEAD_LEN: usize = 16;
+
+pub const K_FRAME: u8 = 1;
+pub const K_LAYERS: u8 = 2;
+pub const K_WORLD: u8 = 3;
+pub const K_RESET: u8 = 4;
+pub const K_JOINED: u8 = 5;
+pub const K_STOPPED: u8 = 6;
+pub const K_FIRMWARE: u8 = 7;
+
+pub const KINDS: [(&str, u8); 7] = [
+    ("frame", K_FRAME),
+    ("layers", K_LAYERS),
+    ("world", K_WORLD),
+    ("reset", K_RESET),
+    ("joined", K_JOINED),
+    ("stopped", K_STOPPED),
+    ("firmware", K_FIRMWARE),
+];
+
+pub const WHO: [(&str, u8); 5] = [("dut", 0), ("coord", 1), ("peer", 2), ("bulb", 3), ("coord2", 4)];
+
+pub const FRAME: [Slot; 6] = [
+    s("t1", 0, Ty::F64),
+    s("ch", 8, Ty::U8),
+    s("who", 9, Ty::U8),
+    s("whoIndex", 10, Ty::U8),
+    s("psduLen", 11, Ty::U8),
+    s("psdu", 12, Ty::Bytes),
+];
+pub const FRAME_LEN: usize = 12;
+
+pub const L_MAC: u8 = 1;
+pub const L_NWK: u8 = 2;
+pub const L_NWK_PLAIN: u8 = 4;
+pub const L_APS: u8 = 8;
+pub const L_APS_PLAIN: u8 = 16;
+pub const L_ZCL: u8 = 32;
+
+pub const LAYER_BITS: [(&str, u8); 6] =
+    [("mac", L_MAC), ("nwk", L_NWK), ("nwkPlain", L_NWK_PLAIN), ("aps", L_APS), ("apsPlain", L_APS_PLAIN), ("zcl", L_ZCL)];
+
+pub const LAYERS: [Slot; 36] = [
+    s("frame", 0, Ty::U32),
+    s("layers", 4, Ty::U8),
+    s("macType", 5, Ty::U8),
+    s("macSeq", 6, Ty::U8),
+    s("macFlags", 7, Ty::U8),
+    s("macDstMode", 8, Ty::U8),
+    s("macSrcMode", 9, Ty::U8),
+    s("macDstPan", 10, Ty::U16),
+    s("macDst", 12, Ty::U64),
+    s("macSrc", 20, Ty::U64),
+    s("macSrcPan", 28, Ty::U16),
+    s("nwkType", 30, Ty::U8),
+    s("nwkCmd", 31, Ty::U8),
+    s("nwkDst", 32, Ty::U16),
+    s("nwkSrc", 34, Ty::U16),
+    s("nwkRadius", 36, Ty::U8),
+    s("nwkSeq", 37, Ty::U8),
+    s("nwkFlags", 38, Ty::U8),
+    s("apsType", 39, Ty::U8),
+    s("apsCounter", 40, Ty::U8),
+    s("apsDstEp", 41, Ty::U8),
+    s("apsSrcEp", 42, Ty::U8),
+    s("apsCmd", 43, Ty::U8),
+    s("apsCluster", 44, Ty::U16),
+    s("apsProfile", 46, Ty::U16),
+    s("apsGroup", 48, Ty::U16),
+    s("apsFlags", 50, Ty::U8),
+    s("zclFc", 51, Ty::U8),
+    s("zclSeq", 52, Ty::U8),
+    s("zclCmd", 53, Ty::U8),
+    s("zclMfg", 54, Ty::U16),
+    s("payloadLen", 56, Ty::U8),
+    s("macPayloadLen", 57, Ty::U8),
+    s("nwkPayloadLen", 58, Ty::U8),
+    s("apsPayloadLen", 59, Ty::U8),
+    s("payload", 60, Ty::Bytes),
+];
+pub const LAYERS_LEN: usize = 60;
+
+pub const MAC_SEC: u8 = 1;
+pub const MAC_PENDING: u8 = 2;
+pub const MAC_ACK_REQ: u8 = 4;
+pub const MAC_PAN_COMP: u8 = 8;
+pub const NWK_SECURED: u8 = 1;
+pub const NWK_MULTICAST: u8 = 2;
+pub const NWK_SOURCE_ROUTE: u8 = 4;
+pub const APS_SECURED: u8 = 1;
+pub const APS_ACK_REQ: u8 = 2;
+pub const APS_FRAGMENT: u8 = 4;
+
+pub const FLAGS: [(&str, u8); 10] = [
+    ("macSec", MAC_SEC),
+    ("macPending", MAC_PENDING),
+    ("macAckReq", MAC_ACK_REQ),
+    ("macPanComp", MAC_PAN_COMP),
+    ("nwkSecured", NWK_SECURED),
+    ("nwkMulticast", NWK_MULTICAST),
+    ("nwkSourceRoute", NWK_SOURCE_ROUTE),
+    ("apsSecured", APS_SECURED),
+    ("apsAckReq", APS_ACK_REQ),
+    ("apsFragment", APS_FRAGMENT),
+];
+
+pub const RESET: [Slot; 1] = [s("resets", 0, Ty::U32)];
+pub const JOINED: [Slot; 2] = [s("short", 0, Ty::U16), s("ext", 2, Ty::U64)];
+pub const TEXT: [Slot; 1] = [s("text", 0, Ty::Bytes)];
+
+pub const RECORDS: [(&str, &[Slot]); 9] = [
+    ("BUF_HEAD", &BUF_HEAD),
+    ("REC_HEAD", &REC_HEAD),
+    ("FRAME", &FRAME),
+    ("LAYERS", &LAYERS),
+    ("RESET", &RESET),
+    ("JOINED", &JOINED),
+    ("WORLD", &TEXT),
+    ("STOPPED", &TEXT),
+    ("FIRMWARE", &TEXT),
+];
+
+fn consts(out: &mut String, name: &str, items: &[(&str, impl std::fmt::Display)]) {
+    let _ = writeln!(out, "\nexport const {name} = {{");
+    for (k, v) in items {
+        let _ = writeln!(out, "  {k}: {v},");
+    }
+    let _ = writeln!(out, "}} as const;");
+}
+
+pub fn protocol_ts() -> String {
+    let mut o = String::new();
+    o.push_str("// Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;\n");
+    o.push_str("// WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.\n");
+    let _ = writeln!(o, "\nexport const API_VERSION = {API_VERSION};");
+    let _ = writeln!(o, "export const OBS_LEN = {OBS_LEN};");
+    let _ = writeln!(o, "export const OBS_PINS = {OBS_PINS};");
+    let idx: Vec<(&str, usize)> = OBS.iter().map(|x| (x.name, x.index)).collect();
+    consts(&mut o, "O", &idx);
+    let lens: Vec<(&str, usize)> = OBS.iter().map(|x| (x.name, x.len)).collect();
+    consts(&mut o, "O_LEN", &lens);
+    let units: Vec<(&str, String)> = OBS.iter().map(|x| (x.name, format!("{:?}", x.unit))).collect();
+    consts(&mut o, "O_UNIT", &units);
+    consts(&mut o, "E", &ERRORS);
+    consts(&mut o, "KIND", &KINDS);
+    consts(&mut o, "WHO", &WHO);
+    consts(&mut o, "LAYER", &LAYER_BITS);
+    consts(&mut o, "FLAG", &FLAGS);
+    let _ = writeln!(o, "\nexport const BUF_HEAD_LEN = {BUF_HEAD_LEN};");
+    let _ = writeln!(o, "export const REC_HEAD_LEN = {REC_HEAD_LEN};");
+    let _ = writeln!(o, "\nexport type SlotType = \"u8\" | \"u16\" | \"u32\" | \"u64\" | \"f64\" | \"bytes\";");
+    let _ = writeln!(o, "export interface Slot {{\n  readonly at: number;\n  readonly ty: SlotType;\n}}");
+    for (name, slots) in RECORDS.iter() {
+        let items: Vec<(&str, String)> = slots.iter().map(|x| (x.name, format!("{{ at: {}, ty: \"{}\" }}", x.at, x.ty.ts()))).collect();
+        consts(&mut o, name, &items);
+    }
+    o
+}

@@ -1,0 +1,108 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use webemu::layout::*;
+use webemu::records::Ring;
+
+fn gen_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../site/src/emulator-spike/protocol.gen.ts")
+}
+
+#[test]
+fn every_observation_field_has_its_own_indices_below_the_length() {
+    let mut used = HashSet::new();
+    let mut names = HashSet::new();
+    for f in OBS.iter() {
+        assert!(f.len > 0, "{}", f.name);
+        assert!(names.insert(f.name), "{} twice", f.name);
+        for i in f.index..f.index + f.len {
+            assert!(i < OBS_LEN, "{} at {i}", f.name);
+            assert!(used.insert(i), "{} overlaps at {i}", f.name);
+        }
+    }
+}
+
+#[test]
+fn every_record_slot_lies_apart_and_inside_its_fixed_part() {
+    let fixed = [
+        ("BUF_HEAD", BUF_HEAD_LEN),
+        ("REC_HEAD", REC_HEAD_LEN),
+        ("FRAME", FRAME_LEN),
+        ("LAYERS", LAYERS_LEN),
+        ("RESET", 4),
+        ("JOINED", 10),
+        ("WORLD", 0),
+        ("STOPPED", 0),
+        ("FIRMWARE", 0),
+    ];
+    for (name, slots) in RECORDS.iter() {
+        let len = fixed.iter().find(|x| x.0 == *name).map(|x| x.1).unwrap();
+        let mut used = HashSet::new();
+        for s in slots.iter() {
+            if s.ty == Ty::Bytes {
+                assert_eq!(s.at, len, "{name}.{}: the bytes follow the fixed part", s.name);
+                continue;
+            }
+            for b in s.at..s.at + s.ty.size() {
+                assert!(b < len, "{name}.{} at {b} past {len}", s.name);
+                assert!(used.insert(b), "{name}.{} overlaps at {b}", s.name);
+            }
+        }
+    }
+    let kinds: HashSet<u8> = KINDS.iter().map(|k| k.1).collect();
+    assert_eq!(kinds.len(), KINDS.len());
+    let codes: HashSet<i32> = ERRORS.iter().map(|k| k.1).collect();
+    assert_eq!(codes.len(), ERRORS.len());
+}
+
+#[test]
+fn protocol_gen_ts_is_current() {
+    let want = protocol_ts();
+    let path = gen_path();
+    if std::env::var_os("WEBEMU_WRITE_PROTOCOL").is_some() {
+        std::fs::write(&path, &want).unwrap();
+    }
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(have == want, "{} differs from layout.rs: WEBEMU_WRITE_PROTOCOL=1 cargo test rewrites it", path.display());
+}
+
+type Parsed = (u8, u32, Vec<u8>);
+
+fn records(buf: &[u8]) -> (u32, u32, Vec<Parsed>) {
+    let u32_at = |i: usize| u32::from_le_bytes(buf[i..i + 4].try_into().unwrap());
+    let (count, dropped, first, bytes) = (u32_at(0), u32_at(4), u32_at(8), u32_at(12));
+    assert_eq!(bytes as usize, buf.len());
+    let mut v = Vec::new();
+    let mut at = BUF_HEAD_LEN;
+    while at < buf.len() {
+        let len = u16::from_le_bytes([buf[at + 2], buf[at + 3]]) as usize;
+        let seq = u32_at(at + 4);
+        v.push((buf[at], seq, buf[at + REC_HEAD_LEN..at + REC_HEAD_LEN + len].to_vec()));
+        at += REC_HEAD_LEN + len;
+    }
+    assert_eq!(v.len(), count as usize);
+    if let Some(r) = v.first() {
+        assert_eq!(r.1, first);
+    }
+    (count, dropped, v)
+}
+
+#[test]
+fn a_small_ring_drops_the_oldest_records_and_counts_them() {
+    let mut r = Ring::new(5 * (REC_HEAD_LEN + 4));
+    for i in 0..12u32 {
+        r.push(K_RESET, i as f64, i.to_le_bytes().to_vec());
+    }
+    let mut out = Vec::new();
+    r.take_into(&mut out);
+    let (count, dropped, v) = records(&out);
+    assert_eq!((count, dropped), (5, 7));
+    let seqs: Vec<u32> = v.iter().map(|x| x.1).collect();
+    assert_eq!(seqs, vec![7, 8, 9, 10, 11]);
+    let bodies: Vec<u32> = v.iter().map(|x| u32::from_le_bytes(x.2[..4].try_into().unwrap())).collect();
+    assert_eq!(bodies, seqs);
+    r.take_into(&mut out);
+    let (count, dropped, _) = records(&out);
+    assert_eq!((count, dropped), (0, 7));
+    assert_eq!(u32::from_le_bytes(out[8..12].try_into().unwrap()), 12);
+}

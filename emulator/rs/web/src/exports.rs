@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 
+use crate::layout::{API_VERSION, E_ARG, E_IMAGE, E_NOT_JOINED, E_NO_SIM, E_OK, E_STOPPED};
 use crate::{elf_idle, elf_shift, Options, Sim, OBS_LEN};
 
 struct State {
@@ -19,6 +20,28 @@ thread_local! {
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
     ST.with(|s| f(&mut s.borrow_mut()))
+}
+
+fn fail(s: &mut State, code: i32, text: &str) -> i32 {
+    s.out.clear();
+    s.out.extend_from_slice(text.as_bytes());
+    code
+}
+
+fn with_sim(f: impl FnOnce(&mut Sim, &mut Vec<u8>, Vec<u8>) -> Result<(), (i32, String)>) -> i32 {
+    with(|s| {
+        let arg = std::mem::take(&mut s.arg);
+        let Some(sim) = s.sim.as_mut() else { return fail(s, E_NO_SIM, "no emulation: sim_new first") };
+        match f(sim, &mut s.out, arg) {
+            Ok(()) => E_OK,
+            Err((code, text)) => fail(s, code, &text),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn api_version() -> u32 {
+    API_VERSION
 }
 
 #[no_mangle]
@@ -48,29 +71,29 @@ pub extern "C" fn arg_buf(len: usize) -> *mut u8 {
 #[no_mangle]
 pub extern "C" fn sim_new(cpi: i32, channel: i32, coordinator: i32, log_frames: i32) -> i32 {
     with(|s| {
+        s.sim = None;
+        if !(1..=64).contains(&cpi) || !(11..=26).contains(&channel) {
+            return fail(s, E_ARG, &format!("cpi {cpi} or channel {channel} out of range"));
+        }
         let (shift, idle) = if s.elf.is_empty() { (None, None) } else { (elf_shift(&s.elf), elf_idle(&s.elf)) };
         let o = Options { shift, cpi: cpi as i64, idle, channel: channel as i64, log_frames: log_frames != 0 };
         match Sim::new(&s.image, o) {
             Ok(mut sim) => {
                 sim.set_coordinator(coordinator != 0);
                 s.sim = Some(sim);
-                1
+                E_OK
             }
-            Err(e) => {
-                s.out = e.into_bytes();
-                s.sim = None;
-                0
-            }
+            Err(e) => fail(s, E_IMAGE, &e),
         }
     })
 }
 
 #[no_mangle]
 pub extern "C" fn sim_run(ms: f64) -> i32 {
-    with(|s| match s.sim.as_mut() {
-        Some(sim) => sim.run(ms).is_ok() as i32,
-        None => 0,
-    })
+    if !ms.is_finite() || ms < 0.0 {
+        return with(|s| fail(s, E_ARG, &format!("sim_run({ms})")));
+    }
+    with_sim(|sim, _, _| sim.run(ms).map_err(|e| (E_STOPPED, e)))
 }
 
 #[no_mangle]
@@ -79,31 +102,54 @@ pub extern "C" fn sim_now() -> f64 {
 }
 
 #[no_mangle]
-pub extern "C" fn sim_coordinator(present: i32) {
-    with(|s| {
-        if let Some(sim) = s.sim.as_mut() {
-            sim.set_coordinator(present != 0);
-        }
+pub extern "C" fn sim_coordinator(present: i32) -> i32 {
+    with_sim(|sim, _, _| {
+        sim.set_coordinator(present != 0);
+        Ok(())
     })
 }
 
 #[no_mangle]
-pub extern "C" fn sim_permit(seconds: i32) {
-    with(|s| {
-        if let Some(sim) = s.sim.as_mut() {
-            sim.permit_joining(seconds.clamp(0, 255) as u8);
+pub extern "C" fn sim_permit(seconds: i32) -> i32 {
+    with_sim(|sim, _, _| match u8::try_from(seconds) {
+        Ok(v) => {
+            sim.permit_joining(v);
+            Ok(())
         }
+        Err(_) => Err((E_ARG, format!("permit joining for {seconds} s: 0..255"))),
     })
 }
 
 #[no_mangle]
 pub extern "C" fn sim_zcl(cluster: i32, cmd: i32) -> i32 {
-    with(|s| {
-        let arg = std::mem::take(&mut s.arg);
-        match s.sim.as_mut() {
-            Some(sim) => sim.zcl(cluster as u16, cmd as u8, &arg) as i32,
-            None => 0,
+    with_sim(|sim, _, arg| {
+        let (Ok(cluster), Ok(cmd)) = (u16::try_from(cluster), u8::try_from(cmd)) else {
+            return Err((E_ARG, format!("cluster {cluster} or command {cmd} out of range")));
+        };
+        if sim.zcl(cluster, cmd, &arg) {
+            Ok(())
+        } else {
+            Err((E_NOT_JOINED, "not joined yet: the command was not sent".into()))
         }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_ring(bytes: i32) -> i32 {
+    with_sim(|sim, _, _| match usize::try_from(bytes) {
+        Ok(v) if v > 0 => {
+            sim.ring.set_capacity(v);
+            Ok(())
+        }
+        _ => Err((E_ARG, format!("ring of {bytes} bytes"))),
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_records() -> i32 {
+    with_sim(|sim, out, _| {
+        sim.take_records(out);
+        Ok(())
     })
 }
 
@@ -129,6 +175,11 @@ pub extern "C" fn sim_log() -> usize {
 #[no_mangle]
 pub extern "C" fn out_ptr() -> *const u8 {
     with(|s| s.out.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn out_len() -> usize {
+    with(|s| s.out.len())
 }
 
 #[no_mangle]

@@ -11,39 +11,15 @@ use tc32emu::Range;
 use zbnode::Node;
 
 pub mod exports;
+pub mod layout;
+pub mod records;
 
-pub const OBS_LEN: usize = 64;
-pub const OBS_PINS: usize = 32;
+pub use layout::*;
+use records::{Ring, RING_BYTES};
 
-pub const O_NOW: usize = 0;
-pub const O_CYCLES: usize = 1;
-pub const O_RESETS: usize = 2;
-pub const O_FRAMES: usize = 3;
-pub const O_JOINED: usize = 4;
-pub const O_SHORT: usize = 5;
-pub const O_AWAKE_MS: usize = 6;
-pub const O_SLEEP_MS: usize = 7;
-pub const O_STALL_MS: usize = 8;
-pub const O_RX_ON_MS: usize = 9;
-pub const O_TX_MS: usize = 10;
-pub const O_PADS: usize = 11;
-pub const O_DUTY: usize = 15;
-pub const O_PWM_EN: usize = 21;
-pub const O_DUT_FRAMES: usize = 22;
-pub const O_LOG_BYTES: usize = 23;
-pub const O_PC: usize = 24;
-
-const PWM_PINS: [(usize, usize, u8, usize, bool); 9] = [
-    (0, 0, 1, 0, true),
-    (2, 1, 2, 0, false),
-    (2, 2, 0, 0, false),
-    (2, 3, 0, 1, false),
-    (2, 4, 0, 2, false),
-    (3, 2, 2, 3, false),
-    (1, 1, 0, 4, false),
-    (1, 4, 1, 4, false),
-    (1, 5, 1, 5, false),
-];
+pub const AIR_KEEP: usize = 8;
+pub const LOG_KEEP: usize = 8;
+pub const TEXT_BYTES: usize = 64 * 1024;
 
 pub struct Options {
     pub shift: Option<i64>,
@@ -61,9 +37,14 @@ impl Default for Options {
 
 pub struct Sim {
     pub w: World,
-    text: Rc<RefCell<String>>,
+    world_lines: Rc<RefCell<Vec<String>>>,
+    text: String,
+    text_dropped: u64,
     seen: usize,
+    frames: u64,
     dut_frames: u64,
+    resets: u64,
+    pub ring: Ring,
     pub joined: Option<(u16, u64)>,
     pub log_frames: bool,
     pub obs: [f64; OBS_LEN],
@@ -75,6 +56,126 @@ pub fn elf_idle(elf: &[u8]) -> Option<(u32, u32)> {
 
 pub fn elf_shift(elf: &[u8]) -> Option<i64> {
     ["FW_OFFSET", "__FW_OFFSET"].iter().find_map(|n| scenarios::image::elf_symbol(elf, n)).map(|v| v as i64)
+}
+
+fn who_code(who: NodeId) -> (u8, u8) {
+    match who {
+        NodeId::Dut => (0, 0),
+        NodeId::Coord => (1, 0),
+        NodeId::Peer(i) => (2, i),
+        NodeId::Bulb(i) => (3, i),
+        NodeId::Coord2(i) => (4, i),
+    }
+}
+
+fn split_time(line: &str) -> Option<(f64, &str)> {
+    let rest = line.strip_prefix('[')?;
+    let (t, rest) = rest.split_once(" ms] ")?;
+    Some((t.trim().parse().ok()?, rest))
+}
+
+fn keep_last<T>(v: &mut Vec<T>) {
+    if v.len() > 2 * LOG_KEEP {
+        v.drain(..v.len() - LOG_KEEP);
+    }
+}
+
+fn put_u8(b: &mut [u8], at: usize, v: u8) {
+    b[at] = v;
+}
+
+fn put_u16(b: &mut [u8], at: usize, v: u16) {
+    b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put_u64(b: &mut [u8], at: usize, v: u64) {
+    b[at..at + 8].copy_from_slice(&v.to_le_bytes());
+}
+
+fn short_len(n: usize) -> u8 {
+    n.min(u8::MAX as usize) as u8
+}
+
+pub fn layers_body(frame_seq: u32, c: &CapFrame) -> Vec<u8> {
+    let mut b = vec![0u8; LAYERS_LEN];
+    b[0..4].copy_from_slice(&frame_seq.to_le_bytes());
+    let mut layers = 0u8;
+    let mut payload: &[u8] = &[];
+    if let Some(m) = &c.mac {
+        layers |= L_MAC;
+        put_u8(&mut b, 5, m.ty);
+        put_u8(&mut b, 6, m.seq);
+        let flags = [(m.sec, MAC_SEC), (m.pending, MAC_PENDING), (m.ar, MAC_ACK_REQ), (m.panc, MAC_PAN_COMP)];
+        put_u8(&mut b, 7, flags.iter().filter(|x| x.0).fold(0, |a, x| a | x.1));
+        put_u8(&mut b, 8, m.dmode);
+        put_u8(&mut b, 9, m.smode);
+        put_u16(&mut b, 10, m.dpan.unwrap_or(0xFFFF));
+        put_u64(&mut b, 12, m.dst.unwrap_or(0));
+        put_u64(&mut b, 20, m.src.unwrap_or(0));
+        put_u16(&mut b, 28, m.span.or(m.dpan).unwrap_or(0xFFFF));
+        put_u8(&mut b, 57, short_len(m.payload.len()));
+        payload = &m.payload;
+    }
+    if let Some(n) = &c.nwk {
+        layers |= L_NWK;
+        put_u8(&mut b, 30, n.ty);
+        put_u16(&mut b, 32, n.dst);
+        put_u16(&mut b, 34, n.src);
+        put_u8(&mut b, 36, n.radius);
+        put_u8(&mut b, 37, n.seq);
+        let flags = [(n.secured, NWK_SECURED), (n.multicast, NWK_MULTICAST), (n.source_route, NWK_SOURCE_ROUTE)];
+        put_u8(&mut b, 38, flags.iter().filter(|x| x.0).fold(0, |a, x| a | x.1));
+        if let Some(p) = &n.payload {
+            layers |= L_NWK_PLAIN;
+            put_u8(&mut b, 58, short_len(p.len()));
+            if n.ty == NWK_CMD {
+                put_u8(&mut b, 31, p.first().copied().unwrap_or(0));
+            }
+            payload = p;
+        }
+    }
+    if let Some(a) = &c.aps {
+        layers |= L_APS;
+        put_u8(&mut b, 39, a.ty);
+        put_u8(&mut b, 40, a.counter.unwrap_or(0));
+        put_u8(&mut b, 41, a.dst_ep.unwrap_or(0));
+        put_u8(&mut b, 42, a.src_ep.unwrap_or(0));
+        put_u8(&mut b, 43, a.cmd.unwrap_or(0));
+        put_u16(&mut b, 44, a.cluster.unwrap_or(0xFFFF));
+        put_u16(&mut b, 46, a.profile.unwrap_or(0xFFFF));
+        put_u16(&mut b, 48, a.group.unwrap_or(0xFFFF));
+        let flags = [(a.secured, APS_SECURED), (a.ack_req, APS_ACK_REQ), (a.frag.is_some_and(|f| f != 0), APS_FRAGMENT)];
+        put_u8(&mut b, 50, flags.iter().filter(|x| x.0).fold(0, |a, x| a | x.1));
+        if let Some(p) = &a.payload {
+            layers |= L_APS_PLAIN;
+            put_u8(&mut b, 59, short_len(p.len()));
+            payload = p;
+        }
+    }
+    let zcl = c.zcl();
+    if let Some(z) = &zcl {
+        layers |= L_ZCL;
+        put_u8(&mut b, 51, z.fc);
+        put_u8(&mut b, 52, z.seq);
+        put_u8(&mut b, 53, z.cmd);
+        put_u16(&mut b, 54, z.mfg.unwrap_or(0));
+        payload = &z.payload;
+    }
+    put_u8(&mut b, 4, layers);
+    let payload = &payload[..payload.len().min(u8::MAX as usize)];
+    put_u8(&mut b, 56, payload.len() as u8);
+    b.extend_from_slice(payload);
+    b
+}
+
+pub fn frame_body(f: &AirFrame) -> Vec<u8> {
+    let (who, idx) = who_code(f.who);
+    let n = f.psdu.len().min(u8::MAX as usize);
+    let mut b = Vec::with_capacity(FRAME_LEN + n);
+    b.extend_from_slice(&f.t1.to_le_bytes());
+    b.extend_from_slice(&[f.ch as u8, who, idx, n as u8]);
+    b.extend_from_slice(&f.psdu[..n]);
+    b
 }
 
 impl Sim {
@@ -89,33 +190,44 @@ impl Sim {
         keys.add_link(TCLK_DEFAULT);
         let coord = Coord::new(o.channel, NWK_KEY);
         let ext = coord.ext;
-        let text = Rc::new(RefCell::new(String::new()));
-        let sink = text.clone();
-        let log: Log = Rc::new(move |s: &str| {
-            let mut t = sink.borrow_mut();
-            t.push_str(s);
-            t.push('\n');
-        });
+        let world_lines = Rc::new(RefCell::new(Vec::new()));
+        let sink = world_lines.clone();
+        let log: Log = Rc::new(move |s: &str| sink.borrow_mut().push(s.to_string()));
         let mut w = World::new(node, coord, keys, Some(log));
         w.air.keys.learn(Some(0x0000), Some(ext));
         w.coord.start(&mut w.air);
-        let s = Sim {
+        let mut s = Sim {
             w,
-            text,
+            world_lines,
+            text: String::new(),
+            text_dropped: 0,
             seen: 0,
+            frames: 0,
             dut_frames: 0,
+            resets: 0,
+            ring: Ring::new(RING_BYTES),
             joined: None,
             log_frames: o.log_frames,
             obs: [0.0; OBS_LEN],
         };
-        s.line(&format!("image {} B, link offset {shift:#x}, cpi {}, idle loop {:?}", img.len(), o.cpi, o.idle));
+        s.world_line(format!("image {} B, link offset {shift:#x}, cpi {}, idle loop {:?}", img.len(), o.cpi, o.idle));
+        s.sync();
         Ok(s)
     }
 
-    fn line(&self, s: &str) {
-        let mut t = self.text.borrow_mut();
-        t.push_str(s);
-        t.push('\n');
+    fn line(&mut self, s: &str) {
+        self.text.push_str(s);
+        self.text.push('\n');
+        if self.text.len() > TEXT_BYTES {
+            let cut = self.text.len() - TEXT_BYTES / 2;
+            let cut = self.text[cut..].find('\n').map_or(self.text.len(), |i| cut + i + 1);
+            self.text.drain(..cut);
+            self.text_dropped += cut as u64;
+        }
+    }
+
+    fn world_line(&mut self, s: String) {
+        self.world_lines.borrow_mut().push(s);
     }
 
     pub fn now(&self) -> f64 {
@@ -131,30 +243,87 @@ impl Sim {
         let r = self.w.run_ms(t);
         self.sync();
         if let Err(e) = &r {
-            self.line(&format!("[{:9.3} ms] stopped: {e}", self.now()));
+            let now = self.now();
+            self.line(&format!("[{now:9.3} ms] stopped: {e}"));
+            self.ring.push(K_STOPPED, now, e.clone().into_bytes());
         }
         r
     }
 
+    fn can_forget_frames(&self) -> bool {
+        self.w.air.channel.is_none() && !self.w.ble_retry && !self.w.busy_retry
+    }
+
+    fn forget_logs(&mut self) {
+        let c = &mut self.w.coord;
+        keep_last(&mut c.events);
+        keep_last(&mut c.zcl_rsp);
+        keep_last(&mut c.route_records);
+        keep_last(&mut c.aps_cmds);
+        keep_last(&mut c.ota_log);
+        keep_last(&mut c.st.tx_log);
+        keep_last(&mut c.st.no_ack);
+        let mut r = self.w.air.dut.ble_radio.b();
+        keep_last(&mut r.scan_reqs);
+        keep_last(&mut r.adv_tx);
+        keep_last(&mut r.cmds);
+        keep_last(&mut r.misses);
+        keep_last(&mut r.adv_fifo);
+        keep_last(&mut r.fifo_log);
+        keep_last(&mut r.leads);
+        keep_last(&mut r.rx_on);
+        keep_last(&mut r.tpll_tx);
+        keep_last(&mut r.rf_refused);
+        keep_last(&mut r.late_starts);
+        keep_last(&mut r.air_rx_miss);
+    }
+
     fn sync(&mut self) {
-        while self.seen < self.w.air.frames.len() {
-            let f = self.w.air.frames[self.seen].clone();
-            self.seen += 1;
+        let lines = std::mem::take(&mut *self.world_lines.borrow_mut());
+        for l in lines {
+            let now = self.now();
+            let (t, text) = split_time(&l).unwrap_or((now, &l));
+            self.ring.push(K_WORLD, t, text.as_bytes().to_vec());
+            self.line(&l);
+        }
+        let n = self.w.air.frames.len();
+        for i in self.seen..n {
+            let f = self.w.air.frames[i].clone();
+            self.frames += 1;
             if f.who == NodeId::Dut {
                 self.dut_frames += 1;
             }
+            let t0 = f.t0;
+            let frame_seq = self.ring.push(K_FRAME, t0, frame_body(&f));
             let c = self.decode(f);
+            self.ring.push(K_LAYERS, t0, layers_body(frame_seq, &c));
             if self.log_frames {
                 let line = format!("[{:9.3} ms] ch{} {}", c.t0, c.ch, c.brief());
                 self.line(&line);
             }
+        }
+        self.seen = n;
+        if self.can_forget_frames() && n > AIR_KEEP {
+            self.w.air.frames.drain(..n - AIR_KEEP);
+            self.seen = AIR_KEEP;
+        }
+        self.forget_logs();
+        let resets = self.w.air.dut.resets as u64;
+        if resets != self.resets {
+            self.resets = resets;
+            let now = self.now();
+            self.ring.push(K_RESET, now, (resets as u32).to_le_bytes().to_vec());
         }
         if self.joined.is_none() {
             if let Some(d) = self.w.coord.devices.iter().find(|d| d.announced) {
                 let (short, ext) = (d.short, d.ext);
                 self.w.air.keys.learn(Some(short), Some(ext));
                 self.joined = Some((short, ext));
-                self.line(&format!("[{:9.3} ms] joined as {short:#06x} ({ext:016x})", self.now()));
+                let now = self.now();
+                self.line(&format!("[{now:9.3} ms] joined as {short:#06x} ({ext:016x})"));
+                let mut b = short.to_le_bytes().to_vec();
+                b.extend_from_slice(&ext.to_le_bytes());
+                self.ring.push(K_JOINED, now, b);
             }
         }
     }
@@ -162,7 +331,7 @@ impl Sim {
     fn decode(&mut self, a: AirFrame) -> CapFrame {
         let AirFrame { t0, t1, ch, who, psdu } = a;
         let who_name = self.w.air.name_of(who);
-        let mut f = CapFrame { i: self.seen, t0, t1, ch, who, who_name, psdu, mac: None, nwk: None, aps: None };
+        let mut f = CapFrame { i: self.frames as usize - 1, t0, t1, ch, who, who_name, psdu, mac: None, nwk: None, aps: None };
         let keys = &mut self.w.air.keys;
         let Some(m) = mac_parse(&f.psdu) else { return f };
         if m.ty == 3 && m.payload.first() == Some(&0x02) && m.payload.len() >= 4 && m.dmode == 3 {
@@ -224,23 +393,15 @@ impl Sim {
     }
 
     pub fn take_log(&mut self) -> String {
-        std::mem::take(&mut *self.text.borrow_mut())
+        std::mem::take(&mut self.text)
+    }
+
+    pub fn take_records(&mut self, out: &mut Vec<u8>) {
+        self.ring.take_into(out);
     }
 
     pub fn pin_drive(&mut self, port: usize, pin: usize) -> f64 {
-        let m = &mut self.w.air.dut.m;
-        let gpio = m.regs[0x586 + 8 * port] >> pin & 1 != 0;
-        if gpio {
-            return (m.pad_levels(port).0 >> pin & 1) as f64;
-        }
-        let mux = m.regs[0x5a8 + 2 * port + (pin >> 2)] >> (2 * (pin & 3)) & 3;
-        for &(p, b, v, ch, n) in PWM_PINS.iter() {
-            if p == port && b == pin && v == mux {
-                let d = duty(&m.regs, ch);
-                return if n { 1.0 - d } else { d };
-            }
-        }
-        0.0
+        self.w.air.dut.m.pin_drive(port, pin)
     }
 
     pub fn observe(&mut self) -> &[f64; OBS_LEN] {
@@ -254,7 +415,7 @@ impl Sim {
         o[O_NOW] = self.w.air.t;
         o[O_CYCLES] = m.cycles as f64;
         o[O_RESETS] = self.w.air.dut.resets as f64;
-        o[O_FRAMES] = self.w.air.frames.len() as f64;
+        o[O_FRAMES] = self.frames as f64;
         o[O_JOINED] = self.joined.is_some() as u8 as f64;
         o[O_SHORT] = self.joined.map(|j| j.0 as f64).unwrap_or(-1.0);
         o[O_AWAKE_MS] = a.awake_ms;
@@ -266,15 +427,20 @@ impl Sim {
             o[O_PADS + p] = m.pad_levels(p).0 as f64;
         }
         for ch in 0..6 {
-            o[O_DUTY + ch] = duty(&m.regs, ch);
+            o[O_DUTY + ch] = m.pwm_duty(ch);
         }
         o[O_PWM_EN] = ((m.regs[0x780] & 0x3e) | (m.regs[0x781] & 1)) as f64;
-        o[O_DUT_FRAMES] = self.dut_frames as f64;
-        o[O_LOG_BYTES] = self.text.borrow().len() as f64;
         o[O_PC] = m.r[15] as f64;
         for i in 0..OBS_PINS {
-            o[OBS_LEN - OBS_PINS + i] = self.pin_drive(i / 8, i % 8);
+            o[O_PINS + i] = m.pin_drive(i / 8, i % 8);
         }
+        o[O_DUT_FRAMES] = self.dut_frames as f64;
+        o[O_LOG_BYTES] = self.text.len() as f64;
+        o[O_VERSION] = API_VERSION as f64;
+        o[O_RECORDS] = self.ring.produced() as f64;
+        o[O_RECORDS_DROPPED] = self.ring.dropped as f64;
+        o[O_RING_BYTES] = self.ring.bytes() as f64;
+        o[O_LOG_DROPPED] = self.text_dropped as f64;
         self.obs = o;
         &self.obs
     }
@@ -289,14 +455,4 @@ impl Sim {
         );
         s
     }
-}
-
-fn duty(regs: &[u8], ch: usize) -> f64 {
-    let on = if ch == 0 { regs[0x781] & 1 != 0 } else { regs[0x780] & (1 << ch) != 0 };
-    let cmp = u16::from_le_bytes([regs[0x794 + 4 * ch], regs[0x795 + 4 * ch]]) as f64;
-    let max = u16::from_le_bytes([regs[0x796 + 4 * ch], regs[0x797 + 4 * ch]]) as f64;
-    if !on || max == 0.0 {
-        return 0.0;
-    }
-    (cmp / max).min(1.0)
 }
