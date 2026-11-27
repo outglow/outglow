@@ -92,8 +92,11 @@ bulbs) that still lives in this crate. With it:
 - [`Hal`](crate::hal::Hal) additionally requires `hal::SenseRadio`;
 - [`NodeInfo`](crate::stack::NodeInfo) and [`Identity`](crate::stack::Identity)
   have one more field, `sense`, which switches the function on for a device;
-- [`NvItem`](crate::hal::NvItem) has one more record, and `NvItem::MAX_ID`
-  is one higher.
+- the lamp has one more record of its own, 19
+  (`SENSE_RECORD`), and
+  [`LightApp::NV_LAST`](crate::stack::LightApp::NV_LAST) is one higher; the
+  core's register [`NvItem`](crate::hal::NvItem) is the same with and
+  without the feature.
 
 Because it changes public types, a HAL, a `NodeInfo` or an `Identity` written without the
 feature does not compile with it, and the other way round. It is due to move

@@ -2,39 +2,43 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::sim::*;
-use zigbee::hal::{NvItem, ResetCause};
+use zigbee::hal::{NvId, NvItem, ResetCause};
 use zigbee::mac::{self, Addr};
 use zigbee::nwk;
-use zigbee::stack::{BleMode, Identity, OtaState, State};
+use zigbee::stack::{BleMode, Identity, LightApp, OtaState, State};
 #[cfg(feature = "sense")]
-use zigbee::stack::SENSE_ON_RATE;
+use zigbee::stack::{SENSE_ON_RATE, SENSE_RECORD};
 use zigbee::util::Buf;
 
 type Records = BTreeMap<u8, Vec<u8>>;
 
 const ORIGIN: &str = "e807a0f";
+const SCENES_RECORD: NvId = LightApp::SCENES.id();
+const SETTINGS_RECORD: NvId = LightApp::SETTINGS.id();
+#[cfg(feature = "sense")]
+const SENSE_RECORD_ID: NvId = SENSE_RECORD.id();
 
-const ITEMS: &[(NvItem, &str)] = &[
-    (NvItem::Network, "Network"),
-    (NvItem::Counters, "Counters"),
-    (NvItem::Tables, "Tables"),
-    (NvItem::Children, "Children"),
-    (NvItem::Scenes, "Scenes"),
-    (NvItem::Proxy0, "Proxy0"),
-    (NvItem::OtaProgress, "OtaProgress"),
-    (NvItem::Proxy1, "Proxy1"),
-    (NvItem::Proxy2, "Proxy2"),
-    (NvItem::Proxy3, "Proxy3"),
-    (NvItem::Proxy4, "Proxy4"),
-    (NvItem::GpKeys, "GpKeys"),
-    (NvItem::Children1, "Children1"),
-    (NvItem::Children2, "Children2"),
-    (NvItem::Diagnostics, "Diagnostics"),
-    (NvItem::Boot, "Boot"),
-    (NvItem::Reports, "Reports"),
-    (NvItem::Settings, "Settings"),
+const ITEMS: &[(NvId, &str)] = &[
+    (NvItem::Network.id(), "Network"),
+    (NvItem::Counters.id(), "Counters"),
+    (NvItem::Tables.id(), "Tables"),
+    (NvItem::Children.id(), "Children"),
+    (SCENES_RECORD, "Scenes"),
+    (NvItem::Proxy0.id(), "Proxy0"),
+    (NvItem::OtaProgress.id(), "OtaProgress"),
+    (NvItem::Proxy1.id(), "Proxy1"),
+    (NvItem::Proxy2.id(), "Proxy2"),
+    (NvItem::Proxy3.id(), "Proxy3"),
+    (NvItem::Proxy4.id(), "Proxy4"),
+    (NvItem::GpKeys.id(), "GpKeys"),
+    (NvItem::Children1.id(), "Children1"),
+    (NvItem::Children2.id(), "Children2"),
+    (NvItem::Diagnostics.id(), "Diagnostics"),
+    (NvItem::Boot.id(), "Boot"),
+    (NvItem::Reports.id(), "Reports"),
+    (SETTINGS_RECORD, "Settings"),
     #[cfg(feature = "sense")]
-    (NvItem::Sense, "Sense"),
+    (SENSE_RECORD_ID, "Sense"),
 ];
 
 const BASIC: u16 = 0x0000;
@@ -108,7 +112,7 @@ fn bulbs() -> [(&'static str, Identity); 3] {
 }
 
 fn name_of(id: u8) -> &'static str {
-    ITEMS.iter().find(|(item, _)| *item as u8 == id).map_or("unknown", |(_, name)| name)
+    ITEMS.iter().find(|(item, _)| item.get() == id).map_or("unknown", |(_, name)| name)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -585,7 +589,7 @@ fn regenerate_the_snapshots() {
         let (again, k) = populate(identity);
         assert_eq!(stored(&again, k), records, "{bulb}: the same records from a second run");
         let ids: Vec<u8> = records.keys().copied().collect();
-        assert_eq!(ids, (1..=NvItem::MAX_ID).collect::<Vec<u8>>(), "{bulb}: every item is stored");
+        assert_eq!(ids, (1..=LightApp::NV_LAST).collect::<Vec<u8>>(), "{bulb}: every item is stored");
         std::fs::create_dir_all(snapshot_path(bulb).parent().unwrap()).unwrap();
         std::fs::write(snapshot_path(bulb), render(bulb, &records)).unwrap();
     }
@@ -593,7 +597,7 @@ fn regenerate_the_snapshots() {
     let records = stored(&net, n);
     let (again, k) = populate_rekeying();
     assert_eq!(stored(&again, k), records, "{REKEYING}: the same records from a second run");
-    let network = record(&records, NvItem::Network);
+    let network = record(&records, NvItem::Network.id());
     assert_eq!((network[NETWORK_PREVIOUS_KEY_FLAGS], network[NETWORK_LINK_KEY_STATE]), (NEXT_KEY_HELD, LINK_KEY_UNVERIFIED), "{REKEYING}: both exchanges under way");
     std::fs::write(snapshot_path(REKEYING), render(REKEYING, &records)).unwrap();
 }
@@ -646,8 +650,8 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
-fn record(records: &Records, item: NvItem) -> &Vec<u8> {
-    records.get(&(item as u8)).unwrap_or_else(|| panic!("no record {}", name_of(item as u8)))
+fn record(records: &Records, item: NvId) -> &Vec<u8> {
+    records.get(&(item.get())).unwrap_or_else(|| panic!("no record {}", name_of(item.get())))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -677,7 +681,7 @@ fn restore_with(bulb: &str, identity: Identity, cause: ResetCause, keys: Keys) -
     net.coord.aps_fc = COORD_COUNTERS;
     let n = net.add_node();
     let port = net.nodes[n].id;
-    let network = record(&records, NvItem::Network);
+    let network = record(&records, NvItem::Network.id());
     let short = u16_at(network, NETWORK_SHORT);
     let tclk = key_at(network, NETWORK_TCLK);
     let tclk_new = (keys == Keys::BeingExchanged).then(|| key_at(network, NETWORK_NEXT_TCLK));
@@ -698,24 +702,24 @@ fn restored(bulb: &str, identity: Identity) -> Restored {
 }
 
 impl Restored {
-    fn now_stored(&self, item: NvItem) -> Option<Vec<u8>> {
-        self.net.air.borrow().ports[self.port].nv.get(&(item as u8)).cloned()
+    fn now_stored(&self, item: NvId) -> Option<Vec<u8>> {
+        self.net.air.borrow().ports[self.port].nv.get(&(item.get())).cloned()
     }
 
-    fn forget(&mut self, item: NvItem) {
-        self.net.air.borrow_mut().ports[self.port].nv.remove(&(item as u8));
+    fn forget(&mut self, item: NvId) {
+        self.net.air.borrow_mut().ports[self.port].nv.remove(&(item.get()));
     }
 
-    fn snapshot(&self, item: NvItem) -> Vec<u8> {
+    fn snapshot(&self, item: NvId) -> Vec<u8> {
         record(&self.records, item).clone()
     }
 
-    fn assert_written_again_as_it_was(&self, bulb: &str, item: NvItem) {
-        assert_eq!(self.now_stored(item).map(|b| hex(&b)), Some(hex(&self.snapshot(item))), "{bulb}: {} written again", name_of(item as u8));
+    fn assert_written_again_as_it_was(&self, bulb: &str, item: NvId) {
+        assert_eq!(self.now_stored(item).map(|b| hex(&b)), Some(hex(&self.snapshot(item))), "{bulb}: {} written again", name_of(item.get()));
     }
 
     fn children(&self) -> Vec<(u64, u16, u8, u8)> {
-        [NvItem::Children, NvItem::Children1, NvItem::Children2]
+        [NvItem::Children.id(), NvItem::Children1.id(), NvItem::Children2.id()]
             .iter()
             .flat_map(|item| record(&self.records, *item)[1..].as_chunks::<CHILD_RECORD>().0)
             .map(|c| (u64::from_le_bytes(c[..8].try_into().unwrap()), u16_at(c, 8), c[10], c[11]))
@@ -815,7 +819,7 @@ fn a_restored_bulb_is_on_its_network_with_its_addresses_and_keys() {
 fn a_restart_steps_the_frame_counters_and_counts_itself_and_leaves_every_other_record_alone() {
     for (bulb, identity) in bulbs() {
         let mut r = restore(bulb, identity, ResetCause::PowerOn);
-        let counters = r.snapshot(NvItem::Counters);
+        let counters = r.snapshot(NvItem::Counters.id());
         let (nwk_stored, aps_stored) = (u32_at(&counters, 0), u32_at(&counters, 4));
         assert!(aps_stored >= 1024 && nwk_stored > aps_stored, "{bulb}: counters {nwk_stored} and {aps_stored} in the snapshot, each its own");
         let since = r.net.now();
@@ -832,11 +836,11 @@ fn a_restart_steps_the_frame_counters_and_counts_itself_and_leaves_every_other_r
         stepped.extend_from_slice(&(aps_stored + 1024).to_le_bytes());
         let (resets, watchdog) = ((RESETS_STORED + 1).to_le_bytes(), WATCHDOG_RESETS_STORED.to_le_bytes());
         for (id, bytes) in &r.records {
-            let item = ITEMS.iter().find(|(item, _)| *item as u8 == *id).map(|(item, _)| *item);
-            assert!(item.is_some() || *id > NvItem::MAX_ID, "{bulb}: item {id} is a known item");
+            let item = ITEMS.iter().find(|(item, _)| item.get() == *id).map(|(item, _)| *item);
+            assert!(item.is_some() || *id > LightApp::NV_LAST, "{bulb}: item {id} is a known item");
             let want = match item {
-                Some(NvItem::Counters) => stepped.clone(),
-                Some(NvItem::Boot) => vec![1, resets[0], resets[1], watchdog[0], watchdog[1]],
+                Some(item) if item == NvItem::Counters.id() => stepped.clone(),
+                Some(item) if item == NvItem::Boot.id() => vec![1, resets[0], resets[1], watchdog[0], watchdog[1]],
                 _ => bytes.clone(),
             };
             let now = r.net.air.borrow().ports[r.port].nv.get(id).cloned();
@@ -852,11 +856,11 @@ fn a_restart_by_the_watchdog_counts_it_and_stores_the_counters_with_one_more_wri
         let r = restore(bulb, identity, ResetCause::Watchdog);
         assert_eq!(r.net.nodes[r.n].stack.resets(), (RESETS_STORED + 1, WATCHDOG_RESETS_STORED + 1), "{bulb}");
         let (resets, watchdog) = ((RESETS_STORED + 1).to_le_bytes(), (WATCHDOG_RESETS_STORED + 1).to_le_bytes());
-        assert_eq!(r.now_stored(NvItem::Boot), Some(vec![1, resets[0], resets[1], watchdog[0], watchdog[1]]), "{bulb}");
-        let mut want = r.snapshot(NvItem::Diagnostics);
+        assert_eq!(r.now_stored(NvItem::Boot.id()), Some(vec![1, resets[0], resets[1], watchdog[0], watchdog[1]]), "{bulb}");
+        let mut want = r.snapshot(NvItem::Diagnostics.id());
         let writes = (u16_at(&want, DIAGNOSTICS_WRITES) + 1).to_le_bytes();
         want[DIAGNOSTICS_WRITES..DIAGNOSTICS_WRITES + 2].copy_from_slice(&writes);
-        assert_eq!(r.now_stored(NvItem::Diagnostics).map(|b| hex(&b)), Some(hex(&want)), "{bulb}: the counters with the write of the frame counters");
+        assert_eq!(r.now_stored(NvItem::Diagnostics.id()).map(|b| hex(&b)), Some(hex(&want)), "{bulb}: the counters with the write of the frame counters");
     }
 }
 
@@ -864,7 +868,7 @@ fn a_restart_by_the_watchdog_counts_it_and_stores_the_counters_with_one_more_wri
 fn the_diagnostic_counters_go_on_from_the_stored_ones() {
     for (bulb, identity) in bulbs() {
         let mut r = restore(bulb, identity, ResetCause::PowerOn);
-        let snapshot = r.snapshot(NvItem::Diagnostics);
+        let snapshot = r.snapshot(NvItem::Diagnostics.id());
         let at = DIAGNOSTICS_MAC_RX_UCAST;
         let mac = r.net.nodes[r.n].stack.mac_counters();
         assert_eq!(
@@ -1112,7 +1116,7 @@ fn the_ble_settings_come_back() {
 fn the_motion_sensing_comes_back_with_its_line() {
     for (bulb, identity) in bulbs() {
         let mut r = restored(bulb, identity);
-        let snapshot = r.snapshot(NvItem::Sense);
+        let snapshot = r.snapshot(SENSE_RECORD_ID);
         let lines: Vec<&[u8; SENSE_LINE]> = snapshot[SENSE_HEAD..].as_chunks::<SENSE_LINE>().0.iter().filter(|l| u16_at(&l[..], 0) != NO_LINE).collect();
         assert_eq!(lines.len(), 1, "{bulb}: the line to the other bulb");
         assert!(r.net.nodes[r.n].stack.sense_on(), "{bulb}");
@@ -1135,7 +1139,7 @@ fn block_requests(net: &Net, port: usize, since: u32) -> Vec<u32> {
 fn the_download_goes_on_from_the_stored_checkpoint() {
     for (bulb, identity) in bulbs() {
         let mut r = restored(bulb, identity);
-        let progress = r.snapshot(NvItem::OtaProgress);
+        let progress = r.snapshot(NvItem::OtaProgress.id());
         let offset = u32_at(&progress, OTA_PROGRESS_OFFSET);
         assert!(offset > 4096 && (offset as usize) < OTA_BLOCKS_AT_THE_CUT as usize * OTA_BLOCK, "{bulb}: a checkpoint at {offset}");
         offer(&mut r.net, &identity);
@@ -1152,7 +1156,7 @@ fn the_download_goes_on_from_the_stored_checkpoint() {
     }
 }
 
-fn write_again(change: impl Fn(&mut Restored, Identity), items: &[NvItem]) {
+fn write_again(change: impl Fn(&mut Restored, Identity), items: &[NvId]) {
     for (bulb, identity) in bulbs() {
         let mut r = restored(bulb, identity);
         for item in items {
@@ -1167,12 +1171,12 @@ fn write_again(change: impl Fn(&mut Restored, Identity), items: &[NvItem]) {
 
 #[test]
 fn the_network_record_is_written_again_byte_for_byte() {
-    write_again(|r, _| network_update(&mut r.net, r.short, UPDATE_ID), &[NvItem::Network]);
+    write_again(|r, _| network_update(&mut r.net, r.short, UPDATE_ID), &[NvItem::Network.id()]);
 }
 
 #[test]
 fn the_tables_are_written_again_byte_for_byte() {
-    write_again(|r, _| write(&mut r.net, r.short, LEVEL, 0x0011, T_U8, &[ON_LEVEL]), &[NvItem::Tables]);
+    write_again(|r, _| write(&mut r.net, r.short, LEVEL, 0x0011, T_U8, &[ON_LEVEL]), &[NvItem::Tables.id()]);
 }
 
 #[test]
@@ -1182,7 +1186,7 @@ fn the_scenes_are_written_again_byte_for_byte() {
             r.net.coord.zcl(r.short, SCENES, 0x01, 0x00, &added_scene());
             r.net.run(100);
         },
-        &[NvItem::Scenes],
+        &[SCENES_RECORD],
     );
 }
 
@@ -1193,24 +1197,24 @@ fn the_reports_of_the_objects_are_written_again_byte_for_byte() {
             let (ep, cluster, scope, attr, config) = object_reports(&identity).remove(0);
             configure_reporting(&mut r.net, r.short, ep, cluster, scope, &configured(attr, &config));
         },
-        &[NvItem::Reports],
+        &[NvItem::Reports.id()],
     );
 }
 
 #[test]
 fn the_ble_settings_are_written_again_byte_for_byte() {
-    write_again(|r, _| write_mfr(&mut r.net, r.short, SETTINGS, 0x0001, T_U16, &BLE_WINDOW_MIN.to_le_bytes()), &[NvItem::Settings]);
+    write_again(|r, _| write_mfr(&mut r.net, r.short, SETTINGS, 0x0001, T_U16, &BLE_WINDOW_MIN.to_le_bytes()), &[SETTINGS_RECORD]);
 }
 
 #[cfg(feature = "sense")]
 #[test]
 fn the_motion_sensing_record_is_written_again_byte_for_byte() {
-    write_again(|r, _| write_mfr(&mut r.net, r.short, SENSE, 0x0004, T_U8, &[1]), &[NvItem::Sense]);
+    write_again(|r, _| write_mfr(&mut r.net, r.short, SENSE, 0x0004, T_U8, &[1]), &[SENSE_RECORD_ID]);
 }
 
 #[test]
 fn the_green_power_keys_are_written_again_byte_for_byte() {
-    write_again(|r, _| write_gp_keys(&mut r.net, r.short), &[NvItem::GpKeys]);
+    write_again(|r, _| write_gp_keys(&mut r.net, r.short), &[NvItem::GpKeys.id()]);
 }
 
 #[test]
@@ -1225,7 +1229,7 @@ fn the_proxy_table_entries_are_written_again_byte_for_byte() {
                 r.net.run(200);
             }
         },
-        &[NvItem::Proxy0, NvItem::Proxy1, NvItem::Proxy2, NvItem::Proxy3, NvItem::Proxy4],
+        &[NvItem::Proxy0.id(), NvItem::Proxy1.id(), NvItem::Proxy2.id(), NvItem::Proxy3.id(), NvItem::Proxy4.id()],
     );
 }
 
@@ -1240,12 +1244,12 @@ fn ask_for_timeout(r: &mut Restored, zed: &mut Zed, timeout: u8) {
 fn every_part_of_the_children_is_written_again_byte_for_byte() {
     for (bulb, identity) in bulbs() {
         let mut r = restored(bulb, identity);
-        for (part, item) in [NvItem::Children, NvItem::Children1, NvItem::Children2].into_iter().enumerate() {
+        for (part, item) in [NvItem::Children.id(), NvItem::Children1.id(), NvItem::Children2.id()].into_iter().enumerate() {
             let i = part * CHILDREN_IN_A_PART;
             let timeout = r.children()[i].3;
             let mut zed = r.child(i);
             ask_for_timeout(&mut r, &mut zed, timeout ^ 1);
-            assert_ne!(r.now_stored(item), Some(r.snapshot(item)), "{bulb}: {} with another timeout of child {i}", name_of(item as u8));
+            assert_ne!(r.now_stored(item), Some(r.snapshot(item)), "{bulb}: {} with another timeout of child {i}", name_of(item.get()));
             r.forget(item);
             ask_for_timeout(&mut r, &mut zed, timeout);
             r.assert_written_again_as_it_was(bulb, item);
@@ -1253,32 +1257,32 @@ fn every_part_of_the_children_is_written_again_byte_for_byte() {
     }
 }
 
-const SET_BY_THE_COMMANDS_ALONE: [NvItem; 12] = [
-    NvItem::Tables,
-    NvItem::Scenes,
-    NvItem::Proxy0,
-    NvItem::Proxy1,
-    NvItem::Proxy2,
-    NvItem::Proxy3,
-    NvItem::Proxy4,
-    NvItem::GpKeys,
-    NvItem::Reports,
-    NvItem::Settings,
-    NvItem::OtaProgress,
-    NvItem::Boot,
+const SET_BY_THE_COMMANDS_ALONE: [NvId; 12] = [
+    NvItem::Tables.id(),
+    SCENES_RECORD,
+    NvItem::Proxy0.id(),
+    NvItem::Proxy1.id(),
+    NvItem::Proxy2.id(),
+    NvItem::Proxy3.id(),
+    NvItem::Proxy4.id(),
+    NvItem::GpKeys.id(),
+    NvItem::Reports.id(),
+    SETTINGS_RECORD,
+    NvItem::OtaProgress.id(),
+    NvItem::Boot.id(),
 ];
 
 #[cfg(feature = "sense")]
-const SET_BY_TIMING_AND_RANDOM_NUMBERS_TOO: [NvItem; 7] =
-    [NvItem::Network, NvItem::Counters, NvItem::Children, NvItem::Children1, NvItem::Children2, NvItem::Diagnostics, NvItem::Sense];
+const SET_BY_TIMING_AND_RANDOM_NUMBERS_TOO: [NvId; 7] =
+    [NvItem::Network.id(), NvItem::Counters.id(), NvItem::Children.id(), NvItem::Children1.id(), NvItem::Children2.id(), NvItem::Diagnostics.id(), SENSE_RECORD_ID];
 
-fn assert_the_same_history_stores(items: &[NvItem], meaning: &str) {
+fn assert_the_same_history_stores(items: &[NvId], meaning: &str) {
     for (bulb, identity) in bulbs() {
         let (net, n) = populate(identity);
         let now = stored(&net, n);
         let was = snapshot(bulb);
         for item in items {
-            assert_eq!(hex(record(&now, *item)), hex(record(&was, *item)), "{bulb}: {}: {meaning}", name_of(*item as u8));
+            assert_eq!(hex(record(&now, *item)), hex(record(&was, *item)), "{bulb}: {}: {meaning}", name_of(item.get()));
         }
     }
 }
@@ -1304,7 +1308,7 @@ fn rekeying() -> Restored {
 #[test]
 fn a_bulb_restored_in_the_middle_of_both_key_exchanges_finishes_them() {
     let mut r = rekeying();
-    let was = r.snapshot(NvItem::Network);
+    let was = r.snapshot(NvItem::Network.id());
     let (link_key, next_link_key) = (key_at(&was, NETWORK_TCLK), key_at(&was, NETWORK_NEXT_TCLK));
     assert_eq!((was[NETWORK_PREVIOUS_KEY_FLAGS], was[NETWORK_LINK_KEY_STATE]), (NEXT_KEY_HELD, LINK_KEY_UNVERIFIED));
     assert_eq!((link_key, key_at(&was, NETWORK_KEY), key_at(&was, NETWORK_PREVIOUS_KEY)), (TCLK, NWK_KEY, KEY_AFTER_ROTATION));
@@ -1321,7 +1325,7 @@ fn a_bulb_restored_in_the_middle_of_both_key_exchanges_finishes_them() {
     r.net.coord.use_key(&KEY_AFTER_ROTATION, KEY_SEQ_AFTER_ROTATION, false);
     r.net.run(100);
     assert_eq!(read(&mut r.net, r.short, 1, BASIC, 0x0000).len(), 2, "switched to the network key it held");
-    let now = r.now_stored(NvItem::Network).expect("the network record");
+    let now = r.now_stored(NvItem::Network.id()).expect("the network record");
     assert_eq!((key_at(&now, NETWORK_KEY), key_at(&now, NETWORK_PREVIOUS_KEY), now[NETWORK_PREVIOUS_KEY_FLAGS]), (KEY_AFTER_ROTATION, NWK_KEY, PREVIOUS_KEY_HELD));
     assert_eq!((key_at(&now, NETWORK_TCLK), key_at(&now, NETWORK_NEXT_TCLK), now[NETWORK_LINK_KEY_STATE]), (next_link_key, next_link_key, LINK_KEY_VERIFIED));
 }
@@ -1330,10 +1334,10 @@ fn a_bulb_restored_in_the_middle_of_both_key_exchanges_finishes_them() {
 fn the_network_record_in_the_middle_of_both_key_exchanges_is_written_again_byte_for_byte() {
     let mut r = rekeying();
     r.net.coord.mute_key_exchange = true;
-    r.forget(NvItem::Network);
-    let update_id = r.snapshot(NvItem::Network)[NETWORK_UPDATE_ID];
+    r.forget(NvItem::Network.id());
+    let update_id = r.snapshot(NvItem::Network.id())[NETWORK_UPDATE_ID];
     network_update(&mut r.net, r.short, update_id);
-    r.assert_written_again_as_it_was(REKEYING, NvItem::Network);
+    r.assert_written_again_as_it_was(REKEYING, NvItem::Network.id());
 }
 
 #[test]

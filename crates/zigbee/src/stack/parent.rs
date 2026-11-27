@@ -346,7 +346,7 @@ impl<H: Hal> Core<H> {
     pub(crate) fn load_children(&mut self, now: u32) {
         for k in 0..CHILDREN_PARTS {
             let mut raw = [0u8; ITEM_MAX];
-            let Some(len) = self.hal.nv_load(NvItem::children(k), &mut raw) else {
+            let Some(len) = self.hal.nv_load(NvItem::children(k).into(), &mut raw) else {
                 continue;
             };
             let len = len.min(ITEM_MAX);

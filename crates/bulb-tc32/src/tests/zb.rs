@@ -122,11 +122,11 @@ fn an_ota_download_erases_each_staging_sector_once_before_writing() {
 fn the_nv_items_are_stored_in_flash() {
     let _s = sim::session();
     let mut hal = Tc32Hal::new();
-    hal.nv_store(NvItem::Network, &[1, 2, 3]);
+    hal.nv_store(NvItem::Network.into(), &[1, 2, 3]);
     let mut buf = [0u8; 8];
-    assert_eq!(Tc32Hal::new().nv_load(NvItem::Network, &mut buf), Some(3));
+    assert_eq!(Tc32Hal::new().nv_load(NvItem::Network.into(), &mut buf), Some(3));
     hal.nv_erase();
-    assert_eq!(Tc32Hal::new().nv_load(NvItem::Network, &mut buf), None);
+    assert_eq!(Tc32Hal::new().nv_load(NvItem::Network.into(), &mut buf), None);
     let c = hal.counters();
     assert_eq!((c.stack_free, c.irq_stack_free), crate::stack::free());
     assert_ne!(crate::stack::free(), (0, 0));
@@ -716,7 +716,7 @@ mod ble_switch {
 
     fn settings(mode: u8, minutes: u16) {
         let m = minutes.to_le_bytes();
-        nv::open().store(NvItem::Settings as u8, &[1, mode, m[0], m[1]]);
+        nv::open().store(zigbee::stack::LightApp::SETTINGS.get(), &[1, mode, m[0], m[1]]);
     }
 
     fn polls(link: &mut Link, n: usize, step_ms: u32) {

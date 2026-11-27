@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 use model::{Channel, Crossing, Rng};
 use crate::sim::*;
-use zigbee::hal::NvItem;
 use zigbee::mac;
 use zigbee::stack::Identity;
 use zigbee::stack::{SENSE_DEFAULT_OFF_S, SENSE_DEFAULT_S, SENSE_ON_RATE};
@@ -683,12 +682,12 @@ fn a_configuration_stored_by_the_previous_version_is_read_with_the_automatic_cal
     let lines = read(&mut net, sa, SENSE, 0x0005).unwrap();
     assert!(!lines.is_empty(), "a line to the other bulb");
     let id = net.nodes[n[0]].id;
-    let v3 = net.air.borrow().ports[id].nv[&(NvItem::Sense as u8)].clone();
+    let v3 = net.air.borrow().ports[id].nv[&(zigbee::stack::SENSE_RECORD.get())].clone();
     assert_eq!((v3[0], v3[6]), (3, 0));
     let mut v2 = v3.clone();
     v2.remove(6);
     v2[0] = 2;
-    net.air.borrow_mut().ports[id].nv.insert(NvItem::Sense as u8, v2);
+    net.air.borrow_mut().ports[id].nv.insert(zigbee::stack::SENSE_RECORD.get(), v2);
     net.power_cycle(n[0]);
     net.run(1000);
     assert_eq!(read(&mut net, sa, OCC, 0x0010), Some(vec![9, 0]));
@@ -698,7 +697,7 @@ fn a_configuration_stored_by_the_previous_version_is_read_with_the_automatic_cal
     assert_eq!(read(&mut net, sa, SENSE, 0x0005), Some(lines.clone()), "the lines come back");
     let mut short = v3.clone();
     short.pop();
-    net.air.borrow_mut().ports[id].nv.insert(NvItem::Sense as u8, short);
+    net.air.borrow_mut().ports[id].nv.insert(zigbee::stack::SENSE_RECORD.get(), short);
     net.power_cycle(n[0]);
     net.run(1000);
     assert_eq!(read(&mut net, sa, SENSE, 0x0000), Some(vec![SENSE_DEFAULT_S]), "a record of the wrong length is not read");
@@ -788,7 +787,7 @@ fn the_automatic_calibration_turned_off_stays_off_over_a_power_cycle_and_a_recor
     net.run(1000);
     assert_eq!(read(&mut net, sa, SENSE, 0x0006), Some(vec![0]), "still off");
     let id = net.nodes[n[0]].id;
-    let item = NvItem::Sense as u8;
+    let item = zigbee::stack::SENSE_RECORD.get();
     let mut stored = net.air.borrow().ports[id].nv[&item].clone();
     stored[0] ^= 0x40;
     net.air.borrow_mut().ports[id].nv.insert(item, stored);

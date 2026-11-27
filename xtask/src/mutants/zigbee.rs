@@ -124,7 +124,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "settings: the BLE setting not stored",
         file: "stack/nv.rs",
-        old: "        cx.nv_store_uncounted(NvItem::Settings, b.slice());\n",
+        old: "        cx.nv_store_uncounted(LightApp::SETTINGS, b.slice());\n",
         new: "",
     },
     Mutation {

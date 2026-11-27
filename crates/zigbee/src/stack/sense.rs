@@ -3,9 +3,9 @@ use sense::{Core, LINES, NO_SRC};
 
 use super::aps::{ENDPOINT, PROFILE_HA};
 use super::State;
-use crate::hal::{Hal, NvItem, TxStatus};
+use crate::hal::{AppItem, Hal, TxStatus};
 use crate::util::{due, le, pack, Long};
-
+pub const RECORD: AppItem = AppItem::new(19);
 pub(crate) const OCCUPANCY: u16 = 0x0406;
 pub(crate) const SENSE: u16 = 0xFC5E;
 
@@ -162,7 +162,7 @@ impl<H: Hal> super::Core<H> {
 
     fn sense_load_record(&mut self, now: u32) {
         let mut raw = [0u8; NV_LEN];
-        let head = match self.hal.nv_load(NvItem::Sense, &mut raw) {
+        let head = match self.hal.nv_load(RECORD.into(), &mut raw) {
             Some(NV_LEN) if raw[0] == NV_VERSION => NV_HEAD,
             Some(NV_LEN_2) if raw[0] == 2 => NV_HEAD_2,
             _ => return,
@@ -196,7 +196,7 @@ impl<H: Hal> super::Core<H> {
             b[o + 3] = l.anchor_s;
             b[o + 4..o + 6].copy_from_slice(&l.anchor_noise.to_le_bytes());
         }
-        self.nv_put(NvItem::Sense, &b);
+        self.nv_put_id(RECORD.into(), &b);
     }
 
     pub(crate) fn sense_forget(&mut self) {

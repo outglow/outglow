@@ -1,6 +1,6 @@
 use crate::sim::*;
 use std::collections::BTreeSet;
-use zigbee::hal::{Hal, NvItem};
+use zigbee::hal::{AppItem, Hal, NvItem};
 use zigbee::mac::{self, Addr};
 use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, ReportDefault, Stack, State, Status, ZclCommand};
 use zigbee::util::{Buf, Long, Reader};
@@ -545,6 +545,60 @@ fn an_application_without_the_optional_hooks_restarts_identifies_and_leaves_all_
     rig.run(100);
     assert_ne!(rig.stack.state(), State::Up);
     assert_eq!(rig.stack.app().value, 5);
+}
+
+#[derive(Default)]
+struct Keeper {
+    loaded: Vec<Option<Vec<u8>>>,
+}
+
+const KEPT: [AppItem; 2] = [AppItem::new(5), AppItem::new(0xC8)];
+
+impl Application for Keeper {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        ENDPOINTS.get(index).copied()
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        setpoint(ep, cluster, each);
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, out: &mut Long) {
+        out.u16(0);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        None
+    }
+
+    fn restore<H: Hal>(&mut self, cx: &mut Cx<'_, H>, _joined: bool) {
+        for item in KEPT {
+            let mut buf = [0u8; 160];
+            self.loaded.push(cx.nv_load(item, &mut buf).map(|n| buf[..n].to_vec()));
+            cx.nv_store(item, &[0xAB, item.get()]);
+        }
+    }
+}
+
+#[test]
+fn the_application_keeps_records_of_its_own_under_the_numbers_it_chose() {
+    let mut rig = Rig::joined(Keeper::default());
+    assert_eq!(rig.stack.app().loaded, [None, None]);
+    let nv = |rig: &Rig<Keeper>, id: u8| rig.net.air.borrow().ports[rig.port].nv.get(&id).cloned();
+    assert_eq!((nv(&rig, 5), nv(&rig, 0xC8)), (Some(vec![0xAB, 5]), Some(vec![0xAB, 0xC8])), "stored under the number the application chose");
+    let writes = rig.net.air.borrow().ports[rig.port].nv_writes;
+    rig.restart(Keeper::default());
+    assert_eq!(rig.stack.app().loaded, [Some(vec![0xAB, 5]), Some(vec![0xAB, 0xC8])], "and found after a restart");
+    assert_eq!(rig.stack.state(), State::Up, "next to the network of the core");
+    assert_eq!(rig.net.air.borrow().ports[rig.port].nv_writes - writes, 3, "the frame counters and two records of the application");
+}
+
+#[test]
+#[should_panic(expected = "not a record of the application")]
+fn a_number_of_the_core_is_not_a_record_of_the_application() {
+    let _ = AppItem::new(NvItem::Network as u8);
 }
 
 struct OnOff {

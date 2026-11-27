@@ -1,7 +1,7 @@
 use super::reporting::DEFAULT_REPORTS;
 use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, CHILDREN, COUNTER_STEP, GROUPS};
 use crate::aes::Aes128;
-use crate::hal::{Hal, NvItem};
+use crate::hal::{AppItem, Hal, NvId, NvItem};
 use crate::util::{pack, Reader};
 
 const NETWORK_VERSION: u8 = 1;
@@ -59,9 +59,9 @@ impl Blob {
 }
 
 impl<H: Hal> Core<H> {
+    #[inline(always)]
     pub(crate) fn nv_put(&mut self, item: NvItem, data: &[u8]) {
-        self.hal.nv_store(item, data);
-        self.nv_written();
+        self.nv_put_id(item.into(), data);
     }
 
     pub(crate) fn store_network(&mut self) {
@@ -89,7 +89,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn load_network(&mut self) -> bool {
         let mut raw = [0u8; ITEM_MAX];
-        let Some(len) = self.hal.nv_load(NvItem::Network, &mut raw) else {
+        let Some(len) = self.hal.nv_load(NvItem::Network.into(), &mut raw) else {
             return false;
         };
         let parsed = (|| {
@@ -140,7 +140,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn load_counters(&mut self) {
         let mut raw = [0u8; 8];
-        if let Some(8) = self.hal.nv_load(NvItem::Counters, &mut raw) {
+        if let Some(8) = self.hal.nv_load(NvItem::Counters.into(), &mut raw) {
             let mut r = Reader::new(&raw);
             self.fc_out = r.u32().unwrap_or(0);
             self.aps_fc_out = r.u32().unwrap_or(0);
@@ -151,7 +151,7 @@ impl<H: Hal> Core<H> {
         let mut b = Blob::new();
         b.u32(self.fc_stored);
         b.u32(self.aps_fc_stored);
-        self.hal.nv_store_pair(NvItem::Counters, b.slice(), NvItem::Boot, &boot);
+        self.hal.nv_store_pair(NvItem::Counters.into(), b.slice(), NvItem::Boot.into(), &boot);
         self.nv_written();
     }
 
@@ -179,7 +179,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn load_tables(&mut self, app: &mut impl Application) {
         let mut raw = [0u8; ITEM_MAX];
-        let Some(len) = self.hal.nv_load(NvItem::Tables, &mut raw) else {
+        let Some(len) = self.hal.nv_load(NvItem::Tables.into(), &mut raw) else {
             return;
         };
         let mut groups = [0u16; GROUPS];
@@ -227,12 +227,12 @@ impl LightApp {
         b.u8(SETTINGS_VERSION);
         b.u8(self.ble_mode.to_u8());
         b.u16(self.ble_window);
-        cx.nv_store_uncounted(NvItem::Settings, b.slice());
+        cx.nv_store_uncounted(LightApp::SETTINGS, b.slice());
     }
 
     pub(crate) fn load_settings<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         let mut raw = [0u8; 4];
-        if let Some(4) = cx.nv_load(NvItem::Settings, &mut raw) {
+        if let Some(4) = cx.nv_load(LightApp::SETTINGS, &mut raw) {
             let mut r = Reader::new(&raw);
             let (Some(SETTINGS_VERSION), Some(mode), Some(window)) = (r.u8(), r.u8(), r.u16()) else {
                 return;
@@ -261,12 +261,12 @@ impl LightApp {
             b.u16(s.colour.x);
             b.u16(s.colour.y);
         }
-        cx.nv_store(NvItem::Scenes, b.slice());
+        cx.nv_store(LightApp::SCENES, b.slice());
     }
 
     pub(crate) fn load_scenes<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         let mut raw = [0u8; ITEM_MAX];
-        let Some(len) = cx.nv_load(NvItem::Scenes, &mut raw) else {
+        let Some(len) = cx.nv_load(LightApp::SCENES, &mut raw) else {
             return;
         };
         let mut r = Reader::new(&raw[..len.min(ITEM_MAX)]);
@@ -291,6 +291,24 @@ impl LightApp {
             *slot = super::Scene { used: true, group, id, on: on & 1 != 0, omitted: on >> 1, level, color_temp, colour, transition, tenths };
         }
     }
+}
+
+impl<H: Hal> Core<H> {
+    pub(crate) fn nv_put_id(&mut self, item: NvId, data: &[u8]) {
+        self.hal.nv_store(item, data);
+        self.nv_written();
+    }
+}
+
+impl LightApp {
+    pub const SCENES: AppItem = AppItem::new(5);
+    pub const SETTINGS: AppItem = AppItem::new(18);
+    #[doc = include_str!("../../docs/light-app-nv-last.md")]
+    #[cfg(not(feature = "sense"))]
+    pub const NV_LAST: u8 = LightApp::SETTINGS.get();
+    #[doc = include_str!("../../docs/light-app-nv-last.md")]
+    #[cfg(feature = "sense")]
+    pub const NV_LAST: u8 = super::sense::RECORD.get();
 }
 
 #[cfg(test)]

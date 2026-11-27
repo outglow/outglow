@@ -26,10 +26,11 @@ by the application; whatever it changes takes effect in the core at once.
 # Storage
 
 - [`nv_load`](Cx::nv_load) and [`nv_store`](Cx::nv_store): a record of the
-  register [`NvItem`](crate::hal::NvItem), through the HAL. `nv_store`
-  also counts a persistent write in the Diagnostics counters. The register
-  is fixed: an application can use only the records that exist (the lamp
-  uses `Scenes` and `Settings`), and must not write the core's.
+  application, [`AppItem`](crate::hal::AppItem), through the HAL. `nv_store`
+  also counts a persistent write in the Diagnostics counters. An `AppItem`
+  never has the number of a record of the core's register
+  [`NvItem`](crate::hal::NvItem), so neither reaches the core's records.
+  The lamp's records are 5 (scenes) and 18 (BLE settings).
 - [`tables_changed`](Cx::tables_changed): the core is to store its `Tables`
   record, which includes the application's
   [`tables_bytes`](Application::tables_bytes). It is written in the next

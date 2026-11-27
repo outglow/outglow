@@ -2,7 +2,7 @@ use bulb_core::command::{Command, StateReport};
 use bulb_core::hal::Radio;
 #[cfg(feature = "ble")]
 use zigbee::hal::Clock as _;
-use zigbee::hal::{Entropy as _, HalCounters, NvItem, ResetCause};
+use zigbee::hal::{Entropy as _, HalCounters, NvId, NvItem, ResetCause};
 use zigbee::stack::OtaState;
 use zigbee::stack::Identity;
 #[cfg(feature = "ble")]
@@ -263,16 +263,16 @@ impl zigbee::hal::SenseRadio for Tc32Hal {
 }
 
 impl zigbee::hal::Nv for Tc32Hal {
-    fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize> {
-        self.nv.load(item as u8, buf)
+    fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
+        self.nv.load(item.get(), buf)
     }
 
-    fn nv_store(&mut self, item: NvItem, data: &[u8]) {
-        self.nv.store(item as u8, data);
+    fn nv_store(&mut self, item: NvId, data: &[u8]) {
+        self.nv.store(item.get(), data);
     }
 
-    fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]) {
-        self.nv.store_pair((a as u8, a_data), (b as u8, b_data));
+    fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]) {
+        self.nv.store_pair((a.get(), a_data), (b.get(), b_data));
     }
 
     fn nv_erase(&mut self) {

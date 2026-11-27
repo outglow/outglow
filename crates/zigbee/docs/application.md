@@ -77,7 +77,7 @@ NWK (secured with the record's network key) and MAC headers and queues it.
 ```
 # use std::collections::{HashMap, VecDeque};
 # use zigbee::hal::{
-#     BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio,
+#     BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvId, NvItem, OtaStorage, ParentRadio,
 #     Platform, Radio, ResetCause, Retain, TimedRadio, ZclObserver,
 # };
 # use zigbee::aes::Aes128;
@@ -117,15 +117,15 @@ NWK (secured with the record's network key) and MAC headers and queues it.
 # #[cfg(feature = "sense")]
 # impl zigbee::hal::SenseRadio for Host { fn sense_listen(&mut self, _: u16) {} }
 # impl Nv for Host {
-#     fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize> {
-#         let data = self.records.get(&(item as u8))?;
+#     fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
+#         let data = self.records.get(&item.get())?;
 #         buf.get_mut(..data.len())?.copy_from_slice(data);
 #         Some(data.len())
 #     }
-#     fn nv_store(&mut self, item: NvItem, data: &[u8]) { self.records.insert(item as u8, data.to_vec()); }
-#     fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]) {
-#         self.records.insert(a as u8, a_data.to_vec());
-#         self.records.insert(b as u8, b_data.to_vec());
+#     fn nv_store(&mut self, item: NvId, data: &[u8]) { self.records.insert(item.get(), data.to_vec()); }
+#     fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]) {
+#         self.records.insert(a.get(), a_data.to_vec());
+#         self.records.insert(b.get(), b_data.to_vec());
 #     }
 #     fn nv_erase(&mut self) { self.records.clear(); }
 # }
@@ -573,9 +573,6 @@ the lamp on this branch:
 - **Motion sensing.** With the `sense` feature, [`NodeInfo`](crate::stack::NodeInfo)
   has the product's field `sense`, and the core serves the motion sensing
   clusters on endpoint 1.
-- **NV.** The `NvItem` records `Scenes` and `Settings` are the lamp's. There is no
-  record for another application; [`Cx::nv_load`] and [`Cx::nv_store`] reach
-  the existing ones.
 - **`bulb-core`.** The crate depends on it for the lamp's command and state
   types, whatever the application.
 

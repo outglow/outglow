@@ -1250,7 +1250,7 @@ impl<H: Hal> Core<H> {
     pub(crate) fn load_proxies(&mut self) {
         let mut raw = [0u8; ENTRY_MAX];
         for i in 0..PROXIES {
-            let Some(len) = self.hal.nv_load(NvItem::proxy(i), &mut raw) else {
+            let Some(len) = self.hal.nv_load(NvItem::proxy(i).into(), &mut raw) else {
                 continue;
             };
             let mut r = Reader::new(&raw[..len.min(raw.len())]);
@@ -1291,7 +1291,7 @@ impl<H: Hal> Core<H> {
                 self.gp.proxies[i] = e;
             }
         }
-        if let Some(len) = self.hal.nv_load(NvItem::GpKeys, &mut raw) {
+        if let Some(len) = self.hal.nv_load(NvItem::GpKeys.into(), &mut raw) {
             let mut r = Reader::new(&raw[..len.min(raw.len())]);
             if let (Some(KEYS_VERSION), Some(shared_type), Some(shared), Some(link)) = (r.u8(), r.u8(), r.key(), r.key()) {
                 self.gp.keys = Keys { shared_type, shared, link };

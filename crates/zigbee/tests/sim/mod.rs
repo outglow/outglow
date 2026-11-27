@@ -8,7 +8,7 @@ use bulb_core::command::{Command, PowerOnBehavior, StateReport};
 use zigbee::aes::Aes128;
 use zigbee::crypto;
 use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SleepyRadio, TimedRadio, TxStatus, ZclObserver,
+    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvId, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, SleepyRadio, TimedRadio, TxStatus, ZclObserver,
 };
 #[cfg(feature = "sense")]
 use zigbee::hal::SenseRadio;
@@ -468,9 +468,9 @@ impl SenseRadio for SimHal {
 }
 
 impl Nv for SimHal {
-    fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize> {
+    fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
         let air = self.air.borrow();
-        let data = air.ports[self.id].nv.get(&(item as u8))?;
+        let data = air.ports[self.id].nv.get(&(item.get()))?;
         if data.len() > buf.len() {
             return None;
         }
@@ -478,17 +478,17 @@ impl Nv for SimHal {
         Some(data.len())
     }
 
-    fn nv_store(&mut self, item: NvItem, data: &[u8]) {
+    fn nv_store(&mut self, item: NvId, data: &[u8]) {
         let mut air = self.air.borrow_mut();
-        air.ports[self.id].nv.insert(item as u8, data.to_vec());
+        air.ports[self.id].nv.insert(item.get(), data.to_vec());
         air.ports[self.id].nv_writes += 1;
     }
 
-    fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]) {
+    fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]) {
         let mut air = self.air.borrow_mut();
         let p = &mut air.ports[self.id];
-        p.nv.insert(a as u8, a_data.to_vec());
-        p.nv.insert(b as u8, b_data.to_vec());
+        p.nv.insert(a.get(), a_data.to_vec());
+        p.nv.insert(b.get(), b_data.to_vec());
         p.nv_writes += 1;
     }
 

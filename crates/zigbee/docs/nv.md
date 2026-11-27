@@ -17,8 +17,10 @@ and must find their network again afterwards, so:
 - the format of a record changes only in ways an older or newer firmware
   survives (see [Compatibility](#compatibility)).
 
-`NvItem::MAX_ID` is the highest identifier, for a store that sizes a table by
-it. No record is longer than 160 octets.
+`NvItem::MAX_ID` is the highest identifier of the core. The identifiers the
+core does not use ([`NvItem::of`] is `None`) belong to the application, as
+[`AppItem`] records; a store that sizes a table by the identifiers has to
+cover the application's too. No record is longer than 160 octets.
 
 # The records
 
@@ -30,25 +32,28 @@ All multi-octet values are little-endian.
 | 2 | `Counters` | none | two `u32`: the bounds of the outgoing NWK and APS frame counters | at every start; every 1024 secured frames |
 | 3 | `Tables` | 2 | 8 group addresses; 8 bindings; the intervals and the reportable change (two octets each) of the first three default reports of the application (`Application::default_reports`; for the lamp On/Off, Level and colour temperature on endpoint 1), zeros for those it does not have; three octets of the application (`Application::tables_bytes`; the lamp's two option attributes and its on level); whether end devices may join | when one of them changes |
 | 4, 13, 14 | `Children`, `Children1`, `Children2` | 1 | the end-device children that completed joining, 13 per record: EUI-64, short address, capability information, timeout | when a child joins, leaves or changes |
-| 5 | `Scenes` | 3 | up to 8 scenes of the lamp | when a scene changes |
+| 5 | *the lamp's* `LightApp::SCENES` | 3 | up to 8 scenes of the lamp | when a scene changes |
 | 6, 8–11 | `Proxy0` … `Proxy4` | 2 | one Green Power proxy table entry each: the device's identifier, key, frame counter and sinks | when the entry changes |
 | 7 | `OtaProgress` | 1 | the checkpoint of an OTA download: file version and size, position, parser state, running CRC. A single zero octet means "none" | every 4 KiB of image; when a download ends |
 | 12 | `GpKeys` | 1 | the Green Power shared key, its type, and the link key | when a sink sets them |
 | 15 | `Diagnostics` | 1 | a snapshot of the diagnostics counters | 30 min after start, then hourly; at a start that was not a power-on |
 | 16 | `Boot` | 1 | the number of starts and of watchdog resets | at every start |
 | 17 | `Reports` | 1 | up to 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
-| 18 | `Settings` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
-| 19 | `Sense` | 3 | configuration and calibration of motion sensing. **Exists only with the `sense` feature** | when calibration changes |
+| 18 | *the lamp's* `LightApp::SETTINGS` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
+| 19 | *the lamp's* `SENSE_RECORD` | 3 | configuration and calibration of motion sensing; written only with the `sense` feature | when calibration changes |
 
 `NvItem::proxy(i)` and `NvItem::children(k)` map an index to the record of
 that proxy entry or that third of the child table.
 
-Several records hold data of the lamp application or of the Outglow product
-(`Scenes`, `Settings`, part of `Tables`, `Sense`). They are in the register
-because the lamp is still part of the crate. The register is closed: an
-application can read and write records through `Cx::nv_load` and
-`Cx::nv_store`, but there is no record set aside for an application other
-than the lamp.
+The records 5, 18 and 19 are the lamp's, not the core's: they were in this
+register before the lamp became an [`Application`](crate::stack::Application), and keep their numbers
+as [`AppItem`] records so that a bulb updated over the air keeps its scenes
+and settings. They are not variants of `NvItem`, and the register does not
+depend on the crate's features. Three octets of `Tables` are still the
+application's ([`Application::tables_bytes`](crate::stack::Application::tables_bytes)).
+
+An application reads and writes its records through `Cx::nv_load` and
+`Cx::nv_store` with an [`AppItem`]; neither reaches a record of the core.
 
 # Keys are stored in the clear
 
@@ -84,7 +89,7 @@ What the code does today when it meets a record it did not write itself:
   record and overwrites it when it next stores. For `Network` "absent" means
   the device is on no network and will look for one.
 - A newer firmware keeps reading the formats it replaced where a reader for
-  them exists (`Scenes` version 2, `Sense` version 2).
+  them exists (the lamp's scenes version 2, motion sensing version 2).
 - `Tables` was extended by appending: its last fields (the application's
   three octets, the permission for end devices to join) may be missing, and a
   record that ends before them loads with their defaults (the application

@@ -360,14 +360,14 @@ impl<H: Hal> Core<H> {
 
     fn ota_forget(&mut self) {
         let mut stored = [0u8; 64];
-        if self.hal.nv_load(NvItem::OtaProgress, &mut stored).is_some_and(|_| stored[0] == PROGRESS_VERSION) {
+        if self.hal.nv_load(NvItem::OtaProgress.into(), &mut stored).is_some_and(|_| stored[0] == PROGRESS_VERSION) {
             self.nv_put(NvItem::OtaProgress, &[0]);
         }
     }
 
     fn ota_restore(&mut self, version: u32, size: u32) -> bool {
         let mut raw = [0u8; 64];
-        let Some(len) = self.hal.nv_load(NvItem::OtaProgress, &mut raw) else {
+        let Some(len) = self.hal.nv_load(NvItem::OtaProgress.into(), &mut raw) else {
             return false;
         };
         let restored = (|| {

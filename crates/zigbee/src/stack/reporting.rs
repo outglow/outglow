@@ -186,7 +186,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn load_reports(&mut self, now: u32) {
         let mut raw = [0u8; REPORTS_LEN];
-        let Some(len) = self.hal.nv_load(NvItem::Reports, &mut raw) else {
+        let Some(len) = self.hal.nv_load(NvItem::Reports.into(), &mut raw) else {
             return;
         };
         let mut r = Reader::new(&raw[..len.min(raw.len())]);

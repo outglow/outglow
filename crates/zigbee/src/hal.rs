@@ -114,7 +114,6 @@ pub enum NvItem {
     Counters = 2,
     Tables = 3,
     Children = 4,
-    Scenes = 5,
     Proxy0 = 6,
     OtaProgress = 7,
     Proxy1 = 8,
@@ -127,16 +126,10 @@ pub enum NvItem {
     Diagnostics = 15,
     Boot = 16,
     Reports = 17,
-    Settings = 18,
-    #[cfg(feature = "sense")]
-    Sense = 19,
 }
 
 impl NvItem {
-    #[cfg(not(feature = "sense"))]
-    pub const MAX_ID: u8 = NvItem::Settings as u8;
-    #[cfg(feature = "sense")]
-    pub const MAX_ID: u8 = NvItem::Sense as u8;
+    pub const MAX_ID: u8 = NvItem::Reports as u8;
 
     pub fn proxy(i: usize) -> NvItem {
         [NvItem::Proxy0, NvItem::Proxy1, NvItem::Proxy2, NvItem::Proxy3, NvItem::Proxy4][i % 5]
@@ -144,6 +137,82 @@ impl NvItem {
 
     pub fn children(k: usize) -> NvItem {
         [NvItem::Children, NvItem::Children1, NvItem::Children2][k % 3]
+    }
+    #[doc = include_str!("../docs/nv-item-of.md")]
+    #[inline(always)]
+    pub const fn of(id: u8) -> Option<NvItem> {
+        match id {
+            1 => Some(NvItem::Network),
+            2 => Some(NvItem::Counters),
+            3 => Some(NvItem::Tables),
+            4 => Some(NvItem::Children),
+            6 => Some(NvItem::Proxy0),
+            7 => Some(NvItem::OtaProgress),
+            8 => Some(NvItem::Proxy1),
+            9 => Some(NvItem::Proxy2),
+            10 => Some(NvItem::Proxy3),
+            11 => Some(NvItem::Proxy4),
+            12 => Some(NvItem::GpKeys),
+            13 => Some(NvItem::Children1),
+            14 => Some(NvItem::Children2),
+            15 => Some(NvItem::Diagnostics),
+            16 => Some(NvItem::Boot),
+            17 => Some(NvItem::Reports),
+            _ => None,
+        }
+    }
+}
+#[doc = include_str!("../docs/nv-id.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NvId(u8);
+
+impl NvId {
+    #[inline(always)]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl NvItem {
+    #[inline(always)]
+    pub const fn id(self) -> NvId {
+        NvId(self as u8)
+    }
+}
+
+impl From<NvItem> for NvId {
+    #[inline(always)]
+    fn from(item: NvItem) -> NvId {
+        item.id()
+    }
+}
+#[doc = include_str!("../docs/app-item.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppItem(u8);
+
+impl AppItem {
+    pub const fn new(id: u8) -> AppItem {
+        match (NvItem::of(id), id) {
+            (None, 1..=254) => AppItem(id),
+            _ => panic!("a number the core uses, or 0 or 255: not a record of the application"),
+        }
+    }
+
+    #[inline(always)]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+
+    #[inline(always)]
+    pub const fn id(self) -> NvId {
+        NvId(self.0)
+    }
+}
+
+impl From<AppItem> for NvId {
+    #[inline(always)]
+    fn from(item: AppItem) -> NvId {
+        item.id()
     }
 }
 
@@ -188,9 +257,9 @@ pub trait SenseRadio: Radio {
 }
 
 pub trait Nv {
-    fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize>;
-    fn nv_store(&mut self, item: NvItem, data: &[u8]);
-    fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]);
+    fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize>;
+    fn nv_store(&mut self, item: NvId, data: &[u8]);
+    fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]);
     fn nv_erase(&mut self);
 }
 

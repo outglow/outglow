@@ -657,12 +657,12 @@ impl<H: Hal> Core<H> {
         }
         let mut buf = [0u8; SNAPSHOT_LEN];
         if !restored {
-            if let Some(n) = self.hal.nv_load(NvItem::Diagnostics, &mut buf) {
+            if let Some(n) = self.hal.nv_load(NvItem::Diagnostics.into(), &mut buf) {
                 self.diag.decode(&buf[..n.min(SNAPSHOT_LEN)]);
             }
         }
         let mut boot = [0u8; 5];
-        if self.hal.nv_load(NvItem::Boot, &mut boot) == Some(5) && boot[0] == BOOT_VERSION {
+        if self.hal.nv_load(NvItem::Boot.into(), &mut boot) == Some(5) && boot[0] == BOOT_VERSION {
             self.diag.resets = u16::from_le_bytes([boot[1], boot[2]]);
             self.diag.watchdog_resets = u16::from_le_bytes([boot[3], boot[4]]);
         }
@@ -692,7 +692,7 @@ impl<H: Hal> Core<H> {
         self.diag_sync();
         let mut b = [0u8; SNAPSHOT_LEN];
         self.diag.encode(&mut b);
-        self.hal.nv_store(NvItem::Diagnostics, &b);
+        self.hal.nv_store(NvItem::Diagnostics.into(), &b);
         self.diag.add(k::PERSISTENT_WRITES);
     }
 

@@ -1,5 +1,5 @@
 use super::{zcl, Core, NodeInfo, State};
-use crate::hal::{Hal, NvItem};
+use crate::hal::{AppItem, Hal};
 use crate::util::Long;
 #[doc = include_str!("../../docs/status.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,16 +168,16 @@ impl<'a, H: Hal> Cx<'a, H> {
         self.held = true;
     }
 
-    pub fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize> {
-        self.core.hal.nv_load(item, buf)
+    pub fn nv_load(&mut self, item: AppItem, buf: &mut [u8]) -> Option<usize> {
+        self.core.hal.nv_load(item.into(), buf)
     }
 
-    pub fn nv_store(&mut self, item: NvItem, data: &[u8]) {
-        self.core.nv_put(item, data);
+    pub fn nv_store(&mut self, item: AppItem, data: &[u8]) {
+        self.core.nv_put_id(item.into(), data);
     }
 
-    pub(crate) fn nv_store_uncounted(&mut self, item: NvItem, data: &[u8]) {
-        self.core.hal.nv_store(item, data);
+    pub(crate) fn nv_store_uncounted(&mut self, item: AppItem, data: &[u8]) {
+        self.core.hal.nv_store(item.into(), data);
     }
 
     pub fn tables_changed(&mut self) {

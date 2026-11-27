@@ -3,7 +3,7 @@ use std::vec::Vec;
 
 use super::{Identity, Stack, ROUTE_ACTIVE};
 use crate::hal::{
-    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, TxStatus, ZclObserver,
+    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvId, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, TxStatus, ZclObserver,
 };
 #[cfg(feature = "sense")]
 use crate::hal::SenseRadio;
@@ -81,11 +81,11 @@ impl SenseRadio for Scripted {
 }
 
 impl Nv for Scripted {
-    fn nv_load(&mut self, _item: NvItem, _buf: &mut [u8]) -> Option<usize> {
+    fn nv_load(&mut self, _item: NvId, _buf: &mut [u8]) -> Option<usize> {
         None
     }
-    fn nv_store(&mut self, _item: NvItem, _data: &[u8]) {}
-    fn nv_store_pair(&mut self, _a: NvItem, _a_data: &[u8], _b: NvItem, _b_data: &[u8]) {}
+    fn nv_store(&mut self, _item: NvId, _data: &[u8]) {}
+    fn nv_store_pair(&mut self, _a: NvId, _a_data: &[u8], _b: NvId, _b_data: &[u8]) {}
     fn nv_erase(&mut self) {}
 }
 

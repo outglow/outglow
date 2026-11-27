@@ -160,7 +160,7 @@ fn a_damaged_settings_record_leaves_ble_on() {
     write(&mut net, short, 0x0000, 0x30, &[2]);
     let id = net.nodes[n].id;
     for bad in [vec![1, 7, 20, 0], vec![1, 2, 0, 0], vec![9, 2, 20, 0], vec![1, 2]] {
-        net.air.borrow_mut().ports[id].nv.insert(zigbee::hal::NvItem::Settings as u8, bad.clone());
+        net.air.borrow_mut().ports[id].nv.insert(zigbee::stack::LightApp::SETTINGS.get(), bad.clone());
         net.power_cycle(n);
         assert_eq!(net.nodes[n].stack.ble_mode(), BleMode::On, "record {bad:?}");
     }

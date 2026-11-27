@@ -232,9 +232,11 @@ part of [`Hal`](hal::Hal).
 
 # Nv: non-volatile records
 
-The stack keeps its persistent state in numbered records, [`NvItem`](hal::NvItem). The
-identifiers and formats are described under [`NvItem`](hal::NvItem); here is what the
-storage must do.
+The stack keeps its persistent state in numbered records, [`NvItem`](hal::NvItem), and
+the application keeps its own beside them ([`AppItem`](hal::AppItem)). The
+identifiers and formats are described under [`NvItem`](hal::NvItem); the HAL gets the
+identifier of either as an [`NvId`](hal::NvId), a number from 1 to 254, and stores the
+record under that number. Here is what the storage must do.
 
 - [`Nv::nv_load`](hal::Nv::nv_load) copies the record into `buf` and returns its length, or
   `None` when the record does not exist or does not fit `buf`.
@@ -357,7 +359,7 @@ look for a network, and it is compiled and run by `cargo test --doc`.
 ```
 use std::collections::HashMap;
 use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio,
+    BlackBoxStore, Clock, Entropy, HalCounters, NoiseRadio, Nv, NvId, NvItem, OtaStorage, ParentRadio,
     Platform, Radio, ResetCause, Retain, TimedRadio, ZclObserver,
 };
 use zigbee::mac::{self, Role};
@@ -434,18 +436,18 @@ impl NoiseRadio for Host {
 # }
 
 impl Nv for Host {
-    fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize> {
-        let data = self.records.get(&(item as u8))?;
+    fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
+        let data = self.records.get(&item.get())?;
         buf.get_mut(..data.len())?.copy_from_slice(data);
         Some(data.len())
     }
-    fn nv_store(&mut self, item: NvItem, data: &[u8]) {
-        self.records.insert(item as u8, data.to_vec());
+    fn nv_store(&mut self, item: NvId, data: &[u8]) {
+        self.records.insert(item.get(), data.to_vec());
         self.stores += 1;
     }
-    fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]) {
-        self.records.insert(a as u8, a_data.to_vec());
-        self.records.insert(b as u8, b_data.to_vec());
+    fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]) {
+        self.records.insert(a.get(), a_data.to_vec());
+        self.records.insert(b.get(), b_data.to_vec());
         self.stores += 1;
     }
     fn nv_erase(&mut self) {

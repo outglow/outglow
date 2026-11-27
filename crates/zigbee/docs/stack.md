@@ -162,9 +162,9 @@ HAL is the minimal one of the [`hal`](crate::hal) guide, hidden here):
 # #[cfg(feature = "sense")]
 # impl SenseRadio for Host { fn sense_listen(&mut self, _: u16) {} }
 # impl Nv for Host {
-#     fn nv_load(&mut self, _: NvItem, _: &mut [u8]) -> Option<usize> { None }
-#     fn nv_store(&mut self, _: NvItem, _: &[u8]) {}
-#     fn nv_store_pair(&mut self, _: NvItem, _: &[u8], _: NvItem, _: &[u8]) {}
+#     fn nv_load(&mut self, _: NvId, _: &mut [u8]) -> Option<usize> { None }
+#     fn nv_store(&mut self, _: NvId, _: &[u8]) {}
+#     fn nv_store_pair(&mut self, _: NvId, _: &[u8], _: NvId, _: &[u8]) {}
 #     fn nv_erase(&mut self) {}
 # }
 # impl OtaStorage for Host {

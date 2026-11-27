@@ -1,5 +1,5 @@
 use zigbee::hal::{
-    BlackBoxStore, Clock, Entropy, Hal, HalCounters, NoiseRadio, Nv, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, Trace, TxStatus,
+    BlackBoxStore, Clock, Entropy, Hal, HalCounters, NoiseRadio, Nv, NvId, NvItem, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, Trace, TxStatus,
     ZclObserver,
 };
 #[cfg(feature = "sense")]
@@ -79,13 +79,13 @@ impl SenseRadio for Bare {
 }
 
 impl Nv for Bare {
-    fn nv_load(&mut self, _item: NvItem, _buf: &mut [u8]) -> Option<usize> {
+    fn nv_load(&mut self, _item: NvId, _buf: &mut [u8]) -> Option<usize> {
         None
     }
-    fn nv_store(&mut self, _item: NvItem, _data: &[u8]) {
+    fn nv_store(&mut self, _item: NvId, _data: &[u8]) {
         self.calls.push("nv_store");
     }
-    fn nv_store_pair(&mut self, _a: NvItem, _a_data: &[u8], _b: NvItem, _b_data: &[u8]) {
+    fn nv_store_pair(&mut self, _a: NvId, _a_data: &[u8], _b: NvId, _b_data: &[u8]) {
         self.calls.push("nv_store_pair");
     }
     fn nv_erase(&mut self) {
@@ -186,8 +186,8 @@ fn the_parts_a_bare_hal_lacks_say_so() {
     h.transmit_at(&[1], 10);
     #[cfg(feature = "sense")]
     h.sense_listen(0x5E55);
-    h.nv_store(NvItem::Network, &[1]);
-    h.nv_store_pair(NvItem::Network, &[1, 2], NvItem::Counters, &[3]);
+    h.nv_store(NvItem::Network.into(), &[1]);
+    h.nv_store_pair(NvItem::Network.into(), &[1, 2], NvItem::Counters.into(), &[3]);
     h.nv_erase();
     h.ota_write(0, &[1, 2]);
     h.ota_activate();
