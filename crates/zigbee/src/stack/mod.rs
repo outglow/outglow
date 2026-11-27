@@ -32,6 +32,7 @@ use bulb_core::command::{Command, StateReport};
 pub use app::{Application, Attr, AttrInfo, Cx, DiagCounter, Endpoint, ReportDefault, Status, ZclCommand};
 pub use ble_diag::{ble_ev, BleCounters};
 pub use bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode, Start};
+pub use deadline::MAX_SLEEP_MS;
 pub use diag::{ev, LoggedEvent, MacCounters, NeighborCounts, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
 pub use zcl::LightSettings;
@@ -41,7 +42,7 @@ pub use sense::{DEFAULT_OFF_S as SENSE_DEFAULT_OFF_S, DEFAULT_RATE as SENSE_DEFA
 use crate::aes::Aes128;
 use crate::hal::Hal;
 use crate::nwk;
-use crate::util::due;
+use crate::util::{due, elapsed};
 use reporting::{Report, REPORTS};
 
 #[doc = include_str!("../../docs/limits.md")]
@@ -1290,7 +1291,7 @@ impl<H: Hal> Core<H> {
             }
         }
         if self.unknown_key_frames >= 5
-            && now.wrapping_sub(self.heard_at) > KEY_MISSED_MS
+            && elapsed(now, self.heard_at) > KEY_MISSED_MS
             && self.rejoin_wait.is_none()
             && self.nib.tc_ext != NO_TRUST_CENTER
         {
@@ -1298,7 +1299,7 @@ impl<H: Hal> Core<H> {
             self.start_rejoin(now, false);
             return;
         }
-        if now.wrapping_sub(self.heard_at) > SILENCE_MS {
+        if elapsed(now, self.heard_at) > SILENCE_MS {
             self.search_network(now);
             return;
         }

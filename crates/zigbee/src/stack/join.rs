@@ -180,6 +180,7 @@ impl<H: Hal> Core<H> {
             State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until),
             State::Down => {
                 self.bdb.round_begins();
+                self.timers_fresh(now);
                 self.state = State::Scan;
                 self.scan_index = 0;
                 self.scan_found = [None; CANDIDATES];
@@ -198,6 +199,7 @@ impl<H: Hal> Core<H> {
                     self.hal.set_channel(home);
                     self.hal.set_filter(self.nib.pan, self.nib.short);
                     self.state = State::Up;
+                    self.timers_fresh(now);
                     self.heard_at = now;
                     self.log_event(super::diag::ev::UP, self.nib.short, self.nib.parent);
                     let moved = found.is_some_and(|c| c.channel != home || c.beacon.pan != self.nib.pan);
@@ -454,6 +456,7 @@ impl<H: Hal> Core<H> {
         }
         self.key = Aes128::with_engine(&self.nib.key, H::AES);
         self.state = State::Up;
+        self.timers_fresh(now);
         self.heard_at = now;
         self.pan_report_at = None;
         self.stats.joins = self.stats.joins.wrapping_add(1);
@@ -523,6 +526,7 @@ impl<H: Hal> Core<H> {
         self.hal.set_channel(self.nib.channel);
         self.hal.set_filter(self.nib.pan, self.nib.short);
         self.state = State::Up;
+        self.timers_fresh(now);
         self.announce_at = Some(now.wrapping_add(200 + self.hal.random() % 300));
         self.booted = now;
         self.parent_annce_resume(now);

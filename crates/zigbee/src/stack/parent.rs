@@ -6,7 +6,7 @@ use super::{Core, CHILDREN, INDIRECT, INDIRECT_PER_CHILD, PENDING_SHORTS};
 use crate::hal::{Hal, NvItem};
 use crate::mac::{self, Addr, CAP_FFD, CAP_RX_ON};
 use crate::nwk::{self, Header};
-use crate::util::{due, pack, Buf, Reader};
+use crate::util::{due, elapsed, pack, Buf, Reader};
 
 const CAP_ROUTER: u8 = 0x0A;
 const ADDRESS_DRAWS: usize = 8;
@@ -16,6 +16,7 @@ const INDIRECT_MS: u32 = 7_680;
 const DEFAULT_TIMEOUT: u8 = 8;
 const UNAUTHENTICATED_MS: u32 = 30_000;
 const ROUTER_CHILD_MS: u32 = (super::AGE_LIMIT as u32 + 1) * super::LINK_STATUS_MS;
+const _: () = assert!((1u32 << 14) * 60_000 < super::MAX_SLEEP_MS && ROUTER_CHILD_MS < super::MAX_SLEEP_MS, "the longest silence of a child is a deadline the stack sees");
 
 const KEY_DELAY_MS: u32 = 50;
 
@@ -1003,7 +1004,7 @@ impl<H: Hal> Core<H> {
         }
         for i in 0..CHILDREN {
             let c = self.parent.children[i];
-            if c.used && now.wrapping_sub(c.heard) > c.silence_ms() {
+            if c.used && elapsed(now, c.heard) > c.silence_ms() {
                 self.remove_child(i);
             }
         }

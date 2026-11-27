@@ -151,3 +151,15 @@ pub fn le(value: &[u8]) -> u32 {
 pub fn due(now: u32, at: u32) -> bool {
     now.wrapping_sub(at) as i32 >= 0
 }
+
+pub fn elapsed(now: u32, since: u32) -> u32 {
+    now.wrapping_sub(since)
+}
+
+pub fn fresh(now: u32, at: u32, ahead: u32) -> u32 {
+    if elapsed(at, now) <= ahead {
+        at
+    } else {
+        now
+    }
+}

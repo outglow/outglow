@@ -1,4 +1,4 @@
-use zigbee::util::{le, pack};
+use zigbee::util::{due, elapsed, le, pack};
 
 #[test]
 fn fields_are_packed_by_or_at_their_bit_positions() {
@@ -41,4 +41,28 @@ fn a_reader_tells_how_much_is_left() {
     assert_eq!((r.remaining(), r.pos()), (3, 2));
     r.rest();
     assert_eq!(r.remaining(), 0);
+}
+
+#[test]
+fn a_deadline_is_due_from_its_millisecond_on_for_half_the_range_of_the_clock() {
+    for now in [0u32, 1_000, 0x7FFF_FFFF, 0x8000_0000, u32::MAX - 5_000, u32::MAX] {
+        assert!(due(now, now), "{now}: at its millisecond");
+        assert!(due(now, now.wrapping_sub(1)), "{now}: a millisecond later");
+        assert!(!due(now, now.wrapping_add(1)), "{now}: a millisecond before");
+        assert!(due(now, now.wrapping_sub(0x7FFF_FFFF)), "{now}: 2^31 - 1 ms late");
+        assert!(!due(now, now.wrapping_add(0x7FFF_FFFF)), "{now}: 2^31 - 1 ms ahead");
+        assert!(!due(now, now.wrapping_add(0x8000_0000)), "{now}: 2^31 ms either way is read as ahead");
+        assert!(due(now, now.wrapping_add(0x8000_0001)), "{now}: 2^31 + 1 ms ahead is read as 2^31 - 1 ms late");
+    }
+    assert!(due(3, u32::MAX - 2), "across the wrap");
+    assert!(!due(u32::MAX - 2, 3));
+}
+
+#[test]
+fn the_time_elapsed_counts_the_whole_range_of_the_clock_across_the_wrap() {
+    for since in [0u32, 1_000, 0x7FFF_FFFF, 0x8000_0000, u32::MAX - 5_000, u32::MAX] {
+        for gone in [0u32, 1, 0x7FFF_FFFF, 0x8000_0000, u32::MAX] {
+            assert_eq!(elapsed(since.wrapping_add(gone), since), gone, "{gone} ms after {since}");
+        }
+    }
 }

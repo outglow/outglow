@@ -861,3 +861,27 @@ fn an_idle_joined_bulb_without_a_copy_in_ram_or_a_noise_floor_wakes_only_for_its
     assert!(wakes.iter().filter(|gap| **gap >= 5_000).count() * 2 >= wakes.len(), "most of them seconds apart: {wakes:?}");
 }
 
+
+fn joining_reporting_and_leaving_from(start: u32) -> Vec<(u32, usize, Vec<u8>)> {
+    let mut net = Net::starting_at(start);
+    let n = net.add_node();
+    net.run(10_000);
+    assert_eq!(net.nodes[n].stack.state(), State::Up, "joined from {start}");
+    let short = net.nodes[n].short();
+    bind(&mut net, n, short, ON_OFF);
+    net.coord.zcl(short, ON_OFF, 0x01, 0x00, &[]);
+    net.run(3_000);
+    net.coord.zcl(short, ON_OFF, 0x01, 0x01, &[]);
+    net.run(40_000);
+    assert!(net.coord.last_zcl(short, ON_OFF, 0x0A).is_some(), "the change was reported from {start}");
+    let log = net.air.borrow().log.iter().map(|(t, port, frame)| (t.wrapping_sub(start), *port, frame.clone())).collect();
+    log
+}
+
+#[test]
+fn a_bulb_whose_clock_wraps_five_seconds_after_its_start_joins_reports_and_asks_for_updates_as_one_that_starts_at_a_second() {
+    let (from_one_second, before_the_wrap) = (joining_reporting_and_leaving_from(1_000), joining_reporting_and_leaving_from(u32::MAX - 5_000));
+    let first = from_one_second.iter().zip(before_the_wrap.iter()).position(|(a, b)| a != b);
+    assert_eq!(first, None, "the first frame that differs: {:?}", first.map(|i| (&from_one_second[i], &before_the_wrap[i])));
+    assert_eq!(from_one_second.len(), before_the_wrap.len());
+}

@@ -42,3 +42,20 @@ assert_eq!(after_the_wrap, 4);
 assert!(due(after_the_wrap, before_the_wrap));
 assert!(!due(before_the_wrap, after_the_wrap));
 ```
+
+A deadline is therefore never set 2³¹ ms or more ahead, and a stack is never
+left without a call for that long: [`MAX_SLEEP_MS`](crate::stack::MAX_SLEEP_MS) bounds what
+[`next_deadline`](crate::Stack::next_deadline) tells.
+
+[`elapsed`](util::elapsed) is the other comparison: the milliseconds from `since` to
+`now`, for "more than X has passed since". It counts the whole range of
+`u32` across the wrap, so it is right for up to 2³² − 1 ms (49.7 days); every
+"silent for longer than" of the stack is one.
+
+```
+use zigbee::util::elapsed;
+
+assert_eq!(elapsed(1_000, 400), 600);
+assert_eq!(elapsed(4, u32::MAX - 5), 10);
+assert_eq!(elapsed(0x8000_0000, 0), 0x8000_0000);
+```

@@ -440,3 +440,79 @@ fn the_dump_of_the_state_names_every_field_and_shows_the_black_box() {
     }
     assert!(dump(&quiet(1_000)).starts_with("black_box None\n"));
 }
+
+#[test]
+fn the_deadline_is_never_further_than_the_longest_sleep_whatever_waits() {
+    use super::MAX_SLEEP_MS;
+    for now in STARTS {
+        let mut s = quiet(now);
+        (s.state, s.timer) = (State::Down, now.wrapping_add(0x7000_0000));
+        assert_eq!(s.next_deadline(now), Some(now.wrapping_add(MAX_SLEEP_MS)), "from {now}");
+        s.timer = now.wrapping_add(MAX_SLEEP_MS - 1);
+        assert_eq!(s.next_deadline(now), Some(now.wrapping_add(MAX_SLEEP_MS - 1)));
+    }
+}
+
+#[test]
+fn after_a_jump_of_the_clock_every_deadline_gone_by_is_met_once_and_a_periodic_report_goes_out_once() {
+    for now in STARTS {
+        for jump in [3_600_000u32, 86_400_000, 0x7FFF_FFFF] {
+            let mut s = quiet(now);
+            s.reports[LEVEL].last_sent = now;
+            let at = now.wrapping_add(jump);
+            s.heard_at = at;
+            assert!(poll_at(&mut s, at).1, "{jump} ms after {now}: the timers gone by do their work");
+            assert_eq!(s.reports[LEVEL].last_sent, at, "{jump} ms after {now}: the report of the level goes out");
+            assert_eq!(s.reports[ON_OFF].last_sent, at, "and that of on/off, whose maximum went by as well");
+            let next = s.next_deadline(at).unwrap();
+            assert!(next.wrapping_sub(at) > 0 && next.wrapping_sub(at) <= super::MAX_SLEEP_MS, "{jump} ms after {now}: nothing is left to catch up, next in {} ms", next.wrapping_sub(at));
+            assert_eq!(poll_at(&mut s, at), (None, false), "{jump} ms after {now}: a second poll at the same time makes up for nothing");
+            assert_eq!(s.reports[LEVEL].last_sent, at);
+        }
+    }
+}
+
+#[test]
+fn thirty_days_joined_leaping_from_deadline_to_deadline_wake_the_stack_only_at_them() {
+    for start in STARTS {
+        let mut s = quiet(start);
+        let mut now = start;
+        let mut wakes = 0u32;
+        while crate::util::elapsed(now, start) < 30 * 86_400_000 {
+            let at = s.next_deadline(now).unwrap();
+            let gap = at.wrapping_sub(now);
+            assert!(gap <= super::MAX_SLEEP_MS, "a deadline {gap} ms ahead at {now}");
+            if gap > 1 && wakes % 97 == 0 {
+                assert_eq!(poll_at(&mut s, at.wrapping_sub(1)), (None, false), "a poll a millisecond before {at}");
+            }
+            now = at;
+            s.heard_at = now;
+            s.hal.sent.clear();
+            s.hal.now = now;
+            s.poll();
+            wakes += 1;
+            assert_eq!(s.state, State::Up);
+        }
+        assert!((2_600_000..3_000_000).contains(&wakes), "{wakes} wake-ups in thirty days from {start}, nearly all of them the retries of a noise floor this HAL never measures");
+    }
+}
+
+#[test]
+fn thirty_days_off_the_network_leave_no_timer_of_a_joined_stack_on_the_wrong_side_of_the_wrap() {
+    for start in STARTS {
+        let mut s = quiet(start);
+        s.report_at = start.wrapping_add(1_000);
+        let mut now = start;
+        for _ in 0..30 {
+            (s.state, s.timer) = (State::Down, now);
+            assert!(poll_at(&mut s, now).1, "a retry of the join");
+            now = now.wrapping_add(86_400_000);
+        }
+        let back = now;
+        s.hal.now = back;
+        s.core.resume(back);
+        assert_eq!(s.diag.noise_at, back, "the noise is measured at once, not in nineteen days");
+        assert_eq!((s.diag_deadline(back), s.report_at, s.ota.at), (Some(back), back, back), "from {start}");
+        assert!(s.next_deadline(back).is_some_and(|at| at.wrapping_sub(back) < 1_000));
+    }
+}

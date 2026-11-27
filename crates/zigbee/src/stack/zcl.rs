@@ -10,7 +10,7 @@ use super::{
     BLE_WINDOW_MAX_MIN,
 };
 use crate::hal::Hal;
-use crate::util::{due, le, pack, Buf, Buffer, Long, Reader};
+use crate::util::{due, elapsed, le, pack, Buf, Buffer, Long, Reader};
 
 pub(crate) const BASIC: u16 = 0x0000;
 pub(crate) const IDENTIFY: u16 = 0x0003;
@@ -624,7 +624,7 @@ impl<H: Hal> Core<H> {
                 Some(None) => {}
             }
         }
-        if let Some((_, i, dst)) = unknown.filter(|_| now.wrapping_sub(self.addr_asked_at) >= super::ADDR_QUERY_MS) {
+        if let Some((_, i, dst)) = unknown.filter(|_| elapsed(now, self.addr_asked_at) >= super::ADDR_QUERY_MS) {
             self.addr_asked_at = now;
             self.addr_asked_slot = i as u8;
             self.zdo_nwk_addr_request(dst);

@@ -2392,7 +2392,12 @@ pub struct Net {
 
 impl Net {
     pub fn new() -> Net {
+        Net::starting_at(1000)
+    }
+
+    pub fn starting_at(now: u32) -> Net {
         let air = Air::new();
+        air.borrow_mut().now = now;
         let coord = Coord::new(&air);
         Net { air, coord, nodes: vec![], identity: IDENTITY }
     }

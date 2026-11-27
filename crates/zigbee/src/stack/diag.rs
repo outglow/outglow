@@ -1,7 +1,7 @@
 use super::blackbox;
 use super::Core;
 use crate::hal::{Hal, HalCounters, NvItem, ResetCause, TxStatus};
-use crate::util::{due, pack, Reader};
+use crate::util::{due, fresh, pack, Reader};
 
 pub(crate) mod k {
     pub const PERSISTENT_WRITES: usize = 0;
@@ -951,6 +951,15 @@ impl<H: Hal> Core<H> {
 }
 
 impl<H: Hal> Core<H> {
+    pub(crate) fn diag_fresh(&mut self, now: u32) {
+        let d = &mut self.diag;
+        (d.noise_at, d.snapshot_at) = (fresh(now, d.noise_at, NOISE_MS), fresh(now, d.snapshot_at, SNAPSHOT_MS));
+        d.retained_at = if due(now, d.retained_at) { d.retained_at } else { now };
+        if let Some(b) = self.hal.black_box() {
+            b.row_at = fresh(now, b.row_at, blackbox::ROW_MS);
+        }
+    }
+
     fn retain_due_at(&self) -> Option<u32> {
         self.hal.retain_every_ms().map(|every| self.diag.retained_at.wrapping_add(every))
     }

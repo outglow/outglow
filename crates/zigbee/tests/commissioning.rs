@@ -121,7 +121,7 @@ fn a_node_told_to_wait_does_not_scan_until_asked() {
     assert_eq!((r.stack.state(), r.stack.commissioning_status()), (State::Down, CommissioningStatus::Success), "Table 3: SUCCESS by default");
     r.run(60_000);
     assert!(r.sent(0).is_empty(), "60 s without a frame");
-    assert_eq!(r.stack.next_deadline(r.net.now()), None, "and nothing to wake up for");
+    assert_eq!(r.stack.next_deadline(r.net.now()), Some(r.net.now().wrapping_add(zigbee::stack::MAX_SLEEP_MS)), "and nothing to wake up for but the longest sleep");
     assert!(!r.stack.wants_poll());
     let asked = r.net.now();
     r.stack.commission(Mode::Steering);
@@ -159,7 +159,7 @@ fn steering_with_no_open_network_ends_with_no_network_after_the_configured_round
     assert_eq!(r.stack.state(), State::Down);
     r.run(60_000);
     assert!(r.sent(ended).is_empty(), "then silence");
-    assert_eq!(r.stack.next_deadline(r.net.now()), None);
+    assert_eq!(r.stack.next_deadline(r.net.now()), Some(r.net.now().wrapping_add(zigbee::stack::MAX_SLEEP_MS)));
     assert_eq!(r.results().len(), 1);
 }
 

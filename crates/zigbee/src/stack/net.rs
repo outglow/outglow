@@ -9,7 +9,7 @@ use crate::aes::Aes128;
 use crate::hal::{trace, Hal, Trace, TxStatus};
 use crate::mac::{self, Addr};
 use crate::nwk::{self, Header};
-use crate::util::{due, pack, Buf, Reader};
+use crate::util::{due, elapsed, pack, Buf, Reader};
 
 const CONFLICT_QUIET_MS: u32 = 5_000;
 const CONFLICT_JITTER_MS: u32 = 64;
@@ -386,7 +386,7 @@ impl<H: Hal> Core<H> {
             }
             if h.src == me || mac_src == me {
                 self.trace_rx(trace::RX_OWN_ADDRESS, &h, mac_src, 0);
-                if nwk::is_broadcast(h.dst) && now.wrapping_sub(self.booted) > BROADCAST_MEMORY_MS {
+                if nwk::is_broadcast(h.dst) && elapsed(now, self.booted) > BROADCAST_MEMORY_MS {
                     self.address_conflict(me);
                 }
                 return;
@@ -1475,7 +1475,7 @@ impl<H: Hal> Core<H> {
             let now = self.hal.now_ms();
             let idle = src != 0x0000
                 && !self.routes_through(src)
-                && now.wrapping_sub(self.neighbors[i].acked_at) >= super::ACTIVE_MS;
+                && elapsed(now, self.neighbors[i].acked_at) >= super::ACTIVE_MS;
             self.neighbors[i].link_status_heard(now, idle);
         }
         let mut r = Reader::new(&p[2..]);

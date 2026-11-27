@@ -1,7 +1,7 @@
 const HOLD_MS: u32 = 60_000;
 
 use super::NEIGHBORS;
-use crate::util::pack;
+use crate::util::{due, pack};
 
 pub(crate) use super::limits::LINK_FRAMES;
 pub(crate) use super::limits::RING;
@@ -90,7 +90,7 @@ impl BlackBox {
 
     pub(crate) fn held(&mut self, now: u32) -> bool {
         match self.hold_until {
-            Some(t) if (now.wrapping_sub(t) as i32) < 0 => true,
+            Some(t) if !due(now, t) => true,
             Some(_) => {
                 self.hold_until = None;
                 false

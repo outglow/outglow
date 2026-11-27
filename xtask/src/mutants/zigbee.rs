@@ -2,6 +2,48 @@ use super::Mutation;
 
 pub const MUTATIONS: &[Mutation] = &[
     Mutation {
+        name: "util: a deadline half the range of the clock ahead is due",
+        file: "util.rs",
+        old: "    now.wrapping_sub(at) as i32 >= 0",
+        new: "    now.wrapping_sub(at) < 0xC000_0000",
+    },
+    Mutation {
+        name: "util: the time elapsed counted backwards across the wrap",
+        file: "util.rs",
+        old: "    now.wrapping_sub(since)\n",
+        new: "    (now as i64 - since as i64).unsigned_abs() as u32\n",
+    },
+    Mutation {
+        name: "deadline: no bound on the sleep when nothing waits",
+        file: "stack/deadline.rs",
+        old: "        soonest(now, deadlines.into_iter().flatten().chain([now.wrapping_add(MAX_SLEEP_MS)]))",
+        new: "        soonest(now, deadlines.into_iter().flatten())",
+    },
+    Mutation {
+        name: "time: a timer gone by long ago is kept as if it were ahead",
+        file: "util.rs",
+        old: "    if elapsed(at, now) <= ahead {",
+        new: "    if true {",
+    },
+    Mutation {
+        name: "time: the timers of a network are not brought back into range at a retry of the join",
+        file: "stack/join.rs",
+        old: "                self.bdb.round_begins();\n                self.timers_fresh(now);\n",
+        new: "                self.bdb.round_begins();\n",
+    },
+    Mutation {
+        name: "time: the noise and the snapshot are not brought back into range",
+        file: "stack/diag.rs",
+        old: "        (d.noise_at, d.snapshot_at) = (fresh(now, d.noise_at, NOISE_MS), fresh(now, d.snapshot_at, SNAPSHOT_MS));\n",
+        new: "",
+    },
+    Mutation {
+        name: "time: the OTA query is not brought back into range",
+        file: "stack/deadline.rs",
+        old: "        self.ota.at = fresh(now, self.ota.at, OTA_WAIT_MS);\n",
+        new: "",
+    },
+    Mutation {
         name: "DIAG: MAC retries not counted",
         file: "stack/diag.rs",
         old: "            self.diag.add_n(k::MAC_TX_UCAST_RETRY, attempts.saturating_sub(1) as u32);\n",
@@ -682,8 +724,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "rejoin: never asks the Trust Center when the key is gone",
         file: "stack/mod.rs",
-        old: "        if self.unknown_key_frames >= 5\n            && now.wrapping_sub(self.heard_at) > KEY_MISSED_MS",
-        new: "        if false && self.unknown_key_frames >= 5\n            && now.wrapping_sub(self.heard_at) > KEY_MISSED_MS",
+        old: "        if self.unknown_key_frames >= 5\n            && elapsed(now, self.heard_at) > KEY_MISSED_MS",
+        new: "        if false && self.unknown_key_frames >= 5\n            && elapsed(now, self.heard_at) > KEY_MISSED_MS",
     },
     Mutation {
         name: "touchlink: requests without the scan's transaction",
@@ -826,8 +868,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "parent: a child that aged out is reported as having left",
         file: "stack/parent.rs",
-        old: "            if c.used && now.wrapping_sub(c.heard) > c.silence_ms() {\n                self.remove_child(i);",
-        new: "            if c.used && now.wrapping_sub(c.heard) > c.silence_ms() {\n                self.child_left(i);",
+        old: "            if c.used && elapsed(now, c.heard) > c.silence_ms() {\n                self.remove_child(i);",
+        new: "            if c.used && elapsed(now, c.heard) > c.silence_ms() {\n                self.child_left(i);",
     },
     Mutation {
         name: "parent: a child that leaves to rejoin is reported as having left",
@@ -2308,19 +2350,19 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a broadcast of another device under our address is acted on",
         file: "stack/net.rs",
-        old: "                if nwk::is_broadcast(h.dst) && now.wrapping_sub(self.booted) > BROADCAST_MEMORY_MS {\n                    self.address_conflict(me);\n                }\n                return;",
-        new: "                if nwk::is_broadcast(h.dst) && now.wrapping_sub(self.booted) > BROADCAST_MEMORY_MS {\n                    self.address_conflict(me);\n                }",
+        old: "                if nwk::is_broadcast(h.dst) && elapsed(now, self.booted) > BROADCAST_MEMORY_MS {\n                    self.address_conflict(me);\n                }\n                return;",
+        new: "                if nwk::is_broadcast(h.dst) && elapsed(now, self.booted) > BROADCAST_MEMORY_MS {\n                    self.address_conflict(me);\n                }",
     },
     Mutation {
         name: "NWK: a broadcast under our address is no conflict",
         file: "stack/net.rs",
-        old: "                if nwk::is_broadcast(h.dst) && now.wrapping_sub(self.booted) > BROADCAST_MEMORY_MS {\n                    self.address_conflict(me);\n                }\n                return;",
+        old: "                if nwk::is_broadcast(h.dst) && elapsed(now, self.booted) > BROADCAST_MEMORY_MS {\n                    self.address_conflict(me);\n                }\n                return;",
         new: "                return;",
     },
     Mutation {
         name: "NWK: own broadcasts from before a restart taken for a conflict",
         file: "stack/net.rs",
-        old: "                if nwk::is_broadcast(h.dst) && now.wrapping_sub(self.booted) > BROADCAST_MEMORY_MS {",
+        old: "                if nwk::is_broadcast(h.dst) && elapsed(now, self.booted) > BROADCAST_MEMORY_MS {",
         new: "                if nwk::is_broadcast(h.dst) {",
     },
     Mutation {

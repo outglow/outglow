@@ -1,6 +1,11 @@
 When the stack next needs a call of [`step`](Stack::step) (for the lamp,
 [`poll`](Stack::poll)) with nothing received, as a reading of the HAL's
-millisecond clock; `None` when no timer is waiting.
+millisecond clock. It is never more than
+[`MAX_SLEEP_MS`](crate::stack::MAX_SLEEP_MS) (2³⁰ ms, 12.4 days) away, also when no timer is
+waiting, so that the stack sees every half of the range of the `u32` clock
+and no deadline is read on the wrong side of the wrap. A platform whose own
+counter wraps sooner (the TLSR8258's system timer after 268 s) must wake
+itself before that, whatever this says.
 
 `now` is the clock reading the device has; the answer is never earlier
 than `now`, so a deadline that has passed comes back as `now`. It is the

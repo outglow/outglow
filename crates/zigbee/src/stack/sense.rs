@@ -4,7 +4,7 @@ use sense::{Core, LINES, NO_SRC};
 use super::aps::{ENDPOINT, PROFILE_HA};
 use super::State;
 use crate::hal::{AppItem, Hal, TxStatus};
-use crate::util::{due, le, pack, Long};
+use crate::util::{due, elapsed, le, pack, Long};
 pub const RECORD: AppItem = AppItem::new(19);
 pub(crate) const OCCUPANCY: u16 = 0x0406;
 pub(crate) const SENSE: u16 = 0xFC5E;
@@ -325,7 +325,7 @@ impl<H: Hal> super::Core<H> {
             return;
         }
         let allowed = self.sense.rate != 0
-            && now.wrapping_sub(self.sense.started) >= HOLDOFF_MS
+            && elapsed(now, self.sense.started) >= HOLDOFF_MS
             && matches!(self.ota_state(), super::OtaState::Idle | super::OtaState::Querying)
             && !self.sense.paused;
         if !allowed {

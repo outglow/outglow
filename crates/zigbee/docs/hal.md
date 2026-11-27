@@ -44,23 +44,44 @@ the HAL hands the results over when the stack asks.
 
 # Clock
 
-[`Clock::now_ms`](hal::Clock::now_ms) returns a millisecond count.
+[`Clock::now_ms`](hal::Clock::now_ms) returns a millisecond count. The contract:
 
-- **Monotonic, free-running, wrapping.** The count must advance at the real
-  rate, never jump backwards and wrap from `u32::MAX` to 0 naturally (after
-  49.7 days). It must not saturate and must not be reset while the stack
-  lives.
-- **How the stack compares times.** Every deadline is a `u32` and "is it due"
-  is `now.wrapping_sub(at) as i32 >= 0`. This is correct across the wrap as
-  long as no deadline is set 2³¹ ms (24.8 days) or more ahead; the longest
-  interval the stack itself sets is 20 days (an OTA server asking the client
-  to wait).
+- **Monotonic, free-running, wrapping, through sleep.** The count advances at
+  the real rate also while the chip sleeps, never jumps backwards and wraps
+  from `u32::MAX` to 0 naturally (after 49.7 days). It must not saturate and
+  must not be reset while the stack lives. After a wake-up from a sleep of
+  any length below 2³¹ ms it may jump forward by that length at once.
+- **Resolution and error.** One millisecond. The error relative to real time
+  is the platform's (a crystal: tens of ppm; an RC oscillator: up to percents
+  until calibrated); the stack makes no allowance for it, so a device that
+  sleeps on a slow clock and must poll its parent in time keeps its own
+  margin (see the risks of PWR-03).
+- **How the stack compares times.** A deadline is a `u32` and "is it due" is
+  [`util::due`](crate::util::due), `now.wrapping_sub(at) as i32 >= 0`, correct as long as no
+  deadline is set 2³¹ ms (24.8 days) or more ahead; the longest the stack sets
+  is 20 days (an OTA server asking the client to wait). "More than X has
+  passed since" is [`util::elapsed`](crate::util::elapsed), right across the whole range.
+  [`next_deadline`](crate::Stack::next_deadline) is never more than
+  [`MAX_SLEEP_MS`](crate::stack::MAX_SLEEP_MS) ahead, so a device that wakes for it sees every
+  half of the range. The timers that run only on a network are brought back
+  into their range when the stack is up again and at every retry of a join,
+  so a long time off the network does not put them on the wrong side of
+  the wrap (an OTA wait of up to 20 days is told from one gone by as long as
+  the stack has been called within the last 29 days).
 - **The starting value is free.** The stack only uses differences. The value
-  at construction is remembered as the start of the up-time.
+  at construction is remembered as the start of the up-time. A start without
+  RAM (a cold start, also after a deep sleep that lost it) may continue the
+  count of a timer that survived or start from anything: the stack assumes
+  neither. What it restores from NV it restarts from the moment of the start:
+  the first OTA query 30 s later, the periodic reports and the snapshot of
+  the diagnostics counted from then, the silence of every child counted from
+  then; none of these is kept across a start.
 - **Cheap.** `now_ms` is called many times per `step` or `poll`.
-- **Sleep.** A clock that stops while the chip sleeps makes every timer late
-  by the time slept. How time is kept across sleep is not specified yet (the
-  end-device role is in progress).
+- **The microsecond times are another clock.** [`RxMeta::end_us`](hal::RxMeta::end_us) and
+  [`TimedRadio::transmit_at`](hal::TimedRadio::transmit_at) count the radio's own timer (the
+  TLSR8258's 16 MHz system timer, which wraps after 268 s and stands still
+  in suspend); they serve only the Green Power proxy's answer 20 ms after a
+  frame, a router's work, and are not to be compared with `now_ms`.
 
 # Entropy
 

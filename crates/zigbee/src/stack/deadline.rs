@@ -3,8 +3,12 @@ use core::fmt::{self, Write};
 use super::join::STEERING_OPEN_DUE;
 use super::{Application, Core, Stack, State, KEY_MISSED_MS, NO_TRUST_CENTER, SILENCE_MS};
 use crate::hal::Hal;
+use crate::util::fresh;
+use super::ota::MAX_WAIT_MS as OTA_WAIT_MS;
+use super::reporting::TICK_MS;
 
 const UNKNOWN_KEY_FRAMES: u8 = 5;
+pub const MAX_SLEEP_MS: u32 = 1 << 30;
 
 pub(crate) fn soonest(now: u32, at: impl IntoIterator<Item = u32>) -> Option<u32> {
     at.into_iter().map(|at| (at.wrapping_sub(now) as i32).max(0)).min().map(|left| now.wrapping_add(left as u32))
@@ -59,7 +63,14 @@ impl<H: Hal> Core<H> {
             State::Up => self.joined_deadline(app, now),
             State::Down | State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey => self.join_deadline(now),
         };
-        soonest(now, [self.touchlink_deadline(now), app.next_deadline(now, self.state == State::Up), by_state].into_iter().flatten())
+        let deadlines = [self.touchlink_deadline(now), app.next_deadline(now, self.state == State::Up), by_state];
+        soonest(now, deadlines.into_iter().flatten().chain([now.wrapping_add(MAX_SLEEP_MS)]))
+    }
+
+    pub(crate) fn timers_fresh(&mut self, now: u32) {
+        self.diag_fresh(now);
+        self.report_at = fresh(now, self.report_at, TICK_MS);
+        self.ota.at = fresh(now, self.ota.at, OTA_WAIT_MS);
     }
 
     pub(crate) fn work_waiting(&self) -> bool {

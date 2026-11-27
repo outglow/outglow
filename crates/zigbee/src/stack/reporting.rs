@@ -3,7 +3,7 @@ use super::diag;
 use super::objects::T_SINGLE;
 use super::{Application, Attr, Core, Cx, ReportDefault};
 use crate::hal::{Hal, NvItem};
-use crate::util::{due, le, Long, Reader};
+use crate::util::{due, elapsed, le, Long, Reader};
 
 pub(crate) const DEFAULT_REPORTS: usize = 3;
 pub(crate) const CONFIGURED_REPORTS: usize = 11;
@@ -13,7 +13,7 @@ const REPORT_LEN: usize = 14;
 const REPORTS_LEN: usize = 155;
 const _: () = assert!(REPORTS_LEN == 1 + CONFIGURED_REPORTS * REPORT_LEN && REPORTS_LEN <= super::nv::ITEM_MAX, "the configured reports fit one record");
 const NEVER: u16 = 0xFFFF;
-const TICK_MS: u32 = 1000;
+pub(crate) const TICK_MS: u32 = 1000;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Report {
@@ -126,7 +126,7 @@ impl<H: Hal> Core<H> {
         if r.ep == 0 || r.max_s == NEVER {
             return;
         }
-        let since = now.wrapping_sub(r.last_sent);
+        let since = elapsed(now, r.last_sent);
         if since < r.min_s as u32 * 1000 {
             return;
         }

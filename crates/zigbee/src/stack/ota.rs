@@ -32,6 +32,8 @@ const MAX_WAIT_S: u32 = 1_728_000;
 const FIRST_QUERY_MS: u32 = 30_000;
 const QUERY_PERIOD_MS: u32 = 86_400_000;
 const _: () = assert!(HELD_PERIOD_MS == 3600 * 1000 && MAX_WAIT_S == 20 * 24 * 3600 && QUERY_PERIOD_MS == 24 * 3600 * 1000, "an hour, twenty days, a day");
+pub(crate) const MAX_WAIT_MS: u32 = MAX_WAIT_S * 1000;
+const _: () = assert!(MAX_WAIT_MS < 0x8000_0000 && QUERY_PERIOD_MS < MAX_WAIT_MS, "the longest wait a server asks for is a deadline less than 2^31 ms ahead");
 const CHECKPOINT: u32 = 0x1000;
 const PROGRESS_VERSION: u8 = 1;
 #[doc = include_str!("../../docs/ota-state.md")]
