@@ -82,6 +82,7 @@ impl<H: Hal + Sleep, A: Application> Stack<H, A> {
             self.core.hal.receiver(false);
         }
         if depth == Depth::Deep {
+            self.core.hal.nv_housekeep();
             self.core.hibernate();
         }
         self.core.hal.sleep(until, depth)

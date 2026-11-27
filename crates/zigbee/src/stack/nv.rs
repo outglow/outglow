@@ -1,8 +1,43 @@
 use super::reporting::DEFAULT_REPORTS;
-use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, COUNTER_STEP, GROUPS};
+use super::diag::{SNAPSHOT_LEN, SNAPSHOT_MS};
+use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, GROUPS};
 use crate::aes::Aes128;
 use crate::hal::{AppItem, Hal, NvId, NvItem};
+use crate::mac::Role;
 use crate::util::{pack, Reader};
+
+const LISTENING_STEP: u32 = 1024;
+const SLEEPY_STEP: u32 = 4096;
+#[doc = include_str!("../../docs/lifetime-cold-starts.md")]
+pub const LIFETIME_COLD_STARTS: u32 = 500_000;
+#[doc = include_str!("../../docs/counter-step.md")]
+pub const fn counter_step(role: Role) -> u32 {
+    match role.listens() {
+        true => LISTENING_STEP,
+        false => SLEEPY_STEP,
+    }
+}
+
+const _: () = {
+    let roles = [Role::ROUTER, Some(Role::EndDevice { rx_on_when_idle: true }), Some(Role::EndDevice { rx_on_when_idle: false })];
+    let mut i = 0;
+    while i < roles.len() {
+        if let Some(role) = roles[i] {
+            assert!(counter_step(role) as u64 * LIFETIME_COLD_STARTS as u64 <= 1 << 31, "the reservations of a lifetime of cold starts fit in 2^31 frame counters");
+        }
+        i += 1;
+    }
+};
+#[doc = include_str!("../../docs/snapshot-every-ms.md")]
+pub const fn snapshot_every_ms(role: Role) -> Option<u32> {
+    match role.listens() {
+        true => Some(SNAPSHOT_MS),
+        false => None,
+    }
+}
+
+pub(crate) const OWED_NETWORK: u8 = 1;
+pub(crate) const OWED_DIAGNOSTICS: u8 = 2;
 
 const NETWORK_VERSION: u8 = 1;
 const TABLES_VERSION: u8 = 2;
@@ -54,8 +89,73 @@ impl Blob {
 
 impl<H: Hal> Core<H> {
     #[inline(always)]
-    pub(crate) fn nv_put(&mut self, item: NvItem, data: &[u8]) {
-        self.nv_put_id(item.into(), data);
+    pub(crate) fn nv_put(&mut self, item: NvItem, data: &[u8]) -> bool {
+        self.nv_put_id(item.into(), data)
+    }
+
+    pub(crate) fn counter_step(&self) -> u32 {
+        counter_step(self.node.role)
+    }
+
+    pub(crate) fn nv_room(&mut self, records: usize, octets: usize) -> bool {
+        if !H::NV_GATED {
+            return true;
+        }
+        let room = self.hal.nv_fits(records, octets) && self.hal.nv_ready();
+        self.nv_waits |= !room;
+        room
+    }
+
+    pub(crate) fn nv_flush(&mut self, app: &impl Application) {
+        self.nv_waits = false;
+        if self.nv_owed & OWED_NETWORK != 0 {
+            self.nv_owed &= !OWED_NETWORK;
+            self.store_network();
+        }
+        if self.nv_owed & OWED_DIAGNOSTICS != 0 {
+            self.store_diagnostics();
+        }
+        if self.tables_dirty {
+            self.tables_dirty = false;
+            self.store_tables(app);
+        }
+    }
+
+    pub(crate) fn reserve(&mut self, nwk: u32, aps: u32) -> bool {
+        let mut b = Blob::new();
+        b.u32(nwk);
+        b.u32(aps);
+        let stored = match snapshot_every_ms(self.node.role) {
+            Some(_) => self.nv_put(NvItem::Counters, b.slice()),
+            None => self.store_with_diagnostics(NvItem::Counters, b.slice()),
+        };
+        if stored {
+            (self.fc_stored, self.aps_fc_stored) = (nwk, aps);
+        }
+        stored
+    }
+
+    fn store_with_diagnostics(&mut self, item: NvItem, data: &[u8]) -> bool {
+        let snapshot = self.diag_snapshot();
+        if !self.nv_room(2, data.len() + SNAPSHOT_LEN) {
+            return false;
+        }
+        self.hal.nv_store_pair(item.into(), data, NvItem::Diagnostics.into(), &snapshot);
+        self.nv_written();
+        self.nv_owed &= !OWED_DIAGNOSTICS;
+        true
+    }
+
+    pub(crate) fn counters_free(&mut self) -> bool {
+        if !self.counters_held() {
+            return true;
+        }
+        let step = self.counter_step();
+        self.reserve(self.fc_out.wrapping_add(step), self.aps_fc_out.wrapping_add(step))
+    }
+    #[doc = include_str!("../../docs/counters-held.md")]
+    pub fn counters_held(&self) -> bool {
+        H::NV_GATED && (self.fc_out >= self.fc_stored || self.aps_fc_out > self.aps_fc_stored)
     }
 
     pub(crate) fn store_network(&mut self) {
@@ -78,7 +178,9 @@ impl<H: Hal> Core<H> {
         b.put(&n.tclk);
         b.put(&n.tclk_new);
         b.u8(n.tclk_state);
-        self.nv_put(NvItem::Network, b.slice());
+        if !self.nv_put(NvItem::Network, b.slice()) {
+            self.nv_owed |= OWED_NETWORK;
+        }
     }
 
     pub(crate) fn load_network(&mut self) -> bool {
@@ -131,10 +233,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn store_counters(&mut self) {
-        let mut b = Blob::new();
-        b.u32(self.fc_stored);
-        b.u32(self.aps_fc_stored);
-        self.nv_put(NvItem::Counters, b.slice());
+        self.reserve(self.fc_stored, self.aps_fc_stored);
     }
 
     pub(crate) fn load_counters(&mut self) {
@@ -144,14 +243,18 @@ impl<H: Hal> Core<H> {
             self.fc_out = r.u32().unwrap_or(0);
             self.aps_fc_out = r.u32().unwrap_or(0);
         }
-        self.fc_stored = self.fc_out.wrapping_add(COUNTER_STEP); crate::fwlog!(self.hal, counters(self.fc_out));
-        self.aps_fc_stored = self.aps_fc_out.wrapping_add(COUNTER_STEP);
+        let step = self.counter_step();
+        let (nwk, aps) = (self.fc_out.wrapping_add(step), self.aps_fc_out.wrapping_add(step)); crate::fwlog!(self.hal, counters(self.fc_out));
         let boot = self.diag_start();
         let mut b = Blob::new();
-        b.u32(self.fc_stored);
-        b.u32(self.aps_fc_stored);
-        self.hal.nv_store_pair(NvItem::Counters.into(), b.slice(), NvItem::Boot.into(), &boot);
-        self.nv_written();
+        b.u32(nwk);
+        b.u32(aps);
+        (self.fc_stored, self.aps_fc_stored) = (self.fc_out, self.aps_fc_out);
+        if self.nv_room(2, b.slice().len() + boot.len()) {
+            self.hal.nv_store_pair(NvItem::Counters.into(), b.slice(), NvItem::Boot.into(), &boot);
+            self.nv_written();
+            (self.fc_stored, self.aps_fc_stored) = (nwk, aps);
+        }
     }
 
     pub(crate) fn store_tables(&mut self, app: &impl Application) {
@@ -173,7 +276,9 @@ impl<H: Hal> Core<H> {
         }
         b.put(&app.tables_bytes());
         b.u8(self.allows_children() as u8);
-        self.nv_put(NvItem::Tables, b.slice());
+        if !self.nv_put(NvItem::Tables, b.slice()) {
+            self.tables_dirty = true;
+        }
     }
 
     pub(crate) fn load_tables(&mut self, app: &mut impl Application) {
@@ -293,9 +398,13 @@ impl LightApp {
 }
 
 impl<H: Hal> Core<H> {
-    pub(crate) fn nv_put_id(&mut self, item: NvId, data: &[u8]) {
+    pub(crate) fn nv_put_id(&mut self, item: NvId, data: &[u8]) -> bool {
+        if !self.nv_room(1, data.len()) {
+            return false;
+        }
         self.hal.nv_store(item, data);
         self.nv_written();
+        true
     }
 }
 

@@ -303,14 +303,28 @@ What the stack assumes:
 - **Stores are synchronous.** When `nv_store` returns, a reset must not lose
   the record. The stack sends frames numbered up to a stored bound right
   after storing it.
-- **Stores are rare but not negligible.** One at every start; one per 1024
-  secured frames sent; one when a table changes (binding, group, child,
-  Green Power pairing, reporting configuration, scene); one per hour for the
-  diagnostics snapshot; one per 4 KiB of a downloading image. Flash storage
-  needs wear levelling sized for this.
+- **Stores are rare but not negligible.** One at every start; one per
+  [`counter_step`](crate::stack::counter_step) secured frames sent (1024 or,
+  for a sleepy end device, 4096); one when a table changes (binding, group,
+  child, Green Power pairing, reporting configuration, scene); one per hour
+  for the diagnostics snapshot of a device that listens
+  ([`snapshot_every_ms`](crate::stack::snapshot_every_ms)); one per 4 KiB of
+  a downloading image. Flash storage needs wear levelling sized for this.
+  The budget of a sleepy end device is under [`NvItem`](hal::NvItem).
 - **Time.** `nv_store` runs inside `step` or `poll`. A store that erases a flash sector
-  stops the stack for the duration; the firmware erases its spare sector
-  ahead of time, in idle moments, for this reason.
+  stops the stack for the duration; the bulb's firmware erases its spare
+  sector ahead of time, in idle moments, for this reason.
+
+Three methods with defaults let a battery device plan its writes around its
+supply and its sleep; a device on mains implements none of them.
+
+- [`Nv::nv_ready`](hal::Nv::nv_ready): whether the supply allows a write
+  now. On `false` a record that changed on an event waits for a later step,
+  and secured frames wait for a new bound of the frame counters.
+- [`Nv::nv_fits`](hal::Nv::nv_fits): whether a write fits without erasing.
+  On `false` the write waits as it does for the supply.
+- [`Nv::nv_housekeep`](hal::Nv::nv_housekeep): the erase, done by the sleep
+  loop just before a deep sleep, outside every radio window.
 
 # OtaStorage
 
@@ -559,7 +573,7 @@ assert_eq!(stack.state(), State::Down);
 assert_eq!(stack.hal.filter, (0xFFFF, 0xFFFF));
 assert_eq!(stack.hal.stores, 1);
 let counters = &stack.hal.records[&(NvItem::Counters as u8)];
-assert_eq!(counters[..4], 1024u32.to_le_bytes());
+assert_eq!(counters[..4], 4096u32.to_le_bytes());
 
 assert!(stack.poll().is_none());
 assert_eq!(stack.state(), State::Scan);
@@ -577,11 +591,13 @@ assert_eq!(stack.hal.sent.len(), 4);
 let hal = core::mem::take(&mut stack.hal);
 let stack = Stack::new(hal, IDENTITY);
 let counters = &stack.hal.records[&(NvItem::Counters as u8)];
-assert_eq!(counters[..4], 2048u32.to_le_bytes());
+assert_eq!(counters[..4], 8192u32.to_le_bytes());
 ```
 
 The last lines are a power cycle: the same records under a new stack. No
 frame was secured in between, and still the stored outgoing frame counter
-moved from 1024 to 2048: every start reserves a block of 1024 counter values
-and writes NV once, which is why a battery device will not be able to go
-through the constructor at every wake-up.
+moved from 4096 to 8192: every start reserves a block of counter values
+(4096 for a sleepy end device, 1024 for a device that listens,
+[`counter_step`](crate::stack::counter_step)) and writes NV once, which is
+why a battery device does not go through the constructor at every wake-up
+(see [`ResetCause::Wake`](hal::ResetCause::Wake)).

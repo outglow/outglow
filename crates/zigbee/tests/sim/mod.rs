@@ -168,6 +168,7 @@ pub struct Port {
     pub nv_writes: u32,
     pub nv_loads: u32,
     pub nv_written: Vec<u8>,
+    pub nv_log: NvCounters,
     pub staging: Vec<u8>,
     pub staging_taken: bool,
     pub activated: bool,
@@ -209,6 +210,65 @@ impl Port {
     pub fn listening(&self, now: u32) -> Listening {
         let open = if self.rx_on { now.wrapping_sub(self.rx_since) } else { 0 };
         Listening { ms: self.rx_ms + open, switched_on: self.rx_switched_on }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NvCounters {
+    pub ready: bool,
+    pub sector: Option<usize>,
+    pub used: usize,
+    pub compacted: bool,
+    pub bytes: u64,
+    pub erases: u32,
+    pub erases_in_store: u32,
+    pub refused: u32,
+}
+
+impl Default for NvCounters {
+    fn default() -> Self {
+        NvCounters { ready: true, sector: None, used: NV_HEADER, compacted: false, bytes: 0, erases: 0, erases_in_store: 0, refused: 0 }
+    }
+}
+
+pub const NV_HEADER: usize = 4;
+pub const NV_RECORD: usize = 3;
+
+impl NvCounters {
+    pub fn battery(sector: usize) -> NvCounters {
+        NvCounters { sector: Some(sector), ..NvCounters::default() }
+    }
+
+    fn fits(&self, records: usize, octets: usize) -> bool {
+        self.sector.is_none_or(|size| self.used + NV_RECORD * records + octets <= size)
+    }
+
+    fn live(nv: &HashMap<u8, Vec<u8>>) -> usize {
+        NV_HEADER + nv.values().map(|d| NV_RECORD + d.len()).sum::<usize>()
+    }
+
+    fn compact(&mut self, nv: &HashMap<u8, Vec<u8>>) {
+        self.used = Self::live(nv);
+        self.erases += 1;
+    }
+
+    fn append(&mut self, nv: &HashMap<u8, Vec<u8>>, records: usize, octets: usize) {
+        if !self.fits(records, octets) {
+            self.compact(nv);
+            self.erases_in_store += 1;
+        }
+        let n = NV_RECORD * records + octets;
+        self.used += n;
+        self.bytes += n as u64;
+        self.compacted = false;
+    }
+
+    fn housekeep(&mut self, nv: &HashMap<u8, Vec<u8>>) {
+        let Some(size) = self.sector else { return };
+        if self.ready && !self.compacted && self.used * 4 >= size * 3 {
+            self.compact(nv);
+            self.compacted = true;
+        }
     }
 }
 
@@ -310,6 +370,7 @@ impl Air {
             nv_writes: 0,
             nv_loads: 0,
             nv_written: vec![],
+            nv_log: NvCounters::default(),
             staging: vec![],
             staging_taken: false,
             activated: false,
@@ -596,6 +657,8 @@ impl ExtraPanRadio for SimHal {
 }
 
 impl Nv for SimHal {
+    const NV_GATED: bool = true;
+
     fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
         self.air.borrow_mut().ports[self.id].nv_loads += 1;
         let air = self.air.borrow();
@@ -609,14 +672,17 @@ impl Nv for SimHal {
 
     fn nv_store(&mut self, item: NvId, data: &[u8]) {
         let mut air = self.air.borrow_mut();
-        air.ports[self.id].nv.insert(item.get(), data.to_vec());
-        air.ports[self.id].nv_writes += 1;
-        air.ports[self.id].nv_written.push(item.get());
+        let p = &mut air.ports[self.id];
+        p.nv_log.append(&p.nv, 1, data.len());
+        p.nv.insert(item.get(), data.to_vec());
+        p.nv_writes += 1;
+        p.nv_written.push(item.get());
     }
 
     fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]) {
         let mut air = self.air.borrow_mut();
         let p = &mut air.ports[self.id];
+        p.nv_log.append(&p.nv, 2, a_data.len() + b_data.len());
         p.nv.insert(a.get(), a_data.to_vec());
         p.nv.insert(b.get(), b_data.to_vec());
         p.nv_writes += 1;
@@ -624,7 +690,33 @@ impl Nv for SimHal {
     }
 
     fn nv_erase(&mut self) {
-        self.air.borrow_mut().ports[self.id].nv.clear();
+        let mut air = self.air.borrow_mut();
+        let p = &mut air.ports[self.id];
+        p.nv.clear();
+        if p.nv_log.sector.is_some() {
+            p.nv_log.compact(&p.nv);
+        }
+    }
+
+    fn nv_ready(&mut self) -> bool {
+        let mut air = self.air.borrow_mut();
+        let log = &mut air.ports[self.id].nv_log;
+        log.refused += u32::from(!log.ready);
+        log.ready
+    }
+
+    fn nv_fits(&mut self, records: usize, octets: usize) -> bool {
+        let mut air = self.air.borrow_mut();
+        let log = &mut air.ports[self.id].nv_log;
+        let fits = log.fits(records, octets);
+        log.refused += u32::from(!fits);
+        fits
+    }
+
+    fn nv_housekeep(&mut self) {
+        let mut air = self.air.borrow_mut();
+        let p = &mut air.ports[self.id];
+        p.nv_log.housekeep(&p.nv);
     }
 }
 

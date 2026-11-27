@@ -80,6 +80,10 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn nwk_frame(&mut self, mac_dst: u16, h: &Header, payload: &[u8]) -> Buf {
         let mut f = Buf::new();
+        if H::NV_GATED && h.security && !self.counters_free() {
+            f.spoil();
+            return f;
+        }
         mac::Header {
             frame_type: mac::FRAME_DATA,
             security: false,
@@ -106,7 +110,8 @@ impl<H: Hal> Core<H> {
     pub(crate) fn transmit_nwk(&mut self, mac_dst: u16, h: &Header, payload: &[u8]) -> TxStatus {
         let f = self.nwk_frame(mac_dst, h, payload);
         if !f.ok() {
-            self.trace(trace::TX, trace::TX_TOO_LONG, h, mac_dst, 0);
+            let why = if h.security && self.counters_held() { trace::TX_COUNTER_HELD } else { trace::TX_TOO_LONG };
+            self.trace(trace::TX, why, h, mac_dst, 0);
             return TxStatus::Sent;
         }
         if self.child_sleepy(mac_dst) {

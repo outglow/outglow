@@ -651,10 +651,20 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn store_diagnostics(&mut self) {
+    pub(crate) fn diag_snapshot(&mut self) -> [u8; SNAPSHOT_LEN] {
         self.diag_sync();
         let mut b = [0u8; SNAPSHOT_LEN];
         self.diag.encode(&mut b);
+        b
+    }
+
+    pub(crate) fn store_diagnostics(&mut self) {
+        let b = self.diag_snapshot();
+        if !self.nv_room(1, SNAPSHOT_LEN) {
+            self.nv_owed |= super::nv::OWED_DIAGNOSTICS;
+            return;
+        }
+        self.nv_owed &= !super::nv::OWED_DIAGNOSTICS;
         self.hal.nv_store(NvItem::Diagnostics.into(), &b);
         self.diag.add(k::PERSISTENT_WRITES);
     }
@@ -799,8 +809,8 @@ impl<H: Hal> Core<H> {
             self.diag.retained_at = now;
             self.diag_retain_now();
         }
-        if due(now, self.diag.snapshot_at) {
-            self.diag.snapshot_at = now.wrapping_add(SNAPSHOT_MS);
+        if let Some(every) = super::snapshot_every_ms(self.node.role).filter(|_| due(now, self.diag.snapshot_at)) {
+            self.diag.snapshot_at = now.wrapping_add(every);
             self.store_diagnostics();
         }
     }
@@ -967,7 +977,8 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn diag_deadline(&self, now: u32) -> Option<u32> {
         let noise = self.hal.measures_noise().then_some(self.diag.noise_at);
-        super::deadline::soonest(now, [self.retain_due_at(), Some(self.diag.snapshot_at), noise].into_iter().flatten())
+        let snapshot = super::snapshot_every_ms(self.node.role).map(|_| self.diag.snapshot_at);
+        super::deadline::soonest(now, [self.retain_due_at(), snapshot, noise].into_iter().flatten())
     }
 
     pub(crate) fn box_deadline(&self, now: u32) -> Option<u32> {

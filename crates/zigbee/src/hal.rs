@@ -39,6 +39,7 @@ pub mod trace {
     pub const TX_BUSY: u8 = 2;
     pub const TX_FOR_CHILD: u8 = 3;
     pub const TX_TOO_LONG: u8 = 4;
+    pub const TX_COUNTER_HELD: u8 = 5;
     pub const DROP: u8 = 3;
     pub const DROP_RADIUS: u8 = 1;
     pub const DROP_SOURCE_ROUTE: u8 = 2;
@@ -260,10 +261,22 @@ pub trait ExtraPanRadio: Radio {
 }
 
 pub trait Nv {
+    #[doc = include_str!("../docs/nv-gated.md")]
+    const NV_GATED: bool = false;
     fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize>;
     fn nv_store(&mut self, item: NvId, data: &[u8]);
     fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]);
     fn nv_erase(&mut self);
+    #[doc = include_str!("../docs/nv-ready.md")]
+    fn nv_ready(&mut self) -> bool {
+        true
+    }
+    #[doc = include_str!("../docs/nv-fits.md")]
+    fn nv_fits(&mut self, _records: usize, _octets: usize) -> bool {
+        true
+    }
+    #[doc = include_str!("../docs/nv-housekeep.md")]
+    fn nv_housekeep(&mut self) {}
 }
 
 pub trait OtaStorage {

@@ -267,8 +267,9 @@ impl<'a, H: Hal> Cx<'a, H> {
         self.core.hal.nv_load(item.into(), buf)
     }
 
-    pub fn nv_store(&mut self, item: AppItem, data: &[u8]) {
-        self.core.nv_put_id(item.into(), data);
+    #[doc = include_str!("../../docs/cx-nv-store.md")]
+    pub fn nv_store(&mut self, item: AppItem, data: &[u8]) -> bool {
+        self.core.nv_put_id(item.into(), data)
     }
 
     pub(crate) fn nv_store_uncounted(&mut self, item: AppItem, data: &[u8]) {

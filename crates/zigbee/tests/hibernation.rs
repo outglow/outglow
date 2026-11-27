@@ -49,7 +49,7 @@ fn sleep_deep(rig: &mut Rig) {
     panic!("no deep sleep in eight turns");
 }
 
-fn nwk_counters(rig: &Rig, since: u32) -> Vec<u32> {
+pub(crate) fn nwk_counters(rig: &Rig, since: u32) -> Vec<u32> {
     let sent = rig.net.sent_by(rig.port, since);
     sent.iter()
         .filter_map(|mpdu| {
@@ -72,9 +72,9 @@ fn aps_commands(rig: &Rig, since: u32) -> usize {
 }
 
 fn assert_quiet(rig: &Rig, since: u32, written: usize) {
-    let hours = (rig.now() - since) as usize / 3_600_000;
     let records = port(rig, |p| p.nv_written[written..].to_vec());
-    assert_eq!(records, vec![NvItem::Diagnostics.id().get(); hours], "nothing written to NV but the hourly snapshot of the diagnostics");
+    assert!(rig.now() - since > 8 * 3_600_000, "over eight hours");
+    assert_eq!(records, vec![], "nothing written to NV, the diagnostics' snapshot of a sleepy end device among it");
     assert_eq!(announcements(rig, since), 0, "no Device_annce");
     assert_eq!(aps_commands(rig, since), 0, "no frame of the exchange of the Trust Center link key");
     let counters = nwk_counters(rig, since);

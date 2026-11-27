@@ -293,6 +293,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (trace::TX_BUSY as u32, "channel busy"),
             (trace::TX_FOR_CHILD as u32, "held for a sleepy child"),
             (trace::TX_TOO_LONG as u32, "too long, not sent"),
+            (trace::TX_COUNTER_HELD as u32, "its frame counter not stored in NV, not sent"),
         ],
     ),
     (

@@ -80,7 +80,6 @@ pub(crate) const AGE_LIMIT: u8 = 3;
 const SILENCE_MS: u32 = 180_000;
 const ADDR_QUERY_MS: u32 = 10_000;
 const KEY_MISSED_MS: u32 = 30_000;
-const COUNTER_STEP: u32 = 1024;
 #[doc = include_str!("../../docs/node-info.md")]
 #[derive(Clone, Copy)]
 pub struct NodeInfo {
@@ -523,6 +522,8 @@ pub struct Core<H: Hal> {
     pub(crate) report_at: u32,
     pub(crate) rx_signal: (u8, i8),
     pub(crate) tables_dirty: bool,
+    pub(crate) nv_owed: u8,
+    pub(crate) nv_waits: bool,
     pub(crate) reply_secured: bool,
     pub(crate) deferred: Option<Deferred>,
     pub(crate) announce_at: Option<u32>,
@@ -774,6 +775,8 @@ impl<H: Hal> Core<H> {
             report_at: now,
             rx_signal: (0, 0),
             tables_dirty: false,
+            nv_owed: 0,
+            nv_waits: false,
             reply_secured: false,
             deferred: None,
             announce_at: None,
@@ -1234,10 +1237,7 @@ impl<H: Hal> Core<H> {
         self.tclk_timers(now);
         self.timeout_timers(now);
         self.report_timers(app, now);
-        if self.tables_dirty {
-            self.tables_dirty = false;
-            self.store_tables(app);
-        }
+        self.nv_flush(app);
         app.tick(&mut Cx::new(self), now);
     }
 
@@ -1245,9 +1245,9 @@ impl<H: Hal> Core<H> {
         let v = self.fc_out;
         self.fc_out = v.wrapping_add(1);
         if self.fc_out >= self.fc_stored {
-            self.fc_stored = self.fc_out.wrapping_add(COUNTER_STEP);
-            crate::fwlog!(self.hal, counters_ahead(self.fc_stored));
-            self.store_counters();
+            let ahead = self.fc_out.wrapping_add(self.counter_step());
+            crate::fwlog!(self.hal, counters_ahead(ahead));
+            self.reserve(ahead, self.aps_fc_stored);
         }
         v
     }
@@ -1256,8 +1256,7 @@ impl<H: Hal> Core<H> {
         let v = self.aps_fc_out;
         self.aps_fc_out = v.wrapping_add(1);
         if self.aps_fc_out >= self.aps_fc_stored {
-            self.aps_fc_stored = self.aps_fc_out.wrapping_add(COUNTER_STEP);
-            self.store_counters();
+            self.reserve(self.fc_stored, self.aps_fc_out.wrapping_add(self.counter_step()));
         }
         v
     }
@@ -1321,6 +1320,7 @@ pub use awake::{Holder, PollRate};
 pub use events::{Dest, Event, Handle, Link, Outcome, SendError, SendOptions};
 mod sleep;
 
+pub use nv::{counter_step, snapshot_every_ms, LIFETIME_COLD_STARTS};
 pub use sleep::{deep_sleep_from_ms, depth, run, run_once, Idle};
 mod hibernate;
 

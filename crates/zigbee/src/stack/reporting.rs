@@ -328,7 +328,9 @@ impl<H: Hal> Core<H> {
             b[n + 10..n + 14].copy_from_slice(&r.change.to_le_bytes());
             n += REPORT_LEN;
         }
-        self.nv_put(NvItem::Reports, &b[..n]);
+        if !self.nv_put(NvItem::Reports, &b[..n]) {
+            self.reports_dirty = true;
+        }
     }
 
     pub(crate) fn load_reports(&mut self, now: u32) {

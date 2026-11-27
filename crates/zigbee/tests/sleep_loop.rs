@@ -6,7 +6,7 @@ use zigbee::mac::Role;
 use zigbee::stack::{run_once, Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, Idle, Mode, NodeInfo, PollRate, ReportDefault, Stack, State, Status, ZclCommand};
 use zigbee::util::{due, Long};
 
-const EXT: u64 = 0x00124B00_0000_5EE9;
+pub(crate) const EXT: u64 = 0x00124B00_0000_5EE9;
 const EP: u8 = 1;
 const TEMPERATURE: u16 = 0x0402;
 const MEASURED: u16 = 0x0000;

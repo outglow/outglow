@@ -38,6 +38,7 @@ mod minimal;
 mod neighbors;
 mod network;
 mod nv;
+mod nv_battery;
 #[cfg(feature = "parent")]
 mod nv_snapshot;
 #[cfg(feature = "router")]

@@ -29,14 +29,14 @@ All multi-octet values are little-endian.
 | Id | Record | Version octet | Holds | Written |
 |---|---|---|---|---|
 | 1 | `Network` | 1 | channel, PAN id, short address, extended PAN id, update id, depth, parent; the network key with its sequence number, the alternate network key; the Trust Center's address, the Trust Center link key, a link key being verified and the state of that exchange | on joining; when the channel, PAN id, address or a key changes |
-| 2 | `Counters` | none | two `u32`: the bounds of the outgoing NWK and APS frame counters | at every start; every 1024 secured frames |
+| 2 | `Counters` | none | two `u32`: the bounds of the outgoing NWK and APS frame counters | at every start; every 1024 secured frames, 4096 on a sleepy end device ([`counter_step`](crate::stack::counter_step)) |
 | 3 | `Tables` | 2 | 8 group addresses; 8 bindings; the intervals and the reportable change (two octets each) of the first three default reports of the application (`Application::default_reports`; for the lamp On/Off, Level and colour temperature on endpoint 1), zeros for those it does not have; three octets of the application (`Application::tables_bytes`; the lamp's two option attributes and its on level); whether end devices may join | when one of them changes |
 | 4, 13, 14 | `Children`, `Children1`, `Children2` | 1 | the end-device children that completed joining, 13 per record: EUI-64, short address, capability information, timeout | when a child joins, leaves or changes |
 | 5 | *the lamp's* `LightApp::SCENES` | 3 | up to 8 scenes of the lamp | when a scene changes |
 | 6, 8–11 | `Proxy0` … `Proxy4` | 2 | one Green Power proxy table entry each: the device's identifier, key, frame counter and sinks | when the entry changes |
 | 7 | `OtaProgress` | 1 | the checkpoint of an OTA download: file version and size, position, parser state, running CRC. A single zero octet means "none" | every 4 KiB of image; when a download ends |
 | 12 | `GpKeys` | 1 | the Green Power shared key, its type, and the link key | when a sink sets them |
-| 15 | `Diagnostics` | 1 | a snapshot of the diagnostics counters | 30 min after start, then hourly; at a start that was not a power-on |
+| 15 | `Diagnostics` | 1 | a snapshot of the diagnostics counters | 30 min after start, then hourly, but on a sleepy end device with every `Counters` ([`snapshot_every_ms`](crate::stack::snapshot_every_ms)); at a start that was not a power-on; on leaving the network; before an OTA image is activated, on a sleepy end device |
 | 16 | `Boot` | 1 | the number of starts and of watchdog resets | at every start |
 | 17 | `Reports` | 1 | up to 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
 | 18 | *the lamp's* `LightApp::SETTINGS` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
@@ -67,17 +67,55 @@ A device must never send a secured frame with a frame counter it has used
 before with the same key; receivers drop such frames as replays. Storing the
 counter after every frame would wear out flash, so the stack stores a
 **bound**: it may use counters below the stored value without writing, and
-when it reaches the bound it stores a new one 1024 higher first.
+when it reaches the bound it stores a new one
+[`counter_step`](crate::stack::counter_step) higher (1024, 4096 on a sleepy
+end device) first.
 
 At every start the stack cannot know how far below the bound it got, so it
 continues from the stored bound — skipping the rest of the block — and
 stores the next bound at once. That is the NV write every construction
-makes, and why the counters jump by up to 1024 at each reset.
+makes, and why the counters jump by up to a step at each reset. When the
+HAL refuses that write ([`Nv::nv_ready`], [`Nv::nv_fits`]) no secured frame
+goes out until it is made
+([`Core::counters_held`](crate::stack::Core::counters_held)).
 
 `Counters` is the one record that should survive
 [`Nv::nv_erase`](Nv::nv_erase): the stack rewrites it immediately after
 erasing, but a HAL that keeps it leaves no moment in which a power cut loses
 the counters.
+
+# On a battery
+
+A sleepy end device writes its flash only when something changes that it
+could not make again, never when its supply is too low for the flash, and
+erases only in the housekeeping before a deep sleep (see the methods of
+[`Nv`] in the [`hal`](crate::hal) guide). In its steady state, on a network
+and polling its parent, that leaves two writers:
+
+- `Counters`, with the `Diagnostics` snapshot in the same write: once per
+  4096 secured frames. A MAC Data Request is not secured and takes no frame
+  counter, so the polls cost nothing however often they come; a report every
+  5 minutes is 288 secured frames a day, and with the end-device keep-alive
+  and the occasional answer about 300: one write in 13 to 14 days.
+- Writes on events: a binding, a reporting configuration, a group or a
+  record of the application written over ZCL, a new key, address or channel,
+  an OTA checkpoint every 4 KiB. None comes from the clock.
+
+The test `nv_battery` of the crate has such a sensor (a report every 5
+minutes, a poll every 7.5 s, 11 520 polls a day) spend a day of wakes on the
+host simulator: 288 secured frames and no write but the bounds of the
+counters it crosses (none in that day), with no erase inside a store.
+
+Each `Counters` and `Diagnostics` pair takes 125 octets of the log (two
+records of three octets of overhead, 8 and 111 octets of data). On the
+firmware's log of two 4 KiB sectors, with about 400 octets of live records
+after a compaction (`Network` 97 with its overhead, `Tables` about 140,
+`Diagnostics` 114, `Counters` 11, `Boot` 8, the application's), the active
+sector is three quarters full after about 21 pairs: some 10 months of a
+sensor reporting every 5 minutes, after which the housekeeping before a
+sleep compacts it (one sector erase). Before this policy the same sensor
+wrote its snapshot every hour, 24 writes and 2 736 octets a day, and needed
+a compaction about every day.
 
 # Compatibility
 

@@ -87,6 +87,9 @@ impl<const N: usize> Buffer<N> {
     pub fn ok(&self) -> bool {
         !self.overflow
     }
+    pub fn spoil(&mut self) {
+        self.overflow = true;
+    }
     pub fn room(&self) -> usize {
         N - self.n as usize
     }
