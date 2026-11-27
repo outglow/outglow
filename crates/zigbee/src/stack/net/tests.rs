@@ -1687,3 +1687,86 @@ fn an_end_device_answers_no_unsecured_rejoin_request() {
         assert_eq!(!s.hal.sent.is_empty(), answered, "{:?}", s.role());
     }
 }
+
+const SLEEPY: crate::mac::Role = crate::mac::Role::EndDevice { rx_on_when_idle: false };
+
+fn end_device_as(role: crate::mac::Role) -> Stack<Scripted> {
+    let mut s = end_device();
+    s.node.role = role;
+    s
+}
+
+#[test]
+fn an_end_device_hands_its_broadcast_to_its_parent_once_and_keeps_a_record_of_it_only_while_it_listens() {
+    for (role, recorded) in [(AWAKE, true), (SLEEPY, false)] {
+        let mut s = end_device_as(role);
+        s.nwk_data(0xFFFD, &[0x08, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x01]);
+        assert_eq!(mac_dsts(&s), [PARENT], "{role:?}");
+        assert_eq!(s.hal.sent[0][0] & 0x20, 0x20, "with an acknowledgement asked for: {role:?}");
+        let (h, _) = nwk::Header::parse(&s.hal.sent[0][9..]).unwrap();
+        assert_eq!((h.dst, h.src), (0xFFFD, 0x0042), "{role:?}");
+        assert!(s.routing.bcast.iter().all(|e| !e.used), "nothing queued to send again: {role:?}");
+        assert_eq!(s.seen.iter().any(|e| e.used && e.src == 0x0042 && e.seq == h.seq), recorded, "{role:?}");
+        for now in [1_200, 2_000, 10_000] {
+            s.hal.now = now;
+            s.net_timers(now);
+        }
+        assert_eq!(s.hal.sent.len(), 1, "{role:?}");
+        assert_eq!((s.diag.n[k::APS_TX_BCAST], s.diag.n[k::APS_TX_UCAST_SUCCESS], s.diag.n[k::APS_MAC_RETRIES]), (1, 0, 0), "a broadcast, not a unicast: {role:?}");
+    }
+    let mut s = relaying();
+    s.nwk_data(0xFFFD, &[0x08, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x01]);
+    assert_eq!(mac_dsts(&s), [0xFFFF], "a router broadcasts it");
+    assert!(s.routing.bcast.iter().any(|e| e.used) && s.seen.iter().any(|e| e.used));
+}
+
+#[test]
+fn a_broadcast_its_parent_does_not_acknowledge_is_a_parent_link_failure_and_no_failed_unicast() {
+    let mut s = end_device();
+    s.hal.deaf = std::vec![PARENT];
+    s.nwk_data(0xFFFD, &[0x08, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x01]);
+    assert_eq!(mac_dsts(&s), [PARENT]);
+    assert_eq!(s.diag.n[k::APS_TX_UCAST_FAIL], 0);
+    assert_eq!(s.neighbors[3].failures, 1);
+}
+
+#[test]
+fn a_broadcast_heard_by_an_end_device_is_never_sent_on_and_its_record_is_kept_only_while_it_listens() {
+    for (role, recorded) in [(AWAKE, true), (SLEEPY, false)] {
+        let mut s = end_device_as(role);
+        heard(&mut s, nwk::Header::new(nwk::FRAME_DATA, 0xFFFF, 0x2222, 30, 9), 1, &[0x08, 0x01, 0x06, 0x00, 0x04, 0x01, 0x01, 0x01, 0x01, 0x01, 0x02]);
+        for now in [1_050, 1_200, 2_000] {
+            s.hal.now = now;
+            s.net_timers(now);
+        }
+        assert!(s.hal.sent.is_empty(), "{role:?}");
+        assert!(s.routing.bcast.iter().all(|e| !e.used), "{role:?}");
+        assert_eq!(s.seen.iter().any(|e| e.used && e.src == 0x2222 && e.seq == 9), recorded, "{role:?}");
+        assert!(s.neighbors.iter().all(|n| !n.relays), "{role:?}");
+    }
+    let mut s = relaying();
+    heard(&mut s, nwk::Header::new(nwk::FRAME_DATA, 0xFFFF, 0x2222, 30, 9), 1, &[0x08, 0x01, 0x06, 0x00, 0x04, 0x01, 0x01, 0x01, 0x01, 0x01, 0x02]);
+    assert!(s.routing.bcast.iter().any(|e| e.used), "a router sends it on");
+    assert!(s.neighbors[0].relays, "and notes who relays");
+}
+
+#[test]
+fn an_end_device_marks_no_neighbour_as_relaying_when_its_own_broadcast_comes_back() {
+    for (mut s, relays) in [(end_device(), false), (relaying(), true)] {
+        s.nwk_data(0xFFFD, &[0x08, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x01]);
+        let seq = s.nwk_seq.wrapping_sub(1);
+        heard(&mut s, nwk::Header::new(nwk::FRAME_DATA, 0xFFFD, 0x0042, 29, seq), 1, &[0x08, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x01]);
+        assert_eq!(s.neighbors[0].relays, relays, "{:?}", s.role());
+        assert_eq!(s.nib.short, 0x0042, "{:?}", s.role());
+    }
+}
+
+#[test]
+fn an_end_device_leaves_through_its_parent() {
+    for (mut s, mac_dst) in [(end_device(), PARENT), (relaying(), 0xFFFF)] {
+        s.send_leave();
+        assert_eq!(mac_dsts(&s), [mac_dst], "{:?}", s.role());
+        let (h, _) = nwk::Header::parse(&s.hal.sent[0][9..]).unwrap();
+        assert_eq!(h.dst, 0xFFFD, "{:?}", s.role());
+    }
+}

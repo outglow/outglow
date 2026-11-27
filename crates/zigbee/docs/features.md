@@ -59,7 +59,31 @@ association with the receiver on.** On this branch the role changes:
   242 is still described and still takes the commands of a sink (entering
   commissioning mode, a response to send on), and the proxy's timers still
   run to end what those start; leaving the endpoint and the timers out of an
-  end device is the `green-power-proxy` feature (CFG-13).
+  end device is the `green-power-proxy` feature (CFG-13);
+- broadcasts (R22 3.6.5). An end device sends each broadcast of its own,
+  the `Device_annce` and the `Mgmt_Permit_Joining_req` among them, once, as
+  a MAC unicast to its parent, which sends it on, and queues no
+  retransmission and copies nothing for sleeping children. 3.6.5 says
+  broadcasts do not use the MAC acknowledgement, but it also has an end
+  device address the frame to its parent; the frame asks for the
+  acknowledgement, as other stacks do, so that a lost `Device_annce` is
+  seen (traced as a parent link failure, not counted as a failed unicast).
+  Its leave of its own goes to its parent the same way (3.6.1.10.1). Of
+  what it hears it takes only the broadcast addresses of its kind of device
+  (Table 3-69): `0xFFFF` always, `0xFFFD` while its receiver is on while
+  idle, `0xFFFC` never. It passes none on, copies none for children and
+  notes no neighbour as relaying. An end device with its receiver on keeps
+  the broadcast transaction table, for its own broadcasts too, so that a
+  broadcast heard from two neighbours is delivered once and the parent's
+  copy of its own is its echo; a sleepy one keeps none (3.6.5 does not ask
+  it to), and duplicates from its parent are left to the parent's frame
+  counter and the APS duplicate table. A sleepy end device hears only what
+  its parent keeps for it, and its parent keeps only broadcasts to `0xFFFF`
+  (3.6.5), for the time it holds an indirect frame, so it does not get the
+  `Device_annce` of others, a Network Status about an address conflict
+  (both `0xFFFD`), Link Status or Route Requests (`0xFFFC`), nor a
+  broadcast to all it did not poll for in time. The table of broadcast
+  transactions has the size of a router's (80) in every role.
 
 | Role | Mains powered | Capability information |
 |---|---|---|
@@ -70,12 +94,10 @@ association with the receiver on.** On this branch the role changes:
 | `EndDevice { rx_on_when_idle: false }` | yes | `0x84` |
 | `EndDevice { rx_on_when_idle: false }` | no | `0x80` |
 
-A stack given an end-device role still rebroadcasts the broadcasts of others,
-and as a sleepy
-device does not poll its parent after the association, so the network key it
-is held never reaches it. Do not ship that. The rest of the end-device
-behaviour (broadcasts through the parent, polling, keep-alive, parent loss,
-sleep) is in progress.
+A stack given a sleepy end-device role does not poll its parent after the
+association, so the network key it is held never reaches it. Do not ship
+that. The rest of the end-device behaviour (polling, keep-alive, parent
+loss, sleep) is in progress.
 
 # Cargo features
 

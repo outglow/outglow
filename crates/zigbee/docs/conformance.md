@@ -78,9 +78,9 @@ broadcast transactions, 32 children, 24 held frames, 8 groups, 8 bindings.
 ## Not implemented
 
 - The **end-device role** beyond joining through association with the
-  receiver on and sending and receiving its unicasts through the parent:
-  broadcasts as an end device, the end-device timeout and keep-alive,
-  polling, parent loss and sleepy end devices.
+  receiver on and sending and receiving its unicasts and broadcasts through
+  the parent: the end-device timeout and keep-alive, polling, parent loss
+  and sleepy end devices.
 - The **coordinator** and **Trust Center** roles. The stack cannot form a
   centralized network. (As a touchlink target it can start a
   distributed-security network on the initiator's request.)
@@ -105,12 +105,14 @@ These were read off the code on this branch.
   only on request (the [`bdb`](crate::stack::bdb) module). Finding & binding,
   formation and touchlink as initiator are not implemented, and
   `bdbCommissioningStatus` is one value for the node, not one per endpoint.
-- **A role of `EndDevice` is acted on in joining and in unicasts**: an end
-  device picks a parent with room for end devices, joins it through
-  association with its receiver on, takes up none of the duties of a parent,
-  of Link Status or of routing and hands each of its unicasts to its parent,
-  but it still rebroadcasts broadcasts as a router does, and a sleepy one
-  does not poll its parent.
+- **A role of `EndDevice` is acted on in joining, in unicasts and in
+  broadcasts**: an end device picks a parent with room for end devices,
+  joins it through association with its receiver on, takes up none of the
+  duties of a parent, of Link Status, of routing or of passing broadcasts
+  on, and hands each of its unicasts and broadcasts to its parent, but a
+  sleepy one does not poll its parent.
+- **The broadcasts of an end device ask for the MAC acknowledgement** of the
+  parent they are handed to, though R22 3.6.5 has broadcasts not use it.
 - **An install code does not exclude the default key by default.** With an
   install code configured, a network key sent under the default Trust Center
   link key is still accepted, as BDB 3.0.1 clause 6.4 requires of a retail

@@ -180,7 +180,7 @@ impl<H: Hal> Core<H> {
         }
         self.stats.tx = self.stats.tx.wrapping_add(1);
         let status = self.mac_transmit(f.as_slice());
-        if mac_dst != mac::BROADCAST && h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {
+        if !nwk::is_broadcast(h.dst) && h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {
             let retries = self.diag.last_attempts.saturating_sub(1) as u32;
             self.diag.add_n(k::APS_MAC_RETRIES, retries);
             if status.delivered() {
@@ -287,7 +287,7 @@ impl<H: Hal> Core<H> {
             TxStatus::NoAck => trace::DROP_PARENT_LINK,
             TxStatus::ChannelBusy => trace::DROP_CHANNEL_BUSY,
         };
-        if h.frame_type == nwk::FRAME_DATA {
+        if h.frame_type == nwk::FRAME_DATA && !nwk::is_broadcast(h.dst) {
             self.diag.add(k::APS_TX_UCAST_FAIL);
         }
         self.trace(trace::DROP, why, h, self.nib.parent, 0);
@@ -312,6 +312,10 @@ impl<H: Hal> Core<H> {
 
     fn originate_broadcast(&mut self, h: &Header, payload: &[u8]) {
         let now = self.hal.now_ms();
+        if !self.routes() {
+            self.broadcast_through_parent(h, payload, now);
+            return;
+        }
         self.seen_before(h.src, h.seq, now, true);
         self.transmit_nwk(mac::BROADCAST, h, payload);
         self.broadcast_to_sleepy(h, payload);
@@ -321,6 +325,14 @@ impl<H: Hal> Core<H> {
             (BROADCAST_RETRY_MS, BROADCAST_RETRIES)
         };
         self.queue_broadcast(h, payload, now.wrapping_add(gap), retries);
+    }
+
+    fn broadcast_through_parent(&mut self, h: &Header, payload: &[u8], now: u32) {
+        if self.listens() {
+            self.seen_before(h.src, h.seq, now, true);
+        }
+        let status = self.transmit_nwk(self.nib.parent, h, payload);
+        self.parent_link(h, status);
     }
 
     fn queue_broadcast(&mut self, h: &Header, payload: &[u8], at: u32, times: u8) {
@@ -417,7 +429,7 @@ impl<H: Hal> Core<H> {
                 clash |= self.address_seen(h.src, ext);
             }
             if echo {
-                if nwk::is_broadcast(h.dst) {
+                if nwk::is_broadcast(h.dst) && self.routes() {
                     self.relay_heard(h.src, h.seq, mac_src);
                 }
                 self.trace_rx(trace::RX_ECHO, &h, mac_src, 0);
@@ -484,7 +496,7 @@ impl<H: Hal> Core<H> {
         };
         let payload = &frame[at..at + len];
 
-        if nwk::is_broadcast(h.dst) && mac_src != h.src {
+        if nwk::is_broadcast(h.dst) && mac_src != h.src && self.routes() {
             if let Some(i) = self.neighbor_index(mac_src) {
                 self.neighbors[i].relays = true;
             }
@@ -492,7 +504,11 @@ impl<H: Hal> Core<H> {
         if is_route_request(&h, payload) {
             self.on_route_request(&h, mac_src, lqi, payload, now);
         } else if nwk::is_broadcast(h.dst) {
-            if !matches!(h.dst, nwk::BROADCAST_ALL | nwk::BROADCAST_RX_ON | nwk::BROADCAST_ROUTERS) {
+            if !self.takes_broadcast(h.dst) {
+                return;
+            }
+            if !self.routes() {
+                self.end_device_broadcast(app, &h, mac_src, payload, now);
                 return;
             }
             if h.frame_type == nwk::FRAME_CMD && payload.first() == Some(&nwk::CMD_LINK_STATUS) {
@@ -523,6 +539,13 @@ impl<H: Hal> Core<H> {
         } else if self.state == State::Up {
             self.relay(h, mac_src, payload);
         }
+    }
+
+    fn end_device_broadcast(&mut self, app: &mut impl Application, h: &Header, mac_src: u16, payload: &[u8], now: u32) {
+        if self.listens() && self.seen_before(h.src, h.seq, now, false) != Some(false) {
+            return;
+        }
+        self.deliver(app, h, mac_src, payload);
     }
 
     fn deliver(&mut self, app: &mut impl Application, h: &Header, mac_src: u16, payload: &[u8]) {
@@ -1364,7 +1387,11 @@ impl<H: Hal> Core<H> {
     pub(crate) fn send_leave(&mut self) {
         let h = self.new_header(nwk::FRAME_CMD, nwk::BROADCAST_RX_ON, 1);
         let options = if self.leave_rejoin { 0x20 } else { 0x00 };
-        self.transmit_nwk(mac::BROADCAST, &h, &[nwk::CMD_LEAVE, options]);
+        let mac_dst = match self.routes() {
+            true => mac::BROADCAST,
+            false => self.nib.parent,
+        };
+        self.transmit_nwk(mac_dst, &h, &[nwk::CMD_LEAVE, options]);
     }
 
     pub(crate) fn neighbor_index(&self, short: u16) -> Option<usize> {

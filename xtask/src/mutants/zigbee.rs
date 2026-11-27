@@ -2470,7 +2470,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: broadcasts to addresses that are not a router's are passed on",
         file: "stack/net.rs",
-        old: "            if !matches!(h.dst, nwk::BROADCAST_ALL | nwk::BROADCAST_RX_ON | nwk::BROADCAST_ROUTERS) {\n                return;\n            }\n",
+        old: "            if !self.takes_broadcast(h.dst) {\n                return;\n            }\n",
         new: "",
     },
     Mutation {
@@ -2698,8 +2698,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: a command its parent did not take is counted as failed APS data",
         file: "stack/net.rs",
-        old: "        if h.frame_type == nwk::FRAME_DATA {\n            self.diag.add(k::APS_TX_UCAST_FAIL);\n        }\n        self.trace(trace::DROP, why,",
-        new: "        self.diag.add(k::APS_TX_UCAST_FAIL);\n        self.trace(trace::DROP, why,",
+        old: "        if h.frame_type == nwk::FRAME_DATA && !nwk::is_broadcast(h.dst) {\n            self.diag.add(k::APS_TX_UCAST_FAIL);\n        }\n        self.trace(trace::DROP, why,",
+        new: "        if !nwk::is_broadcast(h.dst) {\n            self.diag.add(k::APS_TX_UCAST_FAIL);\n        }\n        self.trace(trace::DROP, why,",
     },
     Mutation {
         name: "ED: a frame its parent did not acknowledge is not traced as a parent link failure",
@@ -2790,6 +2790,96 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/net.rs",
         old: "if self.state == State::Up && self.routes() && payload.first()",
         new: "if self.state == State::Up && payload.first()",
+    },
+    Mutation {
+        name: "ED: a broadcast its parent did not take is counted as a failed unicast",
+        file: "stack/net.rs",
+        old: "        if h.frame_type == nwk::FRAME_DATA && !nwk::is_broadcast(h.dst) {\n            self.diag.add(k::APS_TX_UCAST_FAIL);",
+        new: "        if h.frame_type == nwk::FRAME_DATA {\n            self.diag.add(k::APS_TX_UCAST_FAIL);",
+    },
+    Mutation {
+        name: "ED: a broadcast of its own is broadcast as a router does",
+        file: "stack/net.rs",
+        old: "        if !self.routes() {\n            self.broadcast_through_parent(h, payload, now);\n            return;\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED: a sleepy end device keeps a record of its own broadcasts",
+        file: "stack/net.rs",
+        old: "        if self.listens() {\n            self.seen_before(h.src, h.seq, now, true);\n        }\n",
+        new: "        self.seen_before(h.src, h.seq, now, true);\n",
+    },
+    Mutation {
+        name: "ED: an end device that listens keeps no record of its own broadcasts",
+        file: "stack/net.rs",
+        old: "        if self.listens() {\n            self.seen_before(h.src, h.seq, now, true);\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED: a broadcast its parent did not acknowledge is let go without a trace",
+        file: "stack/net.rs",
+        old: "        let status = self.transmit_nwk(self.nib.parent, h, payload);\n        self.parent_link(h, status);\n    }\n\n    fn queue_broadcast",
+        new: "        self.transmit_nwk(self.nib.parent, h, payload);\n    }\n\n    fn queue_broadcast",
+    },
+    Mutation {
+        name: "ED: an end device notes the neighbour that sent its own broadcast back as relaying",
+        file: "stack/net.rs",
+        old: "                if nwk::is_broadcast(h.dst) && self.routes() {\n                    self.relay_heard(",
+        new: "                if nwk::is_broadcast(h.dst) {\n                    self.relay_heard(",
+    },
+    Mutation {
+        name: "ED: an end device notes the neighbour it hears a broadcast from as relaying",
+        file: "stack/net.rs",
+        old: "        if nwk::is_broadcast(h.dst) && mac_src != h.src && self.routes() {",
+        new: "        if nwk::is_broadcast(h.dst) && mac_src != h.src {",
+    },
+    Mutation {
+        name: "ED: an end device passes a broadcast on as a router does",
+        file: "stack/net.rs",
+        old: "            if !self.routes() {\n                self.end_device_broadcast(app, &h, mac_src, payload, now);\n                return;\n            }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ED: a broadcast heard twice by an end device that listens is delivered twice",
+        file: "stack/net.rs",
+        old: "        if self.listens() && self.seen_before(h.src, h.seq, now, false) != Some(false) {",
+        new: "        if false {",
+    },
+    Mutation {
+        name: "ED: a sleepy end device keeps a record of the broadcasts it hears",
+        file: "stack/net.rs",
+        old: "        if self.listens() && self.seen_before(h.src, h.seq, now, false) != Some(false) {",
+        new: "        if self.seen_before(h.src, h.seq, now, false) != Some(false) {",
+    },
+    Mutation {
+        name: "ED: a broadcast of its own is counted as a unicast",
+        file: "stack/net.rs",
+        old: "        if !nwk::is_broadcast(h.dst) && h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {",
+        new: "        if mac_dst != mac::BROADCAST && h.src == self.nib.short && h.frame_type == nwk::FRAME_DATA {",
+    },
+    Mutation {
+        name: "ED: an end device leaves by a MAC broadcast",
+        file: "stack/net.rs",
+        old: "            false => self.nib.parent,\n        };\n        self.transmit_nwk(mac_dst, &h, &[nwk::CMD_LEAVE, options]);",
+        new: "            false => mac::BROADCAST,\n        };\n        self.transmit_nwk(mac_dst, &h, &[nwk::CMD_LEAVE, options]);",
+    },
+    Mutation {
+        name: "ED: an end device takes the broadcasts for routers",
+        file: "stack/join.rs",
+        old: " | (nwk::BROADCAST_ROUTERS, Role::Router)",
+        new: " | (nwk::BROADCAST_ROUTERS, _)",
+    },
+    Mutation {
+        name: "ED: a sleepy end device takes the broadcasts for devices that listen",
+        file: "stack/join.rs",
+        old: "(nwk::BROADCAST_RX_ON, Role::Router | Role::EndDevice { rx_on_when_idle: true })",
+        new: "(nwk::BROADCAST_RX_ON, _)",
+    },
+    Mutation {
+        name: "ED: a sleepy end device counts as listening",
+        file: "stack/join.rs",
+        old: "        matches!(self.node.role, Role::Router | Role::EndDevice { rx_on_when_idle: true })\n",
+        new: "        true\n",
     },
     Mutation {
         name: "join: the network is opened before the link key exchange is complete",

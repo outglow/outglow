@@ -236,7 +236,7 @@ fn an_end_device_started_with_children_in_its_table_neither_announces_them_nor_r
 }
 
 fn unicasts_by(net: &Net, port: usize, since: u32) -> Vec<(mac::Header, nwk::Header, Vec<u8>)> {
-    net.nwk_sent_by(port, since).into_iter().filter(|(mh, ..)| mh.dst != Addr::Short(mac::BROADCAST)).collect()
+    net.nwk_sent_by(port, since).into_iter().filter(|(_, h, _)| !nwk::is_broadcast(h.dst)).collect()
 }
 
 fn read_on_off_straight_from(net: &mut Net, src: u16, n: usize) {
@@ -417,4 +417,119 @@ fn an_end_device_is_no_green_power_proxy() {
     let tunnelled: Vec<u16> = net.coord.zcl_rx.iter().filter(|(_, c, f)| *c == 0x0021 && f[2] == 0x04).map(|(s, ..)| *s).collect();
     assert!(tunnelled.contains(&sr), "the router beside it tunnels the frame: {tunnelled:04X?}");
     assert!(!tunnelled.contains(&se), "{tunnelled:04X?}");
+}
+
+fn broadcasts_by(net: &Net, port: usize, since: u32, src: u16) -> Vec<(mac::Header, nwk::Header, Vec<u8>)> {
+    net.nwk_sent_by(port, since).into_iter().filter(|(_, h, _)| h.src == src && nwk::is_broadcast(h.dst)).collect()
+}
+
+fn is_device_annce(p: &[u8]) -> bool {
+    p.first().is_some_and(|fc| fc & 3 == 0) && p.get(2..4) == Some(&[0x13, 0x00])
+}
+
+#[test]
+fn an_end_device_hands_its_broadcasts_to_its_parent() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, router, sr, se) = (net.nodes[n].id, net.nodes[r].id, net.nodes[r].short(), net.nodes[n].short());
+    let own = broadcasts_by(&net, ed, 0, se);
+    assert!(own.iter().any(|(_, h, _)| h.dst == 0xFFFC), "the permit joining request after the join: {own:?}");
+    for (mh, ..) in &own {
+        assert_eq!((mh.dst, mh.ack_request), (Addr::Short(sr), true), "{own:?}");
+    }
+    let annces: Vec<_> = own.iter().filter(|(_, _, p)| is_device_annce(p)).collect();
+    assert_eq!(annces.len(), 1, "one transmission of the Device_annce: {own:?}");
+    assert_eq!(annces[0].1.dst, 0xFFFD);
+    let seq = annces[0].1.seq;
+    let passed_on: Vec<_> = broadcasts_by(&net, router, 0, se).into_iter().filter(|(_, h, _)| h.seq == seq).collect();
+    assert!(!passed_on.is_empty() && passed_on.iter().all(|(mh, h, _)| mh.dst == Addr::Short(mac::BROADCAST) && h.dst == 0xFFFD), "{passed_on:?}");
+    let ext = ext_of(&net, n);
+    assert!(net.coord.devices.iter().any(|d| d.ext == ext && d.announced), "the coordinator heard it from the parent");
+}
+
+#[test]
+fn an_end_device_never_repeats_a_broadcast() {
+    let mut net = Net::new();
+    let (_, n) = end_device_behind_our_router(&mut net);
+    let ed = net.nodes[n].id;
+    hears_the_coordinator(&mut net, n);
+    let t = net.now();
+    for dst in [0xFFFF, 0xFFFD, 0xFFFC] {
+        net.coord.zcl(dst, 0x0006, 0x01, 0x02, &[]);
+        net.run(1_000);
+    }
+    let repeated = broadcasts_by(&net, ed, t, 0x0000);
+    assert_eq!(repeated, [], "nothing of the coordinator's sent again");
+}
+
+#[test]
+fn an_end_device_that_listens_takes_broadcasts_for_listeners_but_not_for_routers() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let table: [(u16, [bool; 2]); 3] = [(0xFFFF, [true, true]), (0xFFFD, [true, true]), (0xFFFC, [true, false])];
+    for (dst, takes) in table {
+        let before = [r, n].map(|i| (net.nodes[i].on, net.nodes[i].commands.len()));
+        net.coord.zcl(dst, 0x0006, 0x01, 0x02, &[]);
+        net.run(1_000);
+        let toggled = [(r, before[0]), (n, before[1])].map(|(i, (on, len))| net.nodes[i].on != on && net.nodes[i].commands.len() == len + 1);
+        assert_eq!(toggled, takes, "{dst:04X}: the router, the end device");
+    }
+}
+
+#[test]
+fn a_broadcast_heard_twice_is_delivered_once() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, router) = (net.nodes[n].id, net.nodes[r].id);
+    hears_the_coordinator(&mut net, n);
+    let (t, on, before) = (net.now(), net.nodes[n].on, net.nodes[n].commands.len());
+    net.coord.zcl(0xFFFF, 0x0006, 0x01, 0x02, &[]);
+    net.run(2_000);
+    let by_parent = broadcasts_by(&net, router, t, 0x0000);
+    assert!(!by_parent.is_empty(), "its parent sent it on, so it heard it twice");
+    assert_eq!((net.nodes[n].on != on, net.nodes[n].commands.len() - before), (true, 1), "toggled once");
+    assert_eq!(broadcasts_by(&net, ed, t, 0x0000), []);
+}
+
+#[test]
+fn the_echo_of_its_own_broadcast_is_not_an_address_conflict() {
+    let mut net = Net::new();
+    let r = net.join_node();
+    net.coord.permit(120);
+    net.run(600);
+    let n = net.add_end_device(AWAKE);
+    net.run(10_000);
+    let (ed, router) = (net.nodes[n].id, net.nodes[r].id);
+    net.link(ed, router, 255);
+    let ext = ext_of(&net, n);
+    net.run_until(30_000, "end device joined through the router", |net| {
+        net.nodes[n].stack.state() == State::Up && net.coord.devices.iter().any(|d| d.ext == ext && d.announced)
+    });
+    let se = net.nodes[n].short();
+    net.run(2_000);
+    let annce = broadcasts_by(&net, router, 0, se).into_iter().find(|(_, _, p)| is_device_annce(p));
+    assert!(annce.is_some(), "its parent sent its Device_annce on, where it heard it");
+    let conflicts = (0..30).filter_map(|i| net.nodes[n].stack.event(i)).filter(|e| e.kind == zigbee::stack::ev::CONFLICT).count();
+    assert_eq!(conflicts, 0);
+    let reported = net.nwk_sent_by(ed, 0).into_iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_NETWORK_STATUS)).count();
+    assert_eq!(reported, 0, "no conflict reported");
+    assert_eq!(net.nodes[n].short(), se);
+    assert_eq!(net.coord.devices.iter().find(|d| d.ext == ext).map(|d| d.short), Some(se));
+}
+
+#[test]
+fn a_broadcast_the_parent_does_not_acknowledge_is_sent_once_and_traced_as_a_parent_link_failure() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, sr, se) = (net.nodes[n].id, net.nodes[r].short(), net.nodes[n].short());
+    net.set_power(r, false);
+    let (t, since) = (net.now(), traced(&net, ed));
+    net.power_cycle_as(n, zigbee::stack::Identity { role: AWAKE, ..net.identity });
+    net.run(3_000);
+    let annces: Vec<_> = broadcasts_by(&net, ed, t, se).into_iter().filter(|(_, _, p)| is_device_annce(p)).collect();
+    assert_eq!(annces.len(), 1, "the Device_annce after the restart, not tried again: {annces:?}");
+    assert_eq!(annces[0].0.dst, Addr::Short(sr));
+    let seq = annces[0].1.seq;
+    let failed = net.air.borrow().ports[ed].traces[since..].iter().filter(|e| (e.kind, e.detail, e.peer, e.seq) == (trace::DROP, trace::DROP_PARENT_LINK, sr, seq)).count();
+    assert_eq!(failed, 1);
 }

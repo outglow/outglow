@@ -38,6 +38,17 @@ impl<H: Hal> Core<H> {
         self.node.role == Role::Router
     }
 
+    pub(crate) fn listens(&self) -> bool {
+        matches!(self.node.role, Role::Router | Role::EndDevice { rx_on_when_idle: true })
+    }
+
+    pub(crate) fn takes_broadcast(&self, dst: u16) -> bool {
+        matches!(
+            (dst, self.node.role),
+            (nwk::BROADCAST_ALL, _) | (nwk::BROADCAST_RX_ON, Role::Router | Role::EndDevice { rx_on_when_idle: true }) | (nwk::BROADCAST_ROUTERS, Role::Router)
+        )
+    }
+
     pub(crate) fn capability(&self) -> u8 {
         mac::capability(self.node.role, self.node.mains_powered)
     }

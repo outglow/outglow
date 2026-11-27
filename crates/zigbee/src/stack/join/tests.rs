@@ -595,3 +595,30 @@ fn an_end_device_has_no_deadline_for_link_status_or_the_ageing_of_neighbours() {
     s.routing_start(1_000, 1_000);
     assert!(s.routing_deadline(1_000).is_some());
 }
+
+#[test]
+fn each_role_takes_the_broadcasts_of_its_kind_of_device() {
+    use crate::mac::Role;
+    let sleepy = Role::EndDevice { rx_on_when_idle: false };
+    let table: [(u16, [bool; 3]); 6] = [
+        (0xFFFF, [true, true, true]),
+        (0xFFFD, [true, true, false]),
+        (0xFFFC, [true, false, false]),
+        (0xFFFB, [false, false, false]),
+        (0xFFFE, [false, false, false]),
+        (0xFFF8, [false, false, false]),
+    ];
+    for (dst, takes) in table {
+        for (role, takes) in [Role::Router, AWAKE, sleepy].into_iter().zip(takes) {
+            let mut s = stack();
+            s.node.role = role;
+            assert_eq!(s.takes_broadcast(dst), takes, "{dst:04X} {role:?}");
+        }
+    }
+    let listens = |role| {
+        let mut s = stack();
+        s.node.role = role;
+        s.listens()
+    };
+    assert_eq!([listens(Role::Router), listens(AWAKE), listens(sleepy)], [true, true, false]);
+}
