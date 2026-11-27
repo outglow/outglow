@@ -15,6 +15,7 @@ mod commissioning;
 mod conflicts;
 mod deadlines;
 mod diagnostics;
+mod end_device;
 mod fragments;
 mod fuzz;
 mod frames;

@@ -211,6 +211,13 @@ impl Beacon {
         b.bytes(&[0xFF, 0xFF, 0xFF]);
         b.u8(self.update_id);
     }
+
+    pub fn room_for(&self, role: Role) -> bool {
+        match role {
+            Role::Router => self.router_capacity,
+            Role::EndDevice { .. } => self.end_device_capacity,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -225,6 +232,30 @@ mod tests {
             [(Role::Router, true, 0x8E), (Role::Router, false, 0x8A), (awake, true, 0x8C), (awake, false, 0x88), (sleepy, true, 0x84), (sleepy, false, 0x80)]
         {
             assert_eq!(capability(role, mains_powered), byte, "{role:?} {mains_powered}");
+        }
+    }
+
+    #[test]
+    fn a_beacon_has_room_for_a_router_by_its_router_capacity_and_for_an_end_device_by_its_end_device_capacity() {
+        let sleepy = Role::EndDevice { rx_on_when_idle: false };
+        let awake = Role::EndDevice { rx_on_when_idle: true };
+        let beacon = |router_capacity, end_device_capacity| Beacon {
+            pan: 0x1A62,
+            short: 0,
+            permit_join: true,
+            pan_coordinator: true,
+            stack_profile: 2,
+            protocol_version: 2,
+            router_capacity,
+            end_device_capacity,
+            depth: 0,
+            ext_pan: 1,
+            update_id: 0,
+        };
+        for (router_capacity, end_device_capacity) in [(false, false), (true, false), (false, true), (true, true)] {
+            let b = beacon(router_capacity, end_device_capacity);
+            assert_eq!(b.room_for(Role::Router), router_capacity);
+            assert_eq!((b.room_for(awake), b.room_for(sleepy)), (end_device_capacity, end_device_capacity));
         }
     }
 

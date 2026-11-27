@@ -74,6 +74,9 @@ pub struct Parent {
     pub child_timeout_ms: Option<u32>,
     pub leave: LeaveForm,
     pub ignore_associations: bool,
+    pub association_status: u8,
+    pub router_capacity: bool,
+    pub end_device_capacity: bool,
     pub refuse_rejoin: bool,
     pub rejoin_address: Option<u16>,
     pub release_delay_ms: u32,
@@ -123,6 +126,9 @@ impl Parent {
             child_timeout_ms: None,
             leave: LeaveForm::Nwk,
             ignore_associations: false,
+            association_status: 0x00,
+            router_capacity: true,
+            end_device_capacity: true,
             refuse_rejoin: false,
             rejoin_address: None,
             release_delay_ms: 0,
@@ -393,8 +399,8 @@ impl Parent {
             pan_coordinator: self.short == 0,
             stack_profile: 2,
             protocol_version: 2,
-            router_capacity: true,
-            end_device_capacity: true,
+            router_capacity: self.router_capacity,
+            end_device_capacity: self.end_device_capacity,
             depth: (self.short != 0) as u8,
             ext_pan: self.ext_pan,
             update_id: 0,
@@ -407,6 +413,11 @@ impl Parent {
 
     fn on_association_request(&mut self, ext: u64, cap: u8) {
         if !self.permit_join || self.ignore_associations {
+            return;
+        }
+        if self.association_status != 0x00 {
+            let body = vec![mac::CMD_ASSOC_RSP, 0xFF, 0xFF, self.association_status];
+            self.hold(Addr::Ext(ext), mac::FRAME_CMD, body);
             return;
         }
         let short = match self.child_by_ext(ext) {

@@ -2818,8 +2818,38 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "join: a router heard too poorly is asked before one heard well",
         file: "stack/join.rs",
-        old: "            let suitable = c.beacon.router_capacity && nwk::cost_from_lqi(c.lqi) <= 3;",
-        new: "            let suitable = c.beacon.router_capacity;",
+        old: "            let suitable = c.beacon.room_for(role) && nwk::cost_from_lqi(c.lqi) <= 3;",
+        new: "            let suitable = c.beacon.room_for(role);",
+    },
+    Mutation {
+        name: "join: a parent without room for our role is ranked as suitable",
+        file: "stack/join.rs",
+        old: "            let suitable = c.beacon.room_for(role) && nwk::cost_from_lqi(c.lqi) <= 3;",
+        new: "            let suitable = nwk::cost_from_lqi(c.lqi) <= 3;",
+    },
+    Mutation {
+        name: "join: an end device ranks parents by their room for routers",
+        file: "stack/join.rs",
+        old: "        let role = self.node.role;\n",
+        new: "        let role = crate::mac::Role::Router;\n",
+    },
+    Mutation {
+        name: "join: an end device takes the beacon of a parent with room for routers only",
+        file: "stack/join.rs",
+        old: "!b.room_for(self.node.role)",
+        new: "!b.room_for(crate::mac::Role::Router)",
+    },
+    Mutation {
+        name: "MAC: a beacon's room for an end device read from its router capacity",
+        file: "mac.rs",
+        old: "            Role::EndDevice { .. } => self.end_device_capacity,",
+        new: "            Role::EndDevice { .. } => self.router_capacity,",
+    },
+    Mutation {
+        name: "MAC: a beacon's room for a router read from its end device capacity",
+        file: "mac.rs",
+        old: "            Role::Router => self.router_capacity,\n            Role::EndDevice { .. } => self.end_device_capacity,",
+        new: "            Role::Router => self.end_device_capacity,\n            Role::EndDevice { .. } => self.end_device_capacity,",
     },
     Mutation {
         name: "join: leave() leaves without telling the network",

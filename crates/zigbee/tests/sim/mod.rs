@@ -2551,12 +2551,16 @@ impl<A: SimApp> Net<A> {
     }
 
     pub fn power_cycle(&mut self, n: usize) {
+        self.power_cycle_as(n, self.identity);
+    }
+
+    pub fn power_cycle_as(&mut self, n: usize, identity: Identity) {
         let id = self.nodes[n].id;
         let mut air = self.air.borrow_mut();
         air.ports[id].queue.clear();
         air.ports[id].poll_children = None;
         drop(air);
-        let stack = stack_of(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, self.identity);
+        let stack = stack_of(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, identity);
         self.nodes[n].stack = stack;
         self.nodes[n].report();
     }

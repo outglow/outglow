@@ -49,8 +49,9 @@ impl<H: Hal> Core<H> {
 
     fn candidate_add(&mut self, c: Candidate) {
         let rejoin = self.rejoin.is_some();
+        let role = self.node.role;
         let rank = |c: &Candidate| {
-            let suitable = c.beacon.router_capacity && nwk::cost_from_lqi(c.lqi) <= 3;
+            let suitable = c.beacon.room_for(role) && nwk::cost_from_lqi(c.lqi) <= 3;
             (suitable, if rejoin && suitable { 15 - c.beacon.depth.min(15) } else { 0 }, c.lqi)
         };
         let same = |o: &Candidate| o.beacon.pan == c.beacon.pan && o.beacon.short == c.beacon.short && o.channel == c.channel;
@@ -309,7 +310,7 @@ impl<H: Hal> Core<H> {
             if b.ext_pan != self.nib.ext_pan || (b.pan != self.nib.pan && !newer) {
                 return;
             }
-        } else if b.stack_profile != 2 || !b.permit_join || !b.router_capacity || b.pan == 0xFFFF {
+        } else if b.stack_profile != 2 || !b.permit_join || !b.room_for(self.node.role) || b.pan == 0xFFFF {
             return;
         }
         self.candidate_add(Candidate { channel: self.nib.channel, lqi, beacon: b });

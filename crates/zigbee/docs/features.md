@@ -15,11 +15,16 @@ A device states its role in [`NodeInfo::role`](crate::stack::NodeInfo):
   (`false`, a sleepy device).
 
 **Only the router is implemented.** On this branch the role changes what the
-device *says* and nothing of what it *does*:
+device *says* and, of what it *does*, only the parent it joins:
 
 - the capability information sent when associating and rejoining
-  ([`capability`]), and
-- the logical type in the node descriptor.
+  ([`capability`]),
+- the logical type in the node descriptor, and
+- the parent asked to associate: of the beacons heard in a scan a router
+  takes only those with room for routers, an end device only those with room
+  for end devices ([`Beacon::room_for`]; R22 3.6.1.4.1, the Router capacity
+  and End device capacity fields of Table 3-71). A parent that refuses the
+  association is passed over for the next one heard.
 
 | Role | Mains powered | Capability information |
 |---|---|---|

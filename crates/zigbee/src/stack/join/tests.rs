@@ -33,6 +33,48 @@ fn order(s: &Stack<Scripted>) -> Vec<u16> {
     s.scan_found.iter().flatten().map(|c| c.beacon.short).collect()
 }
 
+const AWAKE: crate::mac::Role = crate::mac::Role::EndDevice { rx_on_when_idle: true };
+
+fn end_device() -> Stack<Scripted> {
+    let scripted = Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None };
+    Stack::new(scripted, crate::stack::Identity { role: AWAKE, mains_powered: true, ..IDENTITY })
+}
+
+fn with_room(short: u16, lqi: u8, router_capacity: bool, end_device_capacity: bool) -> Candidate {
+    let mut c = candidate(short, lqi, router_capacity, 1);
+    c.beacon.end_device_capacity = end_device_capacity;
+    c
+}
+
+#[test]
+fn an_end_device_ranks_candidates_by_their_room_for_end_devices_and_a_router_by_their_room_for_routers() {
+    let mut s = end_device();
+    s.candidate_add(with_room(1, 250, true, false));
+    s.candidate_add(with_room(2, 120, false, true));
+    s.candidate_add(with_room(3, 200, true, true));
+    assert_eq!(order(&s), [3, 2, 1]);
+    let mut s = stack();
+    s.candidate_add(with_room(1, 250, false, true));
+    s.candidate_add(with_room(2, 120, true, false));
+    s.candidate_add(with_room(3, 200, true, true));
+    assert_eq!(order(&s), [3, 2, 1]);
+}
+
+#[test]
+fn a_scan_of_an_end_device_takes_only_beacons_with_room_for_end_devices_and_one_of_a_router_only_those_with_room_for_routers() {
+    for (router_capacity, end_device_capacity) in [(false, false), (true, false), (false, true), (true, true)] {
+        let c = with_room(1, 200, router_capacity, end_device_capacity);
+        let mut f = crate::util::Buf::new();
+        c.beacon.write(1, &mut f);
+        let (h, off) = crate::mac::Header::parse(f.as_slice()).unwrap();
+        for (mut s, taken) in [(end_device(), end_device_capacity), (stack(), router_capacity)] {
+            s.state = crate::stack::State::Scan;
+            s.on_beacon(&h, &f.as_slice()[off..], 200);
+            assert_eq!(s.scan_found[0].is_some(), taken, "{:?} {router_capacity} {end_device_capacity}", s.role());
+        }
+    }
+}
+
 #[test]
 fn candidates_are_ranked_by_room_for_routers_and_a_good_link_then_by_link_quality() {
     let mut s = stack();
