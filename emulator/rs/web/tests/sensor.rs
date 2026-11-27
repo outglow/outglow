@@ -159,7 +159,7 @@ fn the_battery_reads_through_power_configuration_held_until_the_next_poll_and_ba
     let rsp = |cluster: u16| -> Vec<Vec<u8>> {
         recs.iter().filter(|r| r.kind == K_ZCL && u16::from_le_bytes([r.body[4], r.body[5]]) == cluster && r.body[10] == 0x01).map(|r| r.body[ZCL_LEN..].to_vec()).collect()
     };
-    assert_eq!(rsp(POWER), [vec![0x20, 0x00, 0x00, 0x20, 28, 0x21, 0x00, 0x00, 0x20, 160]], "BatteryVoltage 2.8 V and BatteryPercentageRemaining 80 % of the stand-in reading");
+    assert_eq!(rsp(POWER), [vec![0x20, 0x00, 0x00, 0x20, 33, 0x21, 0x00, 0x00, 0x20, 200]], "BatteryVoltage 3.3 V and BatteryPercentageRemaining 100 %: the supply the ADC reads, the T-Zigbee's regulated 3.3 V");
     assert_eq!(rsp(BASIC), [vec![0x07, 0x00, 0x00, 0x30, 0x03]], "PowerSource battery");
     assert!(recs.iter().filter(|r| r.kind == K_ZCL).all(|r| r.t - asked <= 2.0 * POLL_MS));
 }

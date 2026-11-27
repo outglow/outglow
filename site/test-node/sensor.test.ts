@@ -131,8 +131,8 @@ test("Read Attributes of Power Configuration gives the battery, BatteryVoltage a
   const rsp = (cluster: number) => s.recs.filter((r) => r.kind === KIND.zcl).map((r) => replyOf(r.t, r.body)).filter((r) => r.cluster === cluster && r.cmd === 0x01);
   const power = rsp(0x0001);
   assert.ok(power.length === 1 && power[0]!.t - asked <= 2 * POLL_MS, `${power.length} responses of Power Configuration`);
-  assert.deepEqual([...power[0]!.payload], [0x20, 0x00, 0x00, 0x20, 28, 0x21, 0x00, 0x00, 0x20, 160], "2.8 V and 80 %, the board's stand-in reading");
-  assert.equal(describeReply(power[0]!), "Power Configuration: BatteryVoltage = 2.8 V, BatteryPercentageRemaining = 80 %");
+  assert.deepEqual([...power[0]!.payload], [0x20, 0x00, 0x00, 0x20, 33, 0x21, 0x00, 0x00, 0x20, 200], "3.3 V and 100 %, the supply the ADC reads, the board's regulated 3.3 V");
+  assert.equal(describeReply(power[0]!), "Power Configuration: BatteryVoltage = 3.3 V, BatteryPercentageRemaining = 100 %");
   const basic = rsp(0x0000);
   assert.ok(basic.length === 1 && [...basic[0]!.payload].join() === [0x07, 0x00, 0x00, 0x30, 0x03].join(), "PowerSource battery");
 });
