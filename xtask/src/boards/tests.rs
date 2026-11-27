@@ -236,6 +236,7 @@ fn a_bare_module_is_built_at_zero_and_left_out_of_the_bulb_site() {
     assert!(ts.contains("export const MAC_SECTORS: Record<FlashLayout, number> = {\n  AWOX_1M: 0xff000,\n  BARE_512K: 0x76000,\n};\n"), "{ts}");
     let d = board(&profile("ESMLFzm_w6_Dimm", &[("PC1", "PWM0")], &[0]), 0x0390).unwrap();
     assert!(firmware_table(std::slice::from_ref(&d)).contains("        flash: crate::board::AWOX_1M,\n"));
+    assert!(firmware_table(std::slice::from_ref(&d)).contains("        #[cfg(feature = \"ble\")]\n        model: \"ESMLFzm_w6_Dimm\",\n        #[cfg(feature = \"ble\")]\n        ble_product: "), "the identity of BLE only in an image with BLE");
     assert!(tools_table(std::slice::from_ref(&d)).contains("fw_offset: 0x6a000 }"));
     assert!(site_json(std::slice::from_ref(&d)).contains("ESMLFzm_w6_Dimm-4.62"));
 }

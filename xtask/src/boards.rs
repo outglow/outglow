@@ -270,9 +270,9 @@ fn firmware_table(boards: &[Board]) -> String {
         let _ = writeln!(s, "    Board {{");
         let _ = writeln!(s, "        name: \"{}\",", b.name);
         let _ = writeln!(s, "        tag: \"outglow-board:{}\",", b.name);
-        let _ = writeln!(s, "        model: \"{}\",", b.model);
-        let _ = writeln!(s, "        ble_product: {:#06x},", b.product);
-        let _ = writeln!(s, "        hw_revision: \"{}\",", b.hw_revision);
+        let _ = writeln!(s, "        #[cfg(feature = \"ble\")]\n        model: \"{}\",", b.model);
+        let _ = writeln!(s, "        #[cfg(feature = \"ble\")]\n        ble_product: {:#06x},", b.product);
+        let _ = writeln!(s, "        #[cfg(feature = \"ble\")]\n        hw_revision: \"{}\",", b.hw_revision);
         let _ = writeln!(s, "        hw_version: {},", b.hw_version);
         let _ = writeln!(s, "        warm: {},", rs_out(&b.warm));
         let _ = writeln!(s, "        cold: {},", b.cold.as_ref().map(|c| format!("Some({})", rs_out(c))).unwrap_or("None".into()));
