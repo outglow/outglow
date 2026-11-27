@@ -1,7 +1,7 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 9;
+export const API_VERSION = 10;
 export const OBS_LEN = 80;
 export const OBS_PINS = 32;
 
@@ -43,6 +43,8 @@ export const O = {
   wakes: 42,
   wakeAt: 43,
   wakeSource: 44,
+  node: 45,
+  nodes: 46,
   pins: 48,
 } as const;
 
@@ -84,6 +86,8 @@ export const O_LEN = {
   wakes: 1,
   wakeAt: 1,
   wakeSource: 1,
+  node: 1,
+  nodes: 1,
   pins: 32,
 } as const;
 
@@ -125,6 +129,8 @@ export const O_UNIT = {
   wakes: "count of wakes from a sleep since the page started the image",
   wakeAt: "ms, when it last woke, -1 before the first wake",
   wakeSource: "the WAKE bits of the last wake (analog 0x44), 0 before the first",
+  node: "the node these numbers are of, the one sim_select chose",
+  nodes: "count of the nodes of the world, the removed ones among them",
   pins: "drive of PA0..PD7, 0..1",
 } as const;
 
@@ -136,6 +142,7 @@ export const E = {
   notJoined: 4,
   arg: 5,
   off: 6,
+  full: 7,
 } as const;
 
 export const ACT_LEN = 52;
@@ -185,6 +192,63 @@ export const A_UNIT = {
   flashEraseMs: "ms the flash was busy erasing",
   txLevel: "the TX power level now, as rf_set_power_level writes it (0x80 VANT, 0x3f the level)",
   pinDrivenMs: "ms times the level each of PA0..PD7 was driven at, as an output or by PWM",
+} as const;
+
+export const NODES_MAX = 16;
+export const NODE_STRIDE = 16;
+export const NODES_LEN = 256;
+export const NODE_FIRST = 0;
+export const NODE_COORD = 1;
+export const NODE_NONE = 255;
+
+export const NODE = {
+  present: 0,
+  kind: 1,
+  x: 2,
+  y: 3,
+  power: 4,
+  joined: 5,
+  short: 6,
+  parent: 7,
+  router: 8,
+  sleep: 9,
+  sent: 10,
+  lastSent: 11,
+  resets: 12,
+} as const;
+
+export const NODE_KIND = {
+  device: 0,
+  coord: 1,
+  router: 2,
+  endDevice: 3,
+  sleepy: 4,
+} as const;
+
+export const LINKS_MAX = 120;
+export const LINK_STRIDE = 10;
+export const LINKS_LEN = 1201;
+
+export const LINK = {
+  a: 0,
+  b: 1,
+  rssi: 2,
+  lqi: 3,
+  reach: 4,
+  loss: 5,
+  heardAb: 6,
+  heardBa: 7,
+  countAb: 8,
+  countBa: 9,
+} as const;
+
+export const RADIO = {
+  rssiAt1m: -40.0,
+  pathExponent: 2.5,
+  defaultWalls: 2.0,
+  maxWalls: 6.0,
+  rssiFloor: -97.0,
+  rssiEdgeDb: 6.0,
 } as const;
 
 export const SLEEP = {
@@ -339,6 +403,7 @@ export const BUF_HEAD = {
 
 export const REC_HEAD = {
   kind: { at: 0, ty: "u8" },
+  node: { at: 1, ty: "u8" },
   len: { at: 2, ty: "u16" },
   seq: { at: 4, ty: "u32" },
   t: { at: 8, ty: "f64" },
