@@ -152,3 +152,18 @@ fn a_fifth_network_takes_the_place_of_the_one_that_failed_least() {
     s.join_failed(2);
     assert_eq!(s.tries.failures(2), 1, "and counted from one when it fails again");
 }
+
+#[test]
+fn the_wait_between_rejoin_sessions_doubles_up_to_its_maximum_and_starts_over_after_a_rejoin() {
+    let mut s = with(Commissioning { rejoin_interval_ms: 1_000, max_rejoin_interval_ms: 5_000, ..Commissioning::ON_REQUEST });
+    s.rejoin_begins();
+    let waits: Vec<u32> = (0..5).map(|_| s.rejoin_failed()).collect();
+    assert_eq!(waits, [1_000, 2_000, 4_000, 5_000, 5_000], "R22 2.5.4.5.5: :Config_Rejoin_Interval up to :Config_Max_Rejoin_Interval");
+    assert_eq!(s.news, Some(RejoinNews::Failed { retry_in_ms: 5_000 }));
+    s.rejoined();
+    assert_eq!((s.rejoining, s.news), (None, Some(RejoinNews::Rejoined)));
+    s.rejoin_begins();
+    assert_eq!(s.rejoin_failed(), 1_000, "a rejoin resets the interval to its initial value");
+    assert_eq!((Commissioning::AUTO.rejoin_interval_ms, Commissioning::AUTO.max_rejoin_interval_ms), (REJOIN_INTERVAL_MS, MAX_REJOIN_INTERVAL_MS));
+    assert_eq!((REJOIN_INTERVAL_MS, MAX_REJOIN_INTERVAL_MS), (30_000, 900_000));
+}

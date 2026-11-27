@@ -127,6 +127,7 @@ fn a_wake_without_a_valid_record_is_a_reset_and_the_next_wake_is_quiet_again() {
         restart(&mut rig, ResetCause::Wake);
         assert_eq!(port(&rig, |p| p.nv_writes), writes + 2, "the counters with the start, and the diagnostics of a start that was no power-on");
         assert_eq!(rig.stack.resets().0, resets + 1);
+        rig.run(1_000);
         report_once(&mut rig, false);
         let counters = nwk_counters(&rig, since);
         assert!(reserved > last + 1, "{last} {reserved}");
@@ -270,4 +271,27 @@ fn a_record_whose_counters_reach_the_reservation_in_nv_is_a_reset() {
         restart(&mut rig, ResetCause::Wake);
         assert_eq!(port(&rig, |p| p.nv_writes) == writes, quiet, "the APS reservation {aps}");
     }
+}
+
+fn rejoin_requests(rig: &Rig, since: u32) -> usize {
+    let frames = rig.net.nwk_sent_by(rig.port, since);
+    frames.iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_REJOIN_REQUEST)).count()
+}
+
+#[test]
+fn a_wake_from_sleep_sends_neither_a_rejoin_nor_an_announce() {
+    for wake_without_memory in [false, true] {
+        let mut rig = Rig::joined();
+        let since = rig.now();
+        for _ in 0..100 {
+            report_once(&mut rig, wake_without_memory);
+        }
+        assert_eq!((rejoin_requests(&rig, since), announcements(&rig, since)), (0, 0), "BDB 7.1 is for a start, not a wake (memory lost: {wake_without_memory})");
+    }
+    let mut rig = Rig::joined();
+    let since = rig.now();
+    restart(&mut rig, ResetCause::PowerOn);
+    rig.run(1_000);
+    report_once(&mut rig, false);
+    assert_eq!((rejoin_requests(&rig, since), announcements(&rig, since)), (1, 1), "a cold start of the same sensor does both");
 }

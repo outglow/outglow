@@ -26,7 +26,9 @@ clock reading at construction; `new` and `new_in` an
 [`Identity`](stack::Identity), the node's fields with the lamp's, from which
 they build the lamp. All read the persistent records through the HAL and, if a
 network is stored, resume it; the stack that comes back is already in
-[`State::Up`](stack::State::Up) in that case.
+[`State::Up`](stack::State::Up) in that case, except for an end device that
+started cold: it is in [`State::Rejoin`](stack::State::Rejoin) and rejoins
+its network first (BDB 3.0.1 clause 7.1, the [`bdb`](stack::bdb) module).
 
 [`Stack::with_in`] and [`Stack::new_in`] exist because of size. The state of the stack — neighbour,
 routing, broadcast and child tables, the queues of held frames, the Green
@@ -389,8 +391,9 @@ and continues where it was:
   route discovery within seconds), incoming frame counters of neighbours,
   frames in flight.
 
-A resumed stack is `Up` at once, announces itself after 200 to 500 ms and
-sends its first Link Status 3 to 4 s after start.
+A resumed router is `Up` at once, announces itself after 200 to 500 ms and
+sends its first Link Status 3 to 4 s after start. An end device rejoins
+first and announces itself 50 ms after the Rejoin Response.
 
 # Diagnostics
 

@@ -9,6 +9,8 @@ What the core tells the application of, through
 | `Response { handle, frame }` | another response with the transaction number of `handle` | ZCL-05 |
 | `Unanswered { handle }` | nothing came within the `await_ms` of the [`SendOptions`](crate::stack::SendOptions) | ZCL-05 |
 | `Bound { ep, cluster }` | a `Bind_req` or `Unbind_req` changed a binding of `ep` and `cluster` | ZCL-04 |
+| `Rejoined` | an end device that started on its network got its Rejoin Response and is `Up` again (BDB 3.0.1 clause 7.1 step 5) | now |
+| `RejoinFailed { retry_in_ms }` | a session of that rejoin found no parent; the next one starts in `retry_in_ms` | now |
 
 The variants that are not made yet are here so that the shape of the
 interface is fixed: an application matches them all today and needs no

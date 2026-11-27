@@ -62,11 +62,12 @@ impl<H: Hal> Core<H> {
     }
 
     fn polls(&self) -> bool {
-        self.sleeps() && matches!(self.state, State::Up | State::WaitKey)
+        let rejoining = self.state == State::Rejoin && self.rejoin_wait.is_some();
+        self.sleeps() && (matches!(self.state, State::Up | State::WaitKey) || rejoining)
     }
 
     pub(crate) fn rests_between_polls(&self) -> bool {
-        self.sleeps() && self.state == State::Up
+        self.sleeps() && matches!(self.state, State::Up | State::Rejoin)
     }
 
     pub(crate) fn receive_window_open(&self) -> bool {
@@ -74,6 +75,10 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn listens_for_the_link_key(&self) -> bool {
+        false
+    }
+
+    pub(crate) fn listens_for_the_rejoin(&self) -> bool {
         false
     }
 
@@ -196,6 +201,11 @@ impl<H: Hal> Core<H> {
     #[inline(always)]
     pub(crate) fn listens_for_the_link_key(&self) -> bool {
         self.tclk_step != 0
+    }
+
+    #[inline(always)]
+    pub(crate) fn listens_for_the_rejoin(&self) -> bool {
+        self.state == super::State::Rejoin && self.rejoin_wait.is_some()
     }
 
     #[inline(always)]

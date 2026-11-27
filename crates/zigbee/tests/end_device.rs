@@ -521,13 +521,15 @@ fn the_echo_of_its_own_broadcast_is_not_an_address_conflict() {
 fn a_broadcast_the_parent_does_not_acknowledge_is_sent_once_and_traced_as_a_parent_link_failure() {
     let mut net = Net::new();
     let (r, n) = end_device_behind_our_router(&mut net);
+    net.run_until(5_000, "the network opened after the join", |net| net.nodes[n].stack.commissioning_status() == CommissioningStatus::Success);
+    net.run(1);
     let (ed, sr, se) = (net.nodes[n].id, net.nodes[r].short(), net.nodes[n].short());
     net.set_power(r, false);
     let (t, since) = (net.now(), traced(&net, ed));
-    net.power_cycle_as(n, zigbee::stack::Identity { role: AWAKE, ..net.identity });
+    net.nodes[n].stack.commission(zigbee::stack::Mode::Steering);
     net.run(3_000);
-    let annces: Vec<_> = broadcasts_by(&net, ed, t, se).into_iter().filter(|(_, _, p)| is_device_annce(p)).collect();
-    assert_eq!(annces.len(), 1, "the Device_annce after the restart, not tried again: {annces:?}");
+    let annces: Vec<_> = broadcasts_by(&net, ed, t, se).into_iter().filter(|(_, _, p)| p.len() > 4 && p[2..4] == [0x36, 0x00]).collect();
+    assert_eq!(annces.len(), 1, "the Mgmt_Permit_Joining_req of steering on the network (BDB 8.1 step 3), not tried again: {annces:?}");
     assert_eq!(annces[0].0.dst, Addr::Short(sr));
     let seq = annces[0].1.seq;
     let failed = net.air.borrow().ports[ed].traces[since..].iter().filter(|e| (e.kind, e.detail, e.peer, e.seq) == (trace::DROP, trace::DROP_PARENT_LINK, sr, seq)).count();

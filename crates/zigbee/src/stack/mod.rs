@@ -167,6 +167,7 @@ pub enum State {
     AssocWait,
     WaitKey,
     Up,
+    Rejoin,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -936,7 +937,10 @@ impl<H: Hal> Core<H> {
         if joined {
             self.load_proxies();
             self.load_children(now);
-            self.resume(now);
+            match thawed.is_some() || self.routes() {
+                true => self.resume(now),
+                false => self.rejoin_at_start(now),
+            }
         } else {
             self.hal.set_filter(0xFFFF, 0xFFFF);
             self.bdb.off_network(); crate::fwlog!(if self.bdb.rounds == Some(0), self.hal, commissioning(self.bdb.status));

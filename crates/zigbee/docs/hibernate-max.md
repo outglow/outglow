@@ -31,6 +31,11 @@ holds, and nothing else:
   poll off at each wake; the receive window after a poll and the count of
   frames promised and not delivered are not kept (the device never sleeps
   deep while a window is open), and without the feature the field is 0;
+- of an end device rejoining after a cold start (`SEC-04`), when the next
+  session starts or the wait for a Rejoin Response ends, the wait before
+  the session after it, whether this session scanned already and the parent
+  asked and its depth, so that a deep sleep between or inside the sessions
+  neither starts the rejoin over nor takes the device for one that is up;
 - the times that run through a sleep: the start of the up-time (of the
   stack and of the diagnostics), the last frame heard, the next OTA query,
   the reporting tick, the next diagnostics snapshot, and the last value and

@@ -28,6 +28,15 @@ read once when the stack is constructed.
   and 10). More than [`MAX_SAME_NETWORK_RETRY_ATTEMPTS`] is taken as that
   many, the most the clause allows.
 
+- `rejoin_interval_ms`, `max_rejoin_interval_ms`: the wait after the first
+  failed session of the rejoin of an end device that started on its network
+  (`:Config_Rejoin_Interval` of R22 2.5.4.5.5) and the longest wait
+  (`:Config_Max_Rejoin_Interval`); each failed session doubles the wait up
+  to the longest, a successful rejoin starts again from the first. The
+  defaults, [`REJOIN_INTERVAL_MS`] (30 s) and [`MAX_REJOIN_INTERVAL_MS`]
+  (15 minutes), are a choice of this crate: neither specification gives
+  values.
+
 [`Commissioning::AUTO`] is the behaviour of the bulb and the default:
 steering by itself, without limit, on the default channel sets, three
 attempts, no limit on the same network. [`Commissioning::ON_REQUEST`] waits
@@ -35,3 +44,5 @@ for the application, gives up after [`REC_SAME_NETWORK_RETRY_ATTEMPTS`]
 rounds and passes a network over after as many failed joins.
 
 [`MAX_SAME_NETWORK_RETRY_ATTEMPTS`]: crate::stack::bdb::MAX_SAME_NETWORK_RETRY_ATTEMPTS
+[`REJOIN_INTERVAL_MS`]: crate::stack::bdb::REJOIN_INTERVAL_MS
+[`MAX_REJOIN_INTERVAL_MS`]: crate::stack::bdb::MAX_REJOIN_INTERVAL_MS

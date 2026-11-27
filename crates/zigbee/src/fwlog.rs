@@ -188,6 +188,8 @@ pub mod why {
     pub const NETWORK_KEY: u8 = 9;
     pub const RESUMED: u8 = 10;
     pub const JOIN: u8 = 11;
+    pub const COLD_START: u8 = 12;
+    pub const NO_PARENT: u8 = 13;
 }
 
 pub mod ota {
@@ -251,6 +253,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (State::AssocWait as u32, "association wait"),
             (State::WaitKey as u32, "waiting for the key"),
             (State::Up as u32, "up"),
+            (State::Rejoin as u32, "on its network, rejoining"),
         ],
     ),
     (
@@ -268,6 +271,8 @@ pub const ENUMS: &[(&str, Values)] = &[
             (why::NETWORK_KEY as u32, "network key"),
             (why::RESUMED as u32, "network restored from NV"),
             (why::JOIN as u32, "looks for a network to join"),
+            (why::COLD_START as u32, "started on its network, rejoins it first"),
+            (why::NO_PARENT as u32, "no parent answered, rejoins again later"),
         ],
     ),
     (

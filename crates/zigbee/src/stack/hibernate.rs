@@ -1,18 +1,23 @@
 use super::nv::digest;
 use super::reporting::REPORTS;
 use super::timeout::EndDeviceTimeout;
-use super::{Core, Neighbor};
+use super::bdb::Rejoining;
+use super::{Core, Neighbor, State};
 use crate::hal::{Hal, NvItem, ResetCause};
 use crate::util::{Buffer, Reader};
 
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
 const PARENT_LEN: usize = 1 + 2 + 8 + 1 + 4 + 1;
-const TIMES: usize = 11;
+const TIMES: usize = 13;
+const REJOIN_PARENT: usize = 2 + 1;
+const REJOINING: u8 = 1 << 2;
+const SCANNED: u8 = 1 << 3;
+const WAITING: u8 = 1 << 4;
 const NOT_AGREED: u8 = 0xFF;
 const REPORT_KEPT: usize = 4 + 4 + 1 + 1;
 #[doc = include_str!("../../docs/hibernate-max.md")]
-pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REPORTS * REPORT_KEPT + 4;
-const _: () = assert!(HIBERNATE_MAX == 231, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the reports and the digest");
+pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REJOIN_PARENT + REPORTS * REPORT_KEPT + 4;
+const _: () = assert!(HIBERNATE_MAX == 242, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the rejoin, the reports and the digest");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ParentLink {
@@ -25,6 +30,14 @@ pub(crate) struct ParentLink {
 
 impl ParentLink {
     const NONE: ParentLink = ParentLink { short: 0, ext: 0, lqi: 0, fc_next: 0, fc_seq: 0 };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Rejoin {
+    pub at: u32,
+    pub interval: u32,
+    pub scanned: bool,
+    pub waiting: Option<(u16, u8)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +68,7 @@ pub(crate) struct Hibernation {
     pub report_at: u32,
     pub snapshot_at: u32,
     pub polled_at: u32,
+    pub rejoin: Option<Rejoin>,
     pub reports: [(u32, u32, bool, u8); REPORTS],
 }
 
@@ -75,11 +89,16 @@ impl Hibernation {
         let agreed = self.timeout_agreed.map_or(NOT_AGREED, |t| t as u8);
         b.bytes(&[self.mac_seq, self.nwk_seq, self.aps_counter, self.zdo_seq, self.zcl_seq, self.tclk_step, self.tclk_tries, self.parent_info, agreed, self.lapsed as u8, self.parent_failures]);
         b.u8(self.announce_at.is_some() as u8);
-        b.u8(self.keepalive_at.is_some() as u8 | (self.kept_until.is_some() as u8) << 1);
+        let rejoin = self.rejoin.unwrap_or(Rejoin { at: 0, interval: 0, scanned: false, waiting: None });
+        let rejoining = self.rejoin.map_or(0, |r| REJOINING | if r.scanned { SCANNED } else { 0 } | if r.waiting.is_some() { WAITING } else { 0 });
+        b.u8(self.keepalive_at.is_some() as u8 | (self.kept_until.is_some() as u8) << 1 | rejoining);
         let (keepalive_at, kept_until) = (self.keepalive_at.unwrap_or(0), self.kept_until.unwrap_or(0));
-        for v in [self.announce_at.unwrap_or(0), self.tclk_at, self.booted, self.heard_at, self.started, self.ota_at, self.report_at, self.snapshot_at, keepalive_at, kept_until, self.polled_at] {
+        for v in [self.announce_at.unwrap_or(0), self.tclk_at, self.booted, self.heard_at, self.started, self.ota_at, self.report_at, self.snapshot_at, keepalive_at, kept_until, self.polled_at, rejoin.at, rejoin.interval] {
             b.u32(v);
         }
+        let (parent, depth) = rejoin.waiting.unwrap_or((0, 0));
+        b.u16(parent);
+        b.u8(depth);
         for (last, sent, pending, owed) in self.reports {
             b.u32(last);
             b.u32(sent);
@@ -137,10 +156,14 @@ impl Hibernation {
             report_at: r.u32()?,
             snapshot_at: r.u32()?,
             polled_at: 0,
+            rejoin: None,
             reports: [(0, 0, false, 0); REPORTS],
         };
         let (keepalive_at, kept_until) = (r.u32()?, r.u32()?);
         h.polled_at = r.u32()?;
+        let (at, interval, parent, depth) = (r.u32()?, r.u32()?, r.u16()?, r.u8()?);
+        let waiting = (keeping & WAITING != 0).then_some((parent, depth));
+        h.rejoin = (keeping & REJOINING != 0).then_some(Rejoin { at, interval, scanned: keeping & SCANNED != 0, waiting });
         h.keepalive_at = (keeping & 1 != 0).then_some(keepalive_at);
         h.kept_until = (keeping & 2 != 0).then_some(kept_until);
         for slot in h.reports.iter_mut() {
@@ -187,6 +210,12 @@ impl<H: Hal> Core<H> {
             report_at: self.report_at,
             snapshot_at: self.diag.snapshot_at,
             polled_at: self.polled_at(),
+            rejoin: self.bdb.rejoining.filter(|_| self.state == State::Rejoin).map(|r| Rejoin {
+                at: self.rejoin_wait.map_or(self.timer, |w| w.1),
+                interval: r.interval,
+                scanned: r.scanned,
+                waiting: self.rejoin_wait.map(|w| (w.2, w.3)),
+            }),
             reports,
         }
     }
@@ -228,6 +257,14 @@ impl<H: Hal> Core<H> {
         Some(h)
     }
 
+    fn thaw_rejoin(&mut self, r: Rejoin) {
+        crate::fwlog!(self.hal, state(self.state, State::Rejoin, crate::fwlog::why::RESUMED));
+        self.state = State::Rejoin;
+        self.timer = r.at;
+        self.bdb.rejoining = Some(Rejoining { interval: r.interval, scanned: r.scanned });
+        self.rejoin_wait = r.waiting.map(|(parent, depth)| (true, r.at, parent, depth));
+    }
+
     pub(crate) fn thaw(&mut self, h: Hibernation) {
         self.tc_fc_next = h.tc_fc_next;
         (self.mac_seq, self.nwk_seq, self.aps_counter, self.zdo_seq, self.zcl_seq) = (h.mac_seq, h.nwk_seq, h.aps_counter, h.zdo_seq, h.zcl_seq);
@@ -238,6 +275,9 @@ impl<H: Hal> Core<H> {
         (self.ed_timeout.keepalive_at, self.ed_timeout.kept_until) = (h.keepalive_at, h.kept_until);
         (self.ed_timeout.lapsed, self.ed_timeout.failures) = (h.lapsed, h.parent_failures);
         self.thaw_poll(h.polled_at);
+        if let Some(r) = h.rejoin {
+            self.thaw_rejoin(r);
+        }
         if let (Some(p), Some(slot)) = (h.parent, self.neighbors.iter_mut().find(|n| !n.used)) {
             *slot = Neighbor { used: true, short: p.short, ext: p.ext, lqi: p.lqi, fc_next: p.fc_next, fc_seq: p.fc_seq, ..Neighbor::EMPTY };
         }

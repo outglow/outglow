@@ -1,5 +1,5 @@
-use super::bdb::{self, CommissioningStatus, JoinLinkKey, Mode};
-use super::{Application, Core, Cx, Neighbor, Nib, State, DEFAULT_TCLK};
+use super::bdb::{self, CommissioningStatus, JoinLinkKey, Mode, RejoinNews};
+use super::{Application, Core, Cx, Event, Neighbor, Nib, State, DEFAULT_TCLK};
 use crate::aes::Aes128;
 use crate::hal::Hal;
 use crate::mac::{self, Addr, Role};
@@ -104,7 +104,11 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn rejoin_next(&mut self, now: u32, secure: bool) {
         let Some(c) = self.candidate_take() else {
-            self.restore_network();
+            match self.bdb.rejoining {
+                Some(r) if !r.scanned => self.rejoin_scan(now),
+                Some(_) => self.rejoin_session_failed(now),
+                None => self.restore_network(),
+            }
             return;
         };
         let parent = c.beacon.short;
@@ -141,6 +145,51 @@ impl<H: Hal> Core<H> {
         self.rejoin_next(now, true);
     }
 
+    pub(crate) fn rejoin_at_start(&mut self, now: u32) {
+        self.hal.set_channel(self.nib.channel);
+        self.hal.set_filter(self.nib.pan, self.nib.short);
+        crate::fwlog!(self.hal, state(self.state, State::Rejoin, crate::fwlog::why::COLD_START));
+        self.state = State::Rejoin;
+        self.timer = now;
+        self.bdb.rejoin_begins();
+    }
+
+    fn rejoin_timers(&mut self, now: u32) {
+        match self.rejoin_wait {
+            Some((secure, until, ..)) if due(now, until) => {
+                self.rejoin_wait = None;
+                self.rejoin_next(now, secure);
+            }
+            Some(_) => {}
+            None if due(now, self.timer) => self.rejoin_parent(now),
+            None => {}
+        }
+    }
+
+    fn rejoin_scan(&mut self, now: u32) {
+        self.bdb.rejoining = self.bdb.rejoining.map(|r| bdb::Rejoining { scanned: true, ..r });
+        self.rejoin = Some(true);
+        self.search_network(now);
+    }
+
+    fn rejoin_session_failed(&mut self, now: u32) {
+        self.restore_network();
+        crate::fwlog!(self.hal, state(self.state, State::Rejoin, crate::fwlog::why::NO_PARENT));
+        self.state = State::Rejoin;
+        self.timer = now.wrapping_add(self.bdb.rejoin_failed());
+    }
+
+    fn rejoined_at_start(&mut self, now: u32) {
+        crate::fwlog!(self.hal, state(self.state, State::Up, crate::fwlog::why::REJOINED));
+        self.state = State::Up;
+        self.timers_fresh(now);
+        self.heard_at = now;
+        self.booted = now;
+        self.log_event(super::diag::ev::UP, self.nib.short, self.nib.parent);
+        self.resume_tclk(now);
+        self.bdb.rejoined();
+    }
+
     fn restore_network(&mut self) {
         if self.load_network() {
             self.hal.set_channel(self.nib.channel);
@@ -175,6 +224,9 @@ impl<H: Hal> Core<H> {
         self.nib.depth = depth.saturating_add(1).min(15);
         self.link_proven(parent);
         self.hal.set_filter(self.nib.pan, short);
+        if self.state == State::Rejoin {
+            self.rejoined_at_start(now);
+        }
         if secure {
             self.store_network();
             self.announce_at = Some(now.wrapping_add(50));
@@ -214,6 +266,13 @@ impl<H: Hal> Core<H> {
         if let Some(status) = self.bdb.finished.take() { crate::fwlog!(self.hal, commissioning(status));
             app.commissioned(&mut Cx::new(self), status);
         }
+        let news = self.bdb.news.take().map(|n| match n {
+            RejoinNews::Rejoined => Event::Rejoined,
+            RejoinNews::Failed { retry_in_ms } => Event::RejoinFailed { retry_in_ms },
+        });
+        if let Some(e) = news {
+            app.event(&mut Cx::new(self), e);
+        }
     }
 
     fn state_timers(&mut self, app: &mut impl Application, now: u32) {
@@ -225,6 +284,7 @@ impl<H: Hal> Core<H> {
         match self.state {
             State::Up => self.run_timers(app, now),
             State::Down if !self.bdb.steering() => {}
+            State::Rejoin => self.rejoin_timers(now),
             _ if !due(now, self.timer) => {}
             State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until),
             State::Down => {
@@ -248,6 +308,13 @@ impl<H: Hal> Core<H> {
                     self.nib.channel = home;
                     self.hal.set_channel(home);
                     self.hal.set_filter(self.nib.pan, self.nib.short);
+                    if self.bdb.rejoining.is_some() {
+                        crate::fwlog!(self.hal, state(self.state, State::Rejoin, crate::fwlog::why::SEARCH));
+                        self.state = State::Rejoin;
+                        self.rejoin = None;
+                        self.rejoin_next(now, true);
+                        return;
+                    }
                     crate::fwlog!(self.hal, state(self.state, State::Up, crate::fwlog::why::HOME_FOUND));
                     self.state = State::Up;
                     self.timers_fresh(now);
@@ -288,7 +355,7 @@ impl<H: Hal> Core<H> {
             ack_request: true,
             seq: self.next_mac_seq(),
             dst_pan: self.nib.pan,
-            dst: Addr::Short(self.nib.parent),
+            dst: Addr::Short(self.rejoin_wait.map_or(self.nib.parent, |w| w.2)),
             src_pan: self.nib.pan,
             src,
         }
@@ -616,6 +683,10 @@ impl<H: Hal> Core<H> {
         }
         self.routing_start(now, RESUME_LINK_STATUS_MS);
         self.arm_keepalive_now(now);
+        self.resume_tclk(now);
+    }
+
+    fn resume_tclk(&mut self, now: u32) {
         self.tclk_tries = 0;
         self.tclk_at = now.wrapping_add(1000);
         self.tclk_step = match self.nib.tclk_state {

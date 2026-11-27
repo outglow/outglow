@@ -8,6 +8,8 @@ pub const TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX: u8 = 3;
 pub const PRIMARY_CHANNEL_SET: u32 = 0x0210_8800;
 pub const SECONDARY_CHANNEL_SET: u32 = CHANNEL_PAGE_0 ^ PRIMARY_CHANNEL_SET;
 pub const NODE_COMMISSIONING_CAPABILITY: u8 = CAPABILITY_NETWORK_STEERING | CAPABILITY_TOUCHLINK;
+pub const REJOIN_INTERVAL_MS: u32 = 30_000;
+pub const MAX_REJOIN_INTERVAL_MS: u32 = 900_000;
 
 const CHANNEL_PAGE_0: u32 = 0x07FF_F800;
 const CAPABILITY_NETWORK_STEERING: u8 = 1 << 0;
@@ -61,6 +63,8 @@ pub struct Commissioning {
     pub tclk_attempts_max: u8,
     pub install_code_only: bool,
     pub same_network_attempts: Option<NonZeroU8>,
+    pub rejoin_interval_ms: u32,
+    pub max_rejoin_interval_ms: u32,
 }
 
 impl Commissioning {
@@ -72,6 +76,8 @@ impl Commissioning {
         tclk_attempts_max: TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX,
         install_code_only: false,
         same_network_attempts: None,
+        rejoin_interval_ms: REJOIN_INTERVAL_MS,
+        max_rejoin_interval_ms: MAX_REJOIN_INTERVAL_MS,
     };
 
     pub const ON_REQUEST: Commissioning = Commissioning {
@@ -83,6 +89,18 @@ impl Commissioning {
 }
 
 const NETWORKS: usize = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Rejoining {
+    pub interval: u32,
+    pub scanned: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RejoinNews {
+    Rejoined,
+    Failed { retry_in_ms: u32 },
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Tries {
@@ -118,11 +136,13 @@ pub(crate) struct Bdb {
     pub finished: Option<CommissioningStatus>,
     counts: (u8, u8),
     tries: Tries,
+    pub rejoining: Option<Rejoining>,
+    pub news: Option<RejoinNews>,
 }
 
 impl Bdb {
     pub(crate) const fn new() -> Bdb {
-        Bdb { config: Commissioning::AUTO, status: CommissioningStatus::Success, join_key: None, rounds: None, finished: None, counts: (4, 16), tries: Tries::NONE }
+        Bdb { config: Commissioning::AUTO, status: CommissioningStatus::Success, join_key: None, rounds: None, finished: None, counts: (4, 16), tries: Tries::NONE, rejoining: None, news: None }
     }
 
     #[inline(always)]
@@ -194,6 +214,23 @@ impl Bdb {
     pub(crate) fn passed_over(&self, ext_pan: u64) -> bool {
         let limit = self.config.same_network_attempts.filter(|_| self.steering());
         limit.is_some_and(|n| self.tries.failures(ext_pan) >= n.get().min(MAX_SAME_NETWORK_RETRY_ATTEMPTS))
+    }
+
+    pub(crate) fn rejoin_begins(&mut self) {
+        self.rejoining = Some(Rejoining { interval: self.config.rejoin_interval_ms, scanned: false });
+    }
+
+    pub(crate) fn rejoin_failed(&mut self) -> u32 {
+        let wait = self.rejoining.map_or(self.config.rejoin_interval_ms, |r| r.interval);
+        let next = wait.saturating_mul(2).min(self.config.max_rejoin_interval_ms);
+        self.rejoining = Some(Rejoining { interval: next, scanned: false });
+        self.news = Some(RejoinNews::Failed { retry_in_ms: wait });
+        wait
+    }
+
+    pub(crate) fn rejoined(&mut self) {
+        self.rejoining = None;
+        self.news = Some(RejoinNews::Rejoined);
     }
 
     pub(crate) fn admits(&self, joining: bool, key: Option<JoinLinkKey>) -> bool {

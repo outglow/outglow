@@ -53,6 +53,7 @@ impl Application for Remote {
             Event::Sent { .. } | Event::DefaultResponse { .. } | Event::Response { .. } | Event::Unanswered { .. } | Event::Bound { .. } => {
                 panic!("not made by the core yet: {event:?}")
             }
+            Event::Rejoined | Event::RejoinFailed { .. } => panic!("a router does not rejoin at its start: {event:?}"),
         }
     }
 }
@@ -99,6 +100,7 @@ fn every_state_of_the_core_is_one_link() {
         State::Up => Link::Up,
         State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey => Link::Searching,
         State::Down => Link::Down,
+        State::Rejoin => Link::Searching,
     };
     let mut rig = Rig::new(Remote::default());
     let mut seen = Vec::new();

@@ -103,6 +103,50 @@ network. [`Commissioning::start`] chooses:
 [`Core::commission`](crate::stack::Core::commission) works under both: it
 starts a procedure, or starts the rounds anew if one is running.
 
+# Initialization
+
+Clause 7.1 is what a node does each time it is given power. The core
+restores its persistent data when it is constructed (step 1). A node that is
+not on a network goes on with steering as [`Commissioning::start`] says
+(steps 2 and 6); a router on its network resumes at once, `Up`, as the
+bulb always has (step 3; the clause recommends but does not require a router
+to look for its network first).
+
+An end device on its network rejoins it first (step 4): it starts in
+[`State::Rejoin`](crate::stack::State::Rejoin), takes in no frame but a
+Rejoin Response and sends nothing else, and in its first step sends a
+secured Rejoin Request (RejoinNetwork 0x02, SecurityEnable TRUE) with the
+capability information of its role to the parent kept in the `Network`
+record, on the channel kept there. With no answer within aResponseWaitTime
+(2 s here; a sleepy end device polls for it, R22 3.6.1.4.2) or a refusal, it
+scans the channels for beacons of its network (the extended PAN identifier
+and PAN identifier kept) and asks the parents it heard, the shallowest
+first. A Rejoin Response with an address makes it `Up`: it broadcasts
+`Device_annce` (step 5, R22 2.5.4.5.5), asks its parent for its timeout,
+and only then takes up a Trust Center link key exchange that a restart cut
+short; it plans no Link Status and no `Parent_annce`. A new parent is
+stored in the `Network` record (R22 3.6.8).
+
+When a session finds no parent, step 5 lets the node retry at a time of the
+application's or end; the core retries, as R22 2.5.4.5.5 describes: the
+next session starts after [`Commissioning::rejoin_interval_ms`], each later
+one after twice the wait before it up to
+[`Commissioning::max_rejoin_interval_ms`], each beginning with the parent
+kept. In between the end device sends nothing, its only deadline is the next
+session and a sleepy one does not listen. The `Network` record stays, so
+`bdbNodeIsOnANetwork` is TRUE throughout and after any later start.
+[`Event::Rejoined`](crate::stack::Event::Rejoined) and
+[`Event::RejoinFailed`](crate::stack::Event::RejoinFailed) tell the
+application.
+
+A wake from a sleep is not an initialization: a stack that kept its memory
+is not constructed again, and one constructed from the record of
+[`Retain::hibernate`](crate::hal::Retain::hibernate) after a wake
+([`ResetCause::Wake`](crate::hal::ResetCause::Wake)) goes on where it was,
+also in the middle of a rejoin or between its sessions, without a rejoin or
+`Device_annce` of its own. Every other start (power-on, watchdog, software
+reset) is cold.
+
 # The join link key
 
 `bdbNodeJoinLinkKeyType` (clause 5.3.7, Table 6) is the key under which the

@@ -14,6 +14,7 @@ impl Link {
             State::Up => Link::Up,
             State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey => Link::Searching,
             State::Down => Link::Down,
+            State::Rejoin => Link::Searching,
         }
     }
 }
@@ -43,6 +44,8 @@ pub enum Event<'a> {
     Response { handle: Handle, frame: &'a ZclCommand<'a> },
     Unanswered { handle: Handle },
     Bound { ep: u8, cluster: u16 },
+    Rejoined,
+    RejoinFailed { retry_in_ms: u32 },
 }
 #[doc = include_str!("../../docs/dest.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

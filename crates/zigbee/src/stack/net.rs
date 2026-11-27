@@ -127,7 +127,7 @@ impl<H: Hal> Core<H> {
                     let _ = self.on_interpan(app, &h, payload, lqi);
                     return;
                 }
-                if !matches!(self.state, State::Up | State::WaitKey) || h.dst_pan != self.nib.pan {
+                if !matches!(self.state, State::Up | State::WaitKey | State::Rejoin) || h.dst_pan != self.nib.pan {
                     return;
                 }
                 let to_us = matches!(h.dst, Addr::Short(d) if d == self.nib.short || d == mac::BROADCAST);
@@ -380,7 +380,7 @@ impl<H: Hal> Core<H> {
         let n = p.len().min(frame.len());
         frame[..n].copy_from_slice(&p[..n]);
         let (at, len) = if h.security {
-            if self.state != State::Up {
+            if !matches!(self.state, State::Up | State::Rejoin) {
                 self.trace_rx(trace::RX_NOT_UP, &h, mac_src, 0);
                 return;
             }
@@ -421,6 +421,10 @@ impl<H: Hal> Core<H> {
                 self.trace_rx(trace::RX_BAD_MIC, &h, mac_src, 0);
                 return;
             };
+            if self.state == State::Rejoin && (h.frame_type, frame.get(hl + nwk::AUX_LEN)) != (nwk::FRAME_CMD, Some(&nwk::CMD_REJOIN_RESPONSE)) {
+                self.trace_rx(trace::RX_NOT_UP, &h, mac_src, 0);
+                return;
+            }
             self.unknown_key_frames = 0;
             if aux.key_seq != self.nib.key_seq && !self.nib.alt_old {
                 self.switch_network_key();

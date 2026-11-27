@@ -34,6 +34,7 @@ fn every(v: u32, b: u8, on: bool) -> Hibernation {
         report_at: v ^ 10,
         snapshot_at: v ^ 11,
         polled_at: v ^ 14,
+        rejoin: on.then_some(super::Rejoin { at: v ^ 15, interval: v ^ 16, scanned: b % 2 == 0, waiting: (b % 3 != 0).then_some((v as u16 ^ 17, b ^ 18)) }),
         reports,
     }
 }
@@ -70,13 +71,13 @@ fn a_record_with_any_octet_changed_is_none() {
 #[test]
 fn a_record_of_another_version_is_none_even_with_its_sum() {
     let e = every(7, 7, true).encode();
-    for version in [1, 2, 3, super::VERSION + 1] {
+    for version in [1, 2, 3, 4, super::VERSION + 1] {
         let mut b = [0u8; HIBERNATE_MAX];
         b.copy_from_slice(e.as_slice());
         b[0] = version;
         let sum = super::digest(&b[..HIBERNATE_MAX - 4]);
         b[HIBERNATE_MAX - 4..].copy_from_slice(&sum.to_le_bytes());
-        assert_eq!(Hibernation::decode(&b), None, "version {version}: the first without the keep-alive, the second without the waiting reports, the third without the last poll");
+        assert_eq!(Hibernation::decode(&b), None, "version {version}: the first without the keep-alive, the second without the waiting reports, the third without the last poll, the fourth without the rejoin");
     }
 }
 
