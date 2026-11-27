@@ -713,11 +713,12 @@ impl Sim {
         let Some(fw) = d.fw.as_mut() else { return };
         let off = w.t_off(m.id);
         let node = w.node(m.id);
-        if node.resets != d.fw_resets {
-            d.fw_resets = node.resets;
-            fw.restart();
-        }
         let mut out = Vec::new();
+        if node.resets != d.fw_resets {
+            let end = (node.resets - d.fw_resets == 1).then_some(off);
+            d.fw_resets = node.resets;
+            fw.restart(&node.m.sram, end, &mut out);
+        }
         fw.read(&node.m.sram, node.m.ms() + off, node.m.stimer_now(), &mut out);
         for e in &out {
             ring.push(i as u8, K_FIRMWARE, e.t, fwlog::body(e));

@@ -21,9 +21,13 @@ pub struct Entry {
 pub struct Reader {
     pub addr: u32,
     head: u32,
+    clock: Option<(f64, u32)>,
+    stale: Option<u32>,
     pub events: u64,
     pub lost: u64,
 }
+
+const TICKS_PER_MS: f64 = ring::TICKS_PER_US as f64 * 1000.0;
 
 fn word(sram: &[u8], addr: u32) -> Option<u32> {
     let at = addr.checked_sub(SRAM_BASE)? as usize;
@@ -35,8 +39,26 @@ impl Reader {
         Reader { addr, ..Reader::default() }
     }
 
-    pub fn restart(&mut self) {
+    pub fn restart(&mut self, sram: &[u8], end_ms: Option<f64>, out: &mut Vec<Entry>) {
+        let clock = self.clock.take();
+        let old = self.stale.take().unwrap_or(self.head);
         self.head = 0;
+        if word(sram, self.addr) != Some(ring::MAGIC) {
+            return;
+        }
+        let Some(head) = word(sram, self.addr + ring::HEAD as u32) else { return };
+        if head < old {
+            return;
+        }
+        self.stale = Some(head);
+        let (Some((ms, tick)), Some(end_ms)) = (clock, end_ms) else { return };
+        let span = ((end_ms - ms).max(0.0) * TICKS_PER_MS) as u32;
+        let from = old.max(head.saturating_sub(ring::ENTRIES as u32));
+        if (from..head).all(|i| self.entry(sram, i).0.wrapping_sub(tick) <= span) {
+            self.head = old;
+            self.take(sram, head, (ms, tick, true), out);
+            self.head = 0;
+        }
     }
 
     pub fn read(&mut self, sram: &[u8], now_ms: f64, now_tick: u32, out: &mut Vec<Entry>) {
@@ -44,9 +66,23 @@ impl Reader {
             return;
         }
         let Some(head) = word(sram, self.addr + ring::HEAD as u32) else { return };
+        if self.stale == Some(head) {
+            return;
+        }
+        self.stale = None;
         if head < self.head {
             self.head = 0;
         }
+        self.clock = Some((now_ms, now_tick));
+        self.take(sram, head, (now_ms, now_tick, false), out);
+    }
+
+    fn entry(&self, sram: &[u8], i: u32) -> (u32, Trace) {
+        let at = self.addr + ring::at(i) as u32;
+        ring::decode([0, 4, 8, 12].map(|o| word(sram, at + o).unwrap_or(0)))
+    }
+
+    fn take(&mut self, sram: &[u8], head: u32, (ms, tick, after): (f64, u32, bool), out: &mut Vec<Entry>) {
         let entries = ring::ENTRIES as u32;
         let mut lost = 0;
         if head - self.head > entries {
@@ -56,11 +92,9 @@ impl Reader {
         self.lost += lost as u64;
         self.events += (head - self.head) as u64;
         for i in self.head..head {
-            let at = self.addr + ring::at(i) as u32;
-            let w = [0, 4, 8, 12].map(|o| word(sram, at + o).unwrap_or(0));
-            let (tick, ev) = ring::decode(w);
-            let t = now_ms - now_tick.wrapping_sub(tick) as f64 / (ring::TICKS_PER_US as f64 * 1000.0);
-            out.push(Entry { t, tick, ev, lost });
+            let (at, ev) = self.entry(sram, i);
+            let t = if after { ms + at.wrapping_sub(tick) as f64 / TICKS_PER_MS } else { ms - tick.wrapping_sub(at) as f64 / TICKS_PER_MS };
+            out.push(Entry { t, tick: at, ev, lost });
             lost = 0;
         }
         self.head = head;
@@ -189,6 +223,7 @@ pub fn enabled() -> bool {
 
 struct Log {
     reader: Reader,
+    resets: i64,
     out: Option<BufWriter<File>>,
 }
 
@@ -220,8 +255,13 @@ impl Dump {
         if self.logs.len() <= k {
             self.logs.resize_with(k + 1, || None);
         }
-        let mut log = self.logs[k].take().filter(|l| l.reader.addr == addr).unwrap_or(Log { reader: Reader::new(addr), out: None });
+        let mut log = self.logs[k].take().filter(|l| l.reader.addr == addr).unwrap_or(Log { reader: Reader::new(addr), resets: node.resets, out: None });
         self.buf.clear();
+        if node.resets != log.resets {
+            let end = (node.resets - log.resets == 1).then_some(t_off);
+            log.resets = node.resets;
+            log.reader.restart(&node.m.sram, end, &mut self.buf);
+        }
         log.reader.read(&node.m.sram, node.m.ms() + t_off, node.m.stimer_now(), &mut self.buf);
         if !self.buf.is_empty() && log.out.is_none() {
             log.out = self.create(name);

@@ -64,6 +64,46 @@ fn the_reader_takes_new_entries_in_order_with_their_time_and_counts_those_the_ri
 }
 
 #[test]
+fn after_a_restart_the_ring_of_the_run_before_is_not_read_again_in_the_new_clock() {
+    let mut s = sram();
+    let mut r = Reader::new(AT);
+    put(&mut s, AT, ring::MAGIC);
+    let mut head = 0;
+    for i in 0..3 {
+        log(&mut s, &mut head, 16_000 * i, 0x20, i);
+    }
+    assert_eq!(read(&mut r, &s, 1000.0, 16_000 * 4).len(), 3);
+    log(&mut s, &mut head, 16_000 * 5, 0x21, 3);
+    log(&mut s, &mut head, 16_000 * 6, 0x21, 4);
+    let mut out = Vec::new();
+    r.restart(&s, Some(1010.0), &mut out);
+    assert_eq!(out.iter().map(|e| (e.t, e.ev.aux)).collect::<Vec<_>>(), [(1001.0, 3), (1002.0, 4)], "the last entries of the run before, in its clock");
+    assert!(read(&mut r, &s, 1010.5, 8000).is_empty(), "the old ring until the new run's startup writes its own");
+    put(&mut s, AT + ring::HEAD as u32, 0);
+    head = 0;
+    assert!(read(&mut r, &s, 1011.0, 16_000).is_empty());
+    log(&mut s, &mut head, 24_000, 0x22, 5);
+    let e = read(&mut r, &s, 1012.0, 32_000);
+    assert_eq!(e.iter().map(|e| (e.t, e.ev.aux)).collect::<Vec<_>>(), [(1011.5, 5)]);
+    for i in 0..4 {
+        log(&mut s, &mut head, 52_000 + 16 * i, 0x23, 6 + i);
+    }
+    let mut out = Vec::new();
+    r.restart(&s, Some(1013.0), &mut out);
+    assert!(out.is_empty(), "entries the old clock puts after the restart are not taken for the old run's");
+    assert!(read(&mut r, &s, 1014.0, 48_000).is_empty());
+    put(&mut s, AT + ring::HEAD as u32, 0);
+    head = 0;
+    log(&mut s, &mut head, 800, 0x24, 10);
+    let mut out = Vec::new();
+    r.restart(&s, None, &mut out);
+    assert!(out.is_empty());
+    let e = read(&mut r, &s, 1015.0, 8800);
+    assert_eq!(e.iter().map(|e| (e.t, e.ev.aux)).collect::<Vec<_>>(), [(1014.5, 10)], "a ring the new run already began is read at once");
+    assert_eq!((r.events, r.lost), (7, 0));
+}
+
+#[test]
 fn a_record_of_the_firmware_holds_the_event_its_losses_and_its_tick() {
     let e = Entry { t: 1.0, tick: 0x0102_0304, ev: Trace { kind: 1, detail: 2, seq: 3, src: 0x0405, peer: 0x0607, aux: 0x0809_0a0b }, lost: 0x0c0d_0e0f };
     let b = webemu::fwlog::body(&e);
