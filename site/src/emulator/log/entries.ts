@@ -255,8 +255,9 @@ export class EntryBuilder {
         const l = layersOf(r);
         if (this.frame && l.frame === this.frame.seq) this.layers = l;
         else this.flush(out);
-      } else if (r.kind === KIND.zcl) {
-        // The device's reply as the ZCL panel reads it: its frame is here already.
+      } else if (r.kind === KIND.zcl || r.kind === KIND.firmware) {
+        // The device's reply as the ZCL panel reads it (its frame is here already),
+        // and the firmware's own events, which the Firmware tab prints.
         continue;
       } else if (r.kind === KIND.attrs) {
         const z = attrsOf(r);

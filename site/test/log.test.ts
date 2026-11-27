@@ -165,3 +165,22 @@ describe("the pcap read back", () => {
     expect(fcsOk(new Uint8Array([1]))).toBe(false);
   });
 });
+
+describe("the records the frame log leaves to others", () => {
+  test("the firmware's own events go to the Firmware tab only, never as lines of the world", async () => {
+    const { EntryBuilder } = await import("../src/emulator/log/entries");
+    const fw = new Uint8Array([0x81, 0xff, 0x00, 0xc3, 0x10, 0x20, 0x30, 0x40, 0xfe, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]);
+    const world = new TextEncoder().encode("coordinator started");
+    const out = new EntryBuilder().add({
+      count: 3,
+      dropped: 0,
+      firstSeq: 0,
+      records: [
+        { kind: KIND.firmware, seq: 0, t: 36_633, body: fw },
+        { kind: KIND.world, seq: 1, t: 36_700, body: world },
+        { kind: KIND.firmware, seq: 2, t: 36_937, body: fw },
+      ],
+    });
+    expect(out.map((e) => [e.t, e.from, e.text])).toEqual([[36_700, "world", "coordinator started"]]);
+  });
+});

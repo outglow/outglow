@@ -195,7 +195,7 @@ pub extern "C" fn sim_ring(bytes: i32) -> i32 {
 #[no_mangle]
 pub extern "C" fn sim_fwlog(addr: f64) -> i32 {
     with_sim(|sim, _, _| match addr {
-        a if a == 0.0 => {
+        0.0 => {
             sim.set_fwlog(None);
             Ok(())
         }
