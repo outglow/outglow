@@ -523,6 +523,12 @@ events! {
         "neighbour {short} added as its parent, LQI {lqi}";
     COMMISSIONING = 0x27, Info [CommissioningStatus::NoNetwork as u8 => Warn, CommissioningStatus::NotPermitted as u8 => Warn, CommissioningStatus::TclkExFailure as u8 => Warn], Net, commissioning(status: CommissioningStatus => Detail(Enum("bdb"))),
         "commissioning: {status}";
+    TIMEOUT_ASKED = 0x29, Info, Net, timeout_asked(value: u8 => Detail(Dec), parent: u16 => Peer(Addr)),
+        "asks its parent {parent} to keep it for the timeout of enumeration {value}";
+    TIMEOUT_ANSWER = 0x2a, Info [1 => Warn], Net, timeout_answer(status: u8 => Detail(Hex), info: u8 => Seq(Hex), parent: u16 => Peer(Addr)),
+        "its parent {parent} answers the timeout request with status {status}, parent information {info}";
+    TIMEOUT_UNANSWERED = 0x2b, Warn, Net, timeout_unanswered(parent: u16 => Peer(Addr)),
+        "its parent {parent} did not answer the timeout request, the timeout is taken as not set";
     APP_LINK = 0x28, Info, Net, app_link(from: Link => Detail(Enum("link")), to: Link => Seq(Enum("link"))),
         "the application is told the link is {to} (was {from})";
     LINK = 0x30, Debug, Neighbor, link(out: u8 => Detail(Dec), lqi: u8 => Seq(Dec), short: u16 => Src(Addr), measured: u8 => Peer(Dec), incoming: u8 => Aux(Dec)),

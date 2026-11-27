@@ -251,6 +251,7 @@ impl<H: Hal> Core<H> {
     pub(crate) fn new_header(&mut self, frame_type: u8, dst: u16, radius: u8) -> Header {
         let seq = self.next_nwk_seq();
         let mut h = Header::new(frame_type, dst, self.nib.short, radius, seq);
+        h.end_device_initiator = !self.routes() && self.nib.parent_info != 0;
         if frame_type == nwk::FRAME_CMD {
             h.src_ext = Some(self.ext);
             h.dst_ext = self.ext_of(dst);
@@ -281,7 +282,7 @@ impl<H: Hal> Core<H> {
         self.parent_link(h, status);
     }
 
-    fn parent_link(&mut self, h: &Header, status: TxStatus) {
+    pub(crate) fn parent_link(&mut self, h: &Header, status: TxStatus) {
         let why = match status {
             TxStatus::Sent | TxStatus::Acked { .. } => return,
             TxStatus::NoAck => trace::DROP_PARENT_LINK,
@@ -1344,6 +1345,7 @@ impl<H: Hal> Core<H> {
             Some(&nwk::CMD_REJOIN_REQUEST) => self.on_rejoin_request(h, mac_src, p, true),
             Some(&nwk::CMD_REJOIN_RESPONSE) => self.on_rejoin_response(h, mac_src, p),
             Some(&nwk::CMD_TIMEOUT_REQUEST) => self.on_timeout_request(h, p),
+            Some(&nwk::CMD_TIMEOUT_RESPONSE) => self.on_timeout_response(h, mac_src, p),
             Some(&nwk::CMD_LEAVE) if p.len() >= 2 => {
                 if let (Some(i), true) = (self.child_index(h.src), p[1] & 0x40 == 0) {
                     if p[1] & 0x20 != 0 {

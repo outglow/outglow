@@ -342,6 +342,14 @@ impl<'a, H: Hal> Cx<'a, H> {
         self.core.nib.pan
     }
 
+    pub fn parent_information(&self) -> u8 {
+        self.core.parent_information()
+    }
+
+    pub fn end_device_timeout(&self) -> Option<super::EndDeviceTimeout> {
+        self.core.end_device_timeout()
+    }
+
     pub fn ota_state(&self) -> OtaState {
         self.core.ota_state()
     }

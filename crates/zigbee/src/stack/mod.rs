@@ -20,6 +20,7 @@ mod objects;
 mod ota;
 mod parent;
 mod reporting;
+mod timeout;
 mod touchlink;
 mod zcl;
 mod zdo;
@@ -33,6 +34,7 @@ pub use bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode, Start};
 pub use deadline::MAX_SLEEP_MS;
 pub use diag::{ev, LoggedEvent, MacCounters, NeighborCounts, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
+pub use timeout::EndDeviceTimeout;
 pub use zcl::LightSettings;
 
 use crate::aes::Aes128;
@@ -185,6 +187,7 @@ pub(crate) struct Nib {
     pub tclk: [u8; 16],
     pub tclk_new: [u8; 16],
     pub tclk_state: u8,
+    pub parent_info: u8,
 }
 
 pub(crate) const DEFAULT_TCLK: [u8; 16] = *b"ZigBeeAlliance09";
@@ -212,6 +215,7 @@ impl Nib {
             tclk: DEFAULT_TCLK,
             tclk_new: [0; 16],
             tclk_state: 0,
+            parent_info: 0,
         }
     }
 }
@@ -655,6 +659,7 @@ pub struct Core<H: Hal> {
     pub(crate) tclk_step: u8,
     pub(crate) tclk_at: u32,
     pub(crate) tclk_tries: u8,
+    pub(crate) ed_timeout: timeout::Timeout,
     pub stats: Stats,
     pub(crate) diag: diag::Diag,
     pub(crate) rx_drained: bool,
@@ -902,6 +907,7 @@ impl<H: Hal> Core<H> {
             tclk_step: 0,
             tclk_at: now,
             tclk_tries: 0,
+            ed_timeout: timeout::Timeout::new(),
             stats: Stats::default(),
             diag: diag::Diag::new(now),
             rx_drained: false,
@@ -1319,6 +1325,7 @@ impl<H: Hal> Core<H> {
         self.gp_timers(now);
         self.ota_timers(now);
         self.tclk_timers(now);
+        self.timeout_timers(now);
         self.report_timers(app, now);
         if self.tables_dirty {
             self.tables_dirty = false;

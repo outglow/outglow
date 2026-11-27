@@ -7,7 +7,7 @@ use crate::nwk;
 use crate::util::{due, Buf};
 
 const SCAN_MS: u32 = 140;
-const RESPONSE_WAIT_MS: u32 = 500;
+pub(crate) const RESPONSE_WAIT_MS: u32 = 500;
 const KEY_WAIT_MS: u32 = 5_000;
 const RETRY_MS: u32 = 3_000;
 const REJOIN_WAIT_MS: u32 = 2_000;
@@ -109,6 +109,7 @@ impl<H: Hal> Core<H> {
         self.nib.update_id = c.beacon.update_id;
         self.hal.set_channel(c.channel);
         self.hal.set_filter(c.beacon.pan, self.nib.short);
+        self.forget_parent_information();
         let mut h = self.new_header(nwk::FRAME_CMD, parent, 1);
         h.security = secure;
         self.transmit_nwk(parent, &h, &[nwk::CMD_REJOIN_REQUEST, self.capability() & !mac::CAPABILITY_ALLOCATE_ADDRESS]);
@@ -152,6 +153,7 @@ impl<H: Hal> Core<H> {
         if secure {
             self.store_network();
             self.announce_at = Some(now.wrapping_add(50));
+            self.ask_for_timeout(now);
         } else {
             crate::fwlog!(self.hal, state(self.state, State::WaitKey, crate::fwlog::why::REJOINED));
             self.state = State::WaitKey;
@@ -334,6 +336,7 @@ impl<H: Hal> Core<H> {
     fn associate(&mut self, now: u32, c: &Candidate) {
         let tclk = self.nib.tclk;
         self.nib = Nib::empty();
+        self.forget_parent_information();
         let _ = tclk;
         self.nib.tclk = DEFAULT_TCLK;
         self.nib.channel = c.channel;
@@ -506,6 +509,7 @@ impl<H: Hal> Core<H> {
         self.tclk_tries = 0;
         self.tclk_at = now.wrapping_add(500);
         self.unknown_key_frames = 0;
+        self.ask_for_timeout(now);
     }
 
     pub(crate) fn steering_done(&mut self) {
@@ -590,6 +594,7 @@ impl<H: Hal> Core<H> {
         self.diag_keep();
         self.reports[super::reporting::DEFAULT_REPORTS..].fill(super::Report::EMPTY);
         self.nib = Nib::empty();
+        self.forget_parent_information();
         self.clear_tables();
         self.groups = [0; super::GROUPS];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];

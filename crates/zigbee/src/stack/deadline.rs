@@ -51,6 +51,7 @@ impl<H: Hal> Core<H> {
             self.gp_deadline(now),
             self.ota_deadline(now),
             self.tclk_deadline(now),
+            self.timeout_deadline(now),
             self.report_deadline(app, now),
         ];
         soonest(now, modules.into_iter().flatten())
@@ -179,6 +180,7 @@ impl<H: Hal> Core<H> {
             tclk_step,
             tclk_at,
             tclk_tries,
+            ed_timeout,
             stats,
             diag,
             rx_drained: _,
@@ -189,7 +191,7 @@ impl<H: Hal> Core<H> {
         dump!(w: mac_seq nwk_seq aps_counter zdo_seq zcl_seq neighbors routing seen aps_dups groups bindings addr_map addr_next addr_asked_at);
         dump!(w: addr_asked_slot parent ota ota_client gp conflict conflict_due pan_report_at manager booted touchlink frag reports report_defaults reports_dirty);
         dump!(w: report_at rx_signal tables_dirty reply_secured deferred announce_at beacon_at heard_at searching leave_at leave_rejoin rejoin rejoin_wait unknown_key_frames);
-        dump!(w: channel_at pan_at tclk_step tclk_at tclk_tries stats diag awake);
+        dump!(w: channel_at pan_at tclk_step tclk_at tclk_tries ed_timeout stats diag awake);
         Ok(())
     }
 }

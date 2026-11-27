@@ -622,3 +622,22 @@ fn each_role_takes_the_broadcasts_of_its_kind_of_device() {
     };
     assert_eq!([listens(Role::Router), listens(AWAKE), listens(sleepy)], [true, true, false]);
 }
+
+#[test]
+fn a_join_a_rejoin_and_leaving_the_network_forget_the_parent_information() {
+    let steps: [(&str, fn(&mut Stack<Scripted>)); 3] = [
+        ("association", |s| s.associate(1_000, &candidate(0x1234, 200, true, 1))),
+        ("rejoin", |s| {
+            s.scan_found[0] = Some(candidate(0x1234, 200, true, 1));
+            s.rejoin_next(1_000, true);
+        }),
+        ("leave", |s| s.core.leave_network(&mut s.app, 1_000)),
+    ];
+    for (what, step) in steps {
+        let mut s = end_device();
+        s.nib.parent_info = 0x03;
+        (s.ed_timeout.agreed, s.ed_timeout.wait) = (true, Some(5_000));
+        step(&mut s);
+        assert_eq!((s.nib.parent_info, s.ed_timeout.agreed, s.ed_timeout.wait), (0, false, None), "{what}");
+    }
+}

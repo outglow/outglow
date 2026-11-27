@@ -90,7 +90,7 @@ pub(crate) fn earlier_of_two(start: fn(u32) -> Bulb, timers: &[(&str, Set)]) {
     }
 }
 
-const TIMERS: [(&str, Set); 20] = [
+const TIMERS: [(&str, Set); 21] = [
     ("leave", |s, at| s.leave_at = Some(at)),
     ("channel change", |s, at| s.channel_at = Some((at, 20))),
     ("PAN change", |s, at| s.pan_at = Some((at, 0x2222))),
@@ -106,6 +106,7 @@ const TIMERS: [(&str, Set); 20] = [
     ("APS duplicate", |s, at| (s.aps_dups[APS_DUPS - 1].used, s.aps_dups[APS_DUPS - 1].expires) = (true, at)),
     ("OTA", |s, at| s.ota.at = at),
     ("link key exchange", |s, at| (s.tclk_step, s.tclk_at) = (1, at)),
+    ("end device timeout response", |s, at| s.ed_timeout.wait = Some(at)),
     ("periodic report", |s, at| s.reports[LEVEL].last_sent = at.wrapping_sub(3_600_000)),
     ("report of a change", |s, at| (s.reports[ON_OFF].last, s.reports[ON_OFF].min_s, s.reports[ON_OFF].last_sent) = (1, 2, at.wrapping_sub(2_000))),
     ("configured report tick", |s, at| (s.reports[DEFAULT_REPORTS], s.report_at) = (Report { ep: 2, cluster: 0x000C, attr: 0x0055, max_s: 3600, last_sent: at, ..Report::EMPTY }, at)),

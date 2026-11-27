@@ -79,8 +79,8 @@ broadcast transactions, 32 children, 24 held frames, 8 groups, 8 bindings.
 
 - The **end-device role** beyond joining through association with the
   receiver on and sending and receiving its unicasts and broadcasts through
-  the parent: the end-device timeout and keep-alive, polling, parent loss
-  and sleepy end devices.
+  the parent and asking for its end-device timeout: the keep-alive, polling,
+  parent loss and sleepy end devices.
 - The **coordinator** and **Trust Center** roles. The stack cannot form a
   centralized network. (As a touchlink target it can start a
   distributed-security network on the initiator's request.)
@@ -109,8 +109,9 @@ These were read off the code on this branch.
   broadcasts**: an end device picks a parent with room for end devices,
   joins it through association with its receiver on, takes up none of the
   duties of a parent, of Link Status, of routing or of passing broadcasts
-  on, and hands each of its unicasts and broadcasts to its parent, but a
-  sleepy one does not poll its parent.
+  on, hands each of its unicasts and broadcasts to its parent and asks it
+  for its timeout, but a sleepy one does not poll its parent, and
+  `nwkParentInformation` is not kept across a restart.
 - **The broadcasts of an end device ask for the MAC acknowledgement** of the
   parent they are handed to, though R22 3.6.5 has broadcasts not use it.
 - **An install code does not exclude the default key by default.** With an

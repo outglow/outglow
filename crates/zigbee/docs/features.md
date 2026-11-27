@@ -83,7 +83,28 @@ association with the receiver on.** On this branch the role changes:
   `Device_annce` of others, a Network Status about an address conflict
   (both `0xFFFD`), Link Status or Route Requests (`0xFFFC`), nor a
   broadcast to all it did not poll for in time. The table of broadcast
-  transactions has the size of a router's (80) in every role.
+  transactions has the size of a router's (80) in every role;
+- the end-device timeout (R22 3.6.10.2, 3.6.10.5, 3.4.11, 3.4.12). Once it
+  has the network key after a join, and after every secured rejoin, to the
+  same parent too, an end device sends its parent one End Device Timeout
+  Request: the timeout of
+  [`set_end_device_timeout`](crate::stack::Core::set_end_device_timeout)
+  ([`EndDeviceTimeout`](crate::stack::EndDeviceTimeout), 256 minutes by default, the parent's own default),
+  a configuration of 0, a radius of 1, both IEEE addresses (the parent's is
+  left out only while it is not known) and the MAC acknowledgement. It waits
+  `macResponseWaitTime` (500 ms) for the response of its parent, by MAC and
+  NWK source; with SUCCESS it keeps the Parent Information in
+  `nwkParentInformation`
+  ([`parent_information`](crate::stack::Core::parent_information),
+  [`end_device_timeout`](crate::stack::Core::end_device_timeout), the same
+  on [`Cx`](crate::stack::Cx)), and any other status or no response leaves
+  it 0 and the timeout not set. It asks once per join; asking again is the
+  keep-alive, not done yet. While `nwkParentInformation` is not 0 every
+  frame it starts has the End Device Initiator bit set (3.3.1.1.9); the
+  value is set to 0 before an association, before a rejoin and on leaving
+  (3.6.1.4.1, 3.6.1.4.2, 3.2.2.13, 3.6.1.10.4). It is not kept in NV yet,
+  so a restart starts from 0 (3.6.8 says it should be kept), and a sleepy
+  end device would have to poll for the response, which it does not yet.
 
 | Role | Mains powered | Capability information |
 |---|---|---|

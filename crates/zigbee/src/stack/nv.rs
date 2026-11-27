@@ -130,6 +130,7 @@ impl<H: Hal> Core<H> {
                 tclk: r.key()?,
                 tclk_new: r.key()?,
                 tclk_state: r.u8()?,
+                parent_info: 0,
             })
         })();
         parsed.filter(|nib| (11..=26).contains(&nib.channel) && nib.short < 0xFFF8)

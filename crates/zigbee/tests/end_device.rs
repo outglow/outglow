@@ -533,3 +533,131 @@ fn a_broadcast_the_parent_does_not_acknowledge_is_sent_once_and_traced_as_a_pare
     let failed = net.air.borrow().ports[ed].traces[since..].iter().filter(|e| (e.kind, e.detail, e.peer, e.seq) == (trace::DROP, trace::DROP_PARENT_LINK, sr, seq)).count();
     assert_eq!(failed, 1);
 }
+
+fn timeout_requests_by(net: &Net, port: usize, since: u32) -> Vec<(mac::Header, nwk::Header, Vec<u8>)> {
+    net.nwk_sent_by(port, since).into_iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_TIMEOUT_REQUEST)).collect()
+}
+
+#[test]
+fn after_joining_an_end_device_asks_its_parent_for_a_timeout() {
+    let mut net = Net::new();
+    let r = net.join_node();
+    net.coord.permit(120);
+    net.run(600);
+    let n = net.add_end_device(AWAKE);
+    net.nodes[n].stack.set_end_device_timeout(zigbee::stack::EndDeviceTimeout::Minutes32);
+    let (ed, router) = (net.nodes[n].id, net.nodes[r].id);
+    net.link(ed, router, 255);
+    let ext = ext_of(&net, n);
+    net.run_until(30_000, "end device joined through the router", |net| net.nodes[n].stack.state() == State::Up && net.coord.devices.iter().any(|d| d.ext == ext && d.announced));
+    net.run(1_000);
+    let asked = timeout_requests_by(&net, ed, 0);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let (mh, h, p) = &asked[0];
+    let sr = net.nodes[r].short();
+    assert_eq!((mh.dst, mh.ack_request), (Addr::Short(sr), true));
+    assert_eq!((h.dst, h.radius, h.src_ext, h.dst_ext, h.end_device_initiator), (sr, 1, Some(ext), Some(ext_of(&net, r)), false));
+    assert_eq!(p.as_slice(), [nwk::CMD_TIMEOUT_REQUEST, 5, 0x00]);
+    let stored = net.air.borrow().ports[router].nv[&(zigbee::hal::NvItem::children(0) as u8)].clone();
+    assert_eq!((u64::from_le_bytes(stored[1..9].try_into().unwrap()), stored[12]), (ext, 5), "the router keeps the timeout asked for");
+    assert_eq!(net.nodes[n].stack.end_device_timeout(), Some(zigbee::stack::EndDeviceTimeout::Minutes32));
+    assert_eq!(net.nodes[n].stack.parent_information(), 0x01, "our router keeps it alive by its polls");
+}
+
+fn under_the_simulated_parent(info: Option<u8>, status: Option<u8>) -> (Net, usize, usize) {
+    let mut net = Net::new();
+    let p = net.add_parent(0x0000);
+    net.parents[p].parent_info = info;
+    net.parents[p].timeout_status = status;
+    let n = net.add_end_device(AWAKE);
+    let id = net.nodes[n].id;
+    let pid = net.parents[p].id;
+    net.link(id, pid, 255);
+    joined_under(&mut net, n, p);
+    net.run(1_000);
+    (net, p, n)
+}
+
+fn initiator_bits(net: &Net, p: usize) -> Vec<(bool, bool)> {
+    net.parents[p].rx.iter().map(|(_, h, pl)| (h.frame_type == nwk::FRAME_CMD && pl.first() == Some(&nwk::CMD_TIMEOUT_REQUEST), h.end_device_initiator)).collect()
+}
+
+#[test]
+fn a_successful_response_is_remembered_and_marks_later_frames() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), None);
+    assert_eq!(net.nodes[n].stack.parent_information(), 0x01);
+    let se = net.nodes[n].short();
+    assert_eq!(net.parents[p].timeout_requests, [(se, 8, 0)], "the default timeout");
+    net.parents[p].zcl(se, 0x0006, 0x00, 0x00, &[0x00, 0x00]);
+    net.run(500);
+    let bits = initiator_bits(&net, p);
+    let asked = bits.iter().position(|b| b.0).unwrap();
+    assert!(bits[..=asked].iter().all(|b| !b.1), "unmarked before the response: {bits:?}");
+    assert!(bits.len() > asked + 1 && bits[asked + 1..].iter().all(|b| b.1), "marked after it: {bits:?}");
+}
+
+#[test]
+fn a_refusal_leaves_the_parent_information_empty() {
+    let (net, p, n) = under_the_simulated_parent(Some(0x03), Some(0x01));
+    assert_eq!((net.nodes[n].stack.parent_information(), net.nodes[n].stack.end_device_timeout()), (0, None));
+    assert!(initiator_bits(&net, p).iter().all(|b| !b.1));
+}
+
+#[test]
+fn no_response_is_a_refusal() {
+    let (mut net, p, n) = under_the_simulated_parent(None, None);
+    net.run(30_000);
+    assert_eq!((net.nodes[n].stack.parent_information(), net.nodes[n].stack.end_device_timeout()), (0, None));
+    assert_eq!(net.parents[p].timeout_requests.len(), 1, "asked once, not again and again");
+    assert!(initiator_bits(&net, p).iter().all(|b| !b.1));
+}
+
+#[test]
+fn a_response_from_someone_else_is_ignored() {
+    let mut net = Net::new();
+    let (p, q) = (net.add_parent(0x0000), net.add_parent(0x4D2E));
+    net.parents[p].parent_info = None;
+    let n = net.add_end_device(AWAKE);
+    let id = net.nodes[n].id;
+    let (pid, qid) = (net.parents[p].id, net.parents[q].id);
+    net.link(id, pid, 255);
+    net.link(id, qid, 100);
+    net.run_until(30_000, "the end device asked its parent", |net| !net.parents[p].timeout_requests.is_empty());
+    let se = net.nodes[n].short();
+    net.parents[q].nwk_command(se, &[nwk::CMD_TIMEOUT_RESPONSE, 0x00, 0x03]);
+    net.run(2_000);
+    assert_eq!(net.parents[p].child(se).map(|c| c.short), Some(se), "the child of the first");
+    assert_eq!((net.nodes[n].stack.parent_information(), net.nodes[n].stack.end_device_timeout()), (0, None));
+}
+
+#[test]
+fn the_request_is_sent_again_after_a_rejoin_to_the_same_parent_and_the_rejoin_request_is_unmarked() {
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x03), None);
+    let se = net.nodes[n].short();
+    assert_eq!(net.nodes[n].stack.parent_information(), 0x03);
+    let heard = net.parents[p].rx.len();
+    net.parents[p].nwk_command(se, &[nwk::CMD_LEAVE, 0x60]);
+    net.run_until(30_000, "rejoined and asked again", |net| net.parents[p].timeout_requests.len() == 2 && net.parents[p].rejoins.len() == 1);
+    net.run(1_000);
+    assert_eq!(net.parents[p].rejoins[0].2, true, "a secured rejoin");
+    let rejoin = net.parents[p].rx[heard..].iter().find(|(_, h, pl)| h.frame_type == nwk::FRAME_CMD && pl.first() == Some(&nwk::CMD_REJOIN_REQUEST)).unwrap();
+    assert!(!rejoin.1.end_device_initiator, "the parent information was forgotten before the rejoin");
+    assert_eq!(net.parents[p].timeout_requests[1], (net.nodes[n].short(), 8, 0));
+    assert_eq!(net.nodes[n].stack.parent_information(), 0x03);
+}
+
+#[test]
+fn our_router_does_not_tell_a_marked_child_to_rejoin() {
+    let mut net = Net::new();
+    let (r, n) = end_device_behind_our_router(&mut net);
+    let (ed, router, se) = (net.nodes[n].id, net.nodes[r].id, net.nodes[n].short());
+    assert_eq!(net.nodes[n].stack.parent_information(), 0x01);
+    let t = net.now();
+    net.coord.zcl(se, 0x0006, 0x00, 0x00, &[0x00, 0x00]);
+    net.run(1_000);
+    assert!(unicasts_by(&net, ed, t).iter().all(|(_, h, _)| h.end_device_initiator));
+    assert!(net.coord.last_zcl(se, 0x0006, 0x01).is_some(), "the parent passed the response on");
+    let leaves = net.nwk_sent_by(router, t).into_iter().filter(|(_, h, p)| h.dst == se && p.first() == Some(&nwk::CMD_LEAVE)).count();
+    assert_eq!(leaves, 0);
+    assert_eq!(net.nodes[n].stack.state(), State::Up);
+}
