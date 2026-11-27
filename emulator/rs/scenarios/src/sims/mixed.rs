@@ -19,7 +19,7 @@ pub fn defs() -> Vec<SimDef> {
     ]
 }
 
-pub const QUANTUM: f64 = 0.25;
+pub const QUANTUM: f64 = 0.05;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Fw {
