@@ -9,12 +9,14 @@ const MEASURED: u16 = 0x0000;
 const LOWEST: u16 = 0x0001;
 const T_S16: u8 = 0x29;
 const CONFIGURE: u8 = 0x06;
+const READ_CONFIG: u8 = 0x08;
 const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[0x0000, TEMPERATURE], out_clusters: &[] }];
 const MEASURED_VALUE: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
 const LOWEST_VALUE: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: LOWEST, mfr: None };
 const HOUR_MS: u32 = 3_600_000;
 
 static NO_DEFAULTS: [ReportDefault; 0] = [];
+static DEFAULT: [ReportDefault; 1] = [ReportDefault::new(MEASURED_VALUE, 10, 3600, 50)];
 
 struct Thermometer {
     values: [i16; 2],
@@ -83,6 +85,19 @@ fn configure(rig: &mut Meter, id: u16, min_s: u16, max_s: u16, change: i16) -> V
         p.extend_from_slice(&v.to_le_bytes());
     }
     rig.asked(EP, TEMPERATURE, 0x00, CONFIGURE, &p).into_iter().map(|(_, f)| f[2..].to_vec()).collect::<Vec<_>>().concat()
+}
+
+fn read_config(rig: &mut Meter, id: u16) -> Vec<u8> {
+    let p = [0x00, id as u8, (id >> 8) as u8];
+    rig.asked(EP, TEMPERATURE, 0x00, READ_CONFIG, &p).into_iter().map(|(_, f)| f[2..].to_vec()).collect::<Vec<_>>().concat()
+}
+
+fn config(id: u16, min_s: u16, max_s: u16, change: u16) -> Vec<u8> {
+    let mut v = vec![0x00, 0x00, id as u8, (id >> 8) as u8, T_S16];
+    for x in [min_s, max_s, change] {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v
 }
 
 fn reports(rig: &Meter) -> Vec<Vec<(u16, i16)>> {
@@ -261,6 +276,64 @@ fn a_report_to_an_unknown_address_is_sent_once_the_address_is_learnt() {
 }
 
 #[test]
+fn a_binding_alone_starts_the_default_reports() {
+    let mut rig = Rig::joined(Thermometer::new(&DEFAULT));
+    set(&mut rig, MEASURED_VALUE, 1_000);
+    rig.run(20_000);
+    assert!(reports(&rig).is_empty(), "no binding, no report");
+    assert_eq!(rig.bind_to(EP, TEMPERATURE), 0x00);
+    rig.run(20_000);
+    set(&mut rig, MEASURED_VALUE, 1_049);
+    rig.run(20_000);
+    assert!(reports(&rig).is_empty(), "by 49, less than the reportable change");
+    set(&mut rig, MEASURED_VALUE, 1_050);
+    rig.run(100);
+    assert_eq!(reports(&rig), [vec![(MEASURED, 1_050)]], "by 50, without Configure Reporting");
+}
+
+#[test]
+fn without_a_binding_a_default_report_asks_for_no_wakeup() {
+    let mut rig = Rig::joined(Thermometer::new(&DEFAULT));
+    rig.run(20_000);
+    set(&mut rig, MEASURED_VALUE, 2_000);
+    let now = rig.net.now();
+    assert_ne!(rig.stack.next_deadline(now), Some(now), "unbound");
+    rig.run(1);
+    assert_eq!(rig.bind_to(EP, TEMPERATURE), 0x00);
+    rig.run(20_000);
+    set(&mut rig, MEASURED_VALUE, 2_100);
+    let now = rig.net.now();
+    assert_eq!(rig.stack.next_deadline(now), Some(now), "bound, the change is due at once");
+}
+
+#[test]
+fn the_default_configuration_can_be_read_back_and_restored() {
+    let mut rig = bound(Thermometer::new(&DEFAULT));
+    assert_eq!(read_config(&mut rig, MEASURED), config(MEASURED, 10, 3600, 50), "the default, nobody having configured it");
+    assert_eq!(configure(&mut rig, MEASURED, 5, 60, 1), [0x00]);
+    assert_eq!(read_config(&mut rig, MEASURED), config(MEASURED, 5, 60, 1), "overwritten");
+    assert_eq!(configure(&mut rig, MEASURED, 0xFFFF, 0, 0), [0x00]);
+    assert_eq!(read_config(&mut rig, MEASURED), config(MEASURED, 10, 3600, 50), "and back with 0xFFFF and 0");
+}
+
+#[test]
+fn a_configuration_from_the_coordinator_outlives_a_battery_change() {
+    let mut rig = bound(Thermometer::new(&DEFAULT));
+    assert_eq!(configure(&mut rig, MEASURED, 5, 60, 1), [0x00]);
+    assert_eq!(configure(&mut rig, LOWEST, 2, 120, 3), [0x00]);
+    rig.run(100);
+    rig.restart(Thermometer::new(&DEFAULT));
+    rig.run(100);
+    assert_eq!(read_config(&mut rig, MEASURED), config(MEASURED, 5, 60, 1));
+    assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 2, 120, 3));
+    rig.run(10_000);
+    let before = reports(&rig).len();
+    set(&mut rig, LOWEST_VALUE, 3);
+    rig.run(100);
+    assert_eq!(reports(&rig)[before..], [vec![(LOWEST, 3)]], "from the value at the start");
+}
+
+#[test]
 fn after_a_restart_the_first_periodic_report_comes_within_its_interval() {
     let spreading = || Thermometer { spreads: true, ..Thermometer::new(&NO_DEFAULTS) };
     let mut rig = bound(spreading());
@@ -277,4 +350,23 @@ fn after_a_restart_the_first_periodic_report_comes_within_its_interval() {
     assert_eq!(reports(&rig).len(), before, "without spreading, a whole interval after the start");
     rig.run(10);
     assert_eq!(reports(&rig).len(), before + 1, "and then");
+}
+
+#[test]
+#[should_panic(expected = "BDB 6.7")]
+fn a_default_maximum_interval_below_a_minute_is_refused() {
+    let _ = ReportDefault::new(MEASURED_VALUE, 0, 0x003C, 0);
+}
+
+#[test]
+#[should_panic(expected = "not past its maximum")]
+fn a_default_minimum_interval_past_the_maximum_is_refused() {
+    let _ = ReportDefault::new(MEASURED_VALUE, 0x0100, 0x00FF, 0);
+}
+
+#[test]
+fn the_default_intervals_bdb_allows_are_taken() {
+    for (min_s, max_s) in [(0, 0), (0xFFFF, 0), (0, 0x003D), (0x003D, 0x003D), (0, 0xFFFE)] {
+        assert_eq!(ReportDefault::new(MEASURED_VALUE, min_s, max_s, 0).max_s, max_s);
+    }
 }

@@ -11,7 +11,7 @@ use crate::hal::Hal;
 
 pub type Part = (&'static str, usize, usize);
 
-pub const PARTS: usize = 37;
+pub const PARTS: usize = 38;
 
 impl<H: Hal> Stack<H> {
     pub const MEMORY: [Part; PARTS] = [
@@ -52,5 +52,6 @@ impl<H: Hal> Stack<H> {
         ("stack.core.diag.n", size_of::<u32>(), diag::k::COUNT),
         ("stack.core.diag.events", size_of::<diag::Event>(), diag::EVENTS),
         ("stack.core.awake", size_of::<super::awake::Awake>(), 1),
+        ("stack.core.window", size_of::<super::window::Window>(), 1),
     ];
 }

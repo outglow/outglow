@@ -43,6 +43,7 @@ mod reporting;
 mod settings;
 mod sim_radio;
 mod sleep_loop;
+mod sleepy_commissioning;
 mod sleepy_radio;
 mod touchlink;
 mod traces;

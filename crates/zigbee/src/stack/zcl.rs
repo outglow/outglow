@@ -231,7 +231,7 @@ fn is_analog(ty: u8) -> bool {
 }
 
 const fn light_report(cluster: u16, id: u16, min_s: u16, change: u32) -> ReportDefault {
-    ReportDefault { at: Attr { ep: ENDPOINT, cluster, id, mfr: None }, min_s, max_s: 3600, change }
+    ReportDefault::new(Attr { ep: ENDPOINT, cluster, id, mfr: None }, min_s, 3600, change)
 }
 
 static LIGHT_REPORTS: [ReportDefault; 3] = [light_report(ON_OFF, 0x0000, 0, 0), light_report(LEVEL, 0x0000, 1, 1), light_report(COLOR, 0x0007, 1, 1)];
@@ -560,6 +560,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn zcl_global(&mut self, app: &mut impl Application, c: Ctx, cluster: u16, cmd: u8, mut r: Reader, seq: u8, rsp: &mut Long) -> Option<u8> {
+        self.window_extend();
         let header = |rsp: &mut Long, id: u8| match c.mfr {
             Some(code) => {
                 rsp.u8(FC_GLOBAL_RSP_MFR);

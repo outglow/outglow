@@ -588,12 +588,19 @@ eleven.
   reports of attributes it does not announce, and of the core's
   Diagnostics, are looked at once a second while one is configured, each
   in a frame of its own.
+- **The deadline** ([`Stack::next_deadline`](crate::stack::Stack::next_deadline))
+  counts a report only while its endpoint has a binding of its cluster:
+  without one a report would go nowhere (ZCL8 2.5.11.2, BDB 6.7), so a
+  default report alone does not wake a sleeping device. A report that is
+  due while unbound is dropped when the node steps for another reason; a
+  binding made after its maximum interval had passed starts that interval
+  again.
 - **Where it starts from.** A configured report starts from the value at
   the time it was configured, and, after a restart, from the value at the
   start (and the lamp's first
   [`Stack::set_light`](crate::stack::Stack::set_light)); a default report
   starts from 0 at construction, so a value other than 0 is reported soon
-  after the start. With
+  after the start, once bound. With
   [`spreads_reports`](Application::spreads_reports) the first periodic
   report after a restart comes at a random point of its maximum interval.
 - **A binding whose address is not known.** A report to the binding of a

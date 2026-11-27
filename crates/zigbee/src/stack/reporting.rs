@@ -128,6 +128,10 @@ impl<H: Hal> Core<H> {
         r.ep != 0 && app.announces(self.report_attr(r))
     }
 
+    fn bound(&self, r: &Report) -> bool {
+        self.bindings.iter().any(|b| b.used && (b.src_ep, b.cluster) == (r.ep, r.cluster))
+    }
+
     pub(crate) fn report_configure(&mut self, app: &mut impl Application, ep: u8, cluster: u16, attr: u16, mfr: bool, min_s: u16, max_s: u16, change: u32) -> Option<()> {
         let at = self.reports.iter().position(|r| r.is(ep, cluster, attr, mfr));
         if let Some(i) = at.filter(|i| *i < DEFAULT_REPORTS) {
@@ -173,8 +177,12 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn reports_rebound(&mut self, slot: usize) {
+        let (b, now) = (self.bindings[slot], self.hal.now_ms());
         for r in self.reports.iter_mut() {
             r.owed &= !(1 << slot);
+            if b.used && (b.src_ep, b.cluster) == (r.ep, r.cluster) && r.max_s != 0 && elapsed(now, r.last_sent) >= ms(r.max_s) {
+                r.last_sent = now;
+            }
         }
     }
 
@@ -297,11 +305,11 @@ impl<H: Hal> Core<H> {
     }
 
     fn reports_sampled(&self, app: &impl Application) -> bool {
-        self.reports.iter().any(|r| r.active() && !self.announced(app, r))
+        self.reports.iter().any(|r| r.active() && !self.announced(app, r) && self.bound(r))
     }
 
     pub(crate) fn report_deadline(&self, app: &impl Application, now: u32) -> Option<u32> {
-        let told = self.reports.iter().filter(|r| served(app, r) && self.announced(app, r));
+        let told = self.reports.iter().filter(|r| served(app, r) && self.bound(r) && self.announced(app, r));
         let tick = self.reports_sampled(app).then_some(fresh(now, self.report_at, TICK_MS));
         soonest(now, told.filter_map(|r| r.deadline(now)).chain(tick))
     }

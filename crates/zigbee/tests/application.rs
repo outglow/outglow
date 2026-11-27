@@ -638,7 +638,7 @@ impl Application for OnOff {
     }
 }
 
-static ON_OFF_REPORT: [ReportDefault; 1] = [ReportDefault { at: Attr { ep: 1, cluster: OTHER_CLUSTER, id: 0x0000, mfr: None }, min_s: 0, max_s: 3600, change: 0 }];
+static ON_OFF_REPORT: [ReportDefault; 1] = [ReportDefault::new(Attr { ep: 1, cluster: OTHER_CLUSTER, id: 0x0000, mfr: None }, 0, 3600, 0)];
 
 fn polls_asked_for<A: Application>(rig: &mut Rig<A>, ms: u32) -> u32 {
     (0..ms)
@@ -727,7 +727,7 @@ struct Defaulted {
     value: u16,
 }
 
-static SETPOINT_REPORT: [ReportDefault; 1] = [ReportDefault { at: Attr { ep: EP, cluster: CLUSTER, id: SETPOINT, mfr: None }, min_s: 1, max_s: 3600, change: 2 }];
+static SETPOINT_REPORT: [ReportDefault; 1] = [ReportDefault::new(Attr { ep: EP, cluster: CLUSTER, id: SETPOINT, mfr: None }, 1, 3600, 2)];
 
 impl Application for Defaulted {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {

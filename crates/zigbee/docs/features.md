@@ -131,6 +131,16 @@ association with the receiver on.** On this branch the role changes:
   end device does not look for its network after 180 s of silence as a
   router does, since a sleepy one hears nothing between its wakes; the
   keep-alive and its local timeout have that role.
+- **The configuration window** (ZCL-03, `sleepy`): after an association
+  and after every rejoin a sleepy end device holds fast polling for
+  [`Holder::Commissioning`](crate::stack::Holder::Commissioning) for
+  3 minutes, so that the coordinator can interview, bind and configure
+  it; every ZDO request and global ZCL command received in the window
+  extends it to 15 s from then, up to 10 minutes after it opened (ZCL8
+  3.16.3 configures an end device while it polls fast; 8.2.2.1.3 has a
+  sleepy IAS Zone server poll at least every 7 s after joining). A device
+  that listens has no window. Whether the polls reach it waits for the
+  polling of ED-08.
 
 | Role | Mains powered | Capability information |
 |---|---|---|

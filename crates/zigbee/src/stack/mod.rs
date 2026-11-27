@@ -664,6 +664,7 @@ pub struct Core<H: Hal> {
     pub(crate) diag: diag::Diag,
     pub(crate) rx_drained: bool,
     pub(crate) awake: awake::Awake,
+    pub(crate) window: window::Window,
 }
 
 #[derive(Clone, Copy)]
@@ -912,6 +913,7 @@ impl<H: Hal> Core<H> {
             diag: diag::Diag::new(now),
             rx_drained: false,
             awake: awake::Awake::new(),
+            window: window::Window::new(),
         }
     }
 
@@ -1405,6 +1407,7 @@ impl<H: Hal, A: Application> Stack<H, A> {
 }
 
 mod awake;
+mod window;
 #[doc = include_str!("../../docs/basic.md")]
 pub mod basic;
 mod events;

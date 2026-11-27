@@ -48,11 +48,21 @@ pub struct AttrInfo {
 }
 #[doc = include_str!("../../docs/report-default.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ReportDefault {
     pub at: Attr,
     pub min_s: u16,
     pub max_s: u16,
     pub change: u32,
+}
+
+impl ReportDefault {
+    #[doc = include_str!("../../docs/report-default-new.md")]
+    pub const fn new(at: Attr, min_s: u16, max_s: u16, change: u32) -> ReportDefault {
+        assert!(max_s == 0 || (max_s >= 0x003D && max_s <= 0xFFFE), "BDB 6.7: the maximum interval of a default report is 0 or 0x003D to 0xFFFE");
+        assert!(max_s == 0 || min_s <= max_s, "the minimum interval of a default report is not past its maximum");
+        ReportDefault { at, min_s, max_s, change }
+    }
 }
 #[doc = include_str!("../../docs/zcl-command.md")]
 #[derive(Debug, Clone, Copy)]

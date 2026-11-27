@@ -77,6 +77,7 @@ impl<H: Hal> Core<H> {
             let _ = self.on_parent_announce(src, seq, r);
             return;
         }
+        self.window_extend();
         let mut rsp = Buf::new();
         rsp.u8(seq);
         if self.zdo_request(app, cluster, r, unicast, &mut rsp).is_some() {

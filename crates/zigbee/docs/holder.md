@@ -5,7 +5,10 @@ An end device polls its parent slowly (the long poll interval of
 (the short one) while it does; it knows that it expects something only when
 it began a transaction itself (ZCL8 3.16.2). Several reasons to poll fast
 can overlap: a transaction of the application, Poll Control, an OTA
-download, the window after joining. Each is one `Holder`, and the node
+download, the window after joining (`Commissioning`, opened by the core
+after an association or a rejoin of a sleepy end device for 3 minutes,
+extended by 15 s by each ZDO request and global ZCL command up to
+10 minutes). Each is one `Holder`, and the node
 polls fast until the time of every holder has run out; releasing or ending
 one does not end the others (with several Poll Control clients, the longest
 request holds, ZCL8 3.16.6.2).

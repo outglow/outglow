@@ -71,6 +71,10 @@ impl Awake {
         self.held &= !(1 << who.index());
     }
 
+    pub(crate) fn holds(&self, who: Holder, now: u32) -> bool {
+        self.left(who, now).is_some()
+    }
+
     pub(crate) fn expire(&mut self, clock: impl FnOnce() -> u32) {
         let now = clock();
         for who in Holder::ALL {

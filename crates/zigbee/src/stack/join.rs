@@ -174,6 +174,7 @@ impl<H: Hal> Core<H> {
             self.store_network();
             self.announce_at = Some(now.wrapping_add(50));
             self.ask_for_timeout(now);
+            self.window_open(now);
         } else {
             crate::fwlog!(self.hal, state(self.state, State::WaitKey, crate::fwlog::why::REJOINED));
             self.state = State::WaitKey;
@@ -534,6 +535,7 @@ impl<H: Hal> Core<H> {
         self.tclk_at = now.wrapping_add(500);
         self.unknown_key_frames = 0;
         self.ask_for_timeout(now);
+        self.window_open(now);
     }
 
     pub(crate) fn steering_done(&mut self) {

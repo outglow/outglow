@@ -10,7 +10,8 @@ endpoint 1.
 A default report is kept in the table for good: switching it off keeps
 its entry, so it never takes the room of a configured one. It is looked at
 as any report: after [`Cx::changed`] for an attribute the application
-[announces](Application::announces), once a second otherwise.
+[announces](Application::announces), once a second otherwise. Each entry
+is made with [`ReportDefault::new`], which holds its intervals to BDB 6.7.
 Its configuration is stored in the
 `Tables` record, two octets each for the intervals and the reportable
 change, so a default report of an attribute wider than 16 bits keeps only

@@ -238,7 +238,7 @@ fn the_deadlines_of_a_module_with_nothing_waiting_are_none() {
     assert_eq!(s.parent_deadline(1_000), None);
     assert_eq!(s.ota_deadline(1_000), Some(101_000));
     assert_eq!(s.app.light_deadline(1_000), None);
-    assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000));
+    assert_eq!(s.report_deadline(&s.app, 1_000), None, "no binding, no report");
 }
 
 #[test]
@@ -359,14 +359,17 @@ fn bind(s: &mut Bulb, src_ep: u8, cluster: u16) {
 }
 
 #[test]
-fn the_tick_of_the_reports_runs_only_while_one_the_application_does_not_announce_is_configured() {
+fn the_tick_of_the_reports_runs_only_while_one_the_application_does_not_announce_is_bound() {
     let mut s = quiet(1_000);
     s.report_at = 1_700;
-    assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000), "the announced default reports need no tick");
+    assert_eq!(s.report_deadline(&s.app, 1_000), None, "the default reports, unbound, ask for nothing");
+    bind(&mut s, 1, 0x0006);
+    s.reports[ON_OFF].pending = false;
+    assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000), "bound, the announced on/off needs no tick");
     s.reports[DEFAULT_REPORTS + 4] = Report { ep: 2, cluster: 0x000C, attr: 0x0055, min_s: 0, max_s: 60, last_sent: 1_000, ..Report::EMPTY };
+    assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000), "the analog input, not announced but unbound");
+    bind(&mut s, 2, 0x000C);
     assert_eq!(s.report_deadline(&s.app, 1_000), Some(1_700));
-    s.report_at = 1_000 + 2 * 1_000;
-    assert_eq!(s.report_deadline(&s.app, 1_000), Some(1_000), "a tick further away than one is late, so now");
     s.reports[DEFAULT_REPORTS + 4].ep = 0;
     assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000), "nor do free entries");
 }

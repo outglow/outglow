@@ -18,7 +18,7 @@ const JOIN_BUTTON: u8 = 2;
 const SLEEPY: Role = Role::EndDevice { rx_on_when_idle: false };
 const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[0x0000, TEMPERATURE], out_clusters: &[] }];
 pub(crate) const MEASURED_VALUE: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
-const REPORTS: [ReportDefault; 1] = [ReportDefault { at: MEASURED_VALUE, min_s: 1, max_s: 0, change: 1 }];
+const REPORTS: [ReportDefault; 1] = [ReportDefault::new(MEASURED_VALUE, 1, 0, 1)];
 
 pub(crate) struct Sensor {
     pub(crate) value: i16,
