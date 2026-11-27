@@ -162,10 +162,12 @@ Declared in the crate's `Cargo.toml`. `default` is empty, on purpose: other
 crates of a build may depend on this one too, and with a non-empty default
 their dependency would switch code on in a device that did not ask for it.
 
-**None of these features gates code yet.** They were declared ahead of the
-code so that consumers can name what they use; a build with no feature and a
-build with all of them contain the same stack. The column "will gate" is the
-plan.
+**Most of these features gate no code yet.** They were declared ahead of the
+code so that consumers can name what they use. `router` sizes the tables,
+`sleepy` holds the configuration window and the fast polling, and
+`power-config` adds the module [`power_config`](crate::stack::power_config);
+for the rest a build with the feature and one without contain the same stack.
+The column "will gate" is the plan.
 
 | Feature | Enables | Will gate |
 |---|---|---|
@@ -180,7 +182,7 @@ plan.
 | `diagnostics` | | counters, the event log, the snapshot in NV |
 | `blackbox` | `diagnostics` | the frame recorder |
 | `sleepy` | | polling the parent and sleeping |
-| `power-config` | | the Power Configuration cluster |
+| `power-config` | | the Power Configuration cluster (ZCL-07): the module [`power_config`](crate::stack::power_config), which a battery application serves; the core holds none of its state, so without the feature nothing changes |
 | `poll-control` | `sleepy` | the Poll Control cluster |
 
 Features only add code. A stack with no feature is meant to become an end

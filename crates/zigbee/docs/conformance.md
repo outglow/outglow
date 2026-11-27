@@ -63,7 +63,9 @@ reports, discover attributes (also extended), discover commands, default
 response; these are the core's, for any application. Clusters, all as
 server: Basic, Identify, Groups, Scenes, On/Off, Level Control and Color
 Control in the lamp application (`LightApp`), the crate's only
-implementation of the `Application` trait; Diagnostics, served by the core
+implementation of the `Application` trait; Power Configuration (battery
+voltage and percentage, the voltage thresholds and BatteryAlarmState) for
+an application to serve, with the feature `power-config`; Diagnostics, served by the core
 on any endpoint that lists it; the OTA Upgrade client; the touchlink
 commissioning target; the Green Power proxy on endpoint 242. Clusters of the
 Outglow product share the crate.
@@ -135,6 +137,14 @@ These were read off the code on this branch.
   Configuration answers SUCCESS with the intervals 0xFFFF for a reportable
   attribute with no configuration, where 2.5.10.1.2 asks for NOT_FOUND;
   a `double` is compared by its four low octets as a discrete value.
+- **Power Configuration** (ZCL8 3.3, the feature `power-config`):
+  BatterySize, BatteryQuantity and BatteryRatedVoltage are read-only, where
+  Table 3-22 has them writable; battery alarms are told only through the
+  reporting of BatteryAlarmState, without the Alarms cluster (3.3.2.2.4.7
+  allows either); BatteryVoltage is reportable as a manufacturer option;
+  the thresholds not set (0 or 0xFF) are left out of the rising order of
+  3.3.2.2.4.8; the mains attributes, the percentage thresholds and battery
+  sources 2 and 3 are not there.
 - **Attribute data types** known to the foundation are booleans, bitmaps,
   enumerations and integers up to 32 bits, single-precision floats, and
   octet and character strings. Others, for example IEEE addresses, cannot be

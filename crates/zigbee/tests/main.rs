@@ -8,6 +8,7 @@ mod app_events;
 mod application;
 mod aps;
 mod basic;
+mod battery;
 mod build_limits;
 mod clusters;
 mod colour;
