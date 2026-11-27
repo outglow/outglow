@@ -48,9 +48,9 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 30] = [
 
 #[cfg(feature = "sense")]
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 15392, 15328),
-    ("stack.core", 15008, 14944),
-    ("stack.core.identity", 104, 80),
+    ("stack", 15384, 15320),
+    ("stack.core", 15000, 14936),
+    ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),
     ("stack.core.frag", 840, 820),
@@ -58,9 +58,9 @@ const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, 
 
 #[cfg(not(feature = "sense"))]
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 6] = [
-    ("stack", 14504, 14436),
-    ("stack.core", 14120, 14052),
-    ("stack.core.identity", 104, 80),
+    ("stack", 14488, 14428),
+    ("stack.core", 14104, 14044),
+    ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),
     ("stack.core.parent", 5064, 5056),
     ("stack.core.frag", 840, 820),

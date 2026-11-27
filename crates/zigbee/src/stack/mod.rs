@@ -67,6 +67,24 @@ const SILENCE_MS: u32 = 180_000;
 const ADDR_QUERY_MS: u32 = 10_000;
 const KEY_MISSED_MS: u32 = 30_000;
 const COUNTER_STEP: u32 = 1024;
+#[doc = include_str!("../../docs/node-info.md")]
+#[derive(Clone, Copy)]
+pub struct NodeInfo {
+    pub manufacturer: &'static str,
+    pub model: &'static str,
+    pub sw_build: &'static str,
+    pub manufacturer_code: u16,
+    pub app_version: u8,
+    pub hw_version: u8,
+    pub image_type: u16,
+    pub file_version: u32,
+    pub touchlink_master_key: Option<[u8; 16]>,
+    pub install_code: Option<[u8; 16]>,
+    pub role: crate::mac::Role,
+    pub mains_powered: bool,
+    #[cfg(feature = "sense")]
+    pub sense: bool,
+}
 #[doc = include_str!("../../docs/identity.md")]
 #[derive(Clone, Copy)]
 pub struct Identity {
@@ -89,6 +107,28 @@ pub struct Identity {
     pub ble: bool,
     #[cfg(feature = "sense")]
     pub sense: bool,
+}
+
+impl Identity {
+    #[doc = include_str!("../../docs/identity-node.md")]
+    pub const fn node(&self) -> NodeInfo {
+        NodeInfo {
+            manufacturer: self.manufacturer,
+            model: self.model,
+            sw_build: self.sw_build,
+            manufacturer_code: self.manufacturer_code,
+            app_version: self.app_version,
+            hw_version: self.hw_version,
+            image_type: self.image_type,
+            file_version: self.file_version,
+            touchlink_master_key: self.touchlink_master_key,
+            install_code: self.install_code,
+            role: self.role,
+            mains_powered: self.mains_powered,
+            #[cfg(feature = "sense")]
+            sense: self.sense,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -549,7 +589,7 @@ pub struct Stats {
 #[doc = include_str!("../../docs/core.md")]
 pub struct Core<H: Hal> {
     pub hal: H,
-    pub(crate) identity: Identity,
+    pub(crate) node: NodeInfo,
     pub(crate) ext: u64,
     pub(crate) state: State,
     pub(crate) timer: u32,
@@ -686,19 +726,19 @@ impl<H: Hal, A: Application> core::ops::DerefMut for Stack<H, A> {
 }
 
 impl<H: Hal, A: Application> Stack<H, A> {
-    pub fn with(hal: H, identity: Identity, app: impl FnOnce(u32) -> A) -> Self {
-        let mut s = Self::blank(hal, identity, app);
+    pub fn with(hal: H, node: NodeInfo, app: impl FnOnce(u32) -> A) -> Self {
+        let mut s = Self::blank(hal, node, app);
         let now = s.core.timer;
         s.core.restore(&mut s.app, now);
         s
     }
 
     #[inline(always)]
-    fn blank(mut hal: H, identity: Identity, app: impl FnOnce(u32) -> A) -> Self {
+    fn blank(mut hal: H, node: NodeInfo, app: impl FnOnce(u32) -> A) -> Self {
         let ext = hal.ieee();
         let now = hal.now_ms();
         let seed = hal.random();
-        Stack { core: Core::blank(hal, identity, ext, now, seed), app: app(now) }
+        Stack { core: Core::blank(hal, node, ext, now, seed), app: app(now) }
     }
 
     pub fn app(&self) -> &A {
@@ -716,14 +756,11 @@ impl<H: Hal, A: Application> Stack<H, A> {
 
 impl<H: Hal> Stack<H, LightApp> {
     pub fn new(hal: H, identity: Identity) -> Self {
-        Self::with(hal, identity, |now| LightApp::new(now, &identity))
+        Self::with(hal, identity.node(), |now| LightApp::new(now, &identity))
     }
 
     pub fn new_in(slot: &mut Option<Self>, hal: H, identity: Identity) -> &mut Self {
-        let s = slot.get_or_insert_with(|| Self::blank(hal, identity, |now| LightApp::new(now, &identity)));
-        let now = s.core.timer;
-        s.core.restore(&mut s.app, now);
-        s
+        Self::with_in(slot, hal, identity.node(), |now| LightApp::new(now, &identity))
     }
 
     pub fn ble_mode(&self) -> BleMode {
@@ -766,10 +803,10 @@ impl<H: Hal> Stack<H, LightApp> {
 
 impl<H: Hal> Core<H> {
     #[inline(always)]
-    fn blank(hal: H, identity: Identity, ext: u64, now: u32, seed: u32) -> Self {
+    fn blank(hal: H, node: NodeInfo, ext: u64, now: u32, seed: u32) -> Self {
         Core {
             hal,
-            identity,
+            node,
             ext,
             state: State::Down,
             timer: now,
@@ -1312,8 +1349,8 @@ mod deadline;
 impl<H: Hal, A: Application> Stack<H, A> {
     #[doc = include_str!("../../docs/with-in.md")]
     #[inline(always)]
-    pub fn with_in(slot: &mut Option<Self>, hal: H, identity: Identity, app: impl FnOnce(u32) -> A) -> &mut Self {
-        let s = slot.get_or_insert_with(|| Self::blank(hal, identity, app));
+    pub fn with_in(slot: &mut Option<Self>, hal: H, node: NodeInfo, app: impl FnOnce(u32) -> A) -> &mut Self {
+        let s = slot.get_or_insert_with(|| Self::blank(hal, node, app));
         let now = s.core.timer;
         s.core.restore(&mut s.app, now);
         s

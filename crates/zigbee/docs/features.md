@@ -6,7 +6,7 @@ this device need.
 
 # The role today
 
-A device states its role in [`Identity::role`](crate::stack::Identity):
+A device states its role in [`NodeInfo::role`](crate::stack::NodeInfo):
 
 - `Role::Router` — a router: it relays frames, takes part in route
   discovery, sends Link Status and may be the parent of end devices.
@@ -90,11 +90,11 @@ bulbs) that still lives in this crate. With it:
 
 - the crate depends on the `sense` crate;
 - [`Hal`](crate::hal::Hal) additionally requires `hal::SenseRadio`;
-- [`Identity`](crate::stack::Identity) has one more field, `sense`, which
-  switches the function on for a device;
+- [`NodeInfo`](crate::stack::NodeInfo) and [`Identity`](crate::stack::Identity)
+  have one more field, `sense`, which switches the function on for a device;
 - [`NvItem`](crate::hal::NvItem) has one more record, and `NvItem::MAX_ID`
   is one higher.
 
-Because it changes public types, a HAL or an `Identity` written without the
+Because it changes public types, a HAL, a `NodeInfo` or an `Identity` written without the
 feature does not compile with it, and the other way round. It is due to move
 out of the stack.

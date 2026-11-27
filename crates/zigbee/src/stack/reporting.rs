@@ -73,7 +73,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn report_attr(&self, r: &Report) -> Attr {
-        Attr { ep: r.ep, cluster: r.cluster, id: r.attr, mfr: r.mfr.then_some(self.identity.manufacturer_code) }
+        Attr { ep: r.ep, cluster: r.cluster, id: r.attr, mfr: r.mfr.then_some(self.node.manufacturer_code) }
     }
 
     pub(crate) fn report_configure(&mut self, app: &mut impl Application, ep: u8, cluster: u16, attr: u16, mfr: bool, min_s: u16, max_s: u16, change: u32) -> Option<()> {

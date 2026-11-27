@@ -13,17 +13,18 @@ the [`Application`](stack::Application) trait.
 # Construction
 
 ```text
-Stack::with(hal, identity, |now| app)                -> Stack<H, A>
-Stack::with_in(&mut slot, hal, identity, |now| app)  -> &mut Stack<H, A>
+Stack::with(hal, node, |now| app)                    -> Stack<H, A>
+Stack::with_in(&mut slot, hal, node, |now| app)      -> &mut Stack<H, A>
 Stack::new(hal, identity)                            -> Stack<H, LightApp>
 Stack::new_in(&mut slot, hal, identity)              -> &mut Stack<H, LightApp>
 ```
 
-All take the HAL by value and an [`Identity`](stack::Identity), the constant description of
-the device. [`Stack::with`] and [`Stack::with_in`] take the application as a
-closure, called once with the clock reading at construction; `new` and
-`new_in` build the lamp
-from the identity. All read the persistent records through the HAL and, if a
+All take the HAL by value and the constant description of the device:
+[`Stack::with`] and [`Stack::with_in`] a [`NodeInfo`](stack::NodeInfo), the
+part the core reads, and the application as a closure, called once with the
+clock reading at construction; `new` and `new_in` an
+[`Identity`](stack::Identity), the node's fields with the lamp's, from which
+they build the lamp. All read the persistent records through the HAL and, if a
 network is stored, resume it; the stack that comes back is already in
 [`State::Up`](stack::State::Up) in that case.
 
@@ -291,7 +292,7 @@ the first `step` or `poll`:
    before the other channels are scanned at all.
 3. **Wait for the network key** ([`State::WaitKey`](stack::State::WaitKey)), up to 5 s. The key is
    accepted under the default Trust Center link key, under the link key of
-   distributed-security networks, and — if [`Identity::install_code`](stack::Identity::install_code) is set
+   distributed-security networks, and — if [`NodeInfo::install_code`](stack::NodeInfo::install_code) is set
    — under the key derived from the install code. Setting an install code
    does not make the stack refuse the default key.
 4. **Up.** The stack announces itself (`Device_annce`), starts routing, and
@@ -310,7 +311,7 @@ A touchlink initiator held close to the device can also give it a network
 requests whose signal is strong enough and accepts the initiator's network
 parameters. This is active while the stack is down, scanning or joined, and
 cannot be switched off on this branch. With
-[`Identity::touchlink_master_key`](stack::Identity::touchlink_master_key) unset the stack offers only the
+[`NodeInfo::touchlink_master_key`](stack::NodeInfo::touchlink_master_key) unset the stack offers only the
 development and certification keys of the touchlink key table.
 
 Once joined, the stack looks after its membership by itself: it follows a
@@ -417,8 +418,8 @@ development: one call per network frame sent, relayed, held or dropped.
 The stack is a client of the OTA Upgrade cluster (ZCL8 chapter 11). It needs
 no call from the device: once joined, 30 s after start and then once a day, it looks for
 an OTA server (the coordinator first, then a broadcast `Match_Desc_req`) and
-asks for a newer image for [`Identity::manufacturer_code`](stack::Identity::manufacturer_code),
-[`Identity::image_type`](stack::Identity::image_type) and [`Identity::file_version`](stack::Identity::file_version). An Image Notify from
+asks for a newer image for [`NodeInfo::manufacturer_code`](stack::NodeInfo::manufacturer_code),
+[`NodeInfo::image_type`](stack::NodeInfo::image_type) and [`NodeInfo::file_version`](stack::NodeInfo::file_version). An Image Notify from
 a server triggers the same query.
 
 A download asks for 48 octets at a time, repeats a block that got no answer

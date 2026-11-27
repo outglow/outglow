@@ -127,8 +127,8 @@ impl<H: Hal> Core<H> {
 
     fn ota_image_id(&self, version: u32) -> Buf {
         let mut b = Buf::new();
-        b.u16(self.identity.manufacturer_code);
-        b.u16(self.identity.image_type);
+        b.u16(self.node.manufacturer_code);
+        b.u16(self.node.image_type);
         b.u32(version);
         b
     }
@@ -144,7 +144,7 @@ impl<H: Hal> Core<H> {
         self.ota.discovery = 0;
         let mut p = Buf::new();
         p.u8(0x00);
-        p.bytes(self.ota_image_id(self.identity.file_version).as_slice());
+        p.bytes(self.ota_image_id(self.node.file_version).as_slice());
         self.ota_send(QUERY_NEXT_IMAGE_REQ, p.as_slice());
         self.ota.at = now.wrapping_add(RETRY_MS * 4);
     }
@@ -253,8 +253,8 @@ impl<H: Hal> Core<H> {
                     return None;
                 }
                 let (manufacturer, image_type, version, size) = (r.u16()?, r.u16()?, r.u32()?, r.u32()?);
-                let ours = manufacturer == self.identity.manufacturer_code && image_type == self.identity.image_type;
-                if !ours || version == self.identity.file_version {
+                let ours = manufacturer == self.node.manufacturer_code && image_type == self.node.image_type;
+                if !ours || version == self.node.file_version {
                     self.ota_idle(now);
                     return None;
                 }
@@ -311,8 +311,8 @@ impl<H: Hal> Core<H> {
             }
             UPGRADE_END_RSP if matches!(self.ota.state, OtaState::Finishing | OtaState::Held | OtaState::Waiting) => {
                 let (manufacturer, image_type, version, current, upgrade) = (r.u16()?, r.u16()?, r.u32()?, r.u32()?, r.u32()?);
-                let ours = (manufacturer == self.identity.manufacturer_code || manufacturer == 0xFFFF)
-                    && (image_type == self.identity.image_type || image_type == 0xFFFF)
+                let ours = (manufacturer == self.node.manufacturer_code || manufacturer == 0xFFFF)
+                    && (image_type == self.node.image_type || image_type == 0xFFFF)
                     && (version == self.ota.version || version == 0xFFFF_FFFF);
                 if !ours {
                     return None;

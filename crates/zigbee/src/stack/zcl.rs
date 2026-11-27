@@ -369,11 +369,11 @@ impl<H: Hal> Core<H> {
         }
         let mut rsp = Long::new();
         let mut held = false;
-        let diag_mfr = manufacturer == Some(self.identity.manufacturer_code) && cluster == DIAGNOSTICS && ep == ENDPOINT;
+        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && ep == ENDPOINT;
         let ours = diag_mfr || manufacturer.is_some_and(|code| app.manufacturer(ep, cluster, code));
         #[cfg(feature = "sense")]
         let ours = ours
-            || (cluster == SENSE && self.sense_cluster(ep, cluster) && manufacturer.is_none_or(|c| c == self.identity.manufacturer_code));
+            || (cluster == SENSE && self.sense_cluster(ep, cluster) && manufacturer.is_none_or(|c| c == self.node.manufacturer_code));
         let status = if manufacturer.is_some() && !ours {
             Some(UNSUP_COMMAND)
         } else if !clusters_of(app, ep).contains(&cluster) {
@@ -572,7 +572,7 @@ impl<H: Hal> Core<H> {
         let mut f = Long::new();
         if mfr {
             f.u8(FC_GLOBAL_RSP_MFR);
-            f.u16(self.identity.manufacturer_code);
+            f.u16(self.node.manufacturer_code);
         } else {
             f.u8(FC_GLOBAL_RSP);
         }
@@ -1115,17 +1115,17 @@ impl LightApp {
             (LEVEL, 0x0002) => out.u8(1),
             (LEVEL, 0x0003) => out.u8(254),
             (BASIC, 0x0000) => out.u8(ZCL_VERSION),
-            (BASIC, 0x0001) => out.u8(cx.identity().app_version),
+            (BASIC, 0x0001) => out.u8(cx.node().app_version),
             (BASIC, 0x0002) => out.u8(2),
-            (BASIC, 0x0003) => out.u8(cx.identity().hw_version),
-            (BASIC, 0x0004) => string(out, cx.identity().manufacturer),
-            (BASIC, 0x0005) => string(out, cx.identity().model),
+            (BASIC, 0x0003) => out.u8(cx.node().hw_version),
+            (BASIC, 0x0004) => string(out, cx.node().manufacturer),
+            (BASIC, 0x0005) => string(out, cx.node().model),
             (BASIC, 0x0006) => string(out, ""),
             (BASIC, 0x0007) => out.u8(0x01),
             (BASIC, 0x0008) => out.u8(0x00),
             (BASIC, 0x0009) => out.u8(GENERIC_TYPE_LED_BULB),
             (BASIC, 0x000A | 0x000B) => out.u8(0),
-            (BASIC, 0x4000) => string(out, cx.identity().sw_build),
+            (BASIC, 0x4000) => string(out, cx.node().sw_build),
             (IDENTIFY, 0x0000) => {
                 out.u16(self.identify_left(cx).map_or(0, seconds_left));
             }

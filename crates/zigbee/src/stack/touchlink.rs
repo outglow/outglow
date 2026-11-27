@@ -118,7 +118,7 @@ impl<H: Hal> Core<H> {
             f.u8(0);
             f.u8(0x05);
             f.u8(pack(&[(!on_network as u8, 0), (1, 7)]));
-            let master = self.identity.touchlink_master_key.is_some() as u16;
+            let master = self.node.touchlink_master_key.is_some() as u16;
             f.u16(pack(&[(1, KEY_DEVELOPMENT as u32), (master, KEY_MASTER as u32), (1, KEY_CERTIFICATION as u32)]));
             f.u32(response_id);
             f.u64(self.nib.ext_pan);
@@ -198,7 +198,7 @@ impl<H: Hal> Core<H> {
                 let mut channel = r.u8()?;
                 let mut pan = r.u16()?;
                 let short = r.u16()?;
-                let key = network_key(key_index, &encrypted, transaction, t.response, self.identity.touchlink_master_key.as_ref());
+                let key = network_key(key_index, &encrypted, transaction, t.response, self.node.touchlink_master_key.as_ref());
                 let valid = key.is_some() && short != 0 && short < 0xFFF8 && !centralized;
                 if cmd == NETWORK_START_REQUEST {
                     if ext_pan == 0 {

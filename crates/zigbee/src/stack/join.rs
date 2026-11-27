@@ -35,11 +35,11 @@ pub(crate) const RESUME_LINK_STATUS_MS: u32 = 3_000;
 
 impl<H: Hal> Core<H> {
     pub fn role(&self) -> Role {
-        self.identity.role
+        self.node.role
     }
 
     pub(crate) fn capability(&self) -> u8 {
-        mac::capability(self.identity.role, self.identity.mains_powered)
+        mac::capability(self.node.role, self.node.mains_powered)
     }
 
     pub(crate) fn search_network(&mut self, now: u32) {

@@ -140,7 +140,7 @@ impl<H: Hal> Core<H> {
                         rsp.u8(logical_type(self.role()));
                         rsp.u8(0x40);
                         rsp.u8(self.capability());
-                        rsp.u16(self.identity.manufacturer_code);
+                        rsp.u16(self.node.manufacturer_code);
                         rsp.u8(MAX_FRAME as u8);
                         rsp.u16(crate::util::MAX_TRANSFER as u16);
                         rsp.u16(STACK_REVISION << 9);

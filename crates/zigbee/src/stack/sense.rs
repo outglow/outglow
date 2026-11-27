@@ -132,7 +132,7 @@ impl Sense {
 
 impl<H: Hal> super::Core<H> {
     pub fn sense_on(&self) -> bool {
-        self.identity.sense && self.sense.rate != 0
+        self.node.sense && self.sense.rate != 0
     }
 
     fn sense_listen(&mut self) {
@@ -153,7 +153,7 @@ impl<H: Hal> super::Core<H> {
     }
 
     pub(crate) fn sense_load(&mut self, now: u32) {
-        if !self.identity.sense {
+        if !self.node.sense {
             return;
         }
         self.sense_load_record(now);
@@ -203,13 +203,13 @@ impl<H: Hal> super::Core<H> {
         let now = self.hal.now_ms();
         self.sense.defaults(now);
         self.sense.reported = 0;
-        if self.identity.sense {
+        if self.node.sense {
             self.sense_listen();
         }
     }
 
     pub(crate) fn sense_reset(&mut self) {
-        if self.identity.sense {
+        if self.node.sense {
             if self.sense.reported != 0 {
                 self.sense_report(0);
             }
@@ -242,7 +242,7 @@ impl<H: Hal> super::Core<H> {
     }
 
     pub(crate) fn sense_light(&mut self, on: bool, level: u8, color_temp: u16) {
-        if !self.identity.sense {
+        if !self.node.sense {
             return;
         }
         let now_light = (on, level, color_temp);
@@ -291,7 +291,7 @@ impl<H: Hal> super::Core<H> {
 
     fn sense_activity_report(&mut self) {
         self.zcl_seq = self.zcl_seq.wrapping_add(1);
-        let code = self.identity.manufacturer_code.to_le_bytes();
+        let code = self.node.manufacturer_code.to_le_bytes();
         let (a, l, m) = (A_LINE_ACTIVITY.to_le_bytes(), A_LINE_STATE.to_le_bytes(), self.sense.core.on_mask.to_le_bytes());
         let mut f = [0u8; 64];
         f[..9].copy_from_slice(&[0x1C, code[0], code[1], self.zcl_seq, 0x0A, a[0], a[1], T_OCTETS, 0]);
@@ -314,7 +314,7 @@ impl<H: Hal> super::Core<H> {
         let occ = [0x18, self.zcl_seq, 0x0A, o[0], o[1], T_BITMAP8, occupied];
         self.aps_data(0x0000, ENDPOINT, OCCUPANCY, PROFILE_HA, ENDPOINT, &occ);
         self.zcl_seq = self.zcl_seq.wrapping_add(1);
-        let code = self.identity.manufacturer_code.to_le_bytes();
+        let code = self.node.manufacturer_code.to_le_bytes();
         let (z, l, m) = (A_ZONE.to_le_bytes(), A_LINE_STATE.to_le_bytes(), mask.to_le_bytes());
         let mfr = [0x1C, code[0], code[1], self.zcl_seq, 0x0A, z[0], z[1], T_U8, occupied, l[0], l[1], T_BITMAP16, m[0], m[1]];
         self.aps_data(0x0000, ENDPOINT, SENSE, PROFILE_HA, ENDPOINT, &mfr);
@@ -351,15 +351,15 @@ impl<H: Hal> super::Core<H> {
     }
 
     pub(crate) fn sense_cluster(&self, ep: u8, cluster: u16) -> bool {
-        self.identity.sense && ep == ENDPOINT && matches!(cluster, OCCUPANCY | SENSE)
+        self.node.sense && ep == ENDPOINT && matches!(cluster, OCCUPANCY | SENSE)
     }
 
     pub(crate) fn sense_reportable(&self, cluster: u16, id: u16) -> bool {
-        self.identity.sense && cluster == OCCUPANCY && id == A_OCCUPANCY
+        self.node.sense && cluster == OCCUPANCY && id == A_OCCUPANCY
     }
 
     pub(crate) fn sense_long(&self, cluster: u16, id: u16) -> bool {
-        self.identity.sense && cluster == SENSE && matches!(id, A_LINES | A_LINE_SENS | A_LINE_ACTIVITY)
+        self.node.sense && cluster == SENSE && matches!(id, A_LINES | A_LINE_SENS | A_LINE_ACTIVITY)
     }
 
     pub(crate) fn sense_value(&mut self, cluster: u16, id: u16, out: &mut Long) {

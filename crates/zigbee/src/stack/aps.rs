@@ -306,7 +306,7 @@ impl<H: Hal> Core<H> {
                 self.diag.add(k::APS_UNAUTHORIZED_KEY);
                 return None;
             }
-            let installed = self.identity.install_code.map(|code| crypto::install_code_key(&code));
+            let installed = self.node.install_code.map(|code| crypto::install_code_key(&code));
             let links = [
                 Some(self.nib.tclk),
                 Some(super::DISTRIBUTED_LINK_KEY).filter(|_| joining),

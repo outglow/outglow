@@ -11,8 +11,8 @@ by the application; whatever it changes takes effect in the core at once.
   ([`Clock::now_ms`](crate::hal::Clock::now_ms)), read at the call.
 - [`joined`](Cx::joined): whether the node is on its network
   ([`State::Up`](crate::stack::State::Up)).
-- [`identity`](Cx::identity): the [`Identity`](crate::stack::Identity) the
-  stack was constructed with, for the fields of a Basic cluster for example.
+- [`node`](Cx::node): the [`NodeInfo`](crate::stack::NodeInfo) the stack
+  was constructed with, for the fields of a Basic cluster for example.
 
 # The answer to a command
 

@@ -70,7 +70,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "DIAG: any manufacturer code reads our attributes",
         file: "stack/zcl.rs",
-        old: "        let diag_mfr = manufacturer == Some(self.identity.manufacturer_code) && cluster == DIAGNOSTICS && ep == ENDPOINT;",
+        old: "        let diag_mfr = manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && ep == ENDPOINT;",
         new: "        let diag_mfr = manufacturer.is_some() && cluster == DIAGNOSTICS && ep == ENDPOINT;",
     },
     Mutation {
@@ -172,14 +172,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: the running version is downloaded again",
         file: "stack/ota.rs",
-        old: "version == self.identity.file_version",
+        old: "version == self.node.file_version",
         new: "false",
     },
     Mutation {
         name: "OTA: image of another type accepted",
         file: "stack/ota.rs",
-        old: "                let ours = manufacturer == self.identity.manufacturer_code && image_type == self.identity.image_type;",
-        new: "                let ours = manufacturer == self.identity.manufacturer_code || image_type == self.identity.image_type;",
+        old: "                let ours = manufacturer == self.node.manufacturer_code && image_type == self.node.image_type;",
+        new: "                let ours = manufacturer == self.node.manufacturer_code || image_type == self.node.image_type;",
     },
     Mutation {
         name: "OTA: no retry of a lost block",
@@ -1528,8 +1528,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: a command for every image is not for this one",
         file: "stack/ota.rs",
-        old: "(manufacturer == self.identity.manufacturer_code || manufacturer == 0xFFFF)",
-        new: "(manufacturer == self.identity.manufacturer_code)",
+        old: "(manufacturer == self.node.manufacturer_code || manufacturer == 0xFFFF)",
+        new: "(manufacturer == self.node.manufacturer_code)",
     },
     Mutation {
         name: "OTA: a server that said wait is asked again too often",

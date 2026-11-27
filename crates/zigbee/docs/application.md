@@ -72,7 +72,7 @@ NWK (secured with the record's network key) and MAC headers and queues it.
 # use zigbee::aes::Aes128;
 # use zigbee::mac::{self, Addr, Role};
 # use zigbee::nwk;
-# use zigbee::stack::{Identity, State};
+# use zigbee::stack::{NodeInfo, State};
 # use zigbee::util::Buf;
 # use zigbee::{BlackBox, RxMeta, TxStatus};
 # #[derive(Default)]
@@ -137,11 +137,10 @@ NWK (secured with the record's network key) and MAC headers and queues it.
 #     fn black_box_ref(&self) -> Option<&BlackBox> { None }
 # }
 # impl ZclObserver for Host { fn zcl_received(&mut self, _: u16, _: u16, _: u8, _: u8, _: u8, _: i8) {} }
-# const IDENTITY: Identity = Identity {
+# const NODE: NodeInfo = NodeInfo {
 #     manufacturer: "Example", model: "host-node", sw_build: "0.1.0", manufacturer_code: 0xFFFF,
-#     app_version: 1, hw_version: 1, color_temperature: false, ct_min: 153, ct_max: 370, color: false,
-#     image_type: 0x0001, file_version: 1, touchlink_master_key: None, install_code: None,
-#     role: Role::Router, mains_powered: true, ble: false,
+#     app_version: 1, hw_version: 1, image_type: 0x0001, file_version: 1,
+#     touchlink_master_key: None, install_code: None, role: Role::Router, mains_powered: true,
 #     #[cfg(feature = "sense")]
 #     sense: false,
 # };
@@ -252,7 +251,7 @@ impl Application for Setpoint {
 
 let mut hal = Host::default();
 hal.records.insert(NvItem::Network as u8, network_record());
-let mut stack = Stack::with(hal, IDENTITY, |_now| Setpoint { value: 20 });
+let mut stack = Stack::with(hal, NODE, |_now| Setpoint { value: 20 });
 assert_eq!(stack.state(), State::Up);
 stack.hal.sent.clear();
 
@@ -299,7 +298,7 @@ between steps; the last Read Attributes shows the value set through
 # Construction and the main loop
 
 ```text
-Stack::with(hal, identity, |now| app) -> Stack<H, A>
+Stack::with(hal, node, |now| app) -> Stack<H, A>
 stack.step()
 ```
 
@@ -379,7 +378,7 @@ frames with this manufacturer code on this endpoint and cluster. A frame
 with a code for which it returns `false` is answered with `UNSUP_COMMAND`
 and reaches neither the global commands nor
 [`command`](Application::command). (The core itself claims its own
-manufacturer code, [`Identity::manufacturer_code`](crate::stack::Identity::manufacturer_code), for Diagnostics on
+manufacturer code, [`NodeInfo::manufacturer_code`](crate::stack::NodeInfo::manufacturer_code), for Diagnostics on
 endpoint 1, and for the motion sensing cluster with the `sense` feature.)
 
 ## Values
@@ -543,7 +542,7 @@ eleven.
   configured reports and puts the default ones back, as
   [`Cx::reset_reporting`] does for the default ones alone.
 - A manufacturer-specific attribute is reported, and read for its report,
-  under [`Identity::manufacturer_code`](crate::stack::Identity::manufacturer_code),
+  under [`NodeInfo::manufacturer_code`](crate::stack::NodeInfo::manufacturer_code),
   whatever code configured it.
 
 # What still assumes the lamp
@@ -568,9 +567,10 @@ endpoint 1:
   called only for frames to endpoint 1.
 - **A broadcast to endpoint 0xFF** for a cluster none of the endpoints has
   is handled as a frame to endpoint 1.
-- **The lamp's own fields** of [`Identity`](crate::stack::Identity) (`color_temperature`, `ct_min`,
-  `ct_max`, `color`, `ble`, `sense`) must be filled in by every device, and
-  the `NvItem` records `Scenes` and `Settings` are the lamp's. There is no
+- **Motion sensing.** With the `sense` feature, [`NodeInfo`](crate::stack::NodeInfo)
+  has the product's field `sense`, and the core serves the motion sensing
+  clusters on endpoint 1.
+- **NV.** The `NvItem` records `Scenes` and `Settings` are the lamp's. There is no
   record for another application; [`Cx::nv_load`] and [`Cx::nv_store`] reach
   the existing ones.
 - **`bulb-core`.** The crate depends on it for the lamp's command and state

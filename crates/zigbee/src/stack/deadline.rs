@@ -101,7 +101,7 @@ impl<H: Hal> Core<H> {
     fn dump_state(&self, w: &mut dyn Write) -> fmt::Result {
         let Core {
             hal,
-            identity: _,
+            node: _,
             ext,
             state,
             timer,

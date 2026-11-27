@@ -27,9 +27,8 @@ is:
   crate and the default type parameter; its commands and state come from
   the `bulb-core` crate, which this crate depends on whatever the
   application. Group delivery, the OTA client, touchlink, parts of
-  Diagnostics and three report slots are tied to endpoint 1, and the
-  lamp's fields are part of [`stack::Identity`]; the [`stack::Application`]
-  page lists exactly what.
+  Diagnostics and three report slots are tied to endpoint 1; the
+  [`stack::Application`] page lists exactly what.
 - **Router only.** The stack joins as a router and behaves as one. The
   end-device role, including battery-powered sleepy devices, is in progress:
   [`mac::Role`] already exists but changes only what the device says about
@@ -93,15 +92,16 @@ next to the radio. The stack builds and parses the frames.
    [`hal`] ([`hal::Clock`], [`hal::Radio`], [`hal::Nv`] and the others). The
    module documentation states what the stack expects of every method and
    ends with a complete host-side example.
-2. **Describe the device.** Fill in a [`stack::Identity`]: names, the
-   manufacturer code, the OTA image type and version, the role.
+2. **Describe the device.** Fill in a [`stack::NodeInfo`]: names, the
+   manufacturer code, the OTA image type and version, the role (a lamp
+   fills in a [`stack::Identity`], the same with the lamp's fields).
 3. **Write the application**, a type that implements
    [`stack::Application`]: its endpoints, the attributes of each cluster
    with their values, and its cluster commands. The page of the trait
    explains what the core does for it and has a complete, running example.
    A lamp can use the crate's own, [`stack::LightApp`].
 4. **Construct the stack once.** [`Stack::with`] takes the HAL, the
-   identity and a closure that makes the application, and returns the stack
+   node's description and a closure that makes the application, and returns the stack
    by value; [`Stack::with_in`] builds it in place in a `static` or
    long-lived slot (the state is about 15 kB, too large for a small stack
    frame). For the lamp, [`Stack::new_in`] and [`Stack::new`] do the same

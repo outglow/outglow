@@ -188,7 +188,7 @@ impl<A: Application> Rig<A> {
     fn new(app: A) -> Self {
         let net = Net::new();
         let port = net.air.borrow_mut().add_port(EXT);
-        let stack = Stack::with(hal(&net, port), IDENTITY, |_| app);
+        let stack = Stack::with(hal(&net, port), IDENTITY.node(), |_| app);
         Rig { net, port, stack, seq: 0x80 }
     }
 
@@ -212,7 +212,7 @@ impl<A: Application> Rig<A> {
 
     fn restart(&mut self, app: A) {
         self.net.air.borrow_mut().ports[self.port].queue.clear();
-        self.stack = Stack::with(hal(&self.net, self.port), IDENTITY, |_| app);
+        self.stack = Stack::with(hal(&self.net, self.port), IDENTITY.node(), |_| app);
     }
 
     fn short(&self) -> u16 {
@@ -347,9 +347,9 @@ fn an_application_built_in_place_comes_back_up_on_its_network_and_a_stack_in_the
     let short = rig.short();
     rig.net.air.borrow_mut().ports[rig.port].queue.clear();
     let mut slot = None;
-    let made = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY, |_| Minimal { value: 3 });
+    let made = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY.node(), |_| Minimal { value: 3 });
     assert_eq!((made.state(), made.short_address(), made.app().value), (State::Up, short, 3));
-    let again = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY, |_| Minimal { value: 4 });
+    let again = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY.node(), |_| Minimal { value: 4 });
     assert_eq!((again.state(), again.app().value), (State::Up, 3), "the stack already in the slot, read again");
     rig.stack = slot.take().unwrap();
     rig.run(1_000);

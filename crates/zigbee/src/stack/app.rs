@@ -1,4 +1,4 @@
-use super::{zcl, Core, Identity, State};
+use super::{zcl, Core, NodeInfo, State};
 use crate::hal::{Hal, NvItem};
 use crate::util::Long;
 #[doc = include_str!("../../docs/status.md")]
@@ -160,8 +160,8 @@ impl<'a, H: Hal> Cx<'a, H> {
         self.core.state == State::Up
     }
 
-    pub fn identity(&self) -> &Identity {
-        &self.core.identity
+    pub fn node(&self) -> &NodeInfo {
+        &self.core.node
     }
 
     pub fn hold_reply(&mut self) {

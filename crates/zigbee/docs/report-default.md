@@ -5,7 +5,7 @@ configurations an application lists in
 
 - `at`: the attribute. `at.mfr` says only whether it is
   manufacturer-specific; the report is read and sent under
-  [`Identity::manufacturer_code`](crate::stack::Identity::manufacturer_code),
+  [`NodeInfo::manufacturer_code`](crate::stack::NodeInfo::manufacturer_code),
   as every manufacturer-specific report.
 - `min_s`, `max_s`: the minimum and maximum reporting intervals in seconds,
   as in Configure Reporting. `max_s` of 0 sends no periodic report, 0xFFFF

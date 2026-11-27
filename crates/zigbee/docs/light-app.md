@@ -4,7 +4,7 @@ application of [`Stack`].
 `LightApp` is the application the stack was written with. It cannot be
 built by a device; [`Stack::new`] and [`Stack::new_in`] build it from the
 lamp fields of the [`Identity`] (`color_temperature`, `ct_min`, `ct_max`,
-`color`, `ble`, `sense`). [`LightStack<H>`](LightStack) is a name for
+`color`, `ble`, and its `manufacturer_code`). [`LightStack<H>`](LightStack) is a name for
 `Stack<H, LightApp>`.
 
 It serves, through the [`Application`] trait like any other application:
