@@ -2653,6 +2653,11 @@ impl<A: SimApp> Net<A> {
         self.air.borrow_mut().ports[id].powered = on;
     }
 
+    pub fn set_parent_power(&mut self, p: usize, on: bool) {
+        let id = self.parents[p].id;
+        self.air.borrow_mut().ports[id].powered = on;
+    }
+
     pub fn link(&mut self, a: usize, b: usize, lqi: u8) {
         self.air.borrow_mut().link(a, b, lqi);
     }

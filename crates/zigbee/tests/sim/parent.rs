@@ -78,6 +78,7 @@ pub struct Parent {
     pub router_capacity: bool,
     pub end_device_capacity: bool,
     pub refuse_rejoin: bool,
+    pub ignore_rejoin: bool,
     pub rejoin_address: Option<u16>,
     pub release_delay_ms: u32,
     pub withhold_key: bool,
@@ -131,6 +132,7 @@ impl Parent {
             router_capacity: true,
             end_device_capacity: true,
             refuse_rejoin: false,
+            ignore_rejoin: false,
             rejoin_address: None,
             release_delay_ms: 0,
             withhold_key: false,
@@ -538,6 +540,9 @@ impl Parent {
             return;
         };
         self.rejoins.push((h.src, ext, secured));
+        if self.ignore_rejoin {
+            return;
+        }
         let cap = p.get(1).copied().unwrap_or(0);
         let known = self.child_by_ext(ext).map(|c| c.short);
         let short = self.rejoin_address.or(known).unwrap_or(h.src);
@@ -567,6 +572,15 @@ impl Parent {
             self.keys_due.push((now.wrapping_add(30), short));
         }
         self.sync();
+    }
+
+    pub fn rejoin_response(&mut self, child: u16, short: u16, src_ext: u64, dst_ext: u64) {
+        let mut h = self.header(nwk::FRAME_CMD, child);
+        (h.src_ext, h.dst_ext) = (Some(src_ext), Some(dst_ext));
+        let s = short.to_le_bytes();
+        let body = self.nwk_frame(h, &[nwk::CMD_REJOIN_RESPONSE, s[0], s[1], 0x00]);
+        let f = self.mac_frame(mac::FRAME_DATA, Addr::Short(child), false, &body);
+        self.tx(&f);
     }
 
     fn on_aps(&mut self, src: u16, p: &[u8]) {
