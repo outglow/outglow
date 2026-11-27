@@ -463,9 +463,9 @@ try {
   if (has("LILYGO_T_ZigBee-1.00-sensor")) {
     // ×100 past the join and its 3 minutes of fast polls, then real time
     const z = await page(b, `${origin}emulator.html?image=LILYGO_T_ZigBee-1.00-sensor&speed=100`);
+    await z.until("the sensor joins", joined, 20_000);
     const title = await z.evaluate("document.getElementById('image-select').selectedOptions[0]?.textContent");
     check("the sensor is listed as the LILYGO T-Zigbee's battery sensor", title === "LILYGO T-Zigbee: battery sensor", title);
-    await z.until("the sensor joins", joined, 20_000);
     await z.until("15 min of the sensor", `${now} >= 900000`, 60_000);
     await z.evaluate("(() => { const s = document.getElementById('speed'); s.value = '1'; s.dispatchEvent(new Event('change')); return true; })()");
     await wait(1500);
@@ -482,8 +482,13 @@ try {
       JSON.stringify(cur),
     );
     await z.until("the sensor's clusters", "(document.getElementById('controls').dataset.clusters ?? '').includes('0x0402') && document.getElementById('controls').dataset.sleepy === 'true'", 30_000);
-    const logReports = await z.evaluate("[...document.querySelectorAll('#emu-log .log-row .c-text')].filter((e) => /^Temperature Measurement: Report Attributes: MeasuredValue = \\d+ \\(\\d+\\.\\d\\d °C\\)$/.test(e.textContent)).length");
-    check("the log shows the sensor's reports with their degrees", logReports >= 20, `${logReports} reports in the log`);
+    await z.evaluate("(() => { const s = document.getElementById('log-cluster'); s.value = '1026'; s.dispatchEvent(new Event('change')); return true; })()");
+    await wait(400);
+    const logRows = await z.evaluate("[...document.querySelectorAll('#emu-log .log-row .c-text')].map((e) => e.textContent)");
+    const logReports = logRows.filter((t) => /^Temperature Measurement: Report Attributes: MeasuredValue = \d+ \(\d+\.\d\d °C\)$/.test(t)).length;
+    const hiddenRows = await z.evaluate("Number(document.getElementById('log-hidden').dataset.count)");
+    check("the log shows the sensor's reports with their degrees, the cluster filter 0x0402 keeping them", logReports >= 5 && logReports === logRows.length && hiddenRows > 0, `${logReports} of ${logRows.length} rows shown; ${logRows.at(-1)}`);
+    await z.evaluate("document.getElementById('log-reset').click(), true");
     await z.evaluate("document.getElementById('zcl-read-cluster').value = '1026'; document.getElementById('zcl-read-cluster').dispatchEvent(new Event('change')); document.getElementById('zcl-read-attr').value = '0'; document.getElementById('zcl-read').click(); true");
     const readT = await z.until("the read of MeasuredValue", "[...document.querySelectorAll('#zcl-replies li')].some((l) => /Temperature Measurement: MeasuredValue = \\d+\\.\\d\\d °C$/.test(l.textContent))", 10_000);
     check("Read Attributes of MeasuredValue reaches the sleeping sensor at its next poll and is answered in degrees", readT <= 7, `${readT.toFixed(1)} s`);
@@ -516,16 +521,20 @@ try {
     console.log("skipped - the sensor: no LILYGO_T_ZigBee-1.00-sensor in emulator/index.json (cargo xtask build --profile sensor)");
   }
   {
-    // as fast as it goes: the sequence is 24 s of emulated time
-    const w = await page(b, `${origin}emulator.html?speed=0`);
+    // at real time, as the address's speed was lost before the module loaded
+    // until the worker kept it. The log draws only the rows in view, so a
+    // count of lines goes through its find box: the few rows that match, from
+    // the top
+    const w = await page(b, `${origin}emulator.html`);
     const logText = "document.getElementById('emu-log').textContent";
-    const lineCount = (re) => `(${logText}.match(${re}) ?? []).length`;
+    const lineCount = (words) =>
+      `(async () => { const pause = (ms) => new Promise((ok) => setTimeout(ok, ms)); const v = document.getElementById('emu-log'); const f = document.getElementById('log-text'); f.value = ${JSON.stringify(words)}; f.dispatchEvent(new Event('input')); await pause(300); v.scrollTop = 0; v.dispatchEvent(new Event('scroll')); await pause(300); const n = [...v.querySelectorAll('.log-row .c-text')].filter((e) => e.textContent.includes(${JSON.stringify(words)})).length; f.value = ''; f.dispatchEvent(new Event('input')); await pause(100); v.scrollTop = v.scrollHeight; v.dispatchEvent(new Event('scroll')); return n; })()`;
     const short = "document.getElementById('st-network').textContent";
     await w.until("the LILYGO image joins", joined, 20_000);
     await w.until("the power-on is counted as one that lasted", "document.getElementById('start-state').textContent.includes('power-on counter 0 (none open)')", 30_000);
     const net = await w.evaluate(short);
-    const assoc0 = await w.evaluate(lineCount("/association-request/g"));
-    const annce0 = await w.evaluate(lineCount("/device-announce/g"));
+    const assoc0 = await w.evaluate(lineCount("association-request"));
+    const annce0 = await w.evaluate(lineCount("device-announce"));
     const green = "Number(document.querySelector('[data-tip=\"led-green\"]').dataset.level)";
     const sw = "document.querySelector('[data-act=\"power\"]')";
     check("the drawing has GPIO0 as the TLSR8258's supply switch, on", (await w.evaluate(`${sw}?.getAttribute('aria-checked')`)) === "true" && (await w.evaluate(green)) > 0.5);
@@ -543,7 +552,7 @@ try {
     await w.until("the restart from power-on", `${logText}.includes('restart #1: power-on, power-on counter 1')`, 10_000);
     const onAt = await w.evaluate(now);
     await w.until("3 s on again", `${now} > ${onAt} + 3000`, 10_000);
-    const after = await w.evaluate(`[${short}, ${lineCount("/association-request/g")}, ${lineCount("/device-announce/g")}, document.getElementById('st-resets').textContent, ${green}]`);
+    const after = await w.evaluate(`(async () => [${short}, await ${lineCount("association-request")}, await ${lineCount("device-announce")}, document.getElementById('st-resets').textContent, ${green}])()`);
     check("power back on: one restart, in the network from NV with the same address, no new association", after[0] === net && after[1] === assoc0 && after[2] > annce0 && after[3] === "1" && after[4] > 0.5, `${net} → ${after[0]}, associations ${assoc0} → ${after[1]}, announcements ${annce0} → ${after[2]}, resets ${after[3]}, LED ${after[4]}`);
 
     await w.evaluate("document.querySelector('[data-tip=\"pad-RST\"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), true");
@@ -567,7 +576,7 @@ try {
     await w.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), true");
 
     // RESETB came within the counting of the last power-on: the count stays open, the sequence starts with a power-on
-    const assoc1 = await w.evaluate(lineCount("/association-request/g"));
+    const assoc1 = await w.evaluate(lineCount("association-request"));
     await w.evaluate("document.getElementById('factory-reset').click(), true");
     await w.until("the sequence runs", "document.getElementById('factory-state').textContent.startsWith('Power-on 3 of 6')", 60_000);
     const mid = await w.evaluate("[document.getElementById('factory-progress').hidden, document.getElementById('factory-progress').value, document.getElementById('factory-reset').textContent]");
@@ -577,7 +586,7 @@ try {
     check("the factory reset shows its progress", !mid[0] && mid[1] > 0.1 && mid[1] < 0.6 && mid[2] === "Stop the sequence", mid.join(" | "));
     await w.until("the image leaves its network", `${logText}.includes('left the network')`, 60_000);
     await w.until("and joins again", joined, 60_000);
-    const fin = await w.evaluate(`[${short}, ${lineCount("/association-request/g")}, ${lineCount("/factory reset: power-on 6 of 6, the one that resets/g")}]`);
+    const fin = await w.evaluate(`(async () => [${short}, await ${lineCount("association-request")}, await ${lineCount("factory reset: power-on 6 of 6, the one that resets")}])()`);
     if (shots) await screenshot(w, join(shots, "power-factory-done-dark.png"), { width: 1280, height: 900, scale: 1, dark: true });
     check("after the factory reset the image associates anew; the coordinator gives the same address to the same device", fin[1] === assoc1 + 1 && fin[2] === 1 && fin[0] === net, `${net} → ${fin[0]}, associations ${assoc1} → ${fin[1]}`);
     check("no error in the console with the supply and the reset", w.errors.length === 0, w.errors.join(" | "));
