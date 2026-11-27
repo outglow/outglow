@@ -165,7 +165,7 @@ const fn a(cluster: u16, attr: u16, name: &'static str) -> (u16, u16, &'static s
     (cluster, attr, name)
 }
 
-pub const ATTR_NAMES: [(u16, u16, &str); 78] = [
+pub const ATTR_NAMES: [(u16, u16, &str); 82] = [
     a(GLOBAL, 0xFFFD, "ClusterRevision"),
     a(GLOBAL, 0xFFFE, "AttributeReportingStatus"),
     a(0x0000, 0x0000, "ZCLVersion"),
@@ -228,6 +228,10 @@ pub const ATTR_NAMES: [(u16, u16, &str); 78] = [
     a(0x0300, 0x400C, "ColorTempPhysicalMaxMireds"),
     a(0x0300, 0x400D, "CoupleColorTempToLevelMinMireds"),
     a(0x0300, 0x4010, "StartUpColorTemperatureMireds"),
+    a(0x0402, 0x0000, "MeasuredValue"),
+    a(0x0402, 0x0001, "MinMeasuredValue"),
+    a(0x0402, 0x0002, "MaxMeasuredValue"),
+    a(0x0402, 0x0003, "Tolerance"),
     a(0x0406, 0x0000, "Occupancy"),
     a(0x0406, 0x0001, "OccupancySensorType"),
     a(0x0B05, 0x0000, "NumberOfResets"),

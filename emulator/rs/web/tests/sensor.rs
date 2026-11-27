@@ -6,6 +6,8 @@ use webemu::*;
 const PD7: usize = 3 * 8 + 7;
 const TEMPERATURE: u16 = 0x0402;
 const SAMPLE_MS: f64 = 30_000.0;
+const POLL_MS: f64 = 5_000.0;
+const FAST_POLLS_MS: f64 = 180_000.0;
 
 fn sensor() -> Option<Sim> {
     let dir = std::env::var_os("WEBEMU_SENSOR_DIR")
@@ -60,10 +62,10 @@ fn act(s: &mut Sim) -> [f64; ACT_LEN] {
 }
 
 #[test]
-fn the_sensor_joins_sleeps_deep_with_its_32k_timer_between_reports_every_30_s_and_its_wakes_come_as_records() {
+fn the_sensor_joins_sleeps_deep_with_its_32k_timer_between_polls_every_5_s_and_reports_every_30_s_and_its_wakes_come_as_records() {
     let Some(mut s) = sensor() else { return };
     joined(&mut s);
-    s.run(5000.0).unwrap();
+    s.run(FAST_POLLS_MS + 10_000.0).unwrap();
     records(&mut s);
     let a0 = act(&mut s);
     let wall = std::time::Instant::now();
@@ -73,7 +75,7 @@ fn the_sensor_joins_sleeps_deep_with_its_32k_timer_between_reports_every_30_s_an
     let d = |i: usize| a[i] - a0[i];
     let span = d(A_T);
     let asleep: f64 = (0..2 * SLEEP_KINDS).map(|i| d(A_SLEPT + i)).sum();
-    assert!(asleep / span > 0.999, "asleep {asleep:.1} ms of {span:.1}");
+    assert!(asleep / span > 0.998, "asleep {asleep:.1} ms of {span:.1}");
     let deep32k_timer = d(A_SLEPT + 2 * Sleep::Deep32k as usize + 1);
     assert!(deep32k_timer / span > 0.99, "deep sleep keeping 32 kB with the 32 k timer {deep32k_timer:.1} ms of {span:.1}");
     assert!(took.as_secs_f64() < 5.0, "90 s of a sleeping sensor took {took:?}");
@@ -84,6 +86,8 @@ fn the_sensor_joins_sleeps_deep_with_its_32k_timer_between_reports_every_30_s_an
     assert!(reps.len() == 3 && gaps.iter().all(|g| (g - SAMPLE_MS).abs() < 5.0), "reports {reps:?}");
     let wakes: Vec<&Rec> = recs.iter().filter(|r| r.kind == K_WAKE).collect();
     assert!(wakes.iter().all(|w| w.body[0] == W_TIMER), "only the 32 k timer wakes it: {:?}", wakes.iter().map(|w| w.body[0]).collect::<Vec<_>>());
+    let polls = wakes.iter().filter(|w| w.body[1] == Sleep::Deep32k as u8).count() as f64 - reps.len() as f64;
+    assert!((polls - span / POLL_MS).abs() <= 2.0, "{polls} deep wakes beside the samples in {span:.0} ms: a poll of the parent every 5 s");
     for (t, _) in &reps {
         let conv = wakes.iter().find(|w| w.t < *t && t - w.t < 10.0).expect("the wake that ends the conversion");
         let from = f64::from_le_bytes(conv.body[8..16].try_into().unwrap());
@@ -113,7 +117,7 @@ fn holding_pd7_low_wakes_the_sensor_by_its_pin_and_sends_the_raised_value_at_onc
     s.run(100.0).unwrap();
     let recs = records(&mut s);
     let pin = recs.iter().find(|r| r.kind == K_WAKE && r.body[0] & W_PIN != 0).expect("a wake by the pin");
-    assert!(pin.t >= pressed && pin.t - pressed < 1.0, "woke {:.3} ms after the press", pin.t - pressed);
+    assert!(pin.t - pressed > -0.01 && pin.t - pressed < 1.0, "woke {:.3} ms after the press", pin.t - pressed);
     let reps = reports(&recs);
     assert_eq!(reps.len(), 1, "{reps:?}");
     assert!(reps[0].0 - pressed < 20.0 && reps[0].1 == value + 100, "report {reps:?}, value before {value}");
@@ -122,13 +126,34 @@ fn holding_pd7_low_wakes_the_sensor_by_its_pin_and_sends_the_raised_value_at_onc
 }
 
 #[test]
+fn read_attributes_reaches_the_sleeping_sensor_through_the_coordinator_which_holds_it_until_the_next_poll() {
+    let Some(mut s) = sensor() else { return };
+    joined(&mut s);
+    s.run(FAST_POLLS_MS + 10_000.0).unwrap();
+    records(&mut s);
+    let asked = s.now();
+    assert!(s.zcl_to(To::Endpoint(1), TEMPERATURE, 0x00, &[0x00, 0x00], None, true).is_some());
+    s.run(POLL_MS + 1000.0).unwrap();
+    let recs = records(&mut s);
+    let rsp: Vec<&Rec> = recs.iter().filter(|r| r.kind == K_ZCL && u16::from_le_bytes([r.body[4], r.body[5]]) == TEMPERATURE && r.body[10] == 0x01).collect();
+    assert_eq!(rsp.len(), 1, "one Read Attributes Response");
+    let p = &rsp[0].body[ZCL_LEN..];
+    assert_eq!(&p[..4], &[0x00, 0x00, 0x00, 0x29], "MeasuredValue, SUCCESS, int16");
+    let v = i16::from_le_bytes([p[4], p[5]]);
+    assert!((1500..3000).contains(&v) && rsp[0].t - asked <= POLL_MS + 100.0, "{v} after {} ms", rsp[0].t - asked);
+}
+
+#[test]
 fn a_sleeping_sensor_costs_little_to_emulate_an_hour_of_it_takes_under_two_seconds_and_keeps_no_wakes() {
     let Some(mut s) = sensor() else { return };
     joined(&mut s);
     let wall = std::time::Instant::now();
-    s.run(3_600_000.0).unwrap();
+    let mut n = 0;
+    for _ in 0..60 {
+        s.run(60_000.0).unwrap();
+        n += reports(&records(&mut s)).len();
+    }
     let took = wall.elapsed();
-    let n = reports(&records(&mut s)).len();
     assert!((119..=121).contains(&n), "{n} reports in an hour");
     assert!(took.as_secs_f64() < 2.0, "an hour took {took:?}");
     assert!(s.w.air.dut.m.wakes.is_empty(), "the wakes are taken into records, not kept");

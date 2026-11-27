@@ -293,7 +293,8 @@ impl Sim {
         let mut keys = Keys::default();
         keys.set_nwk(0, NWK_KEY);
         keys.add_link(TCLK_DEFAULT);
-        let coord = Coord::new(o.channel, NWK_KEY);
+        let mut coord = Coord::new(o.channel, NWK_KEY);
+        coord.holds_for_sleepy = true;
         let ext = coord.ext;
         let world_lines = Rc::new(RefCell::new(Vec::new()));
         let sink = world_lines.clone();
@@ -766,8 +767,16 @@ impl Sim {
         Some(b)
     }
 
+    fn sleepy_child(&self, short: u16) -> bool {
+        self.w.coord.dev_by_short(short).is_some_and(|d| d.cap & 0x08 == 0 && d.parent.is_none())
+    }
+
     pub fn zcl_to(&mut self, to: To, cluster: u16, cmd: u8, payload: &[u8], mfg: Option<u16>, general: bool) -> Option<u8> {
         let (short, _) = self.joined?;
+        if let (To::Endpoint(ep), None, true) = (to, mfg, self.sleepy_child(short)) {
+            let air = &mut self.w.air;
+            return Some(self.w.coord.zcl_send_with(air, short, ep, cluster, cmd, payload, 0x0104, !general, false, None, false));
+        }
         let mut o = Tx::new();
         if let Some(m) = mfg {
             o = o.mfg(m);
@@ -789,6 +798,10 @@ impl Sim {
 
     pub fn zdo(&mut self, cluster: u16, payload: &[u8]) -> Option<u8> {
         let (short, _) = self.joined?;
+        if self.sleepy_child(short) {
+            let air = &mut self.w.air;
+            return Some(self.w.coord.zdo_send(air, short, cluster, payload));
+        }
         let (st, air) = self.w.st(NodeId::Coord);
         st.tx_zdo(air, short, cluster, payload, &Tx::new()).zdo_seq
     }
