@@ -963,7 +963,7 @@ fn a_frame_that_could_not_be_checked_is_reported_with_the_key_class_the_frame_na
     gpd.individual = false;
     gpd.send(0xE2, &[]);
     net.run(200);
-    assert_eq!(options(&net), 3 << 4 | 0 << 6 | 1 << 9 | 1 << 11);
+    assert_eq!(options(&net), 3 << 4 | 1 << 9 | 1 << 11);
     gpd.individual = true;
     gpd.send(0xE2, &[]);
     net.run(200);

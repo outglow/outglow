@@ -1382,10 +1382,10 @@ fn the_black_box_lays_its_parts_out_one_after_the_other_and_says_what_each_frame
     let ring_at = 24 + neighbors * link_entry;
     let ring: Vec<&[u8]> = b[ring_at..ring_at + ring_len * ring_entry].chunks(ring_entry).collect();
     let kind_of = |e: &[u8]| (e[10], u16::from_le_bytes([e[11], e[12]]));
-    assert!(ring.iter().any(|e| kind_of(e) == (0x00 | 0x04 | 0x40, ON_OFF)), "a secured unicast of On/Off: {:02x?}", ring.iter().map(|e| kind_of(e)).collect::<Vec<_>>());
+    assert!(ring.iter().any(|e| kind_of(e) == (0x04 | 0x40, ON_OFF)), "a secured unicast of On/Off: {:02x?}", ring.iter().map(|e| kind_of(e)).collect::<Vec<_>>());
     assert!(ring.iter().any(|e| kind_of(e) == (0x01 | 0x04 | 0x08 | 0x20, 0x08)), "a secured broadcast Link Status");
     assert!(ring.iter().all(|e| e[10] & 0x10 == 0), "nothing relayed");
-    assert!(ring.iter().any(|e| kind_of(e) == (0x00 | 0x04 | 0x60, ON_OFF)), "the APS acknowledgement of the read");
+    assert!(ring.iter().any(|e| kind_of(e) == (0x04 | 0x60, ON_OFF)), "the APS acknowledgement of the read");
 }
 
 #[cfg(feature = "parent")]
@@ -1467,10 +1467,10 @@ fn the_black_box_tells_the_cluster_of_a_groupcast_and_of_an_ack_with_its_fields_
     let ring_at = 24 + neighbors * link_entry;
     let ring: Vec<&[u8]> = bx[ring_at..ring_at + ring_len * ring_entry].chunks(ring_entry).collect();
     let kind_id = |e: &[u8]| (e[10], u16::from_le_bytes([e[11], e[12]]));
-    assert!(ring.iter().any(|e| kind_id(e) == (0x00 | 0x04 | 0x08 | 0x40, 0x0008)), "the level report to the group: {:02x?}", ring.iter().map(|e| kind_id(e)).collect::<Vec<_>>());
+    assert!(ring.iter().any(|e| kind_id(e) == (0x04 | 0x08 | 0x40, 0x0008)), "the level report to the group: {:02x?}", ring.iter().map(|e| kind_id(e)).collect::<Vec<_>>());
     let relayed: Vec<(u8, u16)> = ring.iter().filter(|e| e[10] & 0x10 != 0 && u16::from_le_bytes([e[6], e[7]]) == sb).map(|e| kind_id(e)).collect();
-    assert_eq!(relayed.iter().filter(|r| **r == (0x00 | 0x04 | 0x10 | 0x60, 0x0006)).count(), 1, "one acknowledgement with its cluster: {relayed:02x?}");
-    assert!(relayed.contains(&(0x00 | 0x04 | 0x10, 0)), "and one without fields: {relayed:02x?}");
+    assert_eq!(relayed.iter().filter(|r| **r == (0x04 | 0x10 | 0x60, 0x0006)).count(), 1, "one acknowledgement with its cluster: {relayed:02x?}");
+    assert!(relayed.contains(&(0x04 | 0x10, 0)), "and one without fields: {relayed:02x?}");
 }
 
 #[test]

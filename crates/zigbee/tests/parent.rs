@@ -378,7 +378,7 @@ fn the_child_table_shows_in_the_neighbor_list_and_survives_a_power_cycle() {
     let entries: Vec<&[u8]> = lqi[5..].chunks(22).collect();
     let child = entries.iter().find(|e| e[8..16] == zed.ext.to_le_bytes()).expect("the child is listed");
     assert_eq!(&child[16..18], &zed.short.to_le_bytes());
-    assert_eq!(child[18], 0x02 | 0x00 << 2 | 0x01 << 4);
+    assert_eq!(child[18], 0x02 | 0x01 << 4);
 }
 
 fn left_reports(net: &Net) -> Vec<(u16, u64, u8)> {
@@ -1531,9 +1531,9 @@ fn mgmt_lqi_lists_the_router_neighbours_and_then_the_end_device_children() {
     let child = &rsp[5 + 22..5 + 44];
     assert_eq!(child[8..16], zed.ext.to_le_bytes());
     assert_eq!(child[16..18], zed.short.to_le_bytes());
-    assert_eq!(child[18], 0x02 | 0 << 2 | 1 << 4, "an end device, receiver off when idle, a child");
+    assert_eq!(child[18], 0x02 | 1 << 4, "an end device, receiver off when idle, a child");
     assert_eq!(child[19..22], [0x02, 2, 255], "permit joining unknown, one below the bulb, its LQI not measured");
-    assert_eq!(rsp[5 + 18..5 + 22], [0x00 | 1 << 2 | 0 << 4, 0x02, 0, rsp[5 + 21]], "the coordinator: the parent, at depth 0");
+    assert_eq!(rsp[5 + 18..5 + 22], [1 << 2, 0x02, 0, rsp[5 + 21]], "the coordinator: the parent, at depth 0");
     let seq = net.coord.zdo(sa, 0x0031, &[1]);
     net.run(300);
     let rsp = net.coord.last_zdo(sa, 0x8031).unwrap();
