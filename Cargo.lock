@@ -94,7 +94,6 @@ dependencies = [
  "bulb-sim",
  "memcap",
  "zb-crypto",
- "zigbee",
 ]
 
 [[package]]

@@ -142,7 +142,6 @@ fn the_crates_on_the_stack_name_its_features_and_none_takes_its_defaults() {
     for (manifest, features) in [
         ("crates/bulb-tc32/Cargo.toml", None),
         ("crates/bulb-sim/Cargo.toml", Some("\"profile-router-light\", \"sense\"")),
-        ("crates/ble/Cargo.toml", Some("\"diagnostics\"")),
         ("crates/outglow/Cargo.toml", Some("\"blackbox\"")),
     ] {
         let text = read(manifest);
@@ -150,6 +149,11 @@ fn the_crates_on_the_stack_name_its_features_and_none_takes_its_defaults() {
         let tail = features.map_or(String::new(), |f| format!(", features = [{f}]"));
         assert_eq!(line, format!("zigbee = {{ path = \"../zigbee\", default-features = false{tail} }}"), "{manifest}");
     }
+}
+
+#[test]
+fn the_ble_stack_does_not_depend_on_the_zigbee_stack() {
+    assert!(!read("crates/ble/Cargo.toml").lines().any(|l| l.starts_with("zigbee")));
 }
 
 #[test]

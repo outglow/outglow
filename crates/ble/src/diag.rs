@@ -1,5 +1,4 @@
 use bulb_core::command::{Command, PowerOnBehavior};
-use zigbee::stack::{ble_ev, ev, LightSettings};
 
 use crate::hal::Hal;
 use crate::{Ble, Identity};
@@ -14,7 +13,7 @@ pub const LOG_MAX: usize = 1 + LOG_ENTRIES * LOG_ENTRY;
 pub const FRAMES: usize = 8;
 pub const FRAME_ENTRY: usize = 12;
 pub const FRAMES_MAX: usize = 1 + FRAMES * FRAME_ENTRY;
-pub const COUNTERS_MAX: usize = zigbee::stack::DIAG_COUNTERS_MAX;
+pub const COUNTERS_MAX: usize = 275;
 pub const TIME_PREVIOUS: u32 = 0xFFFF_FFFF;
 
 pub(crate) const RESULT_OK: u8 = 0;
@@ -90,17 +89,21 @@ pub mod code {
     pub const RUST: u8 = 32;
 }
 
-pub fn zigbee_event(kind: u8, a: u16, b: u16, channel: u8) -> (u8, u8) {
-    match kind {
-        ev::START => (code::START, a as u8),
-        ev::UP => (code::JOINED, channel),
-        ev::LEFT => (code::LEFT, 0),
-        ble_ev::CONNECT => (code::BLE_CONNECT, 0),
-        ble_ev::DISCONNECT => (code::BLE_DISCONNECT, 0),
-        ev::IDENTIFY => (code::IDENTIFY, 0),
-        ev::NEIGHBOR_ADDED | ev::NEIGHBOR_STALE | ev::NEIGHBOR_REMOVED | ev::TX_FAIL => (code::RUST + kind, b as u8),
-        _ => (code::RUST + kind, a as u8),
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Config {
+    pub start_up_on_off: u8,
+    pub start_up_level: u8,
+    pub level_options: u8,
+    pub color_options: Option<u8>,
+    pub start_up_color_temperature: u16,
+    pub ct_min: u16,
+    pub ct_max: u16,
+    pub global_scene_control: bool,
+    pub on_time: u16,
+    pub off_wait_time: u16,
+    pub remaining_tenths: u16,
+    pub min_level: u8,
+    pub max_level: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -250,7 +253,7 @@ impl<H: Hal> Ble<H> {
         o[33..35].copy_from_slice(&s.mac_failures.to_le_bytes());
     }
 
-    pub fn set_diag_config(&mut self, c: &LightSettings) {
+    pub fn set_diag_config(&mut self, c: &Config) {
         let o = &mut self.diag.config;
         o[0] = 1;
         o[1] = c.start_up_on_off;

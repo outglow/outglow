@@ -1,7 +1,7 @@
 use crate::cell::Shared;
-use ble::diag::{zigbee_event, DiagCommand, FrameLog, Info, LogEntry, State, TIME_PREVIOUS};
+use ble::diag::{code, Config, DiagCommand, FrameLog, Info, LogEntry, State, COUNTERS_MAX, TIME_PREVIOUS};
 use bulb_core::Command;
-use zigbee::stack::DIAG_COUNTERS_MAX;
+use zigbee::stack::{ble_ev, ev, LightSettings, DIAG_COUNTERS_MAX};
 use zigbee::hal::{Clock as _, Radio as _, Retain as _};
 use zigbee::Stack;
 
@@ -20,6 +20,39 @@ pub fn frame(time_s: u32, src: u16, cluster: u16, cmd: u8, frame_control: u8, lq
         log
     });
     FRAMES_IN.update(|n| n.wrapping_add(1));
+}
+
+const _: () = assert!(COUNTERS_MAX == DIAG_COUNTERS_MAX, "the device page holds the stack's counters whole");
+
+pub fn zigbee_event(kind: u8, a: u16, b: u16, channel: u8) -> (u8, u8) {
+    match kind {
+        ev::START => (code::START, a as u8),
+        ev::UP => (code::JOINED, channel),
+        ev::LEFT => (code::LEFT, 0),
+        ble_ev::CONNECT => (code::BLE_CONNECT, 0),
+        ble_ev::DISCONNECT => (code::BLE_DISCONNECT, 0),
+        ev::IDENTIFY => (code::IDENTIFY, 0),
+        ev::NEIGHBOR_ADDED | ev::NEIGHBOR_STALE | ev::NEIGHBOR_REMOVED | ev::TX_FAIL => (code::RUST + kind, b as u8),
+        _ => (code::RUST + kind, a as u8),
+    }
+}
+
+pub fn config(c: &LightSettings) -> Config {
+    Config {
+        start_up_on_off: c.start_up_on_off,
+        start_up_level: c.start_up_level,
+        level_options: c.level_options,
+        color_options: c.color_options,
+        start_up_color_temperature: c.start_up_color_temperature,
+        ct_min: c.ct_min,
+        ct_max: c.ct_max,
+        global_scene_control: c.global_scene_control,
+        on_time: c.on_time,
+        off_wait_time: c.off_wait_time,
+        remaining_tenths: c.remaining_tenths,
+        min_level: c.min_level,
+        max_level: c.max_level,
+    }
 }
 
 fn reached(now: u32, t: u32) -> bool {
@@ -98,7 +131,7 @@ impl Glue {
             mac_failures: mac.tx_ucast_failures as u16,
             ..State::default()
         });
-        ble.set_diag_config(&stack.light_settings());
+        ble.set_diag_config(&config(&stack.light_settings()));
         let mut counters = [0u8; DIAG_COUNTERS_MAX];
         let len = stack.diag_counters(&mut counters);
         ble.set_diag_counters(&counters[..len]);
