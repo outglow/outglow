@@ -1,8 +1,9 @@
 use zigbee::hal::{AppItem, Hal, Wake};
 use zigbee::mac::Role;
 use zigbee::stack::basic::{self, BasicInfo, PowerSource};
+use zigbee::stack::poll_control::{self as poll, PollControl, PollLimits};
 use zigbee::stack::power_config::{self as pc, size, Battery, BatteryProfile};
-use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, NodeInfo, ReportDefault, Status, ZclCommand};
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, NodeInfo, ReportDefault, Status, ZclCommand};
 use zigbee::util::{due, Long};
 
 use crate::adc::{self, Sense};
@@ -12,6 +13,7 @@ use crate::sleep::Pin;
 pub const EP: u8 = 1;
 pub const BASIC: u16 = basic::CLUSTER;
 pub const POWER: u16 = pc::CLUSTER;
+pub const POLL: u16 = poll::CLUSTER;
 pub const TEMPERATURE: u16 = 0x0402;
 pub const MEASURED: u16 = 0x0000;
 pub const MIN_MEASURED: u16 = 0x0001;
@@ -27,6 +29,9 @@ pub const CONVERSION_MS: u32 = 20;
 pub const FIRST: i16 = 2_100;
 pub const PRESS_STEP: i16 = 100;
 pub const RECORD: AppItem = AppItem::new(20);
+pub const POLL_RECORD: AppItem = AppItem::new(21);
+pub const POLL_LIMITS: PollLimits = PollLimits { check_in_min_qs: 240, long_poll_min_qs: 20, fast_poll_timeout_max_qs: 480 };
+const POLL_SERVER: PollControl = PollControl::new(EP, POLL_LIMITS);
 
 pub const MEASURED_AT: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
 pub const PERCENTAGE_AT: Attr = Attr { ep: EP, cluster: POWER, id: pc::BATTERY_PERCENTAGE_REMAINING, mfr: None };
@@ -38,7 +43,7 @@ static DEFAULTS: [ReportDefault; 3] = [
     ReportDefault::new(ALARM_STATE_AT, 0, 0, 0),
 ];
 
-const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 0, in_clusters: &[BASIC, POWER, TEMPERATURE], out_clusters: &[] }];
+const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 0, in_clusters: &[BASIC, POWER, TEMPERATURE, POLL], out_clusters: &[] }];
 
 const TEMPERATURE_ATTRIBUTES: [(u16, AttrInfo); 4] = [
     (MEASURED, AttrInfo { ty: S16, writable: false, reportable: true }),
@@ -96,12 +101,13 @@ pub struct Sensor<B: BatteryVoltage> {
     pub sample_at: u32,
     pub ready_at: Option<u32>,
     pub battery: Battery,
+    pub poll: PollControl,
     pub board: B,
 }
 
 impl<B: BatteryVoltage> Sensor<B> {
     pub fn new(now: u32, board: B) -> Sensor<B> {
-        Sensor { value: FIRST, sample_at: now.wrapping_add(SAMPLE_MS), ready_at: None, battery: Battery::new(EP, B::PROFILE), board }
+        Sensor { value: FIRST, sample_at: now.wrapping_add(SAMPLE_MS), ready_at: None, battery: Battery::new(EP, B::PROFILE), poll: POLL_SERVER, board }
     }
 
     fn measure<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
@@ -119,6 +125,10 @@ impl<B: BatteryVoltage> Sensor<B> {
         self.battery = Battery::new(EP, B::PROFILE);
         self.measure(cx);
     }
+
+    fn store_poll<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
+        cx.nv_store(POLL_RECORD, &self.poll.record());
+    }
 }
 
 impl<B: BatteryVoltage> Application for Sensor<B> {
@@ -130,6 +140,7 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
         match (ep, cluster, mfr) {
             (EP, BASIC, None) => basic::attributes(each),
             (EP, POWER, None) => pc::attributes(each),
+            (EP, POLL, None) => poll::attributes(each),
             (EP, TEMPERATURE, None) => TEMPERATURE_ATTRIBUTES.into_iter().for_each(|(id, info)| each(id, info)),
             _ => {}
         }
@@ -143,6 +154,9 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
             (POWER, id) => {
                 self.battery.read(id, out);
             }
+            (POLL, id) => {
+                self.poll.read(id, out);
+            }
             (_, MEASURED) => out.u16(self.value as u16),
             (_, MIN_MEASURED | MAX_MEASURED) => out.u16(NO_LIMIT as u16),
             (_, CLUSTER_REVISION) => out.u16(TEMPERATURE_REVISION),
@@ -153,22 +167,39 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
     fn check(&self, at: Attr, value: &[u8]) -> Status {
         match at.cluster {
             POWER => self.battery.check(at.id, value),
+            POLL => self.poll.check(at.id, value),
             _ => Status::READ_ONLY,
         }
     }
 
     fn write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
-        if at.cluster == POWER {
-            self.battery.write(cx, at.id, value);
-            cx.nv_store(RECORD, &self.battery.record());
+        match at.cluster {
+            POWER => {
+                self.battery.write(cx, at.id, value);
+                cx.nv_store(RECORD, &self.battery.record());
+            }
+            POLL => {
+                self.poll.write(cx, at.id, value);
+                self.store_poll(cx);
+            }
+            _ => {}
         }
     }
 
-    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
-        Some(Status::UNSUP_COMMAND)
+    fn command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        if c.cluster != POLL {
+            return Some(Status::UNSUP_COMMAND);
+        }
+        let before = self.poll.intervals();
+        let status = self.poll.command(cx, c);
+        if self.poll.intervals() != before {
+            self.store_poll(cx);
+        }
+        status
     }
 
     fn tick<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
+        self.poll.tick(cx, now);
         if !cx.joined() {
             return;
         }
@@ -188,20 +219,36 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
         if let Some(n) = cx.nv_load(RECORD, &mut record) {
             self.battery.restore(&record[..n]);
         }
+        let mut record = [0u8; poll::RECORD_LEN];
+        if let Some(n) = cx.nv_load(POLL_RECORD, &mut record) {
+            self.poll.restore(&record[..n]);
+        }
+        self.poll.start(cx);
         self.measure(cx);
     }
 
     fn factory_reset<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         self.fresh_battery(cx);
+        self.poll.reset(cx);
     }
 
     fn reset_to_defaults<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         self.fresh_battery(cx);
         cx.nv_store(RECORD, &self.battery.record());
+        self.poll.reset(cx);
+        self.store_poll(cx);
     }
 
     fn next_deadline(&self, _now: u32, joined: bool) -> Option<u32> {
-        joined.then_some(self.ready_at.unwrap_or(self.sample_at))
+        let sample = joined.then_some(self.ready_at.unwrap_or(self.sample_at));
+        match (sample, self.poll.next_deadline(joined)) {
+            (Some(a), Some(b)) => Some(if due(b, a) { a } else { b }),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn event<H: Hal>(&mut self, cx: &mut Cx<'_, H>, event: Event<'_>) {
+        self.poll.event(cx, &event);
     }
 
     fn woke<H: Hal>(&mut self, cx: &mut Cx<'_, H>, why: Wake) {

@@ -6,7 +6,7 @@ pub const SECTORS: [usize; 2] = [crate::board::BOARD.flash.store + 0x1000, crate
 const SECTOR_SIZE: usize = 0x1000;
 
 #[cfg(feature = "sensor")]
-pub const NV_LAST: u8 = crate::sensor::RECORD.get();
+pub const NV_LAST: u8 = crate::sensor::POLL_RECORD.get();
 #[cfg(all(feature = "sense", not(feature = "sensor")))]
 pub const NV_LAST: u8 = zigbee_sense::NV_LAST;
 #[cfg(not(any(feature = "sense", feature = "sensor")))]

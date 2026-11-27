@@ -80,11 +80,11 @@ fn a_press_raises_the_value_a_timer_wake_does_not_and_off_a_network_nothing_is_s
 }
 
 #[test]
-fn the_sensor_is_a_sleepy_end_device_with_basic_power_configuration_and_temperature_on_one_endpoint() {
+fn the_sensor_is_a_sleepy_end_device_with_basic_power_configuration_temperature_and_poll_control_on_one_endpoint() {
     assert_eq!((NODE.role, NODE.mains_powered, NODE.model), (Role::EndDevice { rx_on_when_idle: false }, false, "outglow-sensor"));
     let s = Sensor::new(0, StandIn);
     let ep = s.endpoint(0).unwrap();
-    assert_eq!((ep.id, ep.profile, ep.device_id, ep.in_clusters, ep.out_clusters), (EP, 0x0104, 0x0302, &[0x0000, 0x0001, 0x0402][..], &[][..]));
+    assert_eq!((ep.id, ep.profile, ep.device_id, ep.in_clusters, ep.out_clusters), (EP, 0x0104, 0x0302, &[0x0000, 0x0001, 0x0402, 0x0020][..], &[][..]));
     assert!(s.endpoint(1).is_none());
     assert_eq!(listed(&s, EP, TEMPERATURE, None), [(MEASURED, 0x29, true, false), (MIN_MEASURED, 0x29, false, false), (MAX_MEASURED, 0x29, false, false), (0xFFFD, 0x21, false, false)]);
     assert!(listed(&s, EP, TEMPERATURE, Some(0x1141)).is_empty() && listed(&s, 2, TEMPERATURE, None).is_empty() && listed(&s, EP, 0x0006, None).is_empty());
@@ -92,6 +92,41 @@ fn the_sensor_is_a_sleepy_end_device_with_basic_power_configuration_and_temperat
     assert_eq!(power, pc::ATTRIBUTES.map(|a| a.0));
     let basic: Vec<u16> = listed(&s, EP, BASIC, None).iter().map(|a| a.0).collect();
     assert_eq!(basic, basic::ATTRIBUTES.map(|a| a.0));
+    let polling: Vec<u16> = listed(&s, EP, POLL, None).iter().map(|a| a.0).collect();
+    assert_eq!(polling, poll::ATTRIBUTES.map(|a| a.0));
+}
+
+#[test]
+fn poll_control_starts_from_table_3_132_within_the_sensor_limits_and_sets_the_core_s_rate() {
+    let _s = sim::session();
+    let mut stack = stand_in();
+    assert_eq!(stack.app().poll.intervals(), poll::Intervals::DEFAULT);
+    assert_eq!(read(&mut stack, POLL, poll::CHECK_IN_INTERVAL), 0x3840u32.to_le_bytes(), "an hour");
+    assert_eq!(read(&mut stack, POLL, poll::CHECK_IN_INTERVAL_MIN), 240u32.to_le_bytes(), "a minute at least");
+    assert_eq!(read(&mut stack, POLL, poll::LONG_POLL_INTERVAL_MIN), 20u32.to_le_bytes(), "no faster than the 5 s of the default");
+    assert_eq!(read(&mut stack, POLL, poll::FAST_POLL_TIMEOUT_MAX), 480u16.to_le_bytes(), "two minutes of fast polling at most");
+    assert_eq!(stack.poll_interval(0), Some(5_000));
+    let check_in = Attr { ep: EP, cluster: POLL, id: poll::CHECK_IN_INTERVAL, mfr: None };
+    assert_eq!(stack.app().check(check_in, &239u32.to_le_bytes()), Status::INVALID_VALUE);
+    assert_eq!(stack.app().check(Attr { id: poll::LONG_POLL_INTERVAL, ..check_in }, &20u32.to_le_bytes()), Status::READ_ONLY);
+    assert_eq!(stack.app().next_deadline(0, true), Some(stack.app().sample_at), "no binding of Poll Control: only the sample");
+}
+
+#[test]
+fn a_written_check_in_interval_is_kept_in_nv_and_reset_to_defaults_forgets_it() {
+    let _s = sim::session();
+    let mut stack = stand_in();
+    let check_in = Attr { ep: EP, cluster: POLL, id: poll::CHECK_IN_INTERVAL, mfr: None };
+    stack.with_app(|app, cx| app.write(cx, check_in, &240u32.to_le_bytes()));
+    drop(stack);
+    let mut stack = stand_in();
+    assert_eq!(stack.app().poll.intervals().check_in_qs, 240, "taken back at the start");
+    assert_eq!(read(&mut stack, POLL, poll::CHECK_IN_INTERVAL), 240u32.to_le_bytes());
+    stack.with_app(|app, cx| app.reset_to_defaults(cx));
+    assert_eq!(stack.app().poll.intervals(), poll::Intervals::DEFAULT);
+    drop(stack);
+    let stack = stand_in();
+    assert_eq!(stack.app().poll.intervals(), poll::Intervals::DEFAULT, "the defaults stored");
 }
 
 #[test]

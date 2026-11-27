@@ -36,10 +36,11 @@ sense = ["dep:zigbee-sense"]
 # T-Zigbee): the firmware sleeps through zigbee::stack::run, the TLSR8258's
 # suspend and deep sleep with retention (src/sleep.rs), and is a sleepy end
 # device instead of the bulb: the application of src/sensor.rs, with Basic
-# (on battery), Power Configuration and a Temperature Measurement reported
-# by the stack, and two wake inputs. Only this feature compiles src/sensor.rs,
-# so the bulb's images and tests know nothing of it; the stack's features,
-# power-config among them, come from its profile (profile-sleepy-sensor).
+# (on battery), Power Configuration, a Temperature Measurement reported
+# by the stack and Poll Control, and two wake inputs. Only this feature
+# compiles src/sensor.rs, so the bulb's images and tests know nothing of it;
+# the stack's features, power-config and poll-control among them, come from
+# its profile (profile-sleepy-sensor).
 sensor = []
 
 [dependencies]
