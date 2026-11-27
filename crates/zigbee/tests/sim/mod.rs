@@ -163,6 +163,8 @@ pub struct Port {
     pub queue: VecDeque<(Vec<u8>, u8)>,
     pub nv: HashMap<u8, Vec<u8>>,
     pub nv_writes: u32,
+    pub nv_loads: u32,
+    pub nv_written: Vec<u8>,
     pub staging: Vec<u8>,
     pub staging_taken: bool,
     pub activated: bool,
@@ -175,6 +177,9 @@ pub struct Port {
     pub retained: Option<Vec<u8>>,
     pub retain_every: Option<u32>,
     pub retains: u32,
+    pub hibernated: Option<Vec<u8>>,
+    pub hibernates: u32,
+    pub deep_loses_radio: bool,
     pub zcl_received: Vec<(u16, u16, u8, u8, u8, i8)>,
     pub traces: Vec<zigbee::hal::Trace>,
     pub probe_pan: u16,
@@ -299,6 +304,8 @@ impl Air {
             queue: VecDeque::new(),
             nv: HashMap::new(),
             nv_writes: 0,
+            nv_loads: 0,
+            nv_written: vec![],
             staging: vec![],
             staging_taken: false,
             activated: false,
@@ -311,6 +318,9 @@ impl Air {
             retained: None,
             retain_every: Some(1_000),
             retains: 0,
+            hibernated: None,
+            hibernates: 0,
+            deep_loses_radio: false,
             zcl_received: Vec::new(),
             traces: Vec::new(),
             probe_pan: 0xFFFF,
@@ -565,6 +575,7 @@ impl ExtraPanRadio for SimHal {
 
 impl Nv for SimHal {
     fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
+        self.air.borrow_mut().ports[self.id].nv_loads += 1;
         let air = self.air.borrow();
         let data = air.ports[self.id].nv.get(&(item.get()))?;
         if data.len() > buf.len() {
@@ -578,6 +589,7 @@ impl Nv for SimHal {
         let mut air = self.air.borrow_mut();
         air.ports[self.id].nv.insert(item.get(), data.to_vec());
         air.ports[self.id].nv_writes += 1;
+        air.ports[self.id].nv_written.push(item.get());
     }
 
     fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]) {
@@ -586,6 +598,7 @@ impl Nv for SimHal {
         p.nv.insert(a.get(), a_data.to_vec());
         p.nv.insert(b.get(), b_data.to_vec());
         p.nv_writes += 1;
+        p.nv_written.extend([a.get(), b.get()]);
     }
 
     fn nv_erase(&mut self) {
@@ -662,6 +675,20 @@ impl Retain for SimHal {
     fn retained(&mut self, buf: &mut [u8]) -> Option<usize> {
         let air = self.air.borrow();
         let r = air.ports[self.id].retained.as_ref()?;
+        buf.get_mut(..r.len())?.copy_from_slice(r);
+        Some(r.len())
+    }
+
+    fn hibernate(&mut self, data: &[u8]) {
+        let mut air = self.air.borrow_mut();
+        let port = &mut air.ports[self.id];
+        port.hibernated = Some(data.to_vec()).filter(|d| !d.is_empty());
+        port.hibernates += 1;
+    }
+
+    fn hibernated(&mut self, buf: &mut [u8]) -> Option<usize> {
+        let air = self.air.borrow();
+        let r = air.ports[self.id].hibernated.as_ref()?;
         buf.get_mut(..r.len())?.copy_from_slice(r);
         Some(r.len())
     }

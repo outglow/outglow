@@ -55,6 +55,10 @@ impl Sleep for SimHal {
             (false, None, None) => panic!("asleep from {at} without a timer and nothing to wake it"),
         };
         air.now = woke_at;
+        if depth == Depth::Deep && air.ports[self.id].deep_loses_radio {
+            let p = &mut air.ports[self.id];
+            (p.channel, p.pan, p.short) = (0, 0xFFFF, 0xFFFF);
+        }
         SLEPT.with_borrow_mut(|s| s.entry(self.id).or_default().push(Slept { at, until, depth, listening, woke_at, why }));
         why
     }

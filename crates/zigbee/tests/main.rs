@@ -21,6 +21,7 @@ mod fuzz;
 mod frames;
 mod green_power;
 mod hal_defaults;
+mod hibernation;
 mod joining;
 mod keys;
 mod light_bursts;

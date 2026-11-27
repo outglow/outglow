@@ -4,7 +4,6 @@ of at least [`deep_sleep_from_ms`] of the role,
 [`Depth::Light`](crate::hal::Depth::Light) for a shorter one and always for
 a role that never sleeps deep.
 
-Whether the stack holds state that only RAM keeps and a deep sleep would
-lose is the second half of the choice; it waits for the resumption from
-retained memory of `PWR-07`, and until then [`Sleep`](crate::hal::Sleep)
-says what a platform does with a deep sleep.
+Before a deep sleep the loop hands the record of what must survive a sleep
+that loses memory to [`Retain::hibernate`](crate::hal::Retain::hibernate);
+what a platform may do in a deep sleep is in [`Sleep`](crate::hal::Sleep).

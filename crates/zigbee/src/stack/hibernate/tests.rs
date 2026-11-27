@@ -1,0 +1,115 @@
+use super::super::deadline::tests::{quiet, Bulb};
+use super::super::Neighbor;
+use super::{Hibernation, ParentLink, HIBERNATE_MAX, REPORTS};
+
+fn every(v: u32, b: u8, on: bool) -> Hibernation {
+    let mut reports = [(0, 0); REPORTS];
+    for (i, r) in reports.iter_mut().enumerate() {
+        *r = (v ^ i as u32, v.wrapping_sub(i as u32));
+    }
+    Hibernation {
+        fc_out: v,
+        aps_fc_out: v ^ 1,
+        tc_fc_next: v ^ 2,
+        parent: on.then_some(ParentLink { short: v as u16, ext: (v as u64) << 32 | v as u64, lqi: b, fc_next: v ^ 3, fc_seq: b ^ 1 }),
+        mac_seq: b,
+        nwk_seq: b ^ 2,
+        aps_counter: b ^ 3,
+        zdo_seq: b ^ 4,
+        zcl_seq: b ^ 5,
+        tclk_step: b ^ 6,
+        tclk_tries: b ^ 7,
+        parent_info: b ^ 8,
+        timeout_agreed: on,
+        announce_at: on.then_some(v ^ 4),
+        tclk_at: v ^ 5,
+        booted: v ^ 6,
+        heard_at: v ^ 7,
+        started: v ^ 8,
+        ota_at: v ^ 9,
+        report_at: v ^ 10,
+        snapshot_at: v ^ 11,
+        reports,
+    }
+}
+
+#[test]
+fn every_field_comes_back_at_its_bounds() {
+    for (v, b, on) in [(0, 0, false), (u32::MAX, u8::MAX, true), (0x8000_0001, 0x80, true), (1, 1, false)] {
+        let h = every(v, b, on);
+        let e = h.encode();
+        assert!(e.ok());
+        assert_eq!(e.len(), HIBERNATE_MAX);
+        assert_eq!(Hibernation::decode(e.as_slice()), Some(h));
+    }
+}
+
+#[test]
+fn a_record_one_octet_short_is_none() {
+    let e = every(0x1234_5678, 0x5A, true).encode();
+    assert_eq!(Hibernation::decode(&e.as_slice()[..HIBERNATE_MAX - 1]), None);
+    assert_eq!(Hibernation::decode(&[]), None);
+}
+
+#[test]
+fn a_record_with_any_octet_changed_is_none() {
+    let e = every(0x1234_5678, 0x5A, true).encode();
+    for i in 0..HIBERNATE_MAX {
+        let mut b = [0u8; HIBERNATE_MAX];
+        b.copy_from_slice(e.as_slice());
+        b[i] ^= 0x10;
+        assert_eq!(Hibernation::decode(&b), None, "octet {i}");
+    }
+}
+
+#[test]
+fn a_record_of_another_version_is_none_even_with_its_sum() {
+    let e = every(7, 7, true).encode();
+    let mut b = [0u8; HIBERNATE_MAX];
+    b.copy_from_slice(e.as_slice());
+    b[0] = 2;
+    let sum = super::digest(&b[..HIBERNATE_MAX - 4]);
+    b[HIBERNATE_MAX - 4..].copy_from_slice(&sum.to_le_bytes());
+    assert_eq!(Hibernation::decode(&b), None);
+}
+
+#[test]
+fn a_longer_buffer_is_read_up_to_the_record() {
+    let h = every(3, 3, false);
+    let mut b = [0xEE; HIBERNATE_MAX + 4];
+    b[..HIBERNATE_MAX].copy_from_slice(h.encode().as_slice());
+    assert_eq!(Hibernation::decode(&b), Some(h));
+}
+
+fn stack_of(h: &Hibernation, parent: u16) -> Bulb {
+    let mut s = quiet(1_000);
+    s.core.nib.parent = parent;
+    s.core.neighbors[3] = Neighbor { used: true, short: 0x0BAD, ext: 9, fc_next: 99, ..Neighbor::EMPTY };
+    s.core.thaw(*h);
+    (s.core.fc_out, s.core.aps_fc_out) = (h.fc_out, h.aps_fc_out);
+    s
+}
+
+#[test]
+fn what_a_stack_hibernates_another_takes_back_field_by_field() {
+    for (v, b) in [(0x0102_0304, 0x11), (u32::MAX, u8::MAX)] {
+        let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), ..every(v, b, true) };
+        let thawed = stack_of(&h, 0x4A2C);
+        assert_eq!(thawed.core.hibernation(), h, "every field set by thaw and read by hibernation");
+        assert!(thawed.core.neighbors[3].used, "the other neighbours stay");
+        let none = Hibernation { parent: None, ..h };
+        assert_eq!(stack_of(&none, 0x4A2C).core.hibernation(), none, "no parent is added without one");
+    }
+}
+
+#[test]
+fn the_parent_is_found_by_its_short_address_among_the_neighbours() {
+    let mut s = quiet(1_000);
+    s.core.nib.parent = 0x1234;
+    s.core.neighbors[2] = Neighbor { used: true, short: 0x1234, ext: 77, lqi: 200, fc_next: 4_000, fc_seq: 3, ..Neighbor::EMPTY };
+    s.core.neighbors[1] = Neighbor { used: true, short: 0x9999, ext: 78, fc_next: 1, ..Neighbor::EMPTY };
+    let got = s.core.hibernation();
+    assert_eq!(got.parent, Some(ParentLink { short: 0x1234, ext: 77, lqi: 200, fc_next: 4_000, fc_seq: 3 }));
+    s.core.nib.parent = 0x5555;
+    assert_eq!(s.core.hibernation().parent, None);
+}

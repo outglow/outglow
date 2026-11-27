@@ -920,7 +920,7 @@ impl<H: Hal> Core<H> {
         self.bdb.configure(app.commissioning());
         self.report_defaults = app.default_reports();
         self.reset_default_reports();
-        self.load_counters();
+        let thawed = self.thaw_counters();
         let joined = self.load_network();
         if joined {
             self.load_tables(app);
@@ -935,7 +935,10 @@ impl<H: Hal> Core<H> {
             self.hal.set_filter(0xFFFF, 0xFFFF);
             self.bdb.off_network(); crate::fwlog!(if self.bdb.rounds == Some(0), self.hal, commissioning(self.bdb.status));
         }
-        self.diag_started();
+        match thawed {
+            Some(h) => self.thaw(h),
+            None => self.diag_started(),
+        }
     }
 
     pub fn state(&self) -> State {
@@ -1406,3 +1409,6 @@ pub use events::{Dest, Event, Handle, Link, Outcome, SendError, SendOptions};
 mod sleep;
 
 pub use sleep::{deep_sleep_from_ms, depth, run, run_once, Idle};
+mod hibernate;
+
+pub use hibernate::HIBERNATE_MAX;

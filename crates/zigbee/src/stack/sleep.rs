@@ -46,6 +46,14 @@ impl<H: Hal> Core<H> {
         let joining = matches!(self.state, State::Scan | State::AssocPoll | State::AssocWait | State::WaitKey);
         joining || !matches!(self.node.role, Role::EndDevice { rx_on_when_idle: false })
     }
+
+    fn radio_after_sleep(&mut self) {
+        if !self.listens_in_sleep() {
+            self.hal.set_channel(self.nib.channel);
+            self.hal.set_filter(self.nib.pan, self.nib.short);
+            self.hal.receiver(true);
+        }
+    }
 }
 
 impl<H: Hal, A: Application> Stack<H, A> {
@@ -56,6 +64,7 @@ impl<H: Hal, A: Application> Stack<H, A> {
     }
     #[doc = include_str!("../../docs/stack-woke.md")]
     pub fn woke(&mut self, why: Wake) {
+        self.core.radio_after_sleep();
         self.app.woke(&mut Cx::new(&mut self.core), why);
     }
 }
@@ -72,11 +81,10 @@ impl<H: Hal + Sleep, A: Application> Stack<H, A> {
         if off {
             self.core.hal.receiver(false);
         }
-        let why = self.core.hal.sleep(until, depth);
-        if off {
-            self.core.hal.receiver(true);
+        if depth == Depth::Deep {
+            self.core.hibernate();
         }
-        why
+        self.core.hal.sleep(until, depth)
     }
 }
 #[doc = include_str!("../../docs/run-once.md")]

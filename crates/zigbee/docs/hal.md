@@ -25,7 +25,7 @@ as a requirement.
 | [`Nv`](hal::Nv) | non-volatile records | every device |
 | [`OtaStorage`](hal::OtaStorage) | where a downloaded image goes | the OTA client |
 | [`Platform`](hal::Platform) | reset cause, counters, an optional AES engine, tracing | every device |
-| [`Retain`](hal::Retain) | memory that survives a warm reset | diagnostics |
+| [`Retain`](hal::Retain) | memory that survives a warm reset, and a deep sleep | diagnostics, a sleepy end device whose deep sleep loses memory |
 | [`BlackBoxStore`](hal::BlackBoxStore) | the memory of the frame recorder | the black box |
 | [`ZclObserver`](hal::ZclObserver) | a tap on received ZCL frames | optional observer |
 
@@ -78,7 +78,10 @@ the HAL hands the results over when the stack asks.
   neither. What it restores from NV it restarts from the moment of the start:
   the first OTA query 30 s later, the periodic reports and the snapshot of
   the diagnostics counted from then, the silence of every child counted from
-  then; none of these is kept across a start.
+  then; none of these is kept across a start. The exception is a start of
+  [`ResetCause::Wake`](hal::ResetCause::Wake) from a hibernation record
+  ([`Retain::hibernate`](hal::Retain::hibernate)), which keeps such times:
+  a platform that wakes so must keep the count going through the sleep.
 - **Cheap.** `now_ms` is called many times per `step` or `poll`.
 - **The microsecond times are another clock.** [`RxMeta::end_us`](hal::RxMeta::end_us) and
   [`TimedRadio::transmit_at`](hal::TimedRadio::transmit_at) count the radio's own timer (the
@@ -351,7 +354,9 @@ not configurable on this branch; see the OTA section of
   `fn(&key, &mut block) -> bool`. Returning `false` makes the stack compute
   that block in software. The default is `None`.
 - [`Platform::reset_cause`](hal::Platform::reset_cause): why the device started ([`ResetCause`](hal::ResetCause)). Read
-  once per construction. After `PowerOn` the retained memory is not read.
+  once per construction (twice for `Wake`). After `PowerOn` the retained memory is not read; `Wake` is
+  only for a restart out of a deep sleep, never for a reset in the meantime,
+  as only then is the hibernation record current.
 - [`Platform::counters`](hal::Platform::counters): the HAL's own counters, [`HalCounters`](hal::HalCounters), as
   **running totals since start** (the stack takes differences). It is called
   for every copy of the diagnostics (once a second on the bulb), every row of
@@ -381,8 +386,30 @@ Memory that keeps its contents over a reset that is not a power cut (a
   from the garbage of a cold start (the firmware keeps a magic word, the
   length and a checksum next to the data).
 
+The second area is for a deep sleep that loses the memory of the stack
+(the TLSR8258's deep sleep without retention, or with a retention block too
+small for the stack):
+
+- [`Retain::hibernate`](hal::Retain::hibernate) stores `data`, at most
+  [`HIBERNATE_MAX`](crate::stack::HIBERNATE_MAX) octets, in memory that
+  survives that sleep. The loop of a battery device
+  ([`run_once`](crate::stack::run_once)) calls it just before every
+  [`Depth::Deep`](hal::Depth::Deep) sleep; the stack calls it with an empty
+  slice once it has taken a record back, so that a later reset does not take
+  it again. Like `retain`, a plain memory copy.
+- [`Retain::hibernated`](hal::Retain::hibernated) returns the last record,
+  or `None` (or an empty one) when there is none. The record has its own
+  checksum, and the stack reads it only after a start of
+  [`ResetCause::Wake`](hal::ResetCause::Wake).
+
+A HAL whose deep sleep keeps the stack, or that never sleeps deep, keeps the
+default methods of this area, which keep nothing; on a platform without any
+memory that survives the sleep the record would have to go to NV, which a
+battery pays for (`PWR-08`).
+
 A HAL without such memory declares the part absent; the diagnostics counters
-then restart from the hourly snapshot in NV.
+then restart from the hourly snapshot in NV, and a wake from a sleep that
+loses memory is a reset.
 
 # BlackBoxStore and ZclObserver
 

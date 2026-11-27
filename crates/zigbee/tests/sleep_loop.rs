@@ -20,16 +20,16 @@ const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id:
 const MEASURED_VALUE: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
 const REPORTS: [ReportDefault; 1] = [ReportDefault { at: MEASURED_VALUE, min_s: 1, max_s: 0, change: 1 }];
 
-struct Sensor {
-    value: i16,
-    sample_at: u32,
-    ticks: u32,
-    woken: Vec<(u32, Wake)>,
-    joins_on_request: bool,
+pub(crate) struct Sensor {
+    pub(crate) value: i16,
+    pub(crate) sample_at: u32,
+    pub(crate) ticks: u32,
+    pub(crate) woken: Vec<(u32, Wake)>,
+    pub(crate) joins_on_request: bool,
 }
 
 impl Sensor {
-    fn new(now: u32, joins_on_request: bool) -> Sensor {
+    pub(crate) fn new(now: u32, joins_on_request: bool) -> Sensor {
         Sensor { value: 2_100, sample_at: now.wrapping_add(SAMPLE_MS), ticks: 0, woken: vec![], joins_on_request }
     }
 }
@@ -93,13 +93,13 @@ impl Application for Sensor {
     }
 }
 
-struct Rig {
-    net: Net,
-    port: usize,
-    stack: Stack<SimHal, Sensor>,
+pub(crate) struct Rig {
+    pub(crate) net: Net,
+    pub(crate) port: usize,
+    pub(crate) stack: Stack<SimHal, Sensor>,
 }
 
-fn node() -> NodeInfo {
+pub(crate) fn node() -> NodeInfo {
     NodeInfo { role: SLEEPY, mains_powered: false, ..IDENTITY.node() }
 }
 
@@ -117,7 +117,7 @@ impl Rig {
         Rig { net, port, stack }
     }
 
-    fn joined() -> Rig {
+    pub(crate) fn joined() -> Rig {
         let mut rig = Rig::new(false);
         for _ in 0..20_000 {
             if rig.stack.state() == State::Up && rig.net.coord.devices.iter().any(|d| d.ext == EXT && d.announced && d.verified) {
@@ -151,17 +151,17 @@ impl Rig {
         assert_eq!(self.net.coord.last_zdo(short, 0x8021).unwrap()[1], 0x00, "bound");
     }
 
-    fn turn(&mut self) -> Wake {
+    pub(crate) fn turn(&mut self) -> Wake {
         let why = run_once(&mut self.stack);
         self.net.coord.poll();
         why
     }
 
-    fn now(&self) -> u32 {
+    pub(crate) fn now(&self) -> u32 {
         self.net.now()
     }
 
-    fn reports(&self) -> Vec<i16> {
+    pub(crate) fn reports(&self) -> Vec<i16> {
         let short = self.stack.short_address();
         let frames = self.net.coord.zcl_rx.iter().filter(|(src, c, f)| *src == short && *c == TEMPERATURE && f.get(2) == Some(&0x0A));
         frames.map(|(_, _, f)| i16::from_le_bytes([f[6], f[7]])).collect()

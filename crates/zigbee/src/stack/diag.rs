@@ -379,8 +379,8 @@ pub(crate) struct Diag {
     pub cause: ResetCause,
     pub last_attempts: u8,
     hal_seen: HalCounters,
-    started: u32,
-    snapshot_at: u32,
+    pub(crate) started: u32,
+    pub(crate) snapshot_at: u32,
     retained_at: u32,
     pub rssi: [u32; RSSI_BUCKETS],
     pub noise_now: i8,
@@ -605,37 +605,38 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn diag_start(&mut self) -> [u8; 5] {
-        let cause = self.hal.reset_cause();
-        self.diag.cause = cause;
-        let mut buf = [0u8; super::RETAIN_MAX];
-        let mut restored = false;
-        if cause != ResetCause::PowerOn {
-            if let Some(n) = self.hal.retained(&mut buf) {
-                restored = self.diag.decode(&buf[..n.min(SNAPSHOT_LEN)]);
-                if restored && n >= super::RETAIN_MAX {
-                    self.diag.decode_events(&buf[SNAPSHOT_LEN..super::RETAIN_MAX]);
-                }
-            }
-        }
-        let mut buf = [0u8; SNAPSHOT_LEN];
-        if !restored {
-            if let Some(n) = self.hal.nv_load(NvItem::Diagnostics.into(), &mut buf) {
-                self.diag.decode(&buf[..n.min(SNAPSHOT_LEN)]);
-            }
-        }
-        let mut boot = [0u8; 5];
-        if self.hal.nv_load(NvItem::Boot.into(), &mut boot) == Some(5) && boot[0] == BOOT_VERSION {
-            self.diag.resets = u16::from_le_bytes([boot[1], boot[2]]);
-            self.diag.watchdog_resets = u16::from_le_bytes([boot[3], boot[4]]);
-        }
+        let cause = self.diag_thaw();
         self.diag.resets = self.diag.resets.wrapping_add(1);
         if cause == ResetCause::Watchdog {
             self.diag.watchdog_resets = self.diag.watchdog_resets.wrapping_add(1);
         }
-        self.diag.hal_seen = HalCounters::default();
         let now = self.hal.now_ms();
         self.diag.event(now, ev::START, cause as u16, self.diag.resets); crate::fwlog!(self.hal, diag(ev::START, cause as u16, self.diag.resets));
         self.boot_record()
+    }
+
+    pub(crate) fn diag_thaw(&mut self) -> ResetCause {
+        let cause = self.hal.reset_cause();
+        self.diag.cause = cause;
+        let mut buf = [0u8; super::RETAIN_MAX];
+        let n = match cause {
+            ResetCause::PowerOn => 0,
+            _ => self.hal.retained(&mut buf).unwrap_or(0),
+        };
+        let restored = self.diag.decode(&buf[..n.min(SNAPSHOT_LEN)]);
+        if restored && n >= super::RETAIN_MAX {
+            self.diag.decode_events(&buf[SNAPSHOT_LEN..]);
+        }
+        let mut snapshot = [0u8; SNAPSHOT_LEN];
+        if let (false, Some(n)) = (restored, self.hal.nv_load(NvItem::Diagnostics.into(), &mut snapshot)) {
+            self.diag.decode(&snapshot[..n.min(SNAPSHOT_LEN)]);
+        }
+        let mut boot = [0u8; 5];
+        if let (Some(5), [BOOT_VERSION, r0, r1, w0, w1]) = (self.hal.nv_load(NvItem::Boot.into(), &mut boot), boot) {
+            (self.diag.resets, self.diag.watchdog_resets) = (u16::from_le_bytes([r0, r1]), u16::from_le_bytes([w0, w1]));
+        }
+        self.diag.hal_seen = HalCounters::default();
+        cause
     }
 
     fn boot_record(&self) -> [u8; 5] {

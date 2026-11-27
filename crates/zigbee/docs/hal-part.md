@@ -12,7 +12,7 @@ Where a part is absent:
 | [`SleepyRadio`](crate::hal::SleepyRadio) | the receiver stays on | |
 | [`ExtraPanRadio`](crate::hal::ExtraPanRadio) | no other PAN's broadcasts pass the filter | |
 | [`OtaStorage`](crate::hal::OtaStorage) | nothing is written or activated | no room for an image: `ota_begin` and `ota_resume` are `false`, so a download is refused, and `ota_busy` is `false` (nothing else holds it) |
-| [`Retain`](crate::hal::Retain) | nothing is kept over a reset | nothing retained (`None`) and no period for a copy |
+| [`Retain`](crate::hal::Retain) | nothing is kept over a reset or a deep sleep | nothing retained or hibernated (`None`) and no period for a copy |
 | [`BlackBoxStore`](crate::hal::BlackBoxStore) | | no box (`None`): the recorder is off |
 | [`ZclObserver`](crate::hal::ZclObserver) | nothing observes the frames | |
 

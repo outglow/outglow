@@ -96,11 +96,13 @@ pub struct HalCounters {
     pub irq_stack_free: u32,
 }
 
+#[doc = include_str!("../docs/reset-cause.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResetCause {
     PowerOn = 0,
     Watchdog = 1,
     Software = 2,
+    Wake = 3,
 }
 
 #[doc = include_str!("../docs/nv.md")]
@@ -279,10 +281,15 @@ pub trait Platform {
     fn trace(&mut self, _ev: Trace) {}
 }
 
+#[doc = include_str!("../docs/retain.md")]
 pub trait Retain {
     fn retain(&mut self, data: &[u8]);
     fn retained(&mut self, buf: &mut [u8]) -> Option<usize>;
     fn retain_every_ms(&self) -> Option<u32> {
+        None
+    }
+    fn hibernate(&mut self, _data: &[u8]) {}
+    fn hibernated(&mut self, _buf: &mut [u8]) -> Option<usize> {
         None
     }
 }
@@ -477,6 +484,8 @@ pub mod part {
         fn retain(hal: &mut H, data: &[u8]);
         fn retained(hal: &mut H, buf: &mut [u8]) -> Option<usize>;
         fn retain_every_ms(hal: &H) -> Option<u32>;
+        fn hibernate(hal: &mut H, data: &[u8]);
+        fn hibernated(hal: &mut H, buf: &mut [u8]) -> Option<usize>;
     }
 
     impl<H: super::Retain + ?Sized> Retain<H> for Present {
@@ -492,6 +501,14 @@ pub mod part {
         fn retain_every_ms(hal: &H) -> Option<u32> {
             hal.retain_every_ms()
         }
+        #[inline(always)]
+        fn hibernate(hal: &mut H, data: &[u8]) {
+            hal.hibernate(data)
+        }
+        #[inline(always)]
+        fn hibernated(hal: &mut H, buf: &mut [u8]) -> Option<usize> {
+            hal.hibernated(buf)
+        }
     }
 
     impl<H: ?Sized> Retain<H> for Absent {
@@ -503,6 +520,12 @@ pub mod part {
         }
         #[inline(always)]
         fn retain_every_ms(_: &H) -> Option<u32> {
+            None
+        }
+        #[inline(always)]
+        fn hibernate(_: &mut H, _: &[u8]) {}
+        #[inline(always)]
+        fn hibernated(_: &mut H, _: &mut [u8]) -> Option<usize> {
             None
         }
     }
@@ -571,6 +594,8 @@ mod parts {
         fn retain(&mut self, data: &[u8]);
         fn retained(&mut self, buf: &mut [u8]) -> Option<usize>;
         fn retain_every_ms(&self) -> Option<u32>;
+        fn hibernate(&mut self, data: &[u8]);
+        fn hibernated(&mut self, buf: &mut [u8]) -> Option<usize>;
         fn black_box(&mut self) -> Option<&mut crate::BlackBox>;
         fn black_box_ref(&self) -> Option<&crate::BlackBox>;
         fn zcl_received(&mut self, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8);
@@ -636,6 +661,14 @@ mod parts {
         #[inline(always)]
         fn retain_every_ms(&self) -> Option<u32> {
             <H::Retain as part::Retain<H>>::retain_every_ms(self)
+        }
+        #[inline(always)]
+        fn hibernate(&mut self, data: &[u8]) {
+            <H::Retain as part::Retain<H>>::hibernate(self, data)
+        }
+        #[inline(always)]
+        fn hibernated(&mut self, buf: &mut [u8]) -> Option<usize> {
+            <H::Retain as part::Retain<H>>::hibernated(self, buf)
         }
         #[inline(always)]
         fn black_box(&mut self) -> Option<&mut crate::BlackBox> {
