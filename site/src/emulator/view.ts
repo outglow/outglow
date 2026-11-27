@@ -13,6 +13,8 @@ export interface ImageInfo {
 export interface View {
   update(f: Frame): void;
   destroy(): void;
+  highlight?(pin: string | null): void;
+  onPin?(cb: (pin: string | null) => void): void;
 }
 
 const SVG = "http://www.w3.org/2000/svg";

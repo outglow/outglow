@@ -146,6 +146,9 @@ async function screenshot(p, file, { width, height, scale, dark }) {
   const overflow = await p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth");
   const { data } = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: h, scale: 1 } });
   writeFileSync(file, Buffer.from(data, "base64"));
+  const r = await p.evaluate("(() => { const b = document.querySelector('.emu-view').getBoundingClientRect(); return [b.x, b.y + scrollY, b.width, b.height]; })()");
+  const zoom = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: r[0], y: r[1], width: r[2], height: r[3], scale: width < 600 ? 1 : 2 } });
+  writeFileSync(file.replace(/\.png$/, "-board.png"), Buffer.from(zoom.data, "base64"));
   return overflow;
 }
 
@@ -156,6 +159,34 @@ try {
   const p = await page(b, `${origin}emulator.html`);
   const t = await p.until("the default image joins", joined, 10_000);
   check("the default image starts by itself and joins within 10 s of wall time", t <= 10, `${t.toFixed(1)} s`);
+
+  const led = (id) => `Number(document.querySelector('[data-tip="${id}"]')?.dataset.level ?? NaN)`;
+  const cmd = (label) => p.evaluate(`[...document.querySelectorAll('#controls button')].find((b) => b.textContent === '${label}').click(), true`);
+  const reds = [];
+  const settle = async (ms) => {
+    for (let t = 0; t < ms; t += 250) {
+      reds.push(await p.evaluate(led("led-red")));
+      await wait(250);
+    }
+  };
+  await cmd("Off");
+  await settle(2000);
+  const off = await p.evaluate(led("led-green"));
+  await cmd("On");
+  await settle(2000);
+  const on = await p.evaluate(led("led-green"));
+  await p.evaluate("(() => { const l = document.getElementById('level'); l.value = '64'; l.dispatchEvent(new Event('change')); return true; })()");
+  await settle(2500);
+  const low = await p.evaluate(led("led-green"));
+  check("the green LED (PA0) follows Off, On and level 64", off <= 0.05 && on >= 0.9 && low >= 0.05 && low <= 0.08, `off ${off}, on ${on}, level 64 ${low}`);
+  check("the red LED (PD4) never lights, and says it is unused by Outglow", reds.every((v) => v === 0) && (await p.evaluate("document.querySelector('.unused-note')?.textContent")) === "unused by Outglow", `${reds.length} readings, max ${Math.max(...reds)}`);
+  await p.evaluate("document.querySelector('[data-tip=\"led-green\"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), true");
+  const tipText = await p.evaluate("document.querySelector('.board-tip').hidden ? '' : document.querySelector('.board-tip').textContent");
+  check("a tap on the green LED tells its pin, net and source", /PA0 \(PWM0_N\) through 1 k/.test(tipText) && /\[E\]/.test(tipText), tipText);
+  await p.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), true");
+  await cmd("On");
+  await p.evaluate("(() => { const l = document.getElementById('level'); l.value = '254'; l.dispatchEvent(new Event('change')); return true; })()");
+  await wait(1500);
 
   await p.s("Emulation.setFocusEmulationEnabled", { enabled: false });
   const other = await b.send("Target.createTarget", { url: "about:blank" });

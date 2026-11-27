@@ -87,3 +87,65 @@ svg.lamp { display: block; width: 100%; max-width: 22rem; height: auto; margin: 
 .pwm-bars > span:nth-child(3n) { text-align: right; color: var(--muted); }
 .meter { height: .45rem; border-radius: 999px; background: var(--line); overflow: hidden; }
 .meter > i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+/* the drawing of a development board */
+.board { position: relative; }
+.board-stage { position: relative; }
+svg.board-svg { display: block; width: 100%; height: auto; margin: 0 auto; overflow: visible; -webkit-tap-highlight-color: transparent; }
+svg.board-svg.portrait { max-width: 26rem; }
+.board-svg text { font-family: var(--emu-mono); pointer-events: none; }
+.board-svg .pcb { fill: var(--emu-pcb-edge); }
+.board-svg .pcb-inner { fill: var(--emu-pcb); stroke: color-mix(in srgb, var(--emu-silk) 14%, transparent); stroke-width: 1; }
+.board-svg .traces path { fill: none; stroke: color-mix(in srgb, var(--emu-pcb) 70%, #5c8a6a); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; opacity: .75; }
+.board-svg .region { fill: color-mix(in srgb, var(--emu-silk) 3%, transparent); stroke: color-mix(in srgb, var(--emu-silk) 30%, transparent); stroke-width: 1; stroke-dasharray: 5 4; }
+.board-svg .region-label { fill: color-mix(in srgb, var(--emu-silk) 55%, transparent); font-size: 8.5px; font-style: italic; }
+.board-svg .silk { fill: var(--emu-silk); font-size: 9.5px; font-weight: 600; letter-spacing: .02em; }
+.board-svg .silk.small { font-size: 8px; font-weight: 500; }
+.board-svg .silk.title { font-size: 10px; letter-spacing: .18em; opacity: .6; }
+.board-svg .hp-label.kind-nc, .board-svg .hp-label.kind-gnd { opacity: .55; }
+.board-svg .hp-label.kind-tlsr { fill: #ffe7a8; }
+.board-svg .hp-cu, .board-svg .pad-cu, .board-svg .led-pad, .board-svg .lead { fill: var(--emu-copper); }
+.board-svg .hp-hole { fill: #0b0d0c; }
+.board-svg .hp.kind-nc .hp-cu { fill: color-mix(in srgb, var(--emu-copper) 55%, var(--emu-pcb)); }
+.board-svg .side-esp, .board-svg .hp.kind-esp, .board-svg .hp-label.kind-esp { opacity: var(--emu-ghost); }
+.board-svg .hp.kind-esp .hp-label { opacity: 1; }
+.board-svg .chip-body { fill: var(--emu-chip); stroke: var(--emu-chip-edge); stroke-width: 1; }
+.board-svg .pin1 { fill: #4a4a4e; }
+.board-svg .chip-label { fill: #e7e7ea; font-size: 8.6px; font-weight: 700; letter-spacing: .02em; }
+.board-svg .chip-sub { fill: #a9a9ae; font-size: 7px; }
+.board-svg .chip-glow { fill: none; stroke: transparent; stroke-width: 2; }
+.board-svg .side-tlsr.chip .chip-glow { stroke: color-mix(in srgb, var(--accent) 70%, transparent); stroke-dasharray: 3 3; }
+.board-stage.running .side-tlsr.chip .chip-glow { stroke: var(--accent); stroke-dasharray: none; filter: drop-shadow(0 0 4px var(--accent)); }
+.board-svg .live-note { fill: #ffc58f; font-size: 7.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.board-svg .ghost-note { fill: var(--emu-silk); font-size: 7.5px; font-style: italic; }
+.board-svg .unused-note { fill: #ffb3ad; font-size: 7.5px; font-style: italic; }
+.board-svg .ant-trace { fill: none; stroke: color-mix(in srgb, var(--emu-copper) 60%, var(--emu-pcb)); stroke-width: 3.2; stroke-linejoin: round; }
+.board-svg .hit { fill: transparent; }
+.board-svg .ufl-ring { fill: none; stroke: var(--emu-copper); stroke-width: 3; }
+.board-svg .ufl-pin { fill: var(--emu-copper); }
+.board-svg .can { fill: #c8ccd0; stroke: #8e9398; stroke-width: 1; }
+.board-svg .can-label { fill: #3b3f44; font-size: 7.5px; font-weight: 700; }
+.board-svg .btn-body { fill: #d9dadc; stroke: #8f9296; stroke-width: 1; }
+.board-svg .btn-cap { fill: #2a2b2e; }
+.board-svg .back { fill: none; stroke: var(--emu-silk); stroke-width: 1; stroke-dasharray: 4 3; opacity: .6; }
+.board-svg .dip-body { fill: #b3261e; stroke: #7d1913; stroke-width: 1; }
+.board-svg .dip-slot { fill: #5a1410; }
+.board-svg .dip-knob { fill: #f1f1f1; }
+.board-svg .dip-num { fill: #fff; font-size: 6.5px; font-weight: 700; }
+.board-svg .usb-shell { fill: #b9bec4; stroke: #80868c; stroke-width: 1; }
+.board-svg .usb-mouth { fill: #2b2e31; }
+.board-svg .usb-tongue { fill: #555a60; }
+.board-svg .led-body { fill: color-mix(in srgb, var(--led) 30%, #e9e9e2); stroke: color-mix(in srgb, var(--led) 50%, #555); stroke-width: .8; }
+.board-svg .led.lit .led-body { fill: color-mix(in srgb, var(--led) 55%, #fff); }
+.board-svg .led-glow { pointer-events: none; mix-blend-mode: screen; }
+.board-svg [data-tip] { cursor: help; outline: none; }
+.board-svg [data-tip]:is(:hover, .active) :is(.hp-cu, .pad-cu, .chip-body, .led-body, .hit, .btn-body, .usb-shell, .dip-body, .can, .ufl-ring, .back) { stroke: #fff; stroke-width: 1.6; }
+.board-svg [data-tip]:focus-visible :is(.hp-cu, .pad-cu, .chip-body, .led-body, .hit, .btn-body, .usb-shell, .dip-body, .can, .ufl-ring, .back) { stroke: var(--accent); stroke-width: 2.2; }
+.board-svg .hl :is(.hp-cu, .pad-cu, .chip-body, .led-body) { stroke: var(--accent); stroke-width: 2.6; filter: drop-shadow(0 0 5px var(--accent)); }
+.board-svg .hl .silk { fill: var(--accent); }
+.board-tip { position: absolute; left: 0; top: 0; z-index: 5; max-width: min(21rem, calc(100% - 8px)); padding: .55rem .75rem; border-radius: .55rem; background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: 0 .4rem 1.2rem #0003; font-size: .85rem; line-height: 1.4; display: grid; gap: .2rem; pointer-events: none; }
+.board-tip[hidden] { display: none; }
+.board-tip strong { font-size: .9rem; }
+.board-tip em { color: var(--accent); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.board-tip small { color: var(--muted); font-size: .75rem; }
+.board-note { margin: .6rem 0 0; color: var(--muted); font-size: .8rem; max-width: 52rem; }

@@ -9,6 +9,7 @@ import { PinsPanel } from "./pins/panel.ts";
 import type { FromWorker, ToWorker } from "./protocol.ts";
 import { Status, type Frame } from "./status.ts";
 import { makeView, type ImageInfo, type View } from "./view.ts";
+import "./board/lilygo.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
