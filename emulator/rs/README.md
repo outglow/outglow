@@ -16,6 +16,7 @@ one. No external dependencies.
 | `zbnode/` | one emulated bulb: an image on the chip with the 802.15.4 radio model, as a library (`zbnode::Node`) and a binary speaking a line protocol on stdin/stdout |
 | `steptrace/` | prints a digest of the machine state every N instructions, to find where two emulator builds diverge |
 | `scenarios/` | the tests: conformance suites (Zigbee, BLE) and integration scenarios |
+| `power/` | `currents.toml`, the currents of the TLSR8258's states and the LILYGO T-Zigbee's parts with their sources, and the charge of times spent in them (below) |
 
 ```sh
 cargo test                       # the emulator's own tests (tc32emu, ble)
@@ -493,7 +494,7 @@ On both chips:
   receiver on and the node awake; `tx_ms`: air time of its own frames;
   `tx_mode_ms`: time in TX mode by the registers), both in
   `Node::activity()` and `World::activity(id)`. Times, not charge: the
-  currents of each state are not known here.
+  currents are in `power/currents.toml` (next section).
 - `Node::press(pin, level, at_ms, for_ms)` / `World::press(id, …)` hold a pin
   at a level for a while; a sleeping node wakes on the first cycle of the
   press. `World::wakes(id)` lists the wakes in world time.
@@ -512,6 +513,21 @@ the need for bit 2 of 0x6e beside the core wake enable, the pin filter, the
 The system timer's start bit and interrupt mask keep their 8278 places (0x74a,
 0x748) inside the machine on both chips; `zbnode` maps the 8258's 0x74f and
 0x74c onto them.
+
+### Currents (`power/`)
+
+`currents.toml` is the one file of currents for the emulator page's estimate
+(`site/src/emulator/power/`, generated into `currents.gen.ts` by the crate's
+test, `POWER_WRITE_TS=1` rewrites it) and for an energy budget in Rust. Each
+entry is a state with any of min, typ and max, its unit, the condition the
+figure holds for and the source that prints it: the datasheet (DS-TLSR8258-E18
+1.0.1, Tables 15-3 and 15-7), the SDK handbook (AN-21112300-E2 1.0.1, 4.1.1,
+4.2.8.1) or the board's schematic. A state no source gives stays with its
+numbers empty (TX at +10.46 dBm, the stall, every sleep with the 32 k RC
+running, the board beside the chip) and `parse` refuses a number without a
+source. `charge(&[(entry, ms)])` sums time by current as an interval in mA·ms
+(the lowest figure given to the highest) and names, apart from the sum, every
+state that took time and has no current.
 
 ### zbnode
 

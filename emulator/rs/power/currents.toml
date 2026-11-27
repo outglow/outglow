@@ -1,0 +1,138 @@
+# The currents of the TLSR8258's states and of the LILYGO T-Zigbee's parts, one file for the emulator
+# page's estimate (WEB-14) and the energy budget (PWR-12). Every number has its source; a state whose
+# current no source gives stays here with its fields empty, so that an estimate shows it as missing.
+# Nothing is written from memory: a new number comes from the datasheet, the handbook or a measurement.
+#
+# Fields: state (the name the estimate uses), min, typ, max (any of them, each optional), unit (mA or uA),
+# condition (what the figure holds for), source (where it is printed; required with any number).
+# level is the TX power level as rf_set_power_level writes it (bit 7 VANT, bits 5..0 the level).
+#
+# Sources:
+#   DS: Telink datasheet DS-TLSR8258-E18, version 1.0.1
+#   HB: Telink B85m BLE Single Connection SDK Developer Handbook, AN-21112300-E2, version 1.0.1
+#   LILYGO T-Zigbee V1.0 schematic, read in the board reference of the Outglow lab (sections 2.3, 2.4)
+
+[[chip]]
+state = "rx"
+typ = 5.3
+unit = "mA"
+condition = "receiving, whole chip, 3.3 V, 25 C"
+source = "DS Table 15-3"
+
+[[chip]]
+state = "tx"
+level = 0xA9
+typ = 4.8
+unit = "mA"
+condition = "transmitting at 0 dBm (level 0xa9, +0.04 dBm in the vendor's power table), whole chip, with DCDC"
+source = "DS Table 15-3"
+
+[[chip]]
+state = "tx"
+level = 0x3F
+unit = "mA"
+condition = "transmitting at +10.46 dBm (level 0x3f, the vendor's and Outglow's default): not in the datasheet"
+
+[[chip]]
+state = "mcu"
+min = 3
+max = 7
+unit = "mA"
+condition = "MCU working, \"about 3 to 7 mA\"; not in the datasheet"
+source = "HB 4.1.1"
+
+[[chip]]
+state = "stall"
+unit = "mA"
+condition = "MCU stalled until an interrupt (register 0x6f): not in the datasheet nor the handbook"
+
+[[chip]]
+state = "suspend"
+min = 30
+max = 70
+unit = "uA"
+condition = "suspend: \"about 60 to 70 uA\", and a later example assumes 30 uA; the two places disagree, say nothing of the 32 k clock, and the datasheet has no figure"
+source = "HB 4.1.1, HB 4.2.8.1"
+
+[[chip]]
+state = "deep"
+typ = 0.4
+unit = "uA"
+condition = "deep sleep without retention, without the 32 k RC (pad wake)"
+source = "DS Table 15-3"
+
+[[chip]]
+state = "deep_8k"
+typ = 1.0
+max = 3.1
+unit = "uA"
+condition = "deep sleep keeping 8 kB, without the 32 k RC (pad wake)"
+source = "DS Table 15-3"
+
+[[chip]]
+state = "deep_16k"
+typ = 1.2
+max = 3.3
+unit = "uA"
+condition = "deep sleep keeping 16 kB, without the 32 k RC (pad wake)"
+source = "DS Table 15-3"
+
+[[chip]]
+state = "deep_32k"
+typ = 1.4
+max = 3.5
+unit = "uA"
+condition = "deep sleep keeping 32 kB, without the 32 k RC (pad wake)"
+source = "DS Table 15-3"
+
+[[chip]]
+state = "deep_k32"
+unit = "uA"
+condition = "deep sleep with the 32 k RC running (timer wake): not in the datasheet; the handbook's \"less than 1 uA, 1 to 2 uA with flash standby\" names no condition"
+
+[[chip]]
+state = "deep_8k_k32"
+unit = "uA"
+condition = "deep sleep keeping 8 kB with the 32 k RC running (timer wake): not in the datasheet; the handbook says \"between 2 and 3 uA\" for retention, no size"
+
+[[chip]]
+state = "deep_16k_k32"
+unit = "uA"
+condition = "deep sleep keeping 16 kB with the 32 k RC running (timer wake): not in the datasheet; the handbook says \"between 2 and 3 uA\" for retention, no size"
+
+[[chip]]
+state = "deep_32k_k32"
+unit = "uA"
+condition = "deep sleep keeping 32 kB with the 32 k RC running (timer wake): not in the datasheet; the handbook says \"between 2 and 3 uA\" for retention, no size"
+
+[[chip]]
+state = "flash_program"
+typ = 10
+unit = "mA"
+condition = "flash page program, on top of the chip; one value in the table, typ or max not told apart"
+source = "DS Table 15-7"
+
+[[chip]]
+state = "flash_erase"
+typ = 10
+unit = "mA"
+condition = "flash sector erase, on top of the chip; one value in the table, typ or max not told apart"
+source = "DS Table 15-7"
+
+[[board]]
+state = "led"
+min = 1
+max = 2
+unit = "mA"
+condition = "the red (PD4) or green (PA0) LED driven high through its 1 k resistor, \"about 1-2 mA each\"; inferred from the schematic"
+source = "LILYGO T-Zigbee V1.0 schematic (R5, R6), Outglow lab board reference 2.4"
+
+[[board]]
+state = "led_drop"
+unit = "V"
+condition = "the LEDs' forward voltage: the part is not named"
+
+[[board]]
+state = "board"
+unit = "mA"
+condition = "the rest of the board (two RT9080 LDOs, the ESP32-C3 and its flash, the AP5054 charger): no figure in any mode"

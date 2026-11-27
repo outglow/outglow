@@ -2,7 +2,7 @@
 # Its own workspace: not a member of the repository-root workspace.
 [workspace]
 resolver = "2"
-members = ["tc32emu", "steptrace", "ble", "zbnode", "scenarios"]
+members = ["tc32emu", "steptrace", "ble", "zbnode", "scenarios", "power"]
 
 # The workspace is clean under clippy's default set (`cargo clippy --workspace
 # --all-targets -- -D warnings`). A lint is switched off only here, with its reason, never by
