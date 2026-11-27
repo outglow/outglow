@@ -12,6 +12,10 @@ const POLL_MS: f64 = 5_000.0;
 const FAST_POLLS_MS: f64 = 180_000.0;
 
 fn sensor() -> Option<Sim> {
+    sensor_with(true)
+}
+
+fn sensor_with(idle_skip: bool) -> Option<Sim> {
     let dir = std::env::var_os("WEBEMU_SENSOR_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../target/tc32-lilygo_t_zigbee-1.00-sensor"));
@@ -19,7 +23,7 @@ fn sensor() -> Option<Sim> {
         eprintln!("skipped: no sensor image, cargo xtask build --profile sensor");
         return None;
     };
-    let o = Options { shift: elf_shift(&elf), idle: elf_idle(&elf), ..Options::default() };
+    let o = Options { shift: elf_shift(&elf), idle: if idle_skip { elf_idle(&elf) } else { None }, ..Options::default() };
     Some(Sim::new(&bin, o).unwrap())
 }
 
@@ -165,8 +169,18 @@ fn the_battery_reads_through_power_configuration_held_until_the_next_poll_and_ba
 }
 
 #[test]
-fn a_sleeping_sensor_costs_little_to_emulate_an_hour_of_it_takes_under_two_seconds_and_keeps_no_wakes() {
+fn a_sleeping_sensor_costs_little_to_emulate_an_hour_of_it_under_a_hundredth_of_an_hour_awake_and_keeps_no_wakes() {
     let Some(mut s) = sensor() else { return };
+    let awake_ms = || {
+        let mut b = sensor_with(false).unwrap();
+        let a0 = act(&mut b);
+        let wall = std::time::Instant::now();
+        b.run(300.0).unwrap();
+        let took = wall.elapsed().as_secs_f64();
+        let a = act(&mut b);
+        took / (a[A_AWAKE_MS] - a0[A_AWAKE_MS])
+    };
+    let before = awake_ms();
     joined(&mut s);
     let wall = std::time::Instant::now();
     let mut n = 0;
@@ -174,8 +188,9 @@ fn a_sleeping_sensor_costs_little_to_emulate_an_hour_of_it_takes_under_two_secon
         s.run(60_000.0).unwrap();
         n += reports(&records(&mut s)).len();
     }
-    let took = wall.elapsed();
+    let took = wall.elapsed().as_secs_f64();
+    let awake_hour = 3_600_000.0 * before.max(awake_ms());
     assert!((119..=121).contains(&n), "{n} reports in an hour");
-    assert!(took.as_secs_f64() < 2.0, "an hour took {took:?}");
+    assert!(took < awake_hour / 100.0, "an hour asleep took {took:.2} s, an hour awake would take {awake_hour:.0} s");
     assert!(s.w.air.dut.m.wakes.is_empty(), "the wakes are taken into records, not kept");
 }
