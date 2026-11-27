@@ -1750,8 +1750,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: the stored progress stays when the image is in use",
         file: "stack/ota.rs",
-        old: "            OtaState::Waiting => {\n                self.ota_forget();\n",
-        new: "            OtaState::Waiting => {\n",
+        old: "            OtaState::Waiting => {\n                self.ota_forget();",
+        new: "            OtaState::Waiting => {\n               ",
     },
     Mutation {
         name: "GP: a channel request the device does not listen after is answered",
@@ -2386,7 +2386,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "join: the other channels are not scanned after a failure on the primary ones",
         file: "stack/join.rs",
-        old: "            None if self.scan_index < self.bdb.channel_count() => {\n                self.state = State::Scan;\n                self.scan_next(now);\n            }\n",
+        old: "            None if self.scan_index < self.bdb.channel_count() => {\n                crate::fwlog!(self.hal, state(self.state, State::Scan, crate::fwlog::why::NEXT_CHANNEL));\n                self.state = State::Scan;\n                self.scan_next(now);\n            }\n",
         new: "",
     },
     Mutation {
@@ -2566,7 +2566,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "APS: a new link key that is the old one is accepted",
         file: "stack/aps.rs",
-        old: "                            if key == self.nib.tclk {\n                                self.tclk_refused();\n                                return None;\n                            }\n",
+        old: "                            if key == self.nib.tclk {\n                                self.tclk_refused(); crate::fwlog!(self.hal, tclk(1));\n                                return None;\n                            }\n",
         new: "",
     },
     Mutation {

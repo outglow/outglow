@@ -1331,6 +1331,7 @@ impl<H: Hal> Core<H> {
         self.fc_out = v.wrapping_add(1);
         if self.fc_out >= self.fc_stored {
             self.fc_stored = self.fc_out.wrapping_add(COUNTER_STEP);
+            crate::fwlog!(self.hal, counters_ahead(self.fc_stored));
             self.store_counters();
         }
         v

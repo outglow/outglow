@@ -136,7 +136,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn ota_query(&mut self, now: u32) {
-        self.ota.state = OtaState::Querying;
+        self.ota.state = OtaState::Querying; crate::fwlog!(self.hal, ota_query());
         if self.ota.server.is_none() {
             self.ota.discovery = 1;
             self.ota_discover(0x0000);
@@ -206,7 +206,7 @@ impl<H: Hal> Core<H> {
                 }
                 _ => {
                     self.ota.server = None;
-                    self.ota_idle(now);
+                    self.ota_idle(now); crate::fwlog!(self.hal, ota_fail(crate::fwlog::ota::NO_SERVER));
                 }
             },
             OtaState::Finishing => {
@@ -227,13 +227,13 @@ impl<H: Hal> Core<H> {
             OtaState::Downloading => {
                 self.ota.tries += 1;
                 if self.ota.tries > RETRIES {
-                    self.ota_idle(now);
+                    self.ota_idle(now); crate::fwlog!(self.hal, ota_fail(crate::fwlog::ota::RETRIES));
                 } else {
                     self.ota_request_block(now);
                 }
             }
             OtaState::Waiting => {
-                self.ota_forget();
+                self.ota_forget(); crate::fwlog!(self.hal, ota_apply());
                 self.diag_retain_now();
                 self.hal.ota_activate();
                 self.ota_idle(now);
@@ -254,13 +254,13 @@ impl<H: Hal> Core<H> {
             }
             QUERY_NEXT_IMAGE_RSP if self.ota.state == OtaState::Querying => {
                 if r.u8()? != STATUS_SUCCESS {
-                    self.ota_idle(now);
+                    self.ota_idle(now); crate::fwlog!(self.hal, ota_fail(crate::fwlog::ota::REFUSED));
                     return None;
                 }
                 let (manufacturer, image_type, version, size) = (r.u16()?, r.u16()?, r.u32()?, r.u32()?);
                 let ours = manufacturer == self.node.manufacturer_code && image_type == self.node.image_type;
                 if !ours || version == self.node.file_version {
-                    self.ota_idle(now);
+                    self.ota_idle(now); crate::fwlog!(self.hal, ota_fail(crate::fwlog::ota::REFUSED));
                     return None;
                 }
                 let endpoint = self.ota.server.map_or(src_ep, |s| s.1);
@@ -268,14 +268,14 @@ impl<H: Hal> Core<H> {
                 self.ota.server = Some((src, endpoint));
                 if !self.ota_restore(version, size) {
                     if !self.hal.ota_begin(size) {
-                        self.ota_idle(now);
+                        self.ota_idle(now); crate::fwlog!(self.hal, ota_fail(crate::fwlog::ota::NO_ROOM));
                         return None;
                     }
                     self.ota_forget();
                     self.ota.version = version;
                     self.ota.file_size = size;
                 }
-                self.ota.state = OtaState::Downloading;
+                self.ota.state = OtaState::Downloading; crate::fwlog!(self.hal, ota_start((size / 1024) as u16, (self.ota.offset / 1024) as u16, version));
                 self.ota_request_block(now);
             }
             IMAGE_BLOCK_RSP if self.ota.state == OtaState::Downloading => {
@@ -288,7 +288,7 @@ impl<H: Hal> Core<H> {
                         return None;
                     }
                     STATUS_ABORT => {
-                        self.ota_idle(now);
+                        self.ota_idle(now); crate::fwlog!(self.hal, ota_fail(crate::fwlog::ota::ABORTED));
                         return None;
                     }
                     _ => return None,
@@ -299,7 +299,7 @@ impl<H: Hal> Core<H> {
                     return None;
                 }
                 self.ota.tries = 0;
-                self.ota.offset += data.len() as u32;
+                self.ota.offset += data.len() as u32; crate::fwlog!(if (self.ota.offset - data.len() as u32) * 10 / self.ota.file_size.max(1) != self.ota.offset * 10 / self.ota.file_size.max(1), self.hal, ota_progress((self.ota.offset as u64 * 100 / self.ota.file_size.max(1) as u64) as u8, self.ota.offset));
                 let before = self.ota.image_len;
                 let ok = self.ota_feed(data);
                 if ok && self.ota.image_len / CHECKPOINT != before / CHECKPOINT {
@@ -332,7 +332,7 @@ impl<H: Hal> Core<H> {
                     self.ota.at = now.wrapping_add(MAX_WAIT_S * 1000);
                 } else {
                     self.ota.state = OtaState::Waiting;
-                    self.ota.at = now.wrapping_add(wait * 1000 + 500);
+                    self.ota.at = now.wrapping_add(wait * 1000 + 500); crate::fwlog!(self.hal, ota_wait(wait));
                 }
             }
             _ => {}
@@ -407,7 +407,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn ota_finish(&mut self, now: u32, good: bool) {
-        self.ota_upgrade_end(if good { STATUS_SUCCESS } else { STATUS_INVALID_IMAGE });
+        self.ota_upgrade_end(if good { STATUS_SUCCESS } else { STATUS_INVALID_IMAGE }); crate::fwlog!(self.hal, ota_end(good));
         if good {
             self.ota.state = OtaState::Finishing;
             self.ota.tries = 0;

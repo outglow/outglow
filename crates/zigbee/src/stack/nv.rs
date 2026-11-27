@@ -149,7 +149,7 @@ impl<H: Hal> Core<H> {
             self.fc_out = r.u32().unwrap_or(0);
             self.aps_fc_out = r.u32().unwrap_or(0);
         }
-        self.fc_stored = self.fc_out.wrapping_add(COUNTER_STEP);
+        self.fc_stored = self.fc_out.wrapping_add(COUNTER_STEP); crate::fwlog!(self.hal, counters(self.fc_out));
         self.aps_fc_stored = self.aps_fc_out.wrapping_add(COUNTER_STEP);
         let boot = self.diag_start();
         let mut b = Blob::new();

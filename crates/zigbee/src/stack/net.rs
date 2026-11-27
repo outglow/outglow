@@ -677,7 +677,7 @@ impl<H: Hal> Core<H> {
 
     fn route_drop(&mut self, dst: u16) {
         if let Some(i) = self.route_index(dst) {
-            self.routing.routes[i].status = ROUTE_FREE;
+            self.routing.routes[i].status = ROUTE_FREE; crate::fwlog!(self.hal, route_dropped(dst, self.routing.routes[i].next));
         }
     }
 
@@ -711,7 +711,7 @@ impl<H: Hal> Core<H> {
             }
             best
         });
-        self.routing.routes[i] = Route { status, dst, next, many_to_one, no_cache, record_due: false, at: now };
+        self.routing.routes[i] = Route { status, dst, next, many_to_one, no_cache, record_due: false, at: now }; crate::fwlog!(self.hal, route(status, many_to_one, dst, next));
         i
     }
 
@@ -830,7 +830,7 @@ impl<H: Hal> Core<H> {
         let gone = self.neighbor_index(next).is_none();
         for r in self.routing.routes.iter_mut() {
             if r.status == ROUTE_ACTIVE && r.next == next && (gone || !r.many_to_one) {
-                r.status = ROUTE_FREE;
+                r.status = ROUTE_FREE; crate::fwlog!(self.hal, route_dropped(r.dst, next));
             }
         }
     }
@@ -1226,7 +1226,7 @@ impl<H: Hal> Core<H> {
         let now = self.hal.now_ms();
         if short == self.nib.short {
             let new = self.new_address();
-            self.nib.short = new;
+            self.nib.short = new; crate::fwlog!(self.hal, address(short, new));
             self.hal.set_filter(self.nib.pan, new);
             self.store_network();
             self.announce_at = Some(now.wrapping_add(50 + self.hal.random() % 200));
@@ -1417,12 +1417,12 @@ impl<H: Hal> Core<H> {
             if n.age == AGE_LIMIT + 1 && n.confirmed {
                 self.diag.n[k::NEIGHBOR_STALE] = self.diag.n[k::NEIGHBOR_STALE].wrapping_add(1);
                 n.stales = n.stales.saturating_add(1);
-                self.diag.event(now, super::diag::ev::NEIGHBOR_STALE, n.short, n.lqi as u16);
+                self.diag.event(now, super::diag::ev::NEIGHBOR_STALE, n.short, n.lqi as u16); crate::fwlog!(self.hal, diag(super::diag::ev::NEIGHBOR_STALE, n.short, n.lqi as u16));
             }
             if n.age > NEIGHBOR_FORGET {
                 n.used = false;
                 self.diag.n[k::NEIGHBOR_REMOVED] = self.diag.n[k::NEIGHBOR_REMOVED].wrapping_add(1);
-                self.diag.event(now, super::diag::ev::NEIGHBOR_REMOVED, n.short, n.lqi as u16);
+                self.diag.event(now, super::diag::ev::NEIGHBOR_REMOVED, n.short, n.lqi as u16); crate::fwlog!(self.hal, diag(super::diag::ev::NEIGHBOR_REMOVED, n.short, n.lqi as u16));
             }
         }
     }
@@ -1470,7 +1470,7 @@ impl<H: Hal> Core<H> {
             self.remove_child(c);
         }
         self.neighbors[i].age = 0;
-        self.neighbors[i].confirmed = true;
+        self.neighbors[i].confirmed = true; crate::fwlog!(self.hal, link(p.get(2..).map_or(0, |l| l.as_chunks::<3>().0.iter().find(|e| u16::from_le_bytes([e[0], e[1]]) == self.nib.short).map_or(0, |e| e[2] & 7)), self.neighbors[i].lqi, src, self.neighbors[i].link_cost()));
         if options & 0x40 != 0 {
             let now = self.hal.now_ms();
             let idle = src != 0x0000
@@ -1568,7 +1568,7 @@ impl<H: Hal> Core<H> {
         }
         for r in self.routing.routes.iter_mut() {
             if r.status == ROUTE_DISCOVERY && due(now, r.at.wrapping_add(DISCOVERY_MS)) {
-                r.status = ROUTE_FREE;
+                r.status = ROUTE_FREE; crate::fwlog!(self.hal, route_expired(r.dst));
             }
         }
         for d in self.routing.discoveries.iter_mut() {

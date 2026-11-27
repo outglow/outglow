@@ -456,7 +456,7 @@ impl<H: Hal> Core<H> {
                 };
                 self.parent.children[i] =
                     Child { used: true, ext, short, capability, heard: now, heard_up: true, ..Child::EMPTY };
-                self.diag.add(super::diag::k::JOIN_INDICATION);
+                self.diag.add(super::diag::k::JOIN_INDICATION); crate::fwlog!(self.hal, child_joined(0, capability & CAP_FFD != 0, short));
                 (short, 0x00)
             }
             (true, None) => (0xFFFF, STATUS_AT_CAPACITY),
@@ -833,7 +833,7 @@ impl<H: Hal> Core<H> {
         rh.security = secured;
         let s = short.to_le_bytes();
         self.rejoin_answer(mac_src, &rh, capability, &[nwk::CMD_REJOIN_RESPONSE, s[0], s[1], 0x00]);
-        self.update_device(i, if secured { UPDATE_DEVICE_SECURED_REJOIN } else { UPDATE_DEVICE_TC_REJOIN });
+        self.update_device(i, if secured { UPDATE_DEVICE_SECURED_REJOIN } else { UPDATE_DEVICE_TC_REJOIN }); crate::fwlog!(self.hal, child_joined(1 + secured as u8, capability & CAP_FFD != 0, short));
         if secured {
             self.store_children();
         }
@@ -893,7 +893,7 @@ impl<H: Hal> Core<H> {
     pub(crate) fn remove_child(&mut self, i: usize) {
         let c = self.parent.children[i];
         if c.used {
-            self.diag.add(super::diag::k::CHILD_MOVED);
+            self.diag.add(super::diag::k::CHILD_MOVED); crate::fwlog!(self.hal, child_gone(c.short));
         }
         self.parent.children[i].used = false;
         for e in self.parent.indirect.iter_mut().filter(|e| e.used) {
@@ -1005,7 +1005,7 @@ impl<H: Hal> Core<H> {
         for i in 0..CHILDREN {
             let c = self.parent.children[i];
             if c.used && elapsed(now, c.heard) > c.silence_ms() {
-                self.remove_child(i);
+                self.remove_child(i); crate::fwlog!(self.hal, child_aged(c.short, elapsed(now, c.heard) / 1000));
             }
         }
     }

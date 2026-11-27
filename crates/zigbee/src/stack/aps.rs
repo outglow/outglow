@@ -388,14 +388,14 @@ impl<H: Hal> Core<H> {
                                 return None;
                             }
                             self.nib.key = key;
-                            self.nib.key_seq = seq;
+                            self.nib.key_seq = seq; crate::fwlog!(self.hal, key(0, seq));
                             self.nib.tc_ext = src;
                             self.bdb.join_key = joined_with.or(self.bdb.join_key);
                             let now = self.hal.now_ms();
                             self.network_up(now);
                         } else if self.state == State::Up && seq != self.nib.key_seq && src == self.nib.tc_ext {
                             self.nib.alt_key = key;
-                            self.nib.alt_seq = seq;
+                            self.nib.alt_seq = seq; crate::fwlog!(self.hal, key(1, seq));
                             self.nib.alt_valid = true;
                             self.nib.alt_old = false;
                             for n in self.neighbors.iter_mut().filter(|n| n.fc_seq == seq) {
@@ -409,13 +409,13 @@ impl<H: Hal> Core<H> {
                         let key = r.key()?;
                         if self.state == State::Up && matches!(self.tclk_step, 3 | 4) {
                             if key == self.nib.tclk {
-                                self.tclk_refused();
+                                self.tclk_refused(); crate::fwlog!(self.hal, tclk(1));
                                 return None;
                             }
                             self.nib.tclk_new = key;
                             self.nib.tclk_state = 1;
                             self.store_network();
-                            self.tclk_advance(5);
+                            self.tclk_advance(5); crate::fwlog!(self.hal, tclk(0));
                         }
                     }
                     _ => {}
@@ -444,7 +444,7 @@ impl<H: Hal> Core<H> {
                 let key_type = r.u8()?;
                 if secured && matches!(self.tclk_step, 5 | 6) && status == 0 && key_type == KEY_TC_LINK {
                     self.nib.tclk = self.nib.tclk_new;
-                    self.nib.tclk_state = 2;
+                    self.nib.tclk_state = 2; crate::fwlog!(self.hal, tclk(2));
                     self.tc_fc_next = 0;
                     self.store_network();
                     self.tclk_step = 0;

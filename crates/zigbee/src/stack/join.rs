@@ -40,6 +40,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn search_network(&mut self, now: u32) {
         self.searching = Some(self.nib.channel);
+        crate::fwlog!(self.hal, state(self.state, State::Scan, crate::fwlog::why::SEARCH));
         self.state = State::Scan;
         self.scan_index = 0;
         self.scan_found = [None; CANDIDATES];
@@ -136,6 +137,7 @@ impl<H: Hal> Core<H> {
             self.store_network();
             self.announce_at = Some(now.wrapping_add(50));
         } else {
+            crate::fwlog!(self.hal, state(self.state, State::WaitKey, crate::fwlog::why::REJOINED));
             self.state = State::WaitKey;
             self.timer = now.wrapping_add(KEY_WAIT_MS);
         }
@@ -150,6 +152,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn down(&mut self, now: u32) {
+        crate::fwlog!(self.hal, state(self.state, State::Down, crate::fwlog::why::RETRY));
         self.state = State::Down;
         self.steering = 0;
         self.hal.set_filter(0xFFFF, 0xFFFF);
@@ -179,6 +182,7 @@ impl<H: Hal> Core<H> {
             _ if !due(now, self.timer) => {}
             State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until),
             State::Down => {
+                crate::fwlog!(self.hal, state(self.state, State::Scan, crate::fwlog::why::JOIN));
                 self.bdb.round_begins();
                 self.timers_fresh(now);
                 self.state = State::Scan;
@@ -198,6 +202,7 @@ impl<H: Hal> Core<H> {
                     self.nib.channel = home;
                     self.hal.set_channel(home);
                     self.hal.set_filter(self.nib.pan, self.nib.short);
+                    crate::fwlog!(self.hal, state(self.state, State::Up, crate::fwlog::why::HOME_FOUND));
                     self.state = State::Up;
                     self.timers_fresh(now);
                     self.heard_at = now;
@@ -229,6 +234,7 @@ impl<H: Hal> Core<H> {
                 .write(&mut f);
                 f.u8(mac::CMD_DATA_REQ);
                 if self.mac_transmit(f.as_slice()).delivered() {
+                    crate::fwlog!(self.hal, state(self.state, State::AssocWait, crate::fwlog::why::POLLED));
                     self.state = State::AssocWait;
                     self.timer = now.wrapping_add(RESPONSE_WAIT_MS);
                 } else {
@@ -245,6 +251,7 @@ impl<H: Hal> Core<H> {
         match self.candidate_take() {
             Some(c) => self.associate(now, &c),
             None if self.scan_index < self.bdb.channel_count() => {
+                crate::fwlog!(self.hal, state(self.state, State::Scan, crate::fwlog::why::NEXT_CHANNEL));
                 self.state = State::Scan;
                 self.scan_next(now);
             }
@@ -258,6 +265,7 @@ impl<H: Hal> Core<H> {
     fn scan_next(&mut self, now: u32) {
         let channel = self.bdb.channel(self.scan_index);
         self.scan_index += 1;
+        crate::fwlog!(self.hal, scan(channel));
         self.nib.channel = channel;
         self.hal.set_channel(channel);
         if self.searching.is_none() {
@@ -295,6 +303,7 @@ impl<H: Hal> Core<H> {
         if self.state != State::Scan {
             return;
         }
+        crate::fwlog!(self.hal, beacon(self.nib.channel, lqi, b.short, b.pan, b.permit_join));
         if self.searching.is_some() {
             let newer = (b.update_id.wrapping_sub(self.nib.update_id) as i8) > 0;
             if b.ext_pan != self.nib.ext_pan || (b.pan != self.nib.pan && !newer) {
@@ -318,6 +327,7 @@ impl<H: Hal> Core<H> {
         self.nib.update_id = c.beacon.update_id;
         self.nib.depth = c.beacon.depth.saturating_add(1).min(15);
         self.join_lqi = c.lqi;
+        crate::fwlog!(self.hal, join_try(c.channel, c.lqi, c.beacon.short, c.beacon.pan));
         self.steering = STEERING_JOINING;
         self.hal.set_channel(c.channel);
         self.hal.set_filter(c.beacon.pan, 0xFFFF);
@@ -337,6 +347,7 @@ impl<H: Hal> Core<H> {
         f.u8(mac::CMD_ASSOC_REQ);
         f.u8(self.capability());
         if self.mac_transmit(f.as_slice()) .delivered() {
+            crate::fwlog!(self.hal, state(self.state, State::AssocPoll, crate::fwlog::why::ASSOCIATING));
             self.state = State::AssocPoll;
             self.timer = self.hal.now_ms().wrapping_add(RESPONSE_WAIT_MS);
         } else {
@@ -353,6 +364,7 @@ impl<H: Hal> Core<H> {
                 let short = u16::from_le_bytes([payload[1], payload[2]]);
                 let now = self.hal.now_ms();
                 if payload[3] != 0 || short >= 0xFFF8 {
+                    crate::fwlog!(self.hal, join_refused(payload[3], self.nib.parent));
                     self.join_next(now);
                     return;
                 }
@@ -362,8 +374,11 @@ impl<H: Hal> Core<H> {
                 let parent_ext = if let Addr::Ext(e) = h.src { e } else { 0 };
                 self.neighbors[0] =
                     Neighbor { used: true, short: self.nib.parent, ext: parent_ext, lqi: self.join_lqi, ..Neighbor::EMPTY };
+                crate::fwlog!(self.hal, parent(self.join_lqi, self.nib.parent));
                 self.link_proven(self.nib.parent);
                 self.tc_fc_next = 0;
+                crate::fwlog!(self.hal, associated(short, self.nib.parent));
+                crate::fwlog!(self.hal, state(self.state, State::WaitKey, crate::fwlog::why::ASSOCIATED));
                 self.state = State::WaitKey;
                 self.timer = now.wrapping_add(KEY_WAIT_MS);
             }
@@ -455,6 +470,8 @@ impl<H: Hal> Core<H> {
             self.nib.tclk_state = 3;
         }
         self.key = Aes128::with_engine(&self.nib.key, H::AES);
+        crate::fwlog!(self.hal, state(self.state, State::Up, crate::fwlog::why::NETWORK_KEY));
+        crate::fwlog!(self.hal, network(self.nib.channel, self.nib.depth, self.nib.short, self.nib.pan, self.nib.update_id));
         self.state = State::Up;
         self.timers_fresh(now);
         self.heard_at = now;
@@ -513,6 +530,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn tclk_failed(&mut self, now: u32) {
+        crate::fwlog!(self.hal, tclk(3));
         self.tclk_step = 0;
         if self.steering == STEERING_JOINING {
             self.bdb.finish(CommissioningStatus::TclkExFailure);
@@ -525,6 +543,8 @@ impl<H: Hal> Core<H> {
         self.heard_at = now;
         self.hal.set_channel(self.nib.channel);
         self.hal.set_filter(self.nib.pan, self.nib.short);
+        crate::fwlog!(self.hal, state(self.state, State::Up, crate::fwlog::why::RESUMED));
+        crate::fwlog!(self.hal, network(self.nib.channel, self.nib.depth, self.nib.short, self.nib.pan, self.nib.update_id));
         self.state = State::Up;
         self.timers_fresh(now);
         self.announce_at = Some(now.wrapping_add(200 + self.hal.random() % 300));

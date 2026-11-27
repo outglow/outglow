@@ -351,7 +351,7 @@ impl<H: Hal> Core<H> {
         };
         let (Some(seq), Some(cmd)) = (r.u8(), r.u8()) else {
             return;
-        };
+        }; crate::fwlog!(self.hal, zcl(cmd, ep, src, cluster, fc));
         if app.endpoint(0).is_some_and(|first| first.id == ep) {
             let (lqi, rssi) = self.rx_signal;
             self.hal.zcl_received(src, cluster, cmd, fc, lqi, rssi);

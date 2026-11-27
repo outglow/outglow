@@ -147,7 +147,7 @@ impl<H: Hal> Core<H> {
             return;
         }
         self.reports[i].last_sent = now;
-        self.reports[i].last = value;
+        self.reports[i].last = value; crate::fwlog!(self.hal, report(r.ep, r.cluster, r.attr, value));
         self.send_report(r.ep, profile, r.cluster, r.mfr, r.attr, ty, value);
     }
 

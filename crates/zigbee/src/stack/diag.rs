@@ -591,7 +591,7 @@ impl<H: Hal> Core<H> {
                     if !status.delivered() {
                         n.fails = n.fails.saturating_add(1);
                         let now = self.hal.now_ms();
-                        self.diag.event(now, ev::TX_FAIL, dst, status.code() as u16);
+                        self.diag.event(now, ev::TX_FAIL, dst, status.code() as u16); crate::fwlog!(self.hal, diag(ev::TX_FAIL, dst, status.code() as u16));
                     }
                 }
             }
@@ -634,7 +634,7 @@ impl<H: Hal> Core<H> {
         }
         self.diag.hal_seen = HalCounters::default();
         let now = self.hal.now_ms();
-        self.diag.event(now, ev::START, cause as u16, self.diag.resets);
+        self.diag.event(now, ev::START, cause as u16, self.diag.resets); crate::fwlog!(self.hal, diag(ev::START, cause as u16, self.diag.resets));
         self.boot_record()
     }
 
@@ -669,7 +669,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn log_event(&mut self, kind: u8, a: u16, b: u16) {
         let now = self.hal.now_ms();
-        self.diag.event(now, kind, a, b);
+        self.diag.event(now, kind, a, b); crate::fwlog!(self.hal, diag(kind, a, b));
     }
 
     pub(crate) fn diag_noise(&mut self, now: u32) {
