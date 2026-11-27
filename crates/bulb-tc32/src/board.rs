@@ -105,6 +105,7 @@ pub fn init() {
     clocks();
 }
 
+#[cfg(any(test, feature = "sensor"))]
 pub fn init_retained() {
     prepare();
     crate::sleep::restore_tick();

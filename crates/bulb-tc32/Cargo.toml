@@ -35,8 +35,11 @@ sense = ["dep:zigbee-sense"]
 # The test image of a battery board (the profile sensor, on the LILYGO
 # T-Zigbee): the firmware sleeps through zigbee::stack::run, the TLSR8258's
 # suspend and deep sleep with retention (src/sleep.rs), and is a sleepy end
-# device with one reported temperature and two wake inputs (src/sensor.rs)
-# instead of the bulb.
+# device instead of the bulb: the application of src/sensor.rs, with Basic
+# (on battery), Power Configuration and a Temperature Measurement reported
+# by the stack, and two wake inputs. Only this feature compiles src/sensor.rs,
+# so the bulb's images and tests know nothing of it; the stack's features,
+# power-config among them, come from its profile (profile-sleepy-sensor).
 sensor = []
 
 [dependencies]

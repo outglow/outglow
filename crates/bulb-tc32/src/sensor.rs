@@ -1,24 +1,49 @@
-use zigbee::hal::{Hal, Wake};
+use zigbee::hal::{AppItem, Hal, Wake};
 use zigbee::mac::Role;
-use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, NodeInfo, Status, ZclCommand};
+use zigbee::stack::basic::{self, BasicInfo, PowerSource};
+use zigbee::stack::power_config::{self as pc, size, Battery, BatteryProfile};
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, NodeInfo, ReportDefault, Status, ZclCommand};
 use zigbee::util::{due, Long};
 
 use crate::board::BOARD;
 
 pub const EP: u8 = 1;
+pub const BASIC: u16 = basic::CLUSTER;
+pub const POWER: u16 = pc::CLUSTER;
 pub const TEMPERATURE: u16 = 0x0402;
 pub const MEASURED: u16 = 0x0000;
+pub const MIN_MEASURED: u16 = 0x0001;
+pub const MAX_MEASURED: u16 = 0x0002;
+pub const TEMPERATURE_REVISION: u16 = 4;
+pub const CLUSTER_REVISION: u16 = 0xFFFD;
+pub const NO_LIMIT: i16 = i16::MIN;
 const S16: u8 = 0x29;
+const U16: u8 = 0x21;
 const HA: u16 = 0x0104;
-const COORDINATOR: u16 = 0x0000;
-const REPORT: u8 = 0x0a;
-const TO_CLIENT_NO_DEFAULT_RESPONSE: u8 = 0x18;
 pub const SAMPLE_MS: u32 = 30_000;
 pub const CONVERSION_MS: u32 = 20;
 pub const FIRST: i16 = 2_100;
 pub const PRESS_STEP: i16 = 100;
+pub const RECORD: AppItem = AppItem::new(20);
 
-const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 0, in_clusters: &[0x0000, TEMPERATURE], out_clusters: &[] }];
+pub const MEASURED_AT: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
+pub const PERCENTAGE_AT: Attr = Attr { ep: EP, cluster: POWER, id: pc::BATTERY_PERCENTAGE_REMAINING, mfr: None };
+pub const ALARM_STATE_AT: Attr = Attr { ep: EP, cluster: POWER, id: pc::BATTERY_ALARM_STATE, mfr: None };
+
+static DEFAULTS: [ReportDefault; 3] = [
+    ReportDefault::new(MEASURED_AT, 0, 3600, 1),
+    ReportDefault::new(PERCENTAGE_AT, 3600, 43200, 2),
+    ReportDefault::new(ALARM_STATE_AT, 0, 0, 0),
+];
+
+const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 0, in_clusters: &[BASIC, POWER, TEMPERATURE], out_clusters: &[] }];
+
+const TEMPERATURE_ATTRIBUTES: [(u16, AttrInfo); 4] = [
+    (MEASURED, AttrInfo { ty: S16, writable: false, reportable: true }),
+    (MIN_MEASURED, AttrInfo { ty: S16, writable: false, reportable: false }),
+    (MAX_MEASURED, AttrInfo { ty: S16, writable: false, reportable: false }),
+    (CLUSTER_REVISION, AttrInfo { ty: U16, writable: false, reportable: false }),
+];
 
 pub const NODE: NodeInfo = NodeInfo {
     manufacturer: "Outglow",
@@ -35,41 +60,102 @@ pub const NODE: NodeInfo = NodeInfo {
     mains_powered: false,
 };
 
-pub struct Sensor {
+const fn basic_info(node: &NodeInfo) -> BasicInfo {
+    BasicInfo { power_source: PowerSource::Battery, ..BasicInfo::new(node) }
+}
+
+pub trait BatteryVoltage {
+    const PROFILE: BatteryProfile;
+
+    fn millivolts(&mut self) -> Option<u16>;
+}
+
+pub struct StandIn;
+
+impl StandIn {
+    pub const MILLIVOLTS: u16 = 2_800;
+}
+
+impl BatteryVoltage for StandIn {
+    const PROFILE: BatteryProfile = BatteryProfile { size: size::AA, quantity: 2, rated_100mv: 30, empty_mv: 2_000, full_mv: 3_000 };
+
+    fn millivolts(&mut self) -> Option<u16> {
+        Some(StandIn::MILLIVOLTS)
+    }
+}
+
+pub struct Sensor<B: BatteryVoltage = StandIn> {
     pub value: i16,
     pub sample_at: u32,
     pub ready_at: Option<u32>,
-    pub report: bool,
+    pub battery: Battery,
+    pub board: B,
 }
 
-impl Sensor {
-    pub fn new(now: u32) -> Sensor {
-        Sensor { value: FIRST, sample_at: now.wrapping_add(SAMPLE_MS), ready_at: None, report: false }
+impl<B: BatteryVoltage> Sensor<B> {
+    pub fn new(now: u32, board: B) -> Sensor<B> {
+        Sensor { value: FIRST, sample_at: now.wrapping_add(SAMPLE_MS), ready_at: None, battery: Battery::new(EP, B::PROFILE), board }
     }
 
-    pub fn frame(&self, seq: u8) -> [u8; 8] {
-        let [lo, hi] = self.value.to_le_bytes();
-        let [id_lo, id_hi] = MEASURED.to_le_bytes();
-        [TO_CLIENT_NO_DEFAULT_RESPONSE, seq, REPORT, id_lo, id_hi, S16, lo, hi]
+    fn measure<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
+        if let Some(mv) = self.board.millivolts() {
+            self.battery.measured(cx, mv);
+        }
+    }
+
+    fn set<H: Hal>(&mut self, cx: &mut Cx<'_, H>, value: i16) {
+        self.value = value;
+        cx.changed(MEASURED_AT);
+    }
+
+    fn fresh_battery<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
+        self.battery = Battery::new(EP, B::PROFILE);
+        self.measure(cx);
     }
 }
 
-impl Application for Sensor {
+impl<B: BatteryVoltage> Application for Sensor<B> {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {
         ENDPOINTS.get(index).copied()
     }
 
     fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
-        if (ep, cluster, mfr) == (EP, TEMPERATURE, None) {
-            each(MEASURED, AttrInfo { ty: S16, writable: false, reportable: true });
+        match (ep, cluster, mfr) {
+            (EP, BASIC, None) => basic::attributes(each),
+            (EP, POWER, None) => pc::attributes(each),
+            (EP, TEMPERATURE, None) => TEMPERATURE_ATTRIBUTES.into_iter().for_each(|(id, info)| each(id, info)),
+            _ => {}
         }
     }
 
-    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, out: &mut Long) {
-        out.u16(self.value as u16);
+    fn read<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
+        match (at.cluster, at.id) {
+            (BASIC, id) => {
+                basic::read(&basic_info(cx.node()), id, out);
+            }
+            (POWER, id) => {
+                self.battery.read(id, out);
+            }
+            (_, MEASURED) => out.u16(self.value as u16),
+            (_, MIN_MEASURED | MAX_MEASURED) => out.u16(NO_LIMIT as u16),
+            (_, CLUSTER_REVISION) => out.u16(TEMPERATURE_REVISION),
+            _ => {}
+        }
     }
 
-    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+    fn check(&self, at: Attr, value: &[u8]) -> Status {
+        match at.cluster {
+            POWER => self.battery.check(at.id, value),
+            _ => Status::READ_ONLY,
+        }
+    }
+
+    fn write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
+        if at.cluster == POWER {
+            self.battery.write(cx, at.id, value);
+            cx.nv_store(RECORD, &self.battery.record());
+        }
+    }
 
     fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
         Some(Status::UNSUP_COMMAND)
@@ -81,42 +167,64 @@ impl Application for Sensor {
         }
         if self.ready_at.is_some_and(|at| due(now, at)) {
             self.ready_at = None;
-            self.value = self.value.wrapping_add(1);
-            self.report = true;
+            self.set(cx, self.value.wrapping_add(1));
+            self.measure(cx);
         }
         if due(now, self.sample_at) {
             self.sample_at = self.sample_at.wrapping_add(SAMPLE_MS);
             self.ready_at = Some(now.wrapping_add(CONVERSION_MS));
         }
-        if self.report {
-            self.report = false;
-            let seq = cx.next_zcl_seq();
-            cx.aps_data(COORDINATOR, EP, TEMPERATURE, HA, EP, &self.frame(seq));
+    }
+
+    fn restore<H: Hal>(&mut self, cx: &mut Cx<'_, H>, _joined: bool) {
+        let mut record = [0u8; pc::RECORD_LEN];
+        if let Some(n) = cx.nv_load(RECORD, &mut record) {
+            self.battery.restore(&record[..n]);
         }
+        self.measure(cx);
+    }
+
+    fn factory_reset<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
+        self.fresh_battery(cx);
+    }
+
+    fn reset_to_defaults<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
+        self.fresh_battery(cx);
+        cx.nv_store(RECORD, &self.battery.record());
     }
 
     fn next_deadline(&self, _now: u32, joined: bool) -> Option<u32> {
         joined.then_some(self.ready_at.unwrap_or(self.sample_at))
     }
 
-    fn woke<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, why: Wake) {
+    fn woke<H: Hal>(&mut self, cx: &mut Cx<'_, H>, why: Wake) {
         if let Wake::Input(_) = why {
-            self.value = self.value.wrapping_add(PRESS_STEP);
-            self.report = true;
+            self.set(cx, self.value.wrapping_add(PRESS_STEP));
         }
+    }
+
+    fn announces(&self, at: Attr) -> bool {
+        at == MEASURED_AT || self.battery.announces(at)
+    }
+
+    fn default_reports(&self) -> &'static [ReportDefault] {
+        &DEFAULTS
+    }
+
+    fn basic(&self, node: &NodeInfo) -> Option<BasicInfo> {
+        Some(basic_info(node))
     }
 }
 
-#[cfg(feature = "sensor")]
 pub mod image {
     use zigbee::stack::{run, Stack};
 
-    use super::{Sensor, NODE};
+    use super::{Sensor, StandIn, NODE};
     use crate::cell::TakeOnce;
     use crate::zb::Tc32Hal;
     use crate::{board, radio, sleep};
 
-    type Node = Stack<Tc32Hal, Sensor>;
+    type Node = Stack<Tc32Hal, Sensor<StandIn>>;
 
     static STACK: TakeOnce<Option<Node>> = TakeOnce::new();
 
@@ -134,7 +242,7 @@ pub mod image {
         board::watchdog_start(crate::WATCHDOG_MS);
         radio::init();
         let slot = STACK.take_with(|| None).expect("the sensor's stack is taken once");
-        run(Stack::with_in(slot, Tc32Hal::new(), NODE, Sensor::new))
+        run(Stack::with_in(slot, Tc32Hal::new(), NODE, |now| Sensor::new(now, StandIn)))
     }
 
     fn resume() -> ! {

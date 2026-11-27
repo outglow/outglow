@@ -5,9 +5,11 @@ use crate::board::BoardFlash;
 pub const SECTORS: [usize; 2] = [crate::board::BOARD.flash.store + 0x1000, crate::board::BOARD.flash.store + 0x2000];
 const SECTOR_SIZE: usize = 0x1000;
 
-#[cfg(feature = "sense")]
+#[cfg(feature = "sensor")]
+pub const NV_LAST: u8 = crate::sensor::RECORD.get();
+#[cfg(all(feature = "sense", not(feature = "sensor")))]
 pub const NV_LAST: u8 = zigbee_sense::NV_LAST;
-#[cfg(not(feature = "sense"))]
+#[cfg(not(any(feature = "sense", feature = "sensor")))]
 pub const NV_LAST: u8 = zigbee::stack::LightApp::NV_LAST;
 
 pub type Nv = NvLog<BoardFlash, { NV_LAST as usize + 1 }>;

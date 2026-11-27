@@ -20,7 +20,7 @@ mod nv;
 mod radio;
 #[allow(unsafe_code)]
 mod reg;
-#[cfg_attr(not(any(test, feature = "sensor")), allow(dead_code))]
+#[cfg(feature = "sensor")]
 mod sensor;
 #[cfg(not(target_os = "none"))]
 pub mod sim;
