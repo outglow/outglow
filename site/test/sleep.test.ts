@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 
 import { A, ACT_LEN, SLEEP, WAKE, WAKE_BIT, WAKE_LEN } from "../src/emulator/protocol";
 import { fmtShare, kindOf, sleepShare, Timeline, wakeOf, wakeText, WINDOW_MS } from "../src/emulator/sleep/model";
-import { announceCapability, celsius, describeReply, reportAttributes, RX_ON_WHEN_IDLE, type Reply } from "../src/emulator/controls/zcl";
+import { announceCapability, battery, celsius, describeReply, reportAttributes, RX_ON_WHEN_IDLE, type Reply } from "../src/emulator/controls/zcl";
 import { batteryGap } from "../src/emulator/power/panel";
 import { estimate } from "../src/emulator/power/estimate";
 
@@ -76,6 +76,14 @@ describe("the ZCL of a sleepy sensor", () => {
     expect(describeReply(reply(0x0a, [0x00, 0x00, 0x29, 0x35, 0x08]))).toBe("Temperature Measurement: Report Attributes: MeasuredValue = 21.01 °C");
     expect(describeReply(reply(0x01, [0x00, 0x00, 0x00, 0x29, 0xce, 0xff]))).toBe("Temperature Measurement: MeasuredValue = -0.50 °C");
     expect(celsius(-0x8000)).toBe("unknown");
+  });
+
+  test("the battery of Power Configuration is read in volts and percent, 0xff as unknown", () => {
+    const power = (payload: number[]): Reply => ({ ...reply(0x01, payload), cluster: 0x0001 });
+    expect(describeReply(power([0x20, 0x00, 0x00, 0x20, 28, 0x21, 0x00, 0x00, 0x20, 161]))).toBe("Power Configuration: BatteryVoltage = 2.8 V, BatteryPercentageRemaining = 80.5 %");
+    expect(battery(0x0021, 0xff)).toBe("unknown");
+    expect(battery(0x0034, 30)).toBe("3.0 V");
+    expect(battery(0x0033, 2)).toBe(null);
   });
 
   test("the capability of a Device_annce tells a device that sleeps from one that listens", () => {

@@ -44,6 +44,7 @@ export const isGeneral = (r: Reply): boolean => (r.fc & 3) === 0;
 
 export const CLUSTERS: Record<number, string> = {
   0x0000: "Basic",
+  0x0001: "Power Configuration",
   0x0003: "Identify",
   0x0004: "Groups",
   0x0005: "Scenes",
@@ -70,6 +71,15 @@ export const ATTRS: Record<number, Attr[]> = {
     { id: 0x0005, name: "ModelIdentifier" },
     { id: 0x0007, name: "PowerSource" },
     { id: 0x4000, name: "SWBuildID" },
+  ],
+  0x0001: [
+    { id: 0x0020, name: "BatteryVoltage" },
+    { id: 0x0021, name: "BatteryPercentageRemaining" },
+    { id: 0x0031, name: "BatterySize" },
+    { id: 0x0033, name: "BatteryQuantity" },
+    { id: 0x0034, name: "BatteryRatedVoltage" },
+    { id: 0x0035, name: "BatteryAlarmMask" },
+    { id: 0x003e, name: "BatteryAlarmState" },
   ],
   0x0003: [{ id: 0x0000, name: "IdentifyTime" }],
   0x0004: [{ id: 0x0000, name: "NameSupport" }],
@@ -283,9 +293,20 @@ export function celsius(v: number): string {
   return v === -0x8000 ? "unknown" : `${(v / 100).toFixed(2)} °C`;
 }
 
+// A battery's voltage in units of 100 mV and its percentage remaining in half
+// percent, 0xff for none (ZCL 3.3.2.2.3.1, 3.3.2.2.3.2); null for the other
+// attributes.
+export function battery(id: number, v: number): string | null {
+  if ((id === 0x0020 || id === 0x0021 || id === 0x0034) && v === 0xff) return "unknown";
+  if (id === 0x0020 || id === 0x0034) return `${(v / 10).toFixed(1)} V`;
+  if (id === 0x0021) return `${v / 2} %`;
+  return null;
+}
+
 export const fmtValue = (cluster: number, r: Read): string => {
   if (r.status !== 0) return statusName(r.status);
   const v = r.value;
+  if (typeof v === "number" && cluster === 0x0001 && battery(r.id, v) !== null) return battery(r.id, v)!;
   if (typeof v === "number" && cluster === 0x0402 && r.id <= 0x0002) return celsius(v);
   if (typeof v === "number" && cluster === 0x0402 && r.id === 0x0003) return `±${(v / 100).toFixed(2)} °C`;
   if (typeof v === "number" && cluster === 0x0300 && (r.id === 0x0007 || r.id === 0x400b || r.id === 0x400c) && v > 0) return `${v} (${Math.round(1e6 / v)} K)`;

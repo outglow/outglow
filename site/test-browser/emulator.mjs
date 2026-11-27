@@ -42,7 +42,8 @@
 //     time with a poll every 5 s and a report every 30 s, its current is in
 //     microamperes with no battery time, the log shows its reports, Read
 //     Attributes of its temperature is answered at its next poll, and the PD7
-//     button by the board wakes it and raises the value it reports;
+//     button by the board wakes it and raises the value it reports, and
+//     Read Attributes of Power Configuration gives its battery in percent;
 //   - ?bench ends and hands over its JSON with every phase of every run
 //     (written to --bench FILE for the speed matrix);
 // with --long, the page then runs as fast as it can to 30 min of emulated
@@ -503,6 +504,9 @@ try {
     await z.until("the report of the press", `Math.abs(${value} - ${v0} - 1) < 0.005`, 5_000);
     const pressed = await z.evaluate("[document.getElementById('sleep').querySelector('.sleep-facts').textContent, document.getElementById('zcl-replies').firstElementChild.textContent]");
     check("holding the PD7 button drawn by the board wakes the sensor by its pin and its report raises the value by 1 °C", held && /\d+ by a pin/.test(pressed[0]) && !/ 0 by a pin/.test(pressed[0]) && /Report Attributes/.test(pressed[1]), `${v0} °C at ${t0} ms; ${pressed.join(" | ")}`);
+    await z.evaluate("document.getElementById('zcl-read-cluster').value = '1'; document.getElementById('zcl-read-cluster').dispatchEvent(new Event('change')); document.getElementById('zcl-read-attr').value = '33'; document.getElementById('zcl-read').click(); true");
+    const readB = await z.until("the read of BatteryPercentageRemaining", "[...document.querySelectorAll('#zcl-replies li')].some((l) => /Power Configuration: BatteryPercentageRemaining = 80 %$/.test(l.textContent))", 10_000);
+    check("Read Attributes of BatteryPercentageRemaining (Power Configuration) reaches the sleeping sensor at its next poll and is answered in percent", readB <= 7, `${readB.toFixed(1)} s`);
     if (shots) {
       for (const [name, o] of [
         ["light", { width: 1280, height: 900, scale: 1, dark: false }],

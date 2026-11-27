@@ -4,7 +4,8 @@
 // receiver on less than 1 % of the time and sleeps more than 99 % of it,
 // mostly in deep sleep keeping 32 kB; each wake comes as a record with its
 // source; PD7 held low wakes it by the pin and its report follows within
-// 20 ms; a read sent while it sleeps waits at the coordinator for its poll;
+// 20 ms; a read sent while it sleeps waits at the coordinator for its poll,
+// of its temperature as of its battery (Power Configuration);
 // and the page's current estimate drops to microamperes with deep sleep with
 // the 32 k timer named as missing.
 import assert from "node:assert/strict";
@@ -13,7 +14,7 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 
 import { A, ADDR, KIND, O, SLEEP, WAKE_BIT, type Exports } from "../src/emulator/protocol.ts";
-import { replyOf } from "../src/emulator/controls/zcl.ts";
+import { describeReply, replyOf } from "../src/emulator/controls/zcl.ts";
 import { delta, estimate, meanMa } from "../src/emulator/power/estimate.ts";
 import { frameOf, layersOf, type Rec } from "../src/emulator/records.ts";
 import { sleepShare, wakeOf } from "../src/emulator/sleep/model.ts";
@@ -114,4 +115,24 @@ test("PD7 held low wakes the sensor by its pin and its raised report goes out wi
   run(s, POLL_MS + 500);
   const rsp = s.recs.filter((r) => r.kind === KIND.zcl).map((r) => replyOf(r.t, r.body)).filter((r) => r.cluster === 0x0402 && r.cmd === 0x01);
   assert.ok(rsp.length === 1 && rsp[0]!.t - asked <= POLL_MS + 100 && rsp[0]!.payload[2] === 0, `${rsp.length} responses`);
+});
+
+test("Read Attributes of Power Configuration gives the battery, BatteryVoltage and BatteryPercentageRemaining, at the next poll, and Basic says battery", { skip }, async () => {
+  const s = await sensor();
+  while (observe(s.x)[O.joined] !== 1 && s.x.sim_now() < 20_000) run(s, 100);
+  run(s, FAST_MS + 10_000);
+  s.recs = [];
+  const asked = s.x.sim_now();
+  put(s.x, s.x.arg_buf, new Uint8Array([0x20, 0x00, 0x21, 0x00]));
+  check(s.x, s.x.sim_zcl_ex(1, ADDR.device, 0, 0x0001, 0x00, -1, 1), "read the battery");
+  put(s.x, s.x.arg_buf, new Uint8Array([0x07, 0x00]));
+  check(s.x, s.x.sim_zcl_ex(1, ADDR.device, 0, 0x0000, 0x00, -1, 1), "read the power source");
+  run(s, 2 * POLL_MS);
+  const rsp = (cluster: number) => s.recs.filter((r) => r.kind === KIND.zcl).map((r) => replyOf(r.t, r.body)).filter((r) => r.cluster === cluster && r.cmd === 0x01);
+  const power = rsp(0x0001);
+  assert.ok(power.length === 1 && power[0]!.t - asked <= 2 * POLL_MS, `${power.length} responses of Power Configuration`);
+  assert.deepEqual([...power[0]!.payload], [0x20, 0x00, 0x00, 0x20, 28, 0x21, 0x00, 0x00, 0x20, 160], "2.8 V and 80 %, the board's stand-in reading");
+  assert.equal(describeReply(power[0]!), "Power Configuration: BatteryVoltage = 2.8 V, BatteryPercentageRemaining = 80 %");
+  const basic = rsp(0x0000);
+  assert.ok(basic.length === 1 && [...basic[0]!.payload].join() === [0x07, 0x00, 0x00, 0x30, 0x03].join(), "PowerSource battery");
 });

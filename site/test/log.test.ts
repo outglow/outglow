@@ -195,4 +195,12 @@ describe("the records the frame log leaves to others", () => {
     const a = { attr: 0, status: 0xff, type: 0x29, dir: 0, value: new Uint8Array([0x35, 0x08]) };
     expect(attrText(0x0402, 0x0a, a)).toMatch(/= 2101 \(21\.01 °C\)$/);
   });
+
+  test("a battery in a report says its volts and percent beside the raw value, nothing for 0xff", async () => {
+    const { attrText } = await import("../src/emulator/log/entries");
+    const a = (attr: number, v: number) => ({ attr, status: 0xff, type: 0x20, dir: 0, value: new Uint8Array([v]) });
+    expect(attrText(0x0001, 0x0a, a(0x0020, 28))).toMatch(/= 28 \(2\.8 V\)$/);
+    expect(attrText(0x0001, 0x0a, a(0x0021, 160))).toMatch(/= 160 \(80 %\)$/);
+    expect(attrText(0x0001, 0x0a, a(0x0021, 0xff))).toMatch(/= 255$/);
+  });
 });

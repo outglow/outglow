@@ -116,7 +116,10 @@ export function attrText(cluster: number, cmd: number, a: ZclAttr): string {
   const plain = (a.status === ATTR_NONE || a.status === 0) && cmd !== 0x06 && cmd !== 0x0d;
   // a measured temperature in hundredths of a degree, 0x8000 for none
   const celsius = plain && cluster === 0x0402 && a.attr <= 0x0002 && a.type === 0x29 && v !== "-32768" ? ` (${(Number(v) / 100).toFixed(2)} °C)` : "";
-  return `${attrName(cluster, a.attr)}${plain ? " =" : ":"} ${v}${celsius}`;
+  // a battery's voltage in units of 100 mV, its percentage remaining in half percent, 0xff for none
+  const n = Number(v);
+  const cell = plain && cluster === 0x0001 && a.type === 0x20 && n !== 0xff ? (a.attr === 0x0020 ? ` (${(n / 10).toFixed(1)} V)` : a.attr === 0x0021 ? ` (${n / 2} %)` : "") : "";
+  return `${attrName(cluster, a.attr)}${plain ? " =" : ":"} ${v}${celsius}${cell}`;
 }
 
 const ARGS: Record<number, (p: Uint8Array) => string> = {
