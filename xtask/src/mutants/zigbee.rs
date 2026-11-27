@@ -5177,8 +5177,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: the next poll is not a deadline of the stack",
         file: "stack/deadline.rs",
-        old: "by_state, self.poll_deadline(now), self.client_deadline(now)];",
-        new: "by_state, self.client_deadline(now)];",
+        old: "by_state, self.poll_deadline(now), self.awake.deadline(now), self.client_deadline(now)];",
+        new: "by_state, self.awake.deadline(now), self.client_deadline(now)];",
     },
     Mutation {
         name: "ED: a frame heard is not looked at for the receive window and the pending bit",
@@ -5711,8 +5711,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-04: a send of the client is never told, so its deadline is no deadline of the stack",
         file: "stack/deadline.rs",
-        old: "self.poll_deadline(now), self.client_deadline(now)];",
-        new: "self.poll_deadline(now)];",
+        old: "self.awake.deadline(now), self.client_deadline(now)];",
+        new: "self.awake.deadline(now)];",
     },
     Mutation {
         name: "ZCL-04: a send off the network goes out",
@@ -7021,5 +7021,17 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/reporting.rs",
         old: "            let first = !self.bindings",
         new: "            let first = true || !self.bindings",
+    },
+    Mutation {
+        name: "ED-08: the end of a holder's time is no deadline",
+        file: "stack/deadline.rs",
+        old: "self.poll_deadline(now), self.awake.deadline(now), ",
+        new: "self.poll_deadline(now), ",
+    },
+    Mutation {
+        name: "ED-08: a holder's deadline counts only one already run out",
+        file: "stack/awake.rs",
+        old: ".filter(|who| self.held & 1 << who.index() != 0).map(|who| self.until[who.index()])",
+        new: ".filter(|who| self.held & 1 << who.index() != 0 && self.left(*who, now).is_none()).map(|who| self.until[who.index()])",
     },
 ];
