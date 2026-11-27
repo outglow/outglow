@@ -127,6 +127,14 @@ These were read off the code on this branch.
   development and certification keys.
 - **The OTA client accepts one image format** (a Telink image in the first
   image element of the file) and reports anything else as invalid.
+- **Reporting** (ZCL8 2.5.11.2): a report to a binding whose short address
+  is not known is held and sent once a `NWK_addr_rsp` gives it, rather than
+  not generated; reports of attributes the application does not announce
+  are looked at once a second, so a change of one is reported up to a
+  second late (the minimum interval permitting); Read Reporting
+  Configuration answers SUCCESS with the intervals 0xFFFF for a reportable
+  attribute with no configuration, where 2.5.10.1.2 asks for NOT_FOUND;
+  a `double` is compared by its four low octets as a discrete value.
 - **Attribute data types** known to the foundation are booleans, bitmaps,
   enumerations and integers up to 32 bits, single-precision floats, and
   octet and character strings. Others, for example IEEE addresses, cannot be

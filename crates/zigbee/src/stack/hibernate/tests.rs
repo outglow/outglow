@@ -3,9 +3,9 @@ use super::super::Neighbor;
 use super::{Hibernation, ParentLink, HIBERNATE_MAX, REPORTS};
 
 fn every(v: u32, b: u8, on: bool) -> Hibernation {
-    let mut reports = [(0, 0); REPORTS];
+    let mut reports = [(0, 0, false, 0); REPORTS];
     for (i, r) in reports.iter_mut().enumerate() {
-        *r = (v ^ i as u32, v.wrapping_sub(i as u32));
+        *r = (v ^ i as u32, v.wrapping_sub(i as u32), on ^ (i % 2 == 0), b ^ i as u8);
     }
     Hibernation {
         fc_out: v,
@@ -69,13 +69,13 @@ fn a_record_with_any_octet_changed_is_none() {
 #[test]
 fn a_record_of_another_version_is_none_even_with_its_sum() {
     let e = every(7, 7, true).encode();
-    for version in [1, super::VERSION + 1] {
+    for version in [1, 2, super::VERSION + 1] {
         let mut b = [0u8; HIBERNATE_MAX];
         b.copy_from_slice(e.as_slice());
         b[0] = version;
         let sum = super::digest(&b[..HIBERNATE_MAX - 4]);
         b[HIBERNATE_MAX - 4..].copy_from_slice(&sum.to_le_bytes());
-        assert_eq!(Hibernation::decode(&b), None, "version {version}, the first one without the keep-alive among them");
+        assert_eq!(Hibernation::decode(&b), None, "version {version}: the first without the keep-alive, the second without the waiting reports");
     }
 }
 

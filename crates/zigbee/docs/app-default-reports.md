@@ -8,9 +8,10 @@ Level Control and, with Color Control, the colour temperature on its
 endpoint 1.
 
 A default report is kept in the table for good: switching it off keeps
-its entry, so it never takes the room of a configured one, and it is
-checked in every step rather than once a second (see
-[`reported`](Application::reported)). Its configuration is stored in the
+its entry, so it never takes the room of a configured one. It is looked at
+as any report: after [`Cx::changed`] for an attribute the application
+[announces](Application::announces), once a second otherwise.
+Its configuration is stored in the
 `Tables` record, two octets each for the intervals and the reportable
 change, so a default report of an attribute wider than 16 bits keeps only
 the low two octets of a reportable change across a restart.

@@ -1,9 +1,8 @@
 use super::deadline::soonest;
 use super::diag;
-use super::objects::T_SINGLE;
-use super::{Application, Attr, Core, Cx, ReportDefault};
+use super::{Application, Attr, Core, Cx, ReportDefault, BINDINGS};
 use crate::hal::{Hal, NvItem};
-use crate::util::{due, elapsed, le, Long, Reader};
+use crate::util::{due, elapsed, fresh, le, Long, Reader};
 
 pub(crate) const DEFAULT_REPORTS: usize = 3;
 pub(crate) const CONFIGURED_REPORTS: usize = 11;
@@ -12,8 +11,13 @@ const REPORTS_VERSION: u8 = 1;
 const REPORT_LEN: usize = 14;
 const REPORTS_LEN: usize = 155;
 const _: () = assert!(REPORTS_LEN == 1 + CONFIGURED_REPORTS * REPORT_LEN && REPORTS_LEN <= super::nv::ITEM_MAX, "the configured reports fit one record");
+const _: () = assert!(BINDINGS <= u8::BITS as usize, "a report keeps the bindings it still owes in one octet");
+const _: () = assert!(REPORTS <= u16::BITS as usize, "the reports of one frame are one bit each of a u16");
 const NEVER: u16 = 0xFFFF;
 pub(crate) const TICK_MS: u32 = 1000;
+pub(crate) const JOIN_EARLY_MS: u32 = 30_000;
+const FRAME_ROOM: usize = 64;
+const RECORD_MAX: usize = 7;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Report {
@@ -26,10 +30,16 @@ pub(crate) struct Report {
     pub change: u32,
     pub last: u32,
     pub last_sent: u32,
+    pub pending: bool,
+    pub owed: u8,
+}
+
+fn ms(seconds: u16) -> u32 {
+    seconds as u32 * 1000
 }
 
 impl Report {
-    pub(crate) const EMPTY: Report = Report { ep: 0, cluster: 0, attr: 0, mfr: false, min_s: 0, max_s: 0, change: 0, last: 0, last_sent: 0 };
+    pub(crate) const EMPTY: Report = Report { ep: 0, cluster: 0, attr: 0, mfr: false, min_s: 0, max_s: 0, change: 0, last: 0, last_sent: 0, pending: false, owed: 0 };
 
     fn of(d: &ReportDefault) -> Report {
         Report { ep: d.at.ep, cluster: d.at.cluster, attr: d.at.id, mfr: d.at.mfr.is_some(), min_s: d.min_s, max_s: d.max_s, change: d.change, ..Report::EMPTY }
@@ -39,12 +49,48 @@ impl Report {
         (self.ep, self.cluster, self.attr, self.mfr) == (ep, cluster, attr, mfr)
     }
 
-    pub(crate) fn deadline(&self, now: u32, value: Option<u16>) -> Option<u32> {
-        let changed = value.is_none_or(|value| (value as u32).abs_diff(self.last) >= self.change.max(1));
-        let after = |seconds: u16| self.last_sent.wrapping_add(seconds as u32 * 1000);
+    fn active(&self) -> bool {
+        self.ep != 0 && self.max_s != NEVER
+    }
+
+    pub(crate) fn deadline(&self, now: u32) -> Option<u32> {
+        let since = elapsed(now, self.last_sent);
+        let after = |seconds: u16| now.wrapping_add(ms(seconds).saturating_sub(since));
         let periodic = (self.max_s != 0).then(|| after(self.max_s));
-        let on_change = changed.then(|| after(self.min_s));
-        soonest(now, [periodic, on_change].into_iter().flatten().filter(|_| self.max_s != NEVER))
+        let on_change = self.pending.then(|| after(self.min_s));
+        soonest(now, [periodic, on_change].into_iter().flatten().filter(|_| self.active()))
+    }
+}
+
+fn signed(value: u32, bits: u32) -> i64 {
+    ((value << (32 - bits)) as i32 >> (32 - bits)) as i64
+}
+
+fn half(h: u32) -> f32 {
+    let (sign, exponent, mantissa) = ((h & 0x8000) << 16, (h >> 10) & 0x1F, h & 0x03FF);
+    let magnitude = match exponent {
+        0 => (mantissa as f32 / 16_777_216.0).to_bits(),
+        31 => 0x7F80_0000 | mantissa << 13,
+        e => (e + 112) << 23 | mantissa << 13,
+    };
+    f32::from_bits(sign | magnitude)
+}
+
+fn moved_float(from: f32, to: f32, change: f32) -> bool {
+    to != from && (to - from).abs() >= change.abs()
+}
+
+pub(crate) fn moved(ty: u8, from: u32, to: u32, change: u32) -> bool {
+    let bits = |first: u8| 8 * (ty - first + 1).min(4) as u32;
+    match ty {
+        0x20..=0x27 | 0xE0..=0xE2 => to.abs_diff(from) >= change.max(1),
+        0x28..=0x2F => {
+            let b = bits(0x28);
+            signed(to, b).abs_diff(signed(from, b)) >= signed(change, b).unsigned_abs().max(1)
+        }
+        0x38 => moved_float(half(from), half(to), half(change)),
+        0x39 => moved_float(f32::from_bits(from), f32::from_bits(to), f32::from_bits(change)),
+        _ => to != from,
     }
 }
 
@@ -78,6 +124,10 @@ impl<H: Hal> Core<H> {
         Attr { ep: r.ep, cluster: r.cluster, id: r.attr, mfr: r.mfr.then_some(self.node.manufacturer_code) }
     }
 
+    fn announced(&self, app: &impl Application, r: &Report) -> bool {
+        r.ep != 0 && app.announces(self.report_attr(r))
+    }
+
     pub(crate) fn report_configure(&mut self, app: &mut impl Application, ep: u8, cluster: u16, attr: u16, mfr: bool, min_s: u16, max_s: u16, change: u32) -> Option<()> {
         let at = self.reports.iter().position(|r| r.is(ep, cluster, attr, mfr));
         if let Some(i) = at.filter(|i| *i < DEFAULT_REPORTS) {
@@ -86,6 +136,7 @@ impl<H: Hal> Core<H> {
                 Some(d) if (min_s, max_s) == (NEVER, 0) => (d.min_s, d.max_s, d.change),
                 _ => (min_s, max_s, change),
             };
+            r.pending = true;
             self.tables_dirty = true;
             return Some(());
         }
@@ -99,7 +150,7 @@ impl<H: Hal> Core<H> {
         }
         let free = || self.reports.iter().skip(DEFAULT_REPORTS).position(|r| r.ep == 0).map(|i| i + DEFAULT_REPORTS);
         let i = at.or_else(free)?;
-        let mut r = Report { ep, cluster, attr, mfr, min_s, max_s, change, last: 0, last_sent: now };
+        let mut r = Report { ep, cluster, attr, mfr, min_s, max_s, change, last_sent: now, ..Report::EMPTY };
         r.last = self.report_value(app, &r).map_or(0, |v| v.0);
         self.reports[i] = r;
         self.reports_dirty = true;
@@ -113,38 +164,47 @@ impl<H: Hal> Core<H> {
     pub(crate) fn reset_default_reports(&mut self) {
         for (i, r) in self.reports[..DEFAULT_REPORTS].iter_mut().enumerate() {
             let d = self.report_defaults.get(i).map_or(Report::EMPTY, Report::of);
-            *r = Report { last: r.last, last_sent: r.last_sent, ..d };
+            *r = Report { last: r.last, last_sent: r.last_sent, pending: true, ..d };
         }
     }
 
-    pub(crate) fn report_check(&mut self, app: &mut impl Application, i: usize, now: u32) {
+    pub(crate) fn report_changed(&mut self, at: Attr) {
+        self.reports.iter_mut().filter(|r| r.is(at.ep, at.cluster, at.id, at.mfr.is_some())).for_each(|r| r.pending = true);
+    }
+
+    pub(crate) fn reports_rebound(&mut self, slot: usize) {
+        for r in self.reports.iter_mut() {
+            r.owed &= !(1 << slot);
+        }
+    }
+
+    fn report_take(&mut self, app: &mut impl Application, i: usize, now: u32, early: bool) -> Option<(u16, (u16, u8, u32))> {
         let r = self.reports[i];
-        if r.ep == 0 || r.max_s == NEVER {
-            return;
-        }
         let since = elapsed(now, r.last_sent);
-        if since < r.min_s as u32 * 1000 {
-            return;
+        let minimum = since >= ms(r.min_s);
+        let periodic = r.max_s != 0 && since >= ms(r.max_s);
+        if !(minimum || periodic || early) {
+            return None;
         }
+        self.reports[i].pending = false;
         let (Some((value, ty)), Some(profile)) = (self.report_value(app, &r), super::zcl::profile_of(app, r.ep)) else {
-            return;
+            self.reports[i].last_sent = now;
+            return None;
         };
-        let changed = match ty {
-            T_SINGLE => {
-                let (a, b) = (f32::from_bits(value), f32::from_bits(r.last));
-                let d = (a - b).abs();
-                let step = f32::from_bits(r.change);
-                a != b && d >= step.max(0.0)
-            }
-            _ => value != r.last && value.wrapping_sub(r.last).min(r.last.wrapping_sub(value)) >= r.change.max(1),
-        };
-        let periodic = r.max_s != 0 && since >= r.max_s as u32 * 1000;
-        if !(changed || periodic) {
-            return;
+        if !(early || periodic || (minimum && moved(ty, r.last, value, r.change))) {
+            return None;
         }
         self.reports[i].last_sent = now;
         self.reports[i].last = value; crate::fwlog!(self.hal, report(r.ep, r.cluster, r.attr, value));
-        self.send_report(r.ep, profile, r.cluster, r.mfr, r.attr, ty, value);
+        Some((profile, (r.attr, ty, value)))
+    }
+
+    fn report_send(&mut self, r: &Report, profile: u16, f: &Long, members: u16) {
+        let owed = self.send_to_bindings(r.ep, profile, r.cluster, f.as_slice());
+        crate::fwlog!(if owed != 0, self.hal, report_held(r.ep, owed, r.cluster));
+        for (_, q) in self.reports.iter_mut().enumerate().filter(|(i, _)| members & 1 << i != 0) {
+            q.owed = owed;
+        }
     }
 
     pub(crate) fn report_timers(&mut self, app: &mut impl Application, now: u32) {
@@ -152,25 +212,98 @@ impl<H: Hal> Core<H> {
             self.reports_dirty = false;
             self.store_reports();
         }
-        let tick = self.reports_configured() && due(now, self.report_at);
+        self.reports_owed(app);
+        let tick = self.reports_sampled(app) && due(now, fresh(now, self.report_at, TICK_MS));
         if tick {
             self.report_at = now.wrapping_add(TICK_MS);
         }
+        let mut seen = 0u16;
         for i in 0..REPORTS {
-            if tick || i < DEFAULT_REPORTS {
-                self.report_check(app, i, now);
+            let r = self.reports[i];
+            let told = self.announced(app, &r);
+            let time = match told {
+                true => r.deadline(now).is_some_and(|at| due(now, at)),
+                false => tick && r.active(),
+            };
+            if !time || seen & 1 << i != 0 {
+                continue;
+            }
+            let Some((profile, record)) = self.report_take(app, i, now, false) else {
+                continue;
+            };
+            let mut f = self.report_header(r.mfr);
+            super::zcl::report_record(&mut f, record);
+            let mut members = 1u16 << i;
+            for j in (i + 1..REPORTS).filter(|_| told) {
+                let q = self.reports[j];
+                let early = q.deadline(now).is_some_and(|at| due(now.wrapping_add(JOIN_EARLY_MS), at));
+                if !early || (q.ep, q.cluster, q.mfr) != (r.ep, r.cluster, r.mfr) || !self.announced(app, &q) {
+                    continue;
+                }
+                seen |= 1 << j;
+                let Some((_, record)) = self.report_take(app, j, now, true) else {
+                    continue;
+                };
+                if f.len() + RECORD_MAX > FRAME_ROOM {
+                    self.report_send(&r, profile, &f, members);
+                    (f, members) = (self.report_header(r.mfr), 0);
+                }
+                super::zcl::report_record(&mut f, record);
+                members |= 1 << j;
+            }
+            self.report_send(&r, profile, &f, members);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn report_one(&mut self, app: &mut impl Application, i: usize, now: u32) {
+        let r = self.reports[i];
+        if let Some((profile, record)) = self.report_take(app, i, now, false).filter(|_| r.active()) {
+            let mut f = self.report_header(r.mfr);
+            super::zcl::report_record(&mut f, record);
+            self.report_send(&r, profile, &f, 1 << i);
+        }
+    }
+
+    fn reports_owed(&mut self, app: &mut impl Application) {
+        for i in 0..REPORTS {
+            let r = self.reports[i];
+            let (mut late, mut kept) = (0u8, 0u8);
+            for (slot, b) in self.bindings.iter().enumerate().filter(|(slot, _)| r.owed & 1 << slot != 0) {
+                match (b.used && !b.group && (b.src_ep, b.cluster) == (r.ep, r.cluster), self.resolve(b.dst)) {
+                    (true, Some(_)) => late |= 1 << slot,
+                    (true, None) => kept |= 1 << slot,
+                    (false, _) => {}
+                }
+            }
+            self.reports[i].owed = kept;
+            if late == 0 {
+                continue;
+            }
+            let (Some((value, ty)), Some(profile)) = (self.report_value(app, &r), super::zcl::profile_of(app, r.ep)) else {
+                continue;
+            };
+            let mut f = self.report_header(r.mfr);
+            super::zcl::report_record(&mut f, (r.attr, ty, value));
+            for slot in (0..BINDINGS).filter(|slot| late & 1 << slot != 0) {
+                let b = self.bindings[slot];
+                let Some(short) = self.resolve(b.dst) else {
+                    continue;
+                };
+                crate::fwlog!(self.hal, report_late(r.ep, r.cluster, short, r.attr));
+                self.aps_data(short, b.dst_ep, r.cluster, profile, r.ep, f.as_slice());
             }
         }
     }
 
-    fn reports_configured(&self) -> bool {
-        self.reports[DEFAULT_REPORTS..].iter().any(|r| r.ep != 0)
+    fn reports_sampled(&self, app: &impl Application) -> bool {
+        self.reports.iter().any(|r| r.active() && !self.announced(app, r))
     }
 
     pub(crate) fn report_deadline(&self, app: &impl Application, now: u32) -> Option<u32> {
-        let defaults = self.reports[..DEFAULT_REPORTS].iter().filter(|r| served(app, r));
-        let due = defaults.filter_map(|r| r.deadline(now, app.reported(self.report_attr(r))));
-        soonest(now, due.chain(self.reports_configured().then_some(self.report_at)))
+        let told = self.reports.iter().filter(|r| served(app, r) && self.announced(app, r));
+        let tick = self.reports_sampled(app).then_some(fresh(now, self.report_at, TICK_MS));
+        soonest(now, told.filter_map(|r| r.deadline(now)).chain(tick))
     }
 
     pub(crate) fn store_reports(&mut self) {
@@ -205,7 +338,7 @@ impl<H: Hal> Core<H> {
             else {
                 break;
             };
-            *slot = Report { ep, cluster, attr, mfr: flags & 1 != 0, min_s, max_s, change, last: 0, last_sent: now };
+            *slot = Report { ep, cluster, attr, mfr: flags & 1 != 0, min_s, max_s, change, last_sent: now, ..Report::EMPTY };
         }
     }
 
@@ -213,6 +346,17 @@ impl<H: Hal> Core<H> {
         for i in DEFAULT_REPORTS..REPORTS {
             let r = self.reports[i];
             self.reports[i].last = self.report_value(app, &r).map_or(0, |v| v.0);
+        }
+    }
+
+    pub(crate) fn reports_restarted(&mut self, app: &mut impl Application, now: u32, joined: bool) {
+        self.reports_take_values(app);
+        if !(joined && app.spreads_reports()) {
+            return;
+        }
+        for r in self.reports.iter_mut().filter(|r| r.active() && r.max_s != 0) {
+            let max = ms(r.max_s);
+            r.last_sent = now.wrapping_sub(max).wrapping_add(self.hal.random() % max);
         }
     }
 }

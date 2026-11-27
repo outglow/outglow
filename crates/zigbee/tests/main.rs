@@ -39,6 +39,7 @@ mod parent;
 mod persistence;
 mod receive;
 mod relay;
+mod reporting;
 mod settings;
 mod sim_radio;
 mod sleep_loop;

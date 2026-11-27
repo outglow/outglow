@@ -17,7 +17,7 @@ const BUTTON: u8 = 1;
 const JOIN_BUTTON: u8 = 2;
 const SLEEPY: Role = Role::EndDevice { rx_on_when_idle: false };
 const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[0x0000, TEMPERATURE], out_clusters: &[] }];
-const MEASURED_VALUE: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
+pub(crate) const MEASURED_VALUE: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
 const REPORTS: [ReportDefault; 1] = [ReportDefault { at: MEASURED_VALUE, min_s: 1, max_s: 0, change: 1 }];
 
 pub(crate) struct Sensor {
@@ -59,6 +59,7 @@ impl Application for Sensor {
         self.ticks += 1;
         if cx.joined() && due(now, self.sample_at) {
             self.value += 1;
+            cx.changed(MEASURED_VALUE);
             self.sample_at = self.sample_at.wrapping_add(SAMPLE_MS);
         }
     }
@@ -67,8 +68,8 @@ impl Application for Sensor {
         joined.then_some(self.sample_at)
     }
 
-    fn reported(&self, _at: Attr) -> Option<u16> {
-        Some(self.value as u16)
+    fn announces(&self, at: Attr) -> bool {
+        at == MEASURED_VALUE
     }
 
     fn default_reports(&self) -> &'static [ReportDefault] {
@@ -86,7 +87,10 @@ impl Application for Sensor {
     fn woke<H: Hal>(&mut self, cx: &mut Cx<'_, H>, why: Wake) {
         self.woken.push((cx.now(), why));
         match why {
-            Wake::Input(BUTTON) => self.value += 100,
+            Wake::Input(BUTTON) => {
+                self.value += 100;
+                cx.changed(MEASURED_VALUE);
+            }
             Wake::Input(JOIN_BUTTON) if !cx.joined() => cx.commission(Mode::Steering),
             _ => {}
         }
@@ -131,7 +135,7 @@ impl Rig {
         panic!("the sensor did not join");
     }
 
-    fn run(&mut self, ms: u32) {
+    pub(crate) fn run(&mut self, ms: u32) {
         for _ in 0..ms {
             self.net.run(1);
             self.stack.step();

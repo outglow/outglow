@@ -927,6 +927,7 @@ impl<H: Hal> Core<H> {
             self.load_reports(now);
         }
         app.restore(&mut Cx::new(self), joined);
+        self.reports_restarted(app, now, joined);
         if joined {
             self.load_proxies();
             self.load_children(now);
@@ -1062,6 +1063,7 @@ impl LightApp {
         }
     }
     pub(crate) fn set_light<H: Hal>(&mut self, cx: &mut Cx<'_, H>, s: &StateReport) -> bool {
+        let before = self.reported();
         let l = LightState {
             on: s.on,
             level: s.level,
@@ -1110,6 +1112,7 @@ impl LightApp {
         if !s.hue_moving && self.cmds.iter().flatten().all(|c| matches!(c, Command::Identify { .. })) {
             self.hue_move = None;
         }
+        self.announce(cx, before);
         !core::mem::replace(&mut self.light_known, true)
     }
 
@@ -1142,7 +1145,9 @@ impl LightApp {
             Command::StopColorTransition => (self.color_until, self.hue_move, self.stopped_colour) = (None, None, (ct, hue, sat)),
             _ => {}
         }
+        let before = self.reported();
         self.predict(c, hue, sat);
+        self.announce(cx, before);
         match c {
             Command::MoveToColorTemperature { .. } | Command::MoveToHueSaturation { .. } | Command::MoveToXy { .. } | Command::MoveHue { .. } => {
                 let l = &self.light;

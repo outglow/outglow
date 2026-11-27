@@ -5,13 +5,14 @@ use super::{Core, Neighbor};
 use crate::hal::{Hal, NvItem, ResetCause};
 use crate::util::{Buffer, Reader};
 
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 const PARENT_LEN: usize = 1 + 2 + 8 + 1 + 4 + 1;
 const TIMES: usize = 10;
 const NOT_AGREED: u8 = 0xFF;
+const REPORT_KEPT: usize = 4 + 4 + 1 + 1;
 #[doc = include_str!("../../docs/hibernate-max.md")]
-pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REPORTS * 8 + 4;
-const _: () = assert!(HIBERNATE_MAX == 199, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the reports and the digest");
+pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REPORTS * REPORT_KEPT + 4;
+const _: () = assert!(HIBERNATE_MAX == 227, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the reports and the digest");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ParentLink {
@@ -53,7 +54,7 @@ pub(crate) struct Hibernation {
     pub ota_at: u32,
     pub report_at: u32,
     pub snapshot_at: u32,
-    pub reports: [(u32, u32); REPORTS],
+    pub reports: [(u32, u32, bool, u8); REPORTS],
 }
 
 impl Hibernation {
@@ -78,9 +79,10 @@ impl Hibernation {
         for v in [self.announce_at.unwrap_or(0), self.tclk_at, self.booted, self.heard_at, self.started, self.ota_at, self.report_at, self.snapshot_at, keepalive_at, kept_until] {
             b.u32(v);
         }
-        for (last, sent) in self.reports {
+        for (last, sent, pending, owed) in self.reports {
             b.u32(last);
             b.u32(sent);
+            b.bytes(&[pending as u8, owed]);
         }
         b.u32(digest(b.as_slice()));
         b
@@ -133,13 +135,13 @@ impl Hibernation {
             ota_at: r.u32()?,
             report_at: r.u32()?,
             snapshot_at: r.u32()?,
-            reports: [(0, 0); REPORTS],
+            reports: [(0, 0, false, 0); REPORTS],
         };
         let (keepalive_at, kept_until) = (r.u32()?, r.u32()?);
         h.keepalive_at = (keeping & 1 != 0).then_some(keepalive_at);
         h.kept_until = (keeping & 2 != 0).then_some(kept_until);
         for slot in h.reports.iter_mut() {
-            *slot = (r.u32()?, r.u32()?);
+            *slot = (r.u32()?, r.u32()?, r.u8()? == 1, r.u8()?);
         }
         Some(h)
     }
@@ -151,9 +153,9 @@ impl<H: Hal> Core<H> {
             let n = &self.neighbors[i];
             ParentLink { short: n.short, ext: n.ext, lqi: n.lqi, fc_next: n.fc_next, fc_seq: n.fc_seq }
         });
-        let mut reports = [(0, 0); REPORTS];
+        let mut reports = [(0, 0, false, 0); REPORTS];
         for (slot, r) in reports.iter_mut().zip(self.reports.iter()) {
-            *slot = (r.last, r.last_sent);
+            *slot = (r.last, r.last_sent, r.pending, r.owed);
         }
         Hibernation {
             fc_out: self.fc_out,
@@ -234,8 +236,8 @@ impl<H: Hal> Core<H> {
         if let (Some(p), Some(slot)) = (h.parent, self.neighbors.iter_mut().find(|n| !n.used)) {
             *slot = Neighbor { used: true, short: p.short, ext: p.ext, lqi: p.lqi, fc_next: p.fc_next, fc_seq: p.fc_seq, ..Neighbor::EMPTY };
         }
-        for (r, (last, sent)) in self.reports.iter_mut().zip(h.reports) {
-            (r.last, r.last_sent) = (last, sent);
+        for (r, (last, sent, pending, owed)) in self.reports.iter_mut().zip(h.reports) {
+            (r.last, r.last_sent, r.pending, r.owed) = (last, sent, pending, owed);
         }
     }
 }

@@ -164,6 +164,12 @@ impl Ctx {
     }
 }
 
+pub(crate) fn report_record(f: &mut Long, (attr, ty, value): (u16, u8, u32)) {
+    f.u16(attr);
+    f.u8(ty);
+    put_number(f, ty, value);
+}
+
 fn put_number(out: &mut Long, ty: u8, v: u32) {
     let n = match ty {
         0x08 | 0x10 | 0x18 | 0x20 | 0x28 | 0x30 => 1,
@@ -513,7 +519,7 @@ impl<H: Hal> Core<H> {
         app.write(&mut Cx::new(self), c.attr(cluster, id), value);
     }
 
-    pub(crate) fn send_report(&mut self, ep: u8, profile: u16, cluster: u16, mfr: bool, attr: u16, ty: u8, value: u32) {
+    pub(crate) fn report_header(&mut self, mfr: bool) -> Long {
         self.zcl_seq = self.zcl_seq.wrapping_add(1);
         let mut f = Long::new();
         if mfr {
@@ -523,15 +529,13 @@ impl<H: Hal> Core<H> {
             f.u8(FC_GLOBAL_RSP);
         }
         f.bytes(&[self.zcl_seq, REPORT_ATTRIBUTES]);
-        f.u16(attr);
-        f.u8(ty);
-        put_number(&mut f, ty, value);
-        self.send_to_bindings(ep, profile, cluster, f.as_slice());
+        f
     }
 
-    fn send_to_bindings(&mut self, ep: u8, profile: u16, cluster: u16, frame: &[u8]) {
+    pub(crate) fn send_to_bindings(&mut self, ep: u8, profile: u16, cluster: u16, frame: &[u8]) -> u8 {
         let now = self.hal.now_ms();
         let mut unknown = None;
+        let mut owed = 0u8;
         for (i, b) in self.bindings.into_iter().enumerate() {
             let short = (!b.group).then(|| self.resolve(b.dst));
             if b.used && short == Some(None) {
@@ -543,14 +547,16 @@ impl<H: Hal> Core<H> {
             match short {
                 None => self.aps_group(b.dst as u16, cluster, profile, ep, frame),
                 Some(Some(short)) => self.aps_data(short, b.dst_ep, cluster, profile, ep, frame),
-                Some(None) => {}
+                Some(None) => owed |= 1 << i,
             }
         }
         if let Some((_, i, dst)) = unknown.filter(|_| elapsed(now, self.addr_asked_at) >= super::ADDR_QUERY_MS) {
             self.addr_asked_at = now;
             self.addr_asked_slot = i as u8;
             self.zdo_nwk_addr_request(dst);
+            self.stay_awake(super::Holder::Transaction, super::ADDR_QUERY_MS);
         }
+        owed
     }
 
     fn zcl_global(&mut self, app: &mut impl Application, c: Ctx, cluster: u16, cmd: u8, mut r: Reader, seq: u8, rsp: &mut Long) -> Option<u8> {
@@ -999,8 +1005,12 @@ impl Application for LightApp {
         self.cmds[0].is_some() || (joined && self.scenes_dirty)
     }
 
-    fn reported(&self, at: Attr) -> Option<u16> {
-        self.reported_value(at)
+    fn announces(&self, at: Attr) -> bool {
+        at.mfr.is_none() && light_reported(at.ep, at.cluster, at.id)
+    }
+
+    fn spreads_reports(&self) -> bool {
+        false
     }
 
     fn default_reports(&self) -> &'static [ReportDefault] {
@@ -1968,12 +1978,15 @@ impl LightApp {
         super::deadline::soonest(now, [self.timed_off_at(), self.identify_until].into_iter().flatten())
     }
 
-    fn reported_value(&self, at: Attr) -> Option<u16> {
-        match (at.ep, at.cluster, at.id) {
-            (ENDPOINT, ON_OFF, 0x0000) => Some(self.light.on as u16),
-            (ENDPOINT, LEVEL, 0x0000) => Some(self.light.level as u16),
-            (ENDPOINT, COLOR, 0x0007) => Some(self.light.color_temp),
-            _ => None,
+    pub(crate) fn reported(&self) -> [u16; 3] {
+        [self.light.on as u16, self.light.level as u16, self.light.color_temp]
+    }
+
+    pub(crate) fn announce<H: Hal>(&self, cx: &mut Cx<'_, H>, before: [u16; 3]) {
+        for (d, (was, is)) in LIGHT_REPORTS.iter().zip(before.into_iter().zip(self.reported())) {
+            if was != is {
+                cx.changed(d.at);
+            }
         }
     }
 

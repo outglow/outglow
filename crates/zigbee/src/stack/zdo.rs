@@ -242,12 +242,14 @@ impl<H: Hal> Core<H> {
                         (true, None, Some(i)) => {
                             self.bindings[i] = entry;
                             self.tables_dirty = true;
+                            self.reports_rebound(i);
                             SUCCESS
                         }
                         (true, None, None) => TABLE_FULL,
                         (false, Some(i), _) => {
                             self.bindings[i].used = false;
                             self.tables_dirty = true;
+                            self.reports_rebound(i);
                             SUCCESS
                         }
                         (false, None, _) => NO_ENTRY,

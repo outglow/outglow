@@ -110,6 +110,16 @@ The binding table is the core's (`Bind_req`, `Unbind_req`):
 
 # Reporting
 
+- [`changed(at)`](Cx::changed): the value of the attribute `at` has
+  changed. Every report of `at` in the table (default or configured) is
+  looked at again: in the next step if its minimum interval has passed
+  since its last report, at the end of that interval otherwise, and the
+  node's deadline says so. The value is read then, not at the call, so
+  several calls before it make one look; a value back where it was by
+  then makes no report. It means something only for an attribute the
+  application [announces](Application::announces); an attribute without a
+  report changes nothing. A call off the network is kept until the node
+  is on it again.
 - [`reset_reporting`](Cx::reset_reporting): the
   [default reports](Application::default_reports) go back to the
   configuration the application gave, also those switched off, and

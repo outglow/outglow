@@ -29,7 +29,10 @@ holds, and nothing else:
   stack and of the diagnostics), the last frame heard, the next OTA query,
   the reporting tick, the next diagnostics snapshot, and the last value and
   time of every report, so that a periodic report is neither repeated nor
-  delayed by a wake. These are times of
+  delayed by a wake, with whether a change announced through
+  [`Cx::changed`](crate::stack::Cx::changed) waits to be looked at and the
+  bindings a report is still held for (`ZCL-02`), so that a change
+  announced before a sleep is reported after it. These are times of
   [`Clock::now_ms`](crate::hal::Clock::now_ms), which therefore has to go on
   counting through such a sleep.
 

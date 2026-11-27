@@ -35,6 +35,7 @@ pub(crate) fn quiet_as(now: u32, identity: Identity, black_box: bool) -> Bulb {
     (s.routing.link_status_at, s.routing.age_at, s.report_at, s.ota.at) = (far, far, far, far);
     s.reports[LEVEL].last = s.app.light.level as u32;
     s.reports[COLOR_TEMP].last = s.app.light.color_temp as u32;
+    s.reports.iter_mut().for_each(|r| r.pending = false);
     if let Some(b) = s.hal.bx.as_mut() {
         b.row_at = far;
     }
@@ -107,9 +108,19 @@ const TIMERS: [(&str, Set); 21] = [
     ("OTA", |s, at| s.ota.at = at),
     ("link key exchange", |s, at| (s.tclk_step, s.tclk_at) = (1, at)),
     ("end device timeout response", |s, at| s.ed_timeout.wait = Some(at)),
-    ("periodic report", |s, at| s.reports[LEVEL].last_sent = at.wrapping_sub(3_600_000)),
-    ("report of a change", |s, at| (s.reports[ON_OFF].last, s.reports[ON_OFF].min_s, s.reports[ON_OFF].last_sent) = (1, 2, at.wrapping_sub(2_000))),
-    ("configured report tick", |s, at| (s.reports[DEFAULT_REPORTS], s.report_at) = (Report { ep: 2, cluster: 0x000C, attr: 0x0055, max_s: 3600, last_sent: at, ..Report::EMPTY }, at)),
+    ("periodic report", |s, at| {
+        s.reports[LEVEL].last_sent = at.wrapping_sub(3_600_000);
+        bind(s, 1, 0x0008);
+    }),
+    ("report of a change", |s, at| {
+        let r = &mut s.reports[ON_OFF];
+        (r.last, r.min_s, r.last_sent, r.pending) = (1, 2, at.wrapping_sub(2_000), true);
+        bind(s, 1, 0x0006);
+    }),
+    ("configured report tick", |s, at| {
+        (s.reports[DEFAULT_REPORTS], s.report_at) = (Report { ep: 2, cluster: 0x000C, attr: 0x0055, max_s: 3600, last_sent: at, ..Report::EMPTY }, at);
+        bind(s, 2, 0x000C);
+    }),
     ("timed off", |s, at| (s.app.light.on, s.reports[ON_OFF].last, s.app.on_time, s.app.tenths_since) = (true, 1, 7, at.wrapping_sub(700))),
     ("touchlink transaction", |s, at| s.touchlink = Some(Transaction { id: 1, initiator: 2, until: at, response: 3, pan: 4 })),
 ];
@@ -277,95 +288,146 @@ fn a_table_entry_not_in_use_has_no_deadline() {
     assert_eq!(s.next_deadline(1_000), Some(61_000));
 }
 
-fn report(min_s: u16, max_s: u16, change: u32, last: u32) -> Report {
-    Report { min_s, max_s, change, last, last_sent: 10_000, ..Report::EMPTY }
+fn report(min_s: u16, max_s: u16, pending: bool) -> Report {
+    Report { ep: 1, min_s, max_s, pending, last_sent: 10_000, ..Report::EMPTY }
 }
 
 #[test]
 fn a_report_is_due_at_its_longest_interval_or_after_a_change_at_its_shortest() {
-    assert_eq!(report(5, 60, 1, 100).deadline(10_000, Some(100)), Some(70_000));
-    assert_eq!(report(5, 60, 1, 100).deadline(10_000, Some(101)), Some(15_000));
-    assert_eq!(report(5, 60, 1, 100).deadline(10_000, Some(99)), Some(15_000));
-    assert_eq!(report(5, 60, 1, 100).deadline(16_000, Some(99)), Some(16_000));
-    assert_eq!(report(5, 0, 1, 100).deadline(10_000, Some(100)), None);
-    assert_eq!(report(5, 0, 1, 100).deadline(10_000, Some(101)), Some(15_000));
-    assert_eq!(report(0, 60, 1, 100).deadline(10_000, Some(101)), Some(10_000));
-    assert_eq!(report(90, 60, 1, 100).deadline(10_000, Some(101)), Some(70_000));
+    assert_eq!(report(5, 60, false).deadline(10_000), Some(70_000));
+    assert_eq!(report(5, 60, true).deadline(10_000), Some(15_000));
+    assert_eq!(report(5, 60, true).deadline(16_000), Some(16_000));
+    assert_eq!(report(5, 0, false).deadline(10_000), None);
+    assert_eq!(report(5, 0, true).deadline(10_000), Some(15_000));
+    assert_eq!(report(0, 60, true).deadline(10_000), Some(10_000));
+    assert_eq!(report(90, 60, true).deadline(10_000), Some(70_000));
+    assert_eq!(Report { ep: 0, ..report(5, 60, true) }.deadline(10_000), None, "a free entry");
 }
 
 #[test]
-fn a_change_smaller_than_the_reportable_one_is_not_a_change() {
-    assert_eq!(report(5, 60, 3, 100).deadline(10_000, Some(102)), Some(70_000));
-    assert_eq!(report(5, 60, 3, 100).deadline(10_000, Some(103)), Some(15_000));
-    assert_eq!(report(5, 60, 3, 100).deadline(10_000, Some(97)), Some(15_000));
-    assert_eq!(report(5, 60, 0, 100).deadline(10_000, Some(100)), Some(70_000));
-    assert_eq!(report(5, 60, 0, 100).deadline(10_000, Some(101)), Some(15_000));
-    assert_eq!(report(5, 60, 0, 0).deadline(10_000, Some(1)), Some(15_000));
-    assert_eq!(report(5, 60, 0, 1).deadline(10_000, Some(1)), Some(70_000));
+fn a_report_long_past_its_interval_is_due_now_whenever_its_last_one_was() {
+    for since in [60_000u32, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_0000] {
+        let now = 10_000u32.wrapping_add(since);
+        assert_eq!(report(5, 60, false).deadline(now), Some(now), "{since}");
+        assert_eq!(report(5, 0, true).deadline(now), Some(now), "{since}");
+    }
+    assert_eq!(report(5, 60, false).deadline(69_999), Some(70_000));
 }
 
 #[test]
-fn a_value_the_application_cannot_tell_may_have_changed() {
-    assert_eq!(report(5, 60, 1, 100).deadline(10_000, None), Some(15_000));
-    assert_eq!(report(5, 60, 0, 1).deadline(10_000, None), Some(15_000));
-    assert_eq!(report(5, 0, 1, 100).deadline(10_000, None), Some(15_000));
-    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, None), None);
+fn a_change_is_measured_by_the_class_of_its_type() {
+    use super::super::reporting::moved;
+    let cases: [(u8, u32, u32, u32, bool); 22] = [
+        (0x20, 100, 103, 3, true),
+        (0x20, 100, 102, 3, false),
+        (0x21, 100, 97, 3, true),
+        (0x21, 100, 100, 0, false),
+        (0x21, 100, 101, 0, true),
+        (0x29, 0xFFFF, 0x0001, 5, false),
+        (0x29, 0xFFFD, 0x0003, 5, true),
+        (0x29, 0xFFFD, 0x0003, 0xFFFA, true),
+        (0x29, 0x0001, 0xFFFF, 2, true),
+        (0x28, 0xFF, 0x01, 2, true),
+        (0x28, 0xFF, 0x01, 3, false),
+        (0x2B, 0xFFFF_FFFF, 1, 2, true),
+        (0x2A, 0xFF_FFFF, 1, 3, false),
+        (0x39, 5.0f32.to_bits(), 6.0f32.to_bits(), 1.0f32.to_bits(), true),
+        (0x39, 5.0f32.to_bits(), 4.5f32.to_bits(), 1.0f32.to_bits(), false),
+        (0x39, 5.0f32.to_bits(), 4.0f32.to_bits(), (-1.0f32).to_bits(), true),
+        (0x38, 0x4500, 0x4600, 0x3C00, true),
+        (0x38, 0x4500, 0x4580, 0x3C00, false),
+        (0x38, 0xC500, 0x4500, 0x4000, true),
+        (0x10, 0, 1, 0, true),
+        (0x30, 7, 7, 0, false),
+        (0x18, 0x01, 0x03, 9, true),
+    ];
+    for (ty, from, to, change, want) in cases {
+        assert_eq!(moved(ty, from, to, change), want, "{ty:02X} {from:X} -> {to:X} by {change:X}");
+    }
 }
 
 #[test]
 fn a_report_that_is_switched_off_has_no_deadline() {
-    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, Some(100)), None);
-    assert_eq!(report(5, 0xFFFF, 1, 100).deadline(10_000, Some(200)), None);
-    assert_eq!(report(5, 0xFFFE, 1, 100).deadline(10_000, Some(200)), Some(15_000));
+    assert_eq!(report(5, 0xFFFF, false).deadline(10_000), None);
+    assert_eq!(report(5, 0xFFFF, true).deadline(10_000), None);
+    assert_eq!(report(5, 0xFFFE, true).deadline(10_000), Some(15_000));
+}
+
+fn bind(s: &mut Bulb, src_ep: u8, cluster: u16) {
+    let slot = s.bindings.iter().position(|b| !b.used).unwrap();
+    s.bindings[slot] = crate::stack::Binding { used: true, src_ep, cluster, group: false, dst: s.nib.tc_ext, dst_ep: 1 };
 }
 
 #[test]
-fn the_tick_of_the_configured_reports_runs_only_while_one_is_configured() {
+fn the_tick_of_the_reports_runs_only_while_one_the_application_does_not_announce_is_configured() {
     let mut s = quiet(1_000);
     s.report_at = 1_700;
-    assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000), "the default reports alone need no tick");
+    assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000), "the announced default reports need no tick");
     s.reports[DEFAULT_REPORTS + 4] = Report { ep: 2, cluster: 0x000C, attr: 0x0055, min_s: 0, max_s: 60, last_sent: 1_000, ..Report::EMPTY };
     assert_eq!(s.report_deadline(&s.app, 1_000), Some(1_700));
+    s.report_at = 1_000 + 2 * 1_000;
+    assert_eq!(s.report_deadline(&s.app, 1_000), Some(1_000), "a tick further away than one is late, so now");
     s.reports[DEFAULT_REPORTS + 4].ep = 0;
     assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000), "nor do free entries");
 }
 
 #[test]
-fn the_reports_follow_on_off_level_and_colour_temperature_of_a_lamp_that_has_one() {
+fn the_deadline_follows_the_announced_changes_of_a_bound_lamp_that_has_the_cluster() {
     const TUNABLE: Identity = Identity { color_temperature: true, ..IDENTITY };
     for (identity, colour) in [(IDENTITY, None), (TUNABLE, Some(3_000))] {
         let mut s = quiet_as(1_000, identity, false);
-        s.reports.iter_mut().for_each(|r| (r.min_s, r.last_sent) = (0, 1_000));
+        s.reports.iter_mut().for_each(|r| (r.min_s, r.last_sent, r.pending) = (0, 1_000, false));
+        for cluster in [0x0006, 0x0008, 0x0300] {
+            bind(&mut s, 1, cluster);
+        }
         s.report_at = 7_200_000;
         assert_eq!(s.report_deadline(&s.app, 1_000), Some(3_601_000));
-        s.app.light.color_temp += 1;
+        let at = |cluster: u16, id: u16| Attr { ep: 1, cluster, id, mfr: None };
         s.reports[COLOR_TEMP].min_s = 2;
+        s.core.report_changed(at(0x0300, 0x0007));
         assert_eq!(s.report_deadline(&s.app, 1_000), colour.or(Some(3_601_000)));
-        s.app.light.color_temp -= 1;
-        s.app.light.level -= 1;
+        s.reports[COLOR_TEMP].pending = false;
         s.reports[LEVEL].min_s = 4;
+        s.core.report_changed(at(0x0008, 0x0000));
         assert_eq!(s.report_deadline(&s.app, 1_000), Some(5_000));
-        s.app.light.level += 1;
-        s.app.light.on = !s.app.light.on;
+        s.reports[LEVEL].pending = false;
         s.reports[ON_OFF].min_s = 6;
+        s.core.report_changed(at(0x0006, 0x0000));
         assert_eq!(s.report_deadline(&s.app, 1_000), Some(7_000));
+        s.core.report_changed(at(0x0006, 0x0001));
+        s.core.report_changed(Attr { mfr: Some(0x1141), ..at(0x0008, 0x0000) });
+        assert!(!s.reports[LEVEL].pending, "another attribute, or the same under a manufacturer code, is not this one");
         assert_eq!(s.reports[ON_OFF].change, 0, "on/off is a boolean: any change is one");
     }
 }
 
 #[test]
-fn the_light_tells_the_values_it_reports_and_no_other() {
+fn the_light_announces_the_values_it_reports_and_no_other() {
+    use crate::stack::Cx;
     let mut s = quiet(1_000);
-    (s.app.light.on, s.app.light.level, s.app.light.color_temp) = (true, 77, 321);
-    let at = |ep: u8, cluster: u16, id: u16| s.app.reported(Attr { ep, cluster, id, mfr: None });
-    assert_eq!(at(1, 0x0006, 0x0000), Some(1));
-    assert_eq!(at(1, 0x0008, 0x0000), Some(77));
-    assert_eq!(at(1, 0x0300, 0x0007), Some(321));
-    assert_eq!(at(2, 0x0006, 0x0000), None);
-    assert_eq!(at(1, 0x0008, 0x0011), None);
-    assert_eq!(at(1, 0x0300, 0x0008), None);
-    s.app.light.on = false;
-    assert_eq!(s.app.reported(Attr { ep: 1, cluster: 0x0006, id: 0x0000, mfr: None }), Some(0));
+    let at = |ep: u8, cluster: u16, id: u16| Attr { ep, cluster, id, mfr: None };
+    assert!(s.app.announces(at(1, 0x0006, 0x0000)) && s.app.announces(at(1, 0x0008, 0x0000)) && s.app.announces(at(1, 0x0300, 0x0007)));
+    assert!(!s.app.announces(at(2, 0x0006, 0x0000)) && !s.app.announces(at(1, 0x0008, 0x0011)) && !s.app.announces(at(1, 0x0300, 0x0003)));
+    assert!(!s.app.announces(Attr { mfr: Some(0x1141), ..at(1, 0x0006, 0x0000) }));
+    assert!(!s.app.spreads_reports(), "the lamp keeps its reports a whole interval after its start");
+    for (change, slot) in [(0usize, ON_OFF), (1, LEVEL), (2, COLOR_TEMP)] {
+        s.reports.iter_mut().for_each(|r| r.pending = false);
+        let before = s.app.reported();
+        match change {
+            0 => s.app.light.on = !s.app.light.on,
+            1 => s.app.light.level -= 1,
+            _ => s.app.light.color_temp += 1,
+        }
+        s.app.light.hue = s.app.light.hue.wrapping_add(1);
+        let app = &s.app;
+        app.announce(&mut Cx::new(&mut s.core), before);
+        assert_eq!(s.reports.iter().map(|r| r.pending).collect::<Vec<_>>()[..3], [slot == ON_OFF, slot == LEVEL, slot == COLOR_TEMP]);
+    }
+    s.reports.iter_mut().for_each(|r| r.pending = false);
+    let before = s.app.reported();
+    let app = &s.app;
+    app.announce(&mut Cx::new(&mut s.core), before);
+    assert!(s.reports.iter().all(|r| !r.pending), "nothing changed, nothing announced");
 }
 
 pub(crate) const WORK: [(&str, fn(&mut Bulb)); 7] = [

@@ -126,9 +126,13 @@ pub trait Application {
     fn wants_poll(&self, _joined: bool) -> bool {
         false
     }
-    #[doc = include_str!("../../docs/app-reported.md")]
-    fn reported(&self, _at: Attr) -> Option<u16> {
-        None
+    #[doc = include_str!("../../docs/app-announces.md")]
+    fn announces(&self, _at: Attr) -> bool {
+        false
+    }
+    #[doc = include_str!("../../docs/app-spreads-reports.md")]
+    fn spreads_reports(&self) -> bool {
+        true
     }
     #[doc = include_str!("../../docs/app-default-reports.md")]
     fn default_reports(&self) -> &'static [ReportDefault] {
@@ -256,6 +260,10 @@ impl<'a, H: Hal> Cx<'a, H> {
 
     pub fn tables_changed(&mut self) {
         self.core.tables_dirty = true;
+    }
+
+    pub fn changed(&mut self, at: Attr) {
+        self.core.report_changed(at);
     }
 
     pub fn reset_reporting(&mut self) {

@@ -408,9 +408,10 @@ of the attribute `at` to `out`, in its ZCL encoding and nothing else: no
 identifier, status or type, which the core writes. Little-endian for
 numbers; a length octet first for strings. The core calls it only for an
 attribute that `attributes` listed for `at.ep`, `at.cluster`, `at.mfr`. It
-is called for Read Attributes and for reporting: once a second for each
-configured report, and in every step on a network for each
-[default report](Application::default_reports). Keep values short: Read Attributes adds a record only while 40
+is called for Read Attributes and for reporting: for a report of an
+attribute the application [announces](Application::announces), after each
+[`Cx::changed`] and when its maximum interval is up, and once a second for
+the reports of the others. Keep values short: Read Attributes adds a record only while 40
 octets are left in its 250-octet response, so one record (identifier,
 status, type and value) should not be longer than that.
 
@@ -526,14 +527,20 @@ All have defaults that do nothing.
   of an older firmware lacks comes back as `None`. The lamp keeps two
   option attributes and its on level there.
 - **[`next_deadline(now, joined)`](Application::next_deadline)** (default
-  `None`), **[`wants_poll(joined)`](Application::wants_poll)** (default
-  `false`) and **[`reported(at)`](Application::reported)** (default
-  `None`): what the core needs to tell a device that sleeps between steps
+  `None`) and **[`wants_poll(joined)`](Application::wants_poll)** (default
+  `false`): what the core needs to tell a device that sleeps between steps
   when to call again ([`Stack::next_deadline`](crate::stack::Stack::next_deadline),
   [`Stack::wants_poll`](crate::stack::Stack::wants_poll)): the time at which
-  `tick` next has work, whether there is work that does not wait for time,
-  and the value of the attribute of a default report. With the
-  defaults, `tick` may be called only for the core's own timers.
+  `tick` next has work and whether there is work that does not wait for
+  time. With the defaults, `tick` may be called only for the core's own
+  timers.
+- **[`announces(at)`](Application::announces)** (default `false`): whether
+  the application calls [`Cx::changed`] whenever the value of `at`
+  changes, so that its reports are made from those calls instead of a
+  reading once a second; see "Reporting".
+- **[`spreads_reports()`](Application::spreads_reports)** (default `true`):
+  whether the periodic reports start at a random point of their interval
+  after a restart.
 - **[`default_reports()`](Application::default_reports)** (default none):
   the reports the device makes before anyone configures reporting, see
   below.
@@ -559,19 +566,45 @@ eleven.
   the second puts its default configuration back. When the eleven entries
   are taken, a new configuration gets `INSUFFICIENT_SPACE`.
 - **Read Reporting Configuration** answers the configuration of a
-  reportable attribute, the intervals 0xFFFF and 0xFFFF when it has none,
-  and `UNREPORTABLE_ATTRIBUTE` for one that is not reportable.
+  reportable attribute, the default one of a default report nobody
+  configured, the intervals 0xFFFF and 0xFFFF when it has none, and
+  `UNREPORTABLE_ATTRIBUTE` for one that is not reportable.
 - **The value** is the first four octets of [`read`](Application::read),
   little-endian, so strings and longer types are not reportable. A report
   is sent when the minimum interval has passed since the last one and the
-  value has changed by at least the reportable change (Configure Reporting
-  sets 0 for a type that is not analog: any change), or when the maximum interval has passed (never
-  for a maximum of 0). The default reports are checked in every step, the
-  configured ones once a second. A configured report starts from the value
-  at the time it was configured, and, after a restart, from the value at
-  the lamp's first [`Stack::set_light`](crate::stack::Stack::set_light);
-  a default report starts from 0 at construction, so a value other than
-  0 is reported soon after the start.
+  value has moved by at least the reportable change (ZCL8 2.5.11.2.2,
+  2.5.11.2.3: any change of a discrete type; either way for an analog one,
+  a signed type by its sign-extended value, `semi` and `single` as
+  floating point numbers), or when the maximum interval has passed (never
+  for a maximum of 0).
+- **When the value is looked at.** For an attribute the application
+  [announces](Application::announces), at the end of the minimum interval
+  after a [`Cx::changed`] (in the next step when it has passed already)
+  and when the maximum interval is up; a change the application announces
+  within the minimum interval is reported at its end, and none in it. A
+  report due takes along, in one Report Attributes frame, the other
+  announced attributes of the same endpoint, cluster and manufacturer
+  code whose reports would be due within 30 s (ZCL8 2.5.11.2.5). The
+  reports of attributes it does not announce, and of the core's
+  Diagnostics, are looked at once a second while one is configured, each
+  in a frame of its own.
+- **Where it starts from.** A configured report starts from the value at
+  the time it was configured, and, after a restart, from the value at the
+  start (and the lamp's first
+  [`Stack::set_light`](crate::stack::Stack::set_light)); a default report
+  starts from 0 at construction, so a value other than 0 is reported soon
+  after the start. With
+  [`spreads_reports`](Application::spreads_reports) the first periodic
+  report after a restart comes at a random point of its maximum interval.
+- **A binding whose address is not known.** A report to the binding of a
+  node whose short address the core does not know (not the trust centre,
+  not a neighbour, not in the address map) is held for that binding: the
+  core asks for the address with a `NWK_addr_req` (at most once every
+  10 s), holds fast polling of a sleeping end device for 10 s
+  ([`Holder::Transaction`](crate::stack::Holder::Transaction)) and sends
+  the report, with the value at that time, in the step in which it learns
+  the address. A newer report to the binding takes its place; removing the
+  binding drops it.
 - **A report is made only for a cluster in the input clusters of its
   endpoint.** A default report for a cluster an endpoint does not have is
   kept and stored, but never sent and not counted in the deadline; the
@@ -594,11 +627,6 @@ The core no longer names the lamp's clusters for delivery, ZDO or the
 global commands, nor the lamp's endpoint 1, but some of it still assumes
 the lamp on this branch:
 
-- **Reports taking their values at the lamp's first state.** The
-  configured reports take the present values once, at the first
-  [`Stack::set_light`](crate::stack::Stack::set_light) after a start; an
-  application other than the lamp has no such call, so its configured
-  reports start from 0 after a restart.
 - **Groups.** The group table has no endpoint: a node in a group has every
   endpoint with the Groups cluster in it, whichever endpoint added it.
 - **`bulb-core`.** The crate depends on it for the lamp's command and state

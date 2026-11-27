@@ -601,8 +601,12 @@ impl<A: Application> Application for Sensing<A> {
         self.app.wants_poll(joined)
     }
 
-    fn reported(&self, at: Attr) -> Option<u16> {
-        self.app.reported(at)
+    fn announces(&self, at: Attr) -> bool {
+        self.app.announces(at)
+    }
+
+    fn spreads_reports(&self) -> bool {
+        self.app.spreads_reports()
     }
 
     fn default_reports(&self) -> &'static [ReportDefault] {

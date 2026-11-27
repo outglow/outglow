@@ -1,6 +1,6 @@
 use crate::sim::sleep::slept;
 use crate::sim::SimHal;
-use crate::sleep_loop::{node, Rig, Sensor};
+use crate::sleep_loop::{node, Rig, Sensor, MEASURED_VALUE};
 use zigbee::hal::{trace, Depth, NvItem, ResetCause};
 use zigbee::stack::Stack;
 use zigbee::{mac, nwk};
@@ -211,6 +211,32 @@ fn a_sensor_that_wakes_without_memory_sends_what_one_that_kept_it_sends() {
     assert!(kept.0.len() >= 30);
     assert_eq!(lost.0, kept.0, "the same frames at the same times");
     assert_eq!(lost.1, kept.1, "the same deadline after every report");
+}
+
+#[test]
+fn a_change_announced_before_a_sleep_that_loses_the_memory_is_reported_after_it() {
+    let mut rig = Rig::joined();
+    let short = rig.stack.short_address();
+    rig.net.coord.zcl(short, MEASURED_VALUE.cluster, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x29, 60, 0, 0, 0, 1, 0]);
+    rig.run(100);
+    assert_eq!(rig.net.coord.last_zcl(short, MEASURED_VALUE.cluster, 0x07).map(|f| f[2..].to_vec()), Some(vec![0x07, 0x00]), "a minimum interval of a minute");
+    report_once(&mut rig, false);
+    let value = rig.stack.with_app(|app, cx| {
+        app.value += 7;
+        cx.changed(MEASURED_VALUE);
+        app.value
+    });
+    let before = rig.reports().len();
+    let mut woken_from_the_record = 0;
+    while rig.reports().len() == before && woken_from_the_record < 8 {
+        rig.turn();
+        if slept(rig.port).last().is_some_and(|s| s.depth == Depth::Deep) {
+            restart(&mut rig, ResetCause::Wake);
+            woken_from_the_record += 1;
+        }
+    }
+    assert!(woken_from_the_record > 0, "through a deep sleep that lost the memory");
+    assert_eq!(rig.reports()[before..], [value], "reported after the wake, from the record");
 }
 
 #[test]

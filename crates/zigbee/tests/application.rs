@@ -604,6 +604,7 @@ fn a_number_of_the_core_is_not_a_record_of_the_application() {
 struct OnOff {
     on: bool,
     tells: bool,
+    reads: u32,
 }
 
 impl Application for OnOff {
@@ -618,6 +619,7 @@ impl Application for OnOff {
     }
 
     fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, out: &mut Long) {
+        self.reads += 1;
         out.u8(self.on as u8);
     }
 
@@ -627,8 +629,8 @@ impl Application for OnOff {
         None
     }
 
-    fn reported(&self, at: Attr) -> Option<u16> {
-        (self.tells && (at.ep, at.cluster, at.id) == (1, OTHER_CLUSTER, 0x0000)).then_some(self.on as u16)
+    fn announces(&self, at: Attr) -> bool {
+        self.tells && (at.ep, at.cluster, at.id) == (1, OTHER_CLUSTER, 0x0000)
     }
 
     fn default_reports(&self) -> &'static [ReportDefault] {
@@ -663,13 +665,17 @@ fn an_application_without_deadlines_of_its_own_is_polled_only_for_those_of_the_c
 }
 
 #[test]
-fn a_reported_value_the_application_does_not_tell_may_have_changed_at_any_time() {
-    let mut told = Rig::joined(OnOff { on: true, tells: true });
-    told.run(2_000);
-    assert!(polls_asked_for(&mut told, 3_000) < 30);
-    let mut untold = Rig::joined(OnOff { on: true, tells: false });
-    untold.run(2_000);
-    assert_eq!(polls_asked_for(&mut untold, 3_000), 3_000);
+fn a_reported_value_the_application_does_not_announce_is_looked_at_once_a_second() {
+    let reads = |tells: bool| {
+        let mut rig = Rig::joined(OnOff { on: true, tells, reads: 0 });
+        assert_eq!(rig.bind_to(1, OTHER_CLUSTER), 0x00);
+        rig.run(2_000);
+        let (before, asked) = (rig.stack.app().reads, polls_asked_for(&mut rig, 3_000));
+        assert!(asked < 30, "{asked} polls in three seconds");
+        rig.stack.app().reads - before
+    };
+    assert_eq!(reads(true), 0, "announced and unchanged, it is not read");
+    assert_eq!(reads(false), 3, "otherwise read once a second");
 }
 
 struct Switch {
