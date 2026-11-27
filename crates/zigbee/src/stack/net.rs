@@ -159,44 +159,6 @@ impl<H: Hal> Core<H> {
         status
     }
 
-    fn box_frame(&mut self, mac_dst: u16, h: &Header, payload: &[u8], attempts: u8, status: u8) {
-        use super::blackbox::kind;
-        let mut k = h.frame_type & 3;
-        if h.security {
-            k |= kind::SECURED;
-        }
-        if mac_dst == mac::BROADCAST {
-            k |= kind::BROADCAST;
-        }
-        if h.src != self.nib.short {
-            k |= kind::RELAYED;
-        }
-        let mut id = 0;
-        if h.frame_type == nwk::FRAME_CMD {
-            if let Some(&c) = payload.first() {
-                k |= kind::ID_COMMAND;
-                id = c as u16;
-            }
-        } else if let Some(&fc) = payload.first() {
-            let at = match (fc & 3, (fc >> 2) & 3) {
-                (0, 0) | (0, 2) => Some((2, kind::ID_CLUSTER)),
-                (0, 3) => Some((3, kind::ID_CLUSTER)),
-                (2, _) if fc & 0x10 == 0 => Some((2, kind::ID_APS_ACK)),
-                _ => None,
-            };
-            if let Some((at, what)) = at {
-                if let (Some(&lo), Some(&hi)) = (payload.get(at), payload.get(at + 1)) {
-                    k |= what;
-                    id = u16::from_le_bytes([lo, hi]);
-                }
-            }
-        }
-        let now = self.hal.now_ms();
-        if let Some(b) = self.hal.black_box() {
-            b.frame(now, mac_dst, h.dst, h.src, h.seq, k, id, attempts, status);
-        }
-    }
-
     pub(crate) fn new_header(&mut self, frame_type: u8, dst: u16, radius: u8) -> Header {
         let seq = self.next_nwk_seq();
         let mut h = Header::new(frame_type, dst, self.nib.short, radius, seq);
@@ -727,9 +689,7 @@ impl<H: Hal> Core<H> {
                         .map_or(0, |(i, _)| i)
                 });
                 let age = if out_cost != 0 { 0 } else { AGE_LIMIT };
-                if let Some(b) = self.hal.black_box() {
-                    b.clear_link(slot);
-                }
+                self.box_clear_link(slot);
                 if self.neighbors[slot].used {
                     let old = self.neighbors[slot];
                     self.log_event(super::diag::ev::NEIGHBOR_REMOVED, old.short, old.lqi as u16);

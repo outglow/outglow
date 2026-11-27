@@ -1,6 +1,7 @@
-use super::{BlackBox, RowNow, Totals, BOX_LEN, BOX_PAGES, ROWS_AT};
+use super::{kind, kind_of, BlackBox, RowNow, Totals, BOX_LEN, BOX_PAGES, ROWS_AT};
 #[cfg(feature = "router")]
 use super::{LINKS_AT, LINK_ENTRY};
+use crate::nwk::{Header, FRAME_CMD, FRAME_DATA};
 use crate::stack::NEIGHBORS;
 extern crate std;
 use std::vec::Vec;
@@ -150,4 +151,28 @@ fn the_row_of_a_black_box_is_a_deadline_of_the_stack_that_has_one() {
     }
     let s = boxed(1_000);
     assert_eq!(s.box_deadline(1_000), Some(101_000));
+}
+
+#[test]
+fn a_frame_is_classified_by_its_type_security_addresses_and_first_octets() {
+    let me = 0x1234;
+    let h = |frame_type: u8, security: bool, src: u16| Header { security, ..Header::new(frame_type, 0x0000, src, 30, 1) };
+    let cases: [(Header, u16, &[u8], (u8, u16)); 13] = [
+        (h(FRAME_DATA, false, me), 0x0000, &[], (0, 0)),
+        (h(FRAME_DATA, true, me), 0x0000, &[], (kind::SECURED, 0)),
+        (h(FRAME_DATA, false, me), 0xFFFF, &[], (kind::BROADCAST, 0)),
+        (h(FRAME_DATA, false, 0x0001), 0x0000, &[], (kind::RELAYED, 0)),
+        (h(FRAME_CMD, false, me), 0x0000, &[0x08], (1 | kind::ID_COMMAND, 0x08)),
+        (h(FRAME_CMD, false, me), 0x0000, &[], (1, 0)),
+        (h(FRAME_DATA, false, me), 0x0000, &[0x00, 0x01, 0x06, 0x00], (kind::ID_CLUSTER, 0x0006)),
+        (h(FRAME_DATA, false, me), 0x0000, &[0x08, 0x01, 0x08, 0x00], (kind::ID_CLUSTER, 0x0008)),
+        (h(FRAME_DATA, false, me), 0x0000, &[0x0C, 0x05, 0x01, 0x00, 0x03], (kind::ID_CLUSTER, 0x0300)),
+        (h(FRAME_DATA, false, me), 0x0000, &[0x02, 0x01, 0x06, 0x00], (kind::ID_APS_ACK, 0x0006)),
+        (h(FRAME_DATA, false, me), 0x0000, &[0x12, 0x01, 0x06, 0x00], (0, 0)),
+        (h(FRAME_DATA, false, me), 0x0000, &[0x04, 0x01, 0x06, 0x00], (0, 0)),
+        (h(FRAME_DATA, false, me), 0x0000, &[0x00, 0x01, 0x06], (0, 0)),
+    ];
+    for (i, (h, mac_dst, payload, want)) in cases.iter().enumerate() {
+        assert_eq!(kind_of(h, *mac_dst, me, payload), *want, "case {i}");
+    }
 }

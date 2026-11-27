@@ -1,7 +1,11 @@
 const HOLD_MS: u32 = 60_000;
 
-use super::NEIGHBORS;
-use crate::util::{due, pack};
+use super::diag::k;
+use super::{Core, NEIGHBORS};
+use crate::hal::Hal;
+use crate::mac;
+use crate::nwk::{self, Header};
+use crate::util::{due, fresh, pack};
 
 pub(crate) use super::limits::LINK_FRAMES;
 pub(crate) use super::limits::RING;
@@ -246,6 +250,122 @@ impl BlackBox {
     pub(crate) fn row_due_at(&self) -> u32 {
         let held = self.hold_until.map_or(0, |until| (until.wrapping_sub(self.row_at) as i32).max(0));
         self.row_at.wrapping_add(held as u32)
+    }
+}
+
+pub(crate) fn kind_of(h: &Header, mac_dst: u16, me: u16, payload: &[u8]) -> (u8, u16) {
+    let mut k = h.frame_type & 3;
+    if h.security {
+        k |= kind::SECURED;
+    }
+    if mac_dst == mac::BROADCAST {
+        k |= kind::BROADCAST;
+    }
+    if h.src != me {
+        k |= kind::RELAYED;
+    }
+    let mut id = 0;
+    if h.frame_type == nwk::FRAME_CMD {
+        if let Some(&c) = payload.first() {
+            k |= kind::ID_COMMAND;
+            id = c as u16;
+        }
+    } else if let Some(&fc) = payload.first() {
+        let at = match (fc & 3, (fc >> 2) & 3) {
+            (0, 0) | (0, 2) => Some((2, kind::ID_CLUSTER)),
+            (0, 3) => Some((3, kind::ID_CLUSTER)),
+            (2, _) if fc & 0x10 == 0 => Some((2, kind::ID_APS_ACK)),
+            _ => None,
+        };
+        if let Some((at, what)) = at {
+            if let (Some(&lo), Some(&hi)) = (payload.get(at), payload.get(at + 1)) {
+                k |= what;
+                id = u16::from_le_bytes([lo, hi]);
+            }
+        }
+    }
+    (k, id)
+}
+
+impl<H: Hal> Core<H> {
+    pub(crate) fn box_frame(&mut self, mac_dst: u16, h: &Header, payload: &[u8], attempts: u8, status: u8) {
+        let (now, me) = (self.hal.now_ms(), self.nib.short);
+        if let Some(b) = self.hal.black_box() {
+            let (kind, id) = kind_of(h, mac_dst, me, payload);
+            b.frame(now, mac_dst, h.dst, h.src, h.seq, kind, id, attempts, status);
+        }
+    }
+
+    pub(crate) fn box_link(&mut self, now: u32, slot: usize, attempts: u8, ok: bool) {
+        if let Some(b) = self.hal.black_box() {
+            b.link_frame(now, slot, attempts, ok);
+        }
+    }
+
+    pub(crate) fn box_clear_link(&mut self, slot: usize) {
+        if let Some(b) = self.hal.black_box() {
+            b.clear_link(slot);
+        }
+    }
+
+    pub(crate) fn box_timers(&mut self, now: u32) {
+        let Some(b) = self.hal.black_box() else { return };
+        if !due(now, b.row_at) || b.held(now) {
+            return;
+        }
+        b.row_at = now.wrapping_add(ROW_MS);
+        self.diag_sync();
+        let n = &self.diag.n;
+        let totals = Totals {
+            tx: n[k::MAC_TX_UCAST],
+            rx: n[k::MAC_RX_UCAST].wrapping_add(n[k::MAC_RX_BCAST]),
+            retries: n[k::MAC_TX_UCAST_RETRY],
+            fails: n[k::MAC_TX_UCAST_FAIL],
+            route_disc: n[k::ROUTE_DISC_INITIATED],
+        };
+        let (hop, cost, _) = self.coordinator_route();
+        let (measured, delivery) = match self.neighbor_index(hop) {
+            Some(i) if hop != 0xFFFF => (self.neighbors[i].measured(), (self.neighbors[i].delivery >> 8) as u8),
+            _ => (false, 0),
+        };
+        let stale = self.neighbors.iter().filter(|n| n.used && n.confirmed && n.age > super::AGE_LIMIT).count() as u8;
+        let row = RowNow {
+            now,
+            totals,
+            coord_hop: hop,
+            coord_cost: cost,
+            coord_measured: measured,
+            coord_delivery: delivery,
+            stale,
+            noise: self.diag.noise_now,
+        };
+        if let Some(b) = self.hal.black_box() {
+            b.row(row);
+        }
+    }
+
+    pub(crate) fn box_page(&mut self, page: u16, out: &mut [u8; 64]) -> usize {
+        let mut links = [(0xFFFFu16, super::UNKNOWN_HEARD); NEIGHBORS];
+        for (s, n) in links.iter_mut().zip(self.neighbors.iter()) {
+            if n.used {
+                *s = (n.short, n.heard_percent());
+            }
+        }
+        let now = self.hal.now_ms();
+        match self.hal.black_box() {
+            Some(b) => b.page(page, now, &links, out),
+            None => 0,
+        }
+    }
+
+    pub(crate) fn box_fresh(&mut self, now: u32) {
+        if let Some(b) = self.hal.black_box() {
+            b.row_at = fresh(now, b.row_at, ROW_MS);
+        }
+    }
+
+    pub(crate) fn box_deadline(&self, now: u32) -> Option<u32> {
+        super::deadline::soonest(now, self.hal.black_box_ref().map(|b| b.row_due_at()))
     }
 }
 

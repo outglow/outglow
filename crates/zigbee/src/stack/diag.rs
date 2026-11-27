@@ -585,11 +585,11 @@ impl<H: Hal> Core<H> {
                     n.delivery_sample(attempts, status.delivered());
                     let now = self.hal.now_ms();
                     n.acked_at = now;
-                    if let Some(b) = self.hal.black_box() {
-                        b.link_frame(now, i, attempts, status.delivered());
-                    }
                     if !status.delivered() {
                         n.fails = n.fails.saturating_add(1);
+                    }
+                    self.box_link(now, i, attempts, status.delivered());
+                    if !status.delivered() {
                         let now = self.hal.now_ms();
                         self.diag.event(now, ev::TX_FAIL, dst, status.code() as u16); crate::fwlog!(self.hal, diag(ev::TX_FAIL, dst, status.code() as u16));
                     }
@@ -707,61 +707,13 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn box_timers(&mut self, now: u32) {
-        let Some(b) = self.hal.black_box() else { return };
-        if !due(now, b.row_at) || b.held(now) {
-            return;
-        }
-        b.row_at = now.wrapping_add(blackbox::ROW_MS);
-        self.diag_sync();
-        let n = &self.diag.n;
-        let totals = blackbox::Totals {
-            tx: n[k::MAC_TX_UCAST],
-            rx: n[k::MAC_RX_UCAST].wrapping_add(n[k::MAC_RX_BCAST]),
-            retries: n[k::MAC_TX_UCAST_RETRY],
-            fails: n[k::MAC_TX_UCAST_FAIL],
-            route_disc: n[k::ROUTE_DISC_INITIATED],
-        };
-        let (hop, cost, _) = self.coordinator_route();
-        let (measured, delivery) = match self.neighbor_index(hop) {
-            Some(i) if hop != 0xFFFF => (self.neighbors[i].measured(), (self.neighbors[i].delivery >> 8) as u8),
-            _ => (false, 0),
-        };
-        let stale = self.neighbors.iter().filter(|n| n.used && n.confirmed && n.age > super::AGE_LIMIT).count() as u8;
-        let row = blackbox::RowNow {
-            now,
-            totals,
-            coord_hop: hop,
-            coord_cost: cost,
-            coord_measured: measured,
-            coord_delivery: delivery,
-            stale,
-            noise: self.diag.noise_now,
-        };
-        if let Some(b) = self.hal.black_box() {
-            b.row(row);
-        }
-    }
-
     pub(crate) fn diag_bytes(&mut self, src: Octets, out: &mut [u8; 64]) -> usize {
         match src {
             Octets::ExtPan => {
                 out[..8].copy_from_slice(&self.nib.ext_pan.to_le_bytes());
                 8
             }
-            Octets::BoxPage(p) => {
-                let mut links = [(0xFFFFu16, super::UNKNOWN_HEARD); super::NEIGHBORS];
-                for (s, n) in links.iter_mut().zip(self.neighbors.iter()) {
-                    if n.used {
-                        *s = (n.short, n.heard_percent());
-                    }
-                }
-                let now = self.hal.now_ms();
-                match self.hal.black_box() {
-                    Some(b) => b.page(p, now, &links, out),
-                    None => 0,
-                }
-            }
+            Octets::BoxPage(p) => self.box_page(p, out),
             Octets::NeighborPage(p) => {
                 let mut n = 0;
                 let from = p as usize * NEIGHBORS_PER_PAGE;
@@ -966,9 +918,7 @@ impl<H: Hal> Core<H> {
         let d = &mut self.diag;
         (d.noise_at, d.snapshot_at) = (fresh(now, d.noise_at, NOISE_MS), fresh(now, d.snapshot_at, SNAPSHOT_MS));
         d.retained_at = if due(now, d.retained_at) { d.retained_at } else { now };
-        if let Some(b) = self.hal.black_box() {
-            b.row_at = fresh(now, b.row_at, blackbox::ROW_MS);
-        }
+        self.box_fresh(now);
     }
 
     fn retain_due_at(&self) -> Option<u32> {
@@ -979,10 +929,6 @@ impl<H: Hal> Core<H> {
         let noise = self.hal.measures_noise().then_some(self.diag.noise_at);
         let snapshot = super::snapshot_every_ms(self.node.role).map(|_| self.diag.snapshot_at);
         super::deadline::soonest(now, [self.retain_due_at(), snapshot, noise].into_iter().flatten())
-    }
-
-    pub(crate) fn box_deadline(&self, now: u32) -> Option<u32> {
-        super::deadline::soonest(now, self.hal.black_box_ref().map(|b| b.row_due_at()))
     }
 }
 
