@@ -233,7 +233,7 @@ fn the_nightly_build_builds_every_image_profile() {
 fn the_limits_xtask_sets_are_those_the_stack_s_build_script_reads() {
     assert_eq!(LIMITS, limits::NAMES);
     let all = declared();
-    let sets = PROFILES.iter().map(|p| p.limits).chain(CHECKED_LIMITS.iter().map(|c| c.2));
+    let sets = PROFILES.iter().flat_map(|p| [p.limits, p.image_limits]).chain(CHECKED_LIMITS.iter().map(|c| c.2));
     for set in sets {
         let env = |k: &str| set.iter().find(|(n, _)| limits::var(n) == k).map(|(_, v)| v.to_string());
         assert!(limits::generated(env).is_ok(), "{set:?}");
@@ -241,4 +241,6 @@ fn the_limits_xtask_sets_are_those_the_stack_s_build_script_reads() {
     }
     assert!(CHECKED_LIMITS.iter().all(|c| c.1.iter().all(|f| all.contains_key(*f))));
     assert!(PROFILES.iter().all(|p| p.limits.is_empty()), "no profile of today sets a size: the bulb's NV records are pinned to its own");
+    let images: Vec<_> = PROFILES.iter().map(|p| (p.name, p.image_limits)).filter(|(_, l)| !l.is_empty()).collect();
+    assert_eq!(images, [("router-light", &[("HEARD", 0)][..])], "only the bulb's images drop a table, one no NV record holds");
 }

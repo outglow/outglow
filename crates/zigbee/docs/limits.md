@@ -71,8 +71,14 @@ ZIGBEE_CHILDREN = "0"
 
 In this repository `cargo xtask build`, `test-profiles` and
 `check-profiles` set them from the profile (`xtask/src/profiles.rs`) and
-clear every other, so a variable left in the shell does not reach an image;
-the bulb's profile sets none. `PENDING_SHORTS`, the pages of the
+clear every other, so a variable left in the shell does not reach an image.
+A profile has two lists: `limits` for every build of it, and
+`image_limits`, added by `cargo xtask build` alone, for what its images
+never use but its tests do. The bulb's profile sets `HEARD` to 0 in its
+images only: a bulb is a router and never an end device (its HAL fixes the
+role, [`Platform::ROLE`](crate::hal::Platform::ROLE)), so it never keeps a
+router heard, while the tests of the end device that run in its profile
+need two of them at least. `PENDING_SHORTS`, the pages of the
 diagnostics and the number of child records follow from what is set.
 
 # What holds them

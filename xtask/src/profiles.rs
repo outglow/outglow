@@ -4,13 +4,14 @@ pub struct Profile {
     pub firmware: &'static [&'static str],
     pub tc32: bool,
     pub limits: &'static [(&'static str, usize)],
+    pub image_limits: &'static [(&'static str, usize)],
 }
 
 pub const PROFILES: &[Profile] = &[
-    Profile { name: "router-light", zigbee: &["profile-router-light"], firmware: &["ble", "sense"], tc32: true, limits: &[] },
-    Profile { name: "router", zigbee: &["profile-router"], firmware: &[], tc32: false, limits: &[] },
-    Profile { name: "end-device", zigbee: &["profile-end-device"], firmware: &[], tc32: false, limits: &[] },
-    Profile { name: "sleepy-sensor", zigbee: &["profile-sleepy-sensor"], firmware: &["sensor"], tc32: true, limits: &[] },
+    Profile { name: "router-light", zigbee: &["profile-router-light"], firmware: &["ble", "sense"], tc32: true, limits: &[], image_limits: &[("HEARD", 0)] },
+    Profile { name: "router", zigbee: &["profile-router"], firmware: &[], tc32: false, limits: &[], image_limits: &[] },
+    Profile { name: "end-device", zigbee: &["profile-end-device"], firmware: &[], tc32: false, limits: &[], image_limits: &[] },
+    Profile { name: "sleepy-sensor", zigbee: &["profile-sleepy-sensor"], firmware: &["sensor"], tc32: true, limits: &[], image_limits: &[] },
 ];
 
 pub struct Image {

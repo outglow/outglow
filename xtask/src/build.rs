@@ -88,12 +88,13 @@ pub struct Variant {
     pub stack: &'static str,
     pub firmware: Vec<&'static str>,
     pub lamp: bool,
-    pub limits: &'static [(&'static str, usize)],
+    pub limits: Vec<(&'static str, usize)>,
 }
 
 impl From<&Image> for Variant {
     fn from(i: &Image) -> Variant {
-        let limits = PROFILES.iter().find(|p| p.zigbee[0] == i.stack).map_or(&[][..], |p| p.limits);
+        let profile = PROFILES.iter().find(|p| p.zigbee[0] == i.stack);
+        let limits = profile.map_or(Vec::new(), |p| p.limits.iter().chain(p.image_limits).copied().collect());
         Variant { profile: i.name.into(), stack: i.stack, firmware: i.firmware.to_vec(), lamp: i.lamp, limits }
     }
 }
@@ -389,7 +390,7 @@ struct Plan {
     release: String,
     features: Vec<String>,
     firmware: Vec<&'static str>,
-    limits: &'static [(&'static str, usize)],
+    limits: Vec<(&'static str, usize)>,
     suffix: String,
     profile: String,
     rust_src: PathBuf,
@@ -437,7 +438,7 @@ fn plan(c: &mut Ctx, a: &Args, v: &Variant) -> Result<Plan> {
         release: format!("{}.{}.{}", file_version >> 24, (file_version >> 16) & 0xff, file_version & 0xffff),
         features: v.features(),
         firmware: v.firmware.clone(),
-        limits: v.limits,
+        limits: v.limits.clone(),
         suffix,
         profile: v.profile.clone(),
         rust_src,
@@ -507,7 +508,7 @@ fn compile<'a>(c: &mut Ctx, p: &Plan, jobs: &[Job<'a>]) -> Result<Vec<Unit<'a>>>
     let exe = c.exe.clone();
     c.run_all(jobs.iter().map(|j| {
         let mut cargo = Command::new(&cargo_bin);
-        with_limits(for_target(&mut cargo, &p.rust_src), p.limits)
+        with_limits(for_target(&mut cargo, &p.rust_src), &p.limits)
             .current_dir(root.join("crates/bulb-tc32"))
             .env("BULB_FILE_VERSION", &p.version)
             .env("BULB_VERSION", &p.release)

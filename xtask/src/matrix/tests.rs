@@ -2,8 +2,8 @@ use super::*;
 use crate::sh::fake::{describe, env, Fake};
 
 const DEMO: &[Profile] = &[
-    Profile { name: "big", zigbee: &["profile-big", "extra"], firmware: &["ble"], tc32: true, limits: &[] },
-    Profile { name: "small", zigbee: &["profile-small"], firmware: &[], tc32: false, limits: &[("BTT", 9)] },
+    Profile { name: "big", zigbee: &["profile-big", "extra"], firmware: &["ble"], tc32: true, limits: &[], image_limits: &[("HEARD", 0)] },
+    Profile { name: "small", zigbee: &["profile-small"], firmware: &[], tc32: false, limits: &[("BTT", 9)], image_limits: &[] },
 ];
 
 const SIZED: &[Checked] = &[("tiny", &["profile-small"], &[("CHILDREN", 0)])];
