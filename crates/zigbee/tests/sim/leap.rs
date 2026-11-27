@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::sync::OnceLock;
 
-use super::{Net, Node};
+use super::{Net, Node, SimApp};
 
 pub const POLLING_ENV: &str = "ZIGBEE_SIM_POLLING";
 
@@ -102,17 +102,7 @@ struct Quiet {
     seen: Option<Seen>,
 }
 
-#[cfg(feature = "sense")]
-fn senses(node: &Node) -> bool {
-    node.stack.sense_on()
-}
-
-#[cfg(not(feature = "sense"))]
-fn senses(_: &Node) -> bool {
-    false
-}
-
-impl Node {
+impl<A: SimApp> Node<A> {
     fn waits_for_harness(&self, now: u32) -> bool {
         self.off_at.is_some_and(|at| now.wrapping_sub(at) as i32 >= 0)
     }
@@ -184,7 +174,7 @@ impl Node {
     }
 }
 
-impl Net {
+impl<A: SimApp> Net<A> {
     fn tick_world(&mut self) -> u32 {
         let mut air = self.air.borrow_mut();
         air.now = air.now.wrapping_add(1);
@@ -233,7 +223,7 @@ impl Net {
                 if let Some(q) = quiet[n].take() {
                     node.unchanged_since(n, now, &q);
                 }
-                let timed = (deep && !node.woken(now) && !senses(node)).then(|| node.seen());
+                let timed = (deep && !node.woken(now) && !node.stack.app().polled_always()).then(|| node.seen());
                 node.work();
                 if let Some(before) = timed {
                     assert!(node.seen() != before, "node {n}: the deadline at {now} came and the poll changed nothing");

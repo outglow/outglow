@@ -11,7 +11,7 @@ use zigbee::hal::NvItem;
 
 const SECTORS: [usize; 2] = [0xF_1000, 0xF_2000];
 const SIZE: usize = 0x1000;
-const N: usize = zigbee::stack::LightApp::NV_LAST as usize + 1;
+const N: usize = zigbee_sense::NV_LAST as usize + 1;
 const COUNTERS: u8 = NvItem::Counters as u8;
 type Nv = NvLog<NorFlash, N>;
 type Items = BTreeMap<u8, Vec<u8>>;

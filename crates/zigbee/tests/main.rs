@@ -2,6 +2,8 @@ use memcap as _;
 
 mod sim;
 
+type Bulb = zigbee::stack::LightApp;
+
 mod app_events;
 mod application;
 mod aps;
@@ -35,8 +37,6 @@ mod parent;
 mod persistence;
 mod receive;
 mod relay;
-#[cfg(feature = "sense")]
-mod sense;
 mod settings;
 mod sim_radio;
 mod sleepy_radio;

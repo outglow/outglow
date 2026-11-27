@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -13,7 +13,7 @@ use zigbee::hal::{
 };
 use zigbee::mac::{self, Addr};
 use zigbee::nwk;
-use zigbee::stack::{Identity, Stack, State};
+use zigbee::stack::{Identity, Light, LightApp, Stack, State};
 use zigbee::util::{Buf, Reader};
 
 pub mod leap;
@@ -100,8 +100,6 @@ pub const IDENTITY: Identity = Identity {
     role: zigbee::mac::Role::Router,
     mains_powered: true,
     ble: false,
-    #[cfg(feature = "sense")]
-    sense: false,
 };
 
 pub const IDENTITY_TW: Identity = Identity { model: "ESMLFzm_w6_TW", color_temperature: true, ..IDENTITY };
@@ -111,8 +109,23 @@ pub const IDENTITY_COLOR: Identity =
 
 pub const IDENTITY_BLE: Identity = Identity { ble: true, ..IDENTITY };
 
-#[cfg(feature = "sense")]
-pub const IDENTITY_SENSE: Identity = Identity { sense: true, ..IDENTITY };
+pub trait SimApp: Light + Sized {
+    fn build(now: u32, identity: &Identity) -> Self;
+
+    fn polled_always(&self) -> bool {
+        false
+    }
+}
+
+impl SimApp for LightApp {
+    fn build(now: u32, identity: &Identity) -> Self {
+        LightApp::new(now, identity)
+    }
+}
+
+fn stack_of<A: SimApp>(hal: SimHal, identity: Identity) -> Stack<SimHal, A> {
+    Stack::with(hal, identity.node(), |now| A::build(now, &identity))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Listening {
@@ -666,9 +679,9 @@ impl ZclObserver for SimHal {
     }
 }
 
-pub struct Node {
+pub struct Node<A: SimApp = LightApp> {
     pub id: usize,
-    pub stack: Stack<SimHal>,
+    pub stack: Stack<SimHal, A>,
     pub on: bool,
     pub level: u8,
     pub color_temp: u16,
@@ -688,7 +701,7 @@ pub struct Node {
     pub woken: u64,
 }
 
-impl Node {
+impl<A: SimApp> Node<A> {
     fn apply(&mut self, c: Command) {
         if matches!(c, Command::On | Command::Off | Command::FadeOff { .. } | Command::Toggle | Command::MoveToLevel { .. } | Command::StopTransition) {
             self.off_at = None;
@@ -1957,7 +1970,7 @@ impl Zed {
         self.tx(f.as_slice())
     }
 
-    pub fn orphan_scan(&mut self, net: &mut Net) -> Option<(u16, u16, u8, u16)> {
+    pub fn orphan_scan<A: SimApp>(&mut self, net: &mut Net<A>) -> Option<(u16, u16, u8, u16)> {
         self.listen(true);
         let mut f = Buf::new();
         mac::Header {
@@ -2016,7 +2029,7 @@ impl Zed {
         }
     }
 
-    pub fn poll(&mut self, net: &mut Net, wait: u32) -> TxStatus {
+    pub fn poll<A: SimApp>(&mut self, net: &mut Net<A>, wait: u32) -> TxStatus {
         self.listen(true);
         let src = if self.short == 0xFFFF { Addr::Ext(self.ext) } else { Addr::Short(self.short) };
         let status = self.mac_command(src, self.pan, &[mac::CMD_DATA_REQ]);
@@ -2026,7 +2039,7 @@ impl Zed {
         status
     }
 
-    pub fn join(&mut self, net: &mut Net, parent: u16) -> bool {
+    pub fn join<A: SimApp>(&mut self, net: &mut Net<A>, parent: u16) -> bool {
         self.parent = parent;
         self.air.borrow_mut().ports[self.id].pan = self.pan;
         self.listen(true);
@@ -2102,7 +2115,7 @@ impl Zed {
         true
     }
 
-    pub fn rejoin_without_key(&mut self, net: &mut Net, parent: u16) -> bool {
+    pub fn rejoin_without_key<A: SimApp>(&mut self, net: &mut Net<A>, parent: u16) -> bool {
         self.parent = parent;
         self.key = None;
         self.rx.clear();
@@ -2458,11 +2471,11 @@ impl Gpd {
     }
 }
 
-pub struct Net {
+pub struct Net<A: SimApp = LightApp> {
     pub air: Shared,
     pub coord: Coord,
     pub parents: Vec<Parent>,
-    pub nodes: Vec<Node>,
+    pub nodes: Vec<Node<A>>,
     pub identity: Identity,
 }
 
@@ -2472,6 +2485,16 @@ impl Net {
     }
 
     pub fn starting_at(now: u32) -> Net {
+        Net::empty_at(now)
+    }
+}
+
+impl<A: SimApp> Net<A> {
+    pub fn empty() -> Self {
+        Self::empty_at(1000)
+    }
+
+    pub fn empty_at(now: u32) -> Self {
         let air = Air::new();
         air.borrow_mut().now = now;
         let coord = Coord::new(&air);
@@ -2485,7 +2508,7 @@ impl Net {
     fn add_node_as(&mut self, identity: Identity) -> usize {
         let ext = (BULB_OUI << 40) + self.nodes.len() as u64 + 1;
         let id = self.air.borrow_mut().add_port(ext);
-        let stack = Stack::new(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, identity);
+        let stack = stack_of(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, identity);
         self.nodes.push(Node { id, stack, on: true, level: 254, color_temp: bulb_core::CT_DEFAULT, color_mode: bulb_core::colour::ColorMode::Temperature, hue: 170, sat: 254, x: 0, y: 0, hue_moving: false, off_at: None, level_fade: None, ct_fade: None, colour_fade: None, commands: vec![], command_frames: vec![], leaps: false, woken: 0 });
         self.nodes.last_mut().unwrap().report();
         self.nodes.len() - 1
@@ -2530,9 +2553,10 @@ impl Net {
     pub fn power_cycle(&mut self, n: usize) {
         let id = self.nodes[n].id;
         let mut air = self.air.borrow_mut();
-        (air.ports[id].queue.clear(), air.ports[id].poll_children = None);
+        air.ports[id].queue.clear();
+        air.ports[id].poll_children = None;
         drop(air);
-        let stack = Stack::new(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, self.identity);
+        let stack = stack_of(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, self.identity);
         self.nodes[n].stack = stack;
         self.nodes[n].report();
     }
@@ -2579,7 +2603,7 @@ impl Net {
         }
     }
 
-    pub fn run_until(&mut self, max_ms: u32, what: &str, mut done: impl FnMut(&Net) -> bool) {
+    pub fn run_until(&mut self, max_ms: u32, what: &str, mut done: impl FnMut(&Self) -> bool) {
         for _ in 0..max_ms {
             if done(self) {
                 return;

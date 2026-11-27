@@ -59,7 +59,7 @@ and does its own part first: the
 [default reports](crate::stack::Application::default_reports) go back to
 their configuration and the `Tables` record is stored. Then it calls
 [`Application::reset_to_defaults`](crate::stack::Application::reset_to_defaults),
-once, and, with the `sense` feature, resets the motion sensing settings.
+once (the motion sensing of `zigbee-sense` resets its settings there).
 It answers `SUCCESS` by the usual rules; the application may hold the
 answer with [`Cx::hold_reply`](crate::stack::Cx::hold_reply). The
 application's [`command`](crate::stack::Application::command) does not see

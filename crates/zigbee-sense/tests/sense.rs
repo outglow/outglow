@@ -6,10 +6,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use model::{Channel, Crossing, Rng};
-use crate::sim::*;
+use crate::sim::{self, *};
+use crate::Net;
 use zigbee::mac;
-use zigbee::stack::Identity;
-use zigbee::stack::{SENSE_DEFAULT_OFF_S, SENSE_DEFAULT_S, SENSE_ON_RATE};
+use zigbee::stack::LightApp;
+use zigbee_sense::{DEFAULT_OFF_S as SENSE_DEFAULT_OFF_S, DEFAULT_S as SENSE_DEFAULT_S, ON_RATE as SENSE_ON_RATE, RECORD as SENSE_RECORD};
 
 const OCC: u16 = 0x0406;
 const SENSE: u16 = 0xFC5E;
@@ -65,8 +66,7 @@ fn switch(net: &mut Net, short: u16, on: bool) {
 }
 
 fn two_off() -> (Net, Shared, [usize; 2], [u16; 2]) {
-    let mut net = Net::new();
-    net.identity = IDENTITY_SENSE;
+    let mut net = Net::empty();
     let a = net.join_node();
     let b = net.join_node();
     let f = field(&mut net);
@@ -173,7 +173,7 @@ fn activity_frames(net: &Net, short: u16, since: usize) -> Vec<(Vec<(u16, u8)>, 
                 _ => break,
             };
             if id == A_LINE_ACTIVITY {
-                levels = Some(f[i + 4..i + 3 + n].chunks_exact(3).map(|e| (u16::from_le_bytes([e[0], e[1]]), e[2])).collect());
+                levels = Some(f[i + 4..i + 3 + n].as_chunks::<3>().0.iter().map(|e| (u16::from_le_bytes([e[0], e[1]]), e[2])).collect());
             }
             if id == 0xFF46 {
                 mask = Some(u16::from_le_bytes([f[i + 3], f[i + 4]]));
@@ -223,7 +223,7 @@ fn the_clusters_are_on_the_endpoint_with_their_defaults() {
     assert_eq!(read(&mut net, sa, SENSE, 0xFF46), Some(vec![0, 0]));
     assert_eq!(net.air.borrow().ports[net.nodes[n[0]].id].probe_pan, 0xFFFF, "off: the radio takes no probes");
 
-    let mut net = Net::new();
+    let mut net = sim::Net::new();
     let n = net.join_node();
     let short = net.nodes[n].short();
     let seq = net.coord.zcl(short, OCC, 0x00, 0x00, &[0, 0]);
@@ -431,9 +431,9 @@ fn leaving_and_reset_to_factory_defaults_bring_the_defaults_back() {
     net.nodes[n[0]].stack.leave();
     net.run(100);
     assert!(!net.nodes[n[0]].stack.is_joined());
-    assert_eq!(net.nodes[n[0]].stack.sense_core().s, SENSE_DEFAULT_S);
+    assert_eq!(net.nodes[n[0]].stack.app().core().s, SENSE_DEFAULT_S);
     net.power_cycle(n[0]);
-    assert_eq!(net.nodes[n[0]].stack.sense_core().s, SENSE_DEFAULT_S, "nothing stored");
+    assert_eq!(net.nodes[n[0]].stack.app().core().s, SENSE_DEFAULT_S, "nothing stored");
 }
 
 #[test]
@@ -441,12 +441,12 @@ fn no_probes_while_an_update_over_ble_runs() {
     let (mut net, _, n, _) = two();
     let [pa, _] = ports(&net, n);
     past_holdoff(&mut net);
-    net.nodes[n[0]].stack.sense_pause(true);
+    net.nodes[n[0]].stack.app_mut().pause(true);
     net.run(300);
     let t0 = net.now();
     net.run(5000);
     assert!(probes(&net, pa, t0).is_empty());
-    net.nodes[n[0]].stack.sense_pause(false);
+    net.nodes[n[0]].stack.app_mut().pause(false);
     let t0 = net.now();
     net.run(2000);
     assert!(!probes(&net, pa, t0).is_empty());
@@ -454,8 +454,7 @@ fn no_probes_while_an_update_over_ble_runs() {
 
 #[test]
 fn the_corridor_after_calibration_reports_a_crossing_and_nothing_else() {
-    let mut net = Net::new();
-    net.identity = IDENTITY_SENSE;
+    let mut net = Net::empty();
     let nodes = [net.join_node(), net.join_node(), net.join_node()];
     let f = field(&mut net);
     let names = ["K1", "K2", "K3"];
@@ -504,7 +503,7 @@ fn the_corridor_after_calibration_reports_a_crossing_and_nothing_else() {
 fn the_automatic_calibration_is_on_until_a_sensitivity_is_given_by_hand() {
     let (mut net, _, n, [sa, _]) = two();
     assert_eq!(read(&mut net, sa, SENSE, 0x0006), Some(vec![1]), "on out of the box");
-    assert!(net.nodes[n[0]].stack.sense_core().auto_cal);
+    assert!(net.nodes[n[0]].stack.app().core().auto_cal);
     assert_eq!(write(&mut net, sa, SENSE, 0x0000, T_U8, &[35]), 0);
     assert_eq!(read(&mut net, sa, SENSE, 0x0006), Some(vec![0]));
     assert_eq!(write(&mut net, sa, SENSE, 0x0006, T_U8, &[1]), 0);
@@ -517,18 +516,17 @@ fn the_automatic_calibration_is_on_until_a_sensitivity_is_given_by_hand() {
 
 #[test]
 fn out_of_the_box_the_sensing_is_off_and_the_air_is_as_without_it() {
-    let run = |identity: Identity| {
-        let mut net = Net::new();
-        net.identity = identity;
+    fn run<A: SimApp>() -> (sim::Net<A>, [usize; 2], Vec<(u32, usize, Vec<u8>)>) {
+        let mut net = sim::Net::empty();
         let n = [net.join_node(), net.join_node()];
         net.run(35 * 60_000);
         let ports = [net.nodes[n[0]].id, net.nodes[n[1]].id];
         let log = net.air.borrow().log.clone();
         let sent: Vec<(u32, usize, Vec<u8>)> = log.into_iter().filter(|e| ports.contains(&e.1)).collect();
         (net, n, sent)
-    };
-    let (_, _, without) = run(IDENTITY);
-    let (mut net, n, with) = run(IDENTITY_SENSE);
+    }
+    let (_, _, without) = run::<LightApp>();
+    let (mut net, n, with) = run::<crate::Bulb>();
     assert!(without.len() > 20, "the bulbs sent something: {}", without.len());
     assert_eq!(with, without, "an image with the sensing off sends what one without it does");
     let sa = net.nodes[n[0]].short();
@@ -588,13 +586,13 @@ fn switching_off_ends_the_occupancy() {
 #[test]
 fn the_detectors_day_starts_when_the_sensing_is_switched_on() {
     let (mut net, _, n, [sa, _]) = two_off();
-    let at_start = net.nodes[n[0]].stack.sense_core().t_hour;
+    let at_start = net.nodes[n[0]].stack.app().core().t_hour;
     net.run(2 * 3_600_000);
-    let c = *net.nodes[n[0]].stack.sense_core();
+    let c = *net.nodes[n[0]].stack.app().core();
     assert_eq!((c.hour, c.t_hour), (0, at_start), "off: the detector stood still");
     let t = net.now();
     switch(&mut net, sa, true);
-    let c = *net.nodes[n[0]].stack.sense_core();
+    let c = *net.nodes[n[0]].stack.app().core();
     assert_eq!(c.hour, 0);
     assert!((t..=net.now()).contains(&c.t_hour), "the hours from the switch-on: {} ({t})", c.t_hour);
 }
@@ -628,9 +626,9 @@ fn the_switch_is_stored_and_an_update_from_an_image_without_sensing_comes_up_off
     net.run(1000);
     assert_eq!(read(&mut net, sa, SENSE, 0x0001), Some(vec![0]), "and off stays off");
 
-    let mut net = Net::new();
+    let mut net = Net::empty();
     let k = net.join_node();
-    net.identity = IDENTITY_SENSE;
+    assert!(!net.air.borrow().ports[net.nodes[k].id].nv.contains_key(&SENSE_RECORD.get()), "nothing stored, as by an image without the sensing");
     net.power_cycle(k);
     net.run(1000);
     let s = net.nodes[k].short();
@@ -682,12 +680,12 @@ fn a_configuration_stored_by_the_previous_version_is_read_with_the_automatic_cal
     let lines = read(&mut net, sa, SENSE, 0x0005).unwrap();
     assert!(!lines.is_empty(), "a line to the other bulb");
     let id = net.nodes[n[0]].id;
-    let v3 = net.air.borrow().ports[id].nv[&(zigbee::stack::SENSE_RECORD.get())].clone();
+    let v3 = net.air.borrow().ports[id].nv[&(SENSE_RECORD.get())].clone();
     assert_eq!((v3[0], v3[6]), (3, 0));
     let mut v2 = v3.clone();
     v2.remove(6);
     v2[0] = 2;
-    net.air.borrow_mut().ports[id].nv.insert(zigbee::stack::SENSE_RECORD.get(), v2);
+    net.air.borrow_mut().ports[id].nv.insert(SENSE_RECORD.get(), v2);
     net.power_cycle(n[0]);
     net.run(1000);
     assert_eq!(read(&mut net, sa, OCC, 0x0010), Some(vec![9, 0]));
@@ -697,7 +695,7 @@ fn a_configuration_stored_by_the_previous_version_is_read_with_the_automatic_cal
     assert_eq!(read(&mut net, sa, SENSE, 0x0005), Some(lines.clone()), "the lines come back");
     let mut short = v3.clone();
     short.pop();
-    net.air.borrow_mut().ports[id].nv.insert(zigbee::stack::SENSE_RECORD.get(), short);
+    net.air.borrow_mut().ports[id].nv.insert(SENSE_RECORD.get(), short);
     net.power_cycle(n[0]);
     net.run(1000);
     assert_eq!(read(&mut net, sa, SENSE, 0x0000), Some(vec![SENSE_DEFAULT_S]), "a record of the wrong length is not read");
@@ -787,7 +785,7 @@ fn the_automatic_calibration_turned_off_stays_off_over_a_power_cycle_and_a_recor
     net.run(1000);
     assert_eq!(read(&mut net, sa, SENSE, 0x0006), Some(vec![0]), "still off");
     let id = net.nodes[n[0]].id;
-    let item = zigbee::stack::SENSE_RECORD.get();
+    let item = SENSE_RECORD.get();
     let mut stored = net.air.borrow().ports[id].nv[&item].clone();
     stored[0] ^= 0x40;
     net.air.borrow_mut().ports[id].nv.insert(item, stored);
@@ -798,8 +796,7 @@ fn the_automatic_calibration_turned_off_stays_off_over_a_power_cycle_and_a_recor
 
 #[test]
 fn the_lines_of_two_neighbours_are_listed_with_their_lengths() {
-    let mut net = Net::new();
-    net.identity = IDENTITY_SENSE;
+    let mut net = Net::empty();
     let nodes: Vec<usize> = (0..3).map(|_| net.join_node()).collect();
     let shorts: Vec<u16> = nodes.iter().map(|&n| net.nodes[n].short()).collect();
     for &s in &shorts {
@@ -810,7 +807,7 @@ fn the_lines_of_two_neighbours_are_listed_with_their_lengths() {
     assert_eq!(read(&mut net, shorts[0], SENSE, 0x0002).map(|l| l.len()), Some(12));
     assert_eq!(read(&mut net, shorts[0], SENSE, 0x0005).map(|l| l.len()), Some(8));
     let act = read(&mut net, shorts[0], SENSE, A_LINE_ACTIVITY).unwrap();
-    let mut senders: Vec<u16> = act.chunks_exact(3).map(|e| u16::from_le_bytes([e[0], e[1]])).collect();
+    let mut senders: Vec<u16> = act.as_chunks::<3>().0.iter().map(|e| u16::from_le_bytes([e[0], e[1]])).collect();
     senders.sort();
     let mut others = shorts[1..].to_vec();
     others.sort();

@@ -12,7 +12,7 @@ use profiles::{CHECKED_LIMITS, FEATURES, IMAGES, LIMITS, NONE, PROFILES};
 
 type Features = BTreeMap<String, Vec<String>>;
 
-const OUTSIDE_PROFILES: [&str; 3] = ["fwlog", "sense", "touchlink-initiator"];
+const OUTSIDE_PROFILES: [&str; 2] = ["fwlog", "touchlink-initiator"];
 
 const ROUTER_LIGHT: [&str; 10] =
     ["blackbox", "diagnostics", "fragmentation", "green-power-proxy", "groups", "ota-client", "parent", "profile-router", "router", "touchlink-target"];
@@ -90,7 +90,6 @@ fn the_features_and_profiles_of_the_design_are_declared() {
             "profile-router-light",
             "profile-sleepy-sensor",
             "router",
-            "sense",
             "sleepy",
             "touchlink-initiator",
             "touchlink-target",
@@ -105,7 +104,6 @@ fn a_feature_brings_what_it_cannot_do_without() {
     assert_eq!(expand(&all, "parent"), set(&["router", "green-power-proxy"]));
     assert_eq!(expand(&all, "blackbox"), set(&["diagnostics"]));
     assert_eq!(expand(&all, "poll-control"), set(&["sleepy"]));
-    assert_eq!(all["sense"], ["dep:sense"]);
     let leaves = ["green-power-proxy", "touchlink-target", "touchlink-initiator", "ota-client", "fragmentation", "groups", "diagnostics", "sleepy", "power-config", "fwlog"];
     for leaf in leaves {
         assert_eq!(all[leaf], Vec::<String>::new(), "{leaf}");
@@ -126,7 +124,7 @@ fn the_bulb_profile_is_every_feature_but_the_sleepy_ones_and_those_outside_profi
     let all = declared();
     let mut left: BTreeSet<String> = all.keys().filter(|n| !n.starts_with("profile-") && *n != "default").cloned().collect();
     left.retain(|n| !expand(&all, "profile-router-light").contains(n));
-    assert_eq!(left, set(&["sleepy", "power-config", "poll-control", "fwlog", "sense", "touchlink-initiator"]));
+    assert_eq!(left, set(&["sleepy", "power-config", "poll-control", "fwlog", "touchlink-initiator"]));
 }
 
 #[test]
@@ -142,7 +140,8 @@ fn every_feature_is_in_a_profile_or_on_the_list_of_those_outside() {
 fn the_crates_on_the_stack_name_its_features_and_none_takes_its_defaults() {
     for (manifest, features) in [
         ("crates/bulb-tc32/Cargo.toml", None),
-        ("crates/bulb-sim/Cargo.toml", Some("\"profile-router-light\", \"sense\"")),
+        ("crates/bulb-sim/Cargo.toml", Some("\"profile-router-light\"")),
+        ("crates/zigbee-sense/Cargo.toml", None),
         ("crates/outglow/Cargo.toml", Some("\"blackbox\"")),
     ] {
         let text = read(manifest);
@@ -187,8 +186,8 @@ fn the_profile_with_an_image_is_the_bulb_s() {
     let mut default = bulb.firmware.to_vec();
     default.push("zigbee/profile-router-light");
     assert_eq!(default, tc32["default"]);
-    assert_eq!(tc32["sense"], ["zigbee/sense"]);
-    assert_eq!(bulb.zigbee, ["profile-router-light", "sense"]);
+    assert_eq!(tc32["sense"], ["dep:zigbee-sense"]);
+    assert_eq!(bulb.zigbee, ["profile-router-light"]);
     assert!(PROFILES.iter().filter(|p| !p.tc32).all(|p| p.firmware.is_empty()));
 }
 

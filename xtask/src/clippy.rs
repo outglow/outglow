@@ -22,6 +22,7 @@ const UNITS: &[Unit] = &[
     Unit { name: "zigbee", manifest: HOST, runs: &[&["-p", "zigbee"]] },
     Unit { name: "ble", manifest: HOST, runs: &[&["-p", "ble"]] },
     Unit { name: "sense", manifest: HOST, runs: &[&["-p", "sense"]] },
+    Unit { name: "zigbee-sense", manifest: HOST, runs: &[&["-p", "zigbee-sense"]] },
     Unit { name: "outglow-image", manifest: HOST, runs: &[&["-p", "outglow-image"]] },
     Unit { name: "outglow", manifest: HOST, runs: &[&["-p", "outglow"]] },
     Unit { name: "xtask", manifest: HOST, runs: &[&["-p", "xtask"]] },
@@ -103,7 +104,7 @@ mod tests {
     #[test]
     fn every_unit_that_does_not_wait_is_run_with_warnings_as_errors() {
         let (r, log) = clippy(&[], UNITS, NOT_YET, &[]);
-        assert_eq!(r.unwrap(), "clippy: 11 clean under -D warnings; not checked yet: zigbee, bulb-tc32");
+        assert_eq!(r.unwrap(), "clippy: 12 clean under -D warnings; not checked yet: zigbee, bulb-tc32");
         let host = |p: &str| format!("cargo clippy --manifest-path /r/Cargo.toml -p {p} --all-targets --no-deps -- -D warnings");
         assert_eq!(
             log,
@@ -114,6 +115,7 @@ mod tests {
                 host("zb-crypto"),
                 host("ble"),
                 host("sense"),
+                host("zigbee-sense"),
                 host("outglow-image"),
                 host("outglow"),
                 host("xtask"),

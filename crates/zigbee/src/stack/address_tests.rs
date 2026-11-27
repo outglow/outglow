@@ -145,8 +145,6 @@ pub(crate) const IDENTITY: Identity = Identity {
     role: crate::mac::Role::Router,
     mains_powered: true,
     ble: false,
-    #[cfg(feature = "sense")]
-    sense: false,
 };
 
 #[test]

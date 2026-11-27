@@ -186,6 +186,7 @@ dependencies = [
  "memcap",
  "outglow-image",
  "zigbee",
+ "zigbee-sense",
 ]
 
 [[package]]
@@ -1584,8 +1585,17 @@ version = "0.1.0"
 dependencies = [
  "bulb-core",
  "memcap",
- "sense",
  "zb-crypto",
+]
+
+[[package]]
+name = "zigbee-sense"
+version = "0.1.0"
+dependencies = [
+ "bulb-core",
+ "memcap",
+ "sense",
+ "zigbee",
 ]
 
 [[package]]

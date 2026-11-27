@@ -4,8 +4,6 @@ use super::aps::{ENDPOINT, PROFILE_HA};
 use super::app::endpoints;
 use super::basic::{self, BasicInfo, PowerSource};
 use super::{diag, objects};
-#[cfg(feature = "sense")]
-use super::sense::{self, OCCUPANCY, SENSE};
 use super::{
     Application, Attr, AttrInfo, BleMode, Core, Cx, Endpoint, LightApp, LightConfig, NodeInfo, ReportDefault, Scene, Status, ZclCommand, BLE_WINDOW_DEFAULT_MIN,
     BLE_WINDOW_MAX_MIN,
@@ -30,17 +28,6 @@ const CLUSTERS_TW: [u16; 9] = [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, 
 const CLUSTERS_BLE: [u16; 9] = [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, DIAGNOSTICS, TOUCHLINK, SETTINGS];
 const CLUSTERS_TW_BLE: [u16; 10] =
     [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, COLOR, DIAGNOSTICS, TOUCHLINK, SETTINGS];
-#[cfg(feature = "sense")]
-const CLUSTERS_SENSE: [u16; 10] = [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, DIAGNOSTICS, TOUCHLINK, OCCUPANCY, SENSE];
-#[cfg(feature = "sense")]
-const CLUSTERS_TW_SENSE: [u16; 11] =
-    [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, COLOR, DIAGNOSTICS, TOUCHLINK, OCCUPANCY, SENSE];
-#[cfg(feature = "sense")]
-const CLUSTERS_BLE_SENSE: [u16; 11] =
-    [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, DIAGNOSTICS, TOUCHLINK, SETTINGS, OCCUPANCY, SENSE];
-#[cfg(feature = "sense")]
-const CLUSTERS_TW_BLE_SENSE: [u16; 12] =
-    [BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, COLOR, DIAGNOSTICS, TOUCHLINK, SETTINGS, OCCUPANCY, SENSE];
 pub(crate) const COLOR_OPTIONS_DEFAULT: u8 = EXECUTE_IF_OFF;
 const COUPLE_COLOR_TEMP: u8 = 0x02;
 const LEVEL_OPTIONS_CT: u8 = 0x03;
@@ -267,17 +254,8 @@ pub(crate) fn profile_of(app: &impl Application, ep: u8) -> Option<u16> {
 
 const OUT_CLUSTERS: [u16; 1] = [super::ota::OTA];
 
-fn in_clusters(config: &LightConfig) -> &'static [u16] {
-    #[cfg(feature = "sense")]
-    if config.sense {
-        return match (config.color_temperature, config.ble) {
-            (false, false) => &CLUSTERS_SENSE,
-            (true, false) => &CLUSTERS_TW_SENSE,
-            (false, true) => &CLUSTERS_BLE_SENSE,
-            (true, true) => &CLUSTERS_TW_BLE_SENSE,
-        };
-    }
-    match (config.color_temperature, config.ble) {
+pub(crate) const fn in_clusters(color_temperature: bool, ble: bool) -> &'static [u16] {
+    match (color_temperature, ble) {
         (false, false) => &CLUSTERS,
         (true, false) => &CLUSTERS_TW,
         (false, true) => &CLUSTERS_BLE,
@@ -367,9 +345,6 @@ impl<H: Hal> Core<H> {
         let mut held = false;
         let diag_mfr = !to_client && manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);
         let ours = diag_mfr || manufacturer.is_some_and(|code| app.manufacturer(ep, cluster, code));
-        #[cfg(feature = "sense")]
-        let ours = ours
-            || (cluster == SENSE && self.sense_cluster(ep, cluster) && manufacturer.is_none_or(|c| c == self.node.manufacturer_code));
         let status = if manufacturer.is_some() && !ours {
             Some(UNSUP_COMMAND)
         } else if !to_client && !to.in_clusters.contains(&cluster) {
@@ -383,7 +358,7 @@ impl<H: Hal> Core<H> {
             } else {
                 Some(UNSUP_COMMAND)
             }
-        } else if !to_client && self.core_cluster(ep, cluster) {
+        } else if !to_client && cluster == DIAGNOSTICS {
             Some(UNSUP_COMMAND)
         } else if (to_client, manufacturer, cluster, cmd) == (false, None, basic::CLUSTER, basic::RESET_TO_FACTORY_DEFAULTS) {
             held = self.reset_to_defaults(app);
@@ -441,15 +416,6 @@ impl<H: Hal> Core<H> {
         self.reply_secured = secured;
     }
 
-    #[cfg_attr(not(feature = "sense"), allow(unused_variables))]
-    fn core_cluster(&self, ep: u8, cluster: u16) -> bool {
-        #[cfg(feature = "sense")]
-        if self.sense_cluster(ep, cluster) {
-            return true;
-        }
-        cluster == DIAGNOSTICS
-    }
-
     fn type_of(&self, app: &impl Application, c: Ctx, cluster: u16, id: u16) -> Option<u8> {
         let mfr = c.mfr.is_some();
         if cluster == DIAGNOSTICS {
@@ -457,10 +423,6 @@ impl<H: Hal> Core<H> {
                 return Some(T_U16);
             }
             return diag::attribute(mfr, id).map(diag::Attr::ty).or_else(|| app_diag(app, c, id).map(|a| a.ty));
-        }
-        #[cfg(feature = "sense")]
-        if self.sense_cluster(c.ep, cluster) {
-            return sense::attribute(cluster, id).map(|a| a.0);
         }
         attribute_of(app, c.attr(cluster, id)).map(|a| a.ty)
     }
@@ -487,13 +449,6 @@ impl<H: Hal> Core<H> {
             }
             return;
         }
-        #[cfg(feature = "sense")]
-        if self.sense_cluster(c.ep, cluster) {
-            for x in sense::attributes(cluster).iter().filter(|x| x.0 >= start) {
-                each(x.0, x.1);
-            }
-            return;
-        }
         app.attributes(c.ep, cluster, c.mfr, &mut |id, info| {
             if id >= start {
                 each(id, info.ty);
@@ -505,20 +460,12 @@ impl<H: Hal> Core<H> {
         if cluster == DIAGNOSTICS {
             return false;
         }
-        #[cfg(feature = "sense")]
-        if self.sense_cluster(c.ep, cluster) {
-            return sense::attribute(cluster, id).is_some_and(|a| a.1);
-        }
         attribute_of(app, c.attr(cluster, id)).is_some_and(|a| a.writable)
     }
 
     fn reportable_at(&self, app: &impl Application, c: Ctx, cluster: u16, id: u16) -> bool {
         if cluster == DIAGNOSTICS {
             return diag_reportable(id, c.mfr.is_some()) || app_diag(app, c, id).is_some_and(|a| a.reportable);
-        }
-        #[cfg(feature = "sense")]
-        if self.sense_cluster(c.ep, cluster) {
-            return c.mfr.is_none() && self.sense_reportable(cluster, id);
         }
         attribute_of(app, c.attr(cluster, id)).is_some_and(|a| a.reportable)
     }
@@ -546,19 +493,10 @@ impl<H: Hal> Core<H> {
                 None => return out.u16(DIAGNOSTICS_REVISION),
             }
         }
-        #[cfg(feature = "sense")]
-        if self.sense_cluster(c.ep, cluster) {
-            self.sense_value(cluster, id, out);
-            return;
-        }
         app.read(&mut Cx::new(self), c.attr(cluster, id), out);
     }
 
     fn write_status_at(&self, app: &impl Application, c: Ctx, cluster: u16, id: u16, ty: u8, value: &[u8]) -> u8 {
-        #[cfg(feature = "sense")]
-        if self.sense_cluster(c.ep, cluster) {
-            return self.sense_write_status(cluster, id, ty, value);
-        }
         let Some(expected) = self.type_of(app, c, cluster, id) else {
             return UNSUPPORTED_ATTRIBUTE;
         };
@@ -572,11 +510,6 @@ impl<H: Hal> Core<H> {
     }
 
     fn write_at(&mut self, app: &mut impl Application, c: Ctx, cluster: u16, id: u16, value: &[u8]) {
-        #[cfg(feature = "sense")]
-        if self.sense_cluster(c.ep, cluster) {
-            self.sense_write(cluster, id, value);
-            return;
-        }
         app.write(&mut Cx::new(self), c.attr(cluster, id), value);
     }
 
@@ -815,7 +748,7 @@ impl<H: Hal> Core<H> {
                 let complete_at = rsp.len();
                 rsp.u8(1);
                 let mut left = max;
-                let list: &[u8] = match (c.mfr, self.core_cluster(c.ep, cluster)) {
+                let list: &[u8] = match (c.mfr, cluster == DIAGNOSTICS) {
                     (Some(_), _) if cluster == DIAGNOSTICS && cmd == DISCOVER_COMMANDS_RECEIVED => &[diag::CMD_CLEAR],
                     (Some(_), _) | (None, true) => &[],
                     (None, false) => app.commands(c.ep, cluster, cmd == DISCOVER_COMMANDS_GENERATED),
@@ -886,7 +819,7 @@ impl Application for LightApp {
                 profile: PROFILE_HA,
                 device_id: device_id(&self.config),
                 device_version: 1,
-                in_clusters: in_clusters(&self.config),
+                in_clusters: in_clusters(self.config.color_temperature, self.config.ble),
                 out_clusters: &OUT_CLUSTERS,
             }),
             Some(i) => objects::OBJECTS.get(i).map(object),
@@ -1090,7 +1023,7 @@ impl LightApp {
 
     pub(crate) fn write_options<H: Hal>(&mut self, cx: &mut Cx<'_, H>, cluster: u16, options: u8) -> bool {
         let at = Attr { ep: ENDPOINT, cluster, id: 0x000F, mfr: None };
-        if !in_clusters(&self.config).contains(&cluster) || self.check(at, &[options]) != Status::SUCCESS {
+        if !in_clusters(self.config.color_temperature, self.config.ble).contains(&cluster) || self.check(at, &[options]) != Status::SUCCESS {
             return false;
         }
         self.attribute_write(cx, cluster, 0x000F, &[options]);
@@ -2084,5 +2017,12 @@ impl LightApp {
         super::deadline::dump!(w: level_off_until color_until level_from level_to stopped_level colour_target stopped_colour level_since ct_from sat_from color_since);
         super::deadline::dump!(w: hue_move scenes_dirty light cmds identify_until ble_mode ble_window ble_active ble_counters light_known);
         Ok(())
+    }
+}
+
+impl LightApp {
+    #[doc = include_str!("../../docs/light-app-clusters.md")]
+    pub const fn clusters(identity: &super::Identity) -> &'static [u16] {
+        in_clusters(identity.color_temperature, identity.ble)
     }
 }

@@ -20,8 +20,6 @@ mod objects;
 mod ota;
 mod parent;
 mod reporting;
-#[cfg(feature = "sense")]
-mod sense;
 mod touchlink;
 mod zcl;
 mod zdo;
@@ -36,8 +34,6 @@ pub use deadline::MAX_SLEEP_MS;
 pub use diag::{ev, LoggedEvent, MacCounters, NeighborCounts, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
 pub use zcl::LightSettings;
-#[cfg(feature = "sense")]
-pub use sense::{DEFAULT_OFF_S as SENSE_DEFAULT_OFF_S, DEFAULT_RATE as SENSE_DEFAULT_RATE, DEFAULT_S as SENSE_DEFAULT_S, ON_RATE as SENSE_ON_RATE, RECORD as SENSE_RECORD};
 
 use crate::aes::Aes128;
 use crate::hal::Hal;
@@ -88,8 +84,6 @@ pub struct NodeInfo {
     pub install_code: Option<[u8; 16]>,
     pub role: crate::mac::Role,
     pub mains_powered: bool,
-    #[cfg(feature = "sense")]
-    pub sense: bool,
 }
 #[doc = include_str!("../../docs/identity.md")]
 #[derive(Clone, Copy)]
@@ -111,8 +105,6 @@ pub struct Identity {
     pub role: crate::mac::Role,
     pub mains_powered: bool,
     pub ble: bool,
-    #[cfg(feature = "sense")]
-    pub sense: bool,
 }
 
 impl Identity {
@@ -131,8 +123,6 @@ impl Identity {
             install_code: self.install_code,
             role: self.role,
             mains_powered: self.mains_powered,
-            #[cfg(feature = "sense")]
-            sense: self.sense,
         }
     }
 }
@@ -663,8 +653,6 @@ pub struct Core<H: Hal> {
     pub stats: Stats,
     pub(crate) diag: diag::Diag,
     pub(crate) rx_drained: bool,
-    #[cfg(feature = "sense")]
-    pub(crate) sense: sense::Sense,
     pub(crate) awake: awake::Awake,
 }
 
@@ -675,8 +663,6 @@ pub(crate) struct LightConfig {
     pub ct_max: u16,
     pub color: bool,
     pub ble: bool,
-    #[cfg(feature = "sense")]
-    pub sense: bool,
     pub manufacturer_code: u16,
 }
 #[doc = include_str!("../../docs/light-app.md")]
@@ -822,8 +808,6 @@ impl<H: Hal, A: Light> Stack<H, A> {
             self.core.reports_take_values(&mut self.app);
         }
         self.app.shown(&mut Cx::new(&mut self.core), s);
-        #[cfg(feature = "sense")]
-        self.core.sense_light(s.on, s.level, s.color_temp);
     }
 
     pub fn poll(&mut self) -> Option<Command> {
@@ -916,8 +900,6 @@ impl<H: Hal> Core<H> {
             stats: Stats::default(),
             diag: diag::Diag::new(now),
             rx_drained: false,
-            #[cfg(feature = "sense")]
-            sense: sense::Sense::new(now),
             awake: awake::Awake::new(),
         }
     }
@@ -928,8 +910,6 @@ impl<H: Hal> Core<H> {
         self.report_defaults = app.default_reports();
         self.reset_default_reports();
         self.load_counters();
-        #[cfg(feature = "sense")]
-        self.sense_load(now);
         let joined = self.load_network();
         if joined {
             self.load_tables(app);
@@ -986,10 +966,6 @@ impl<H: Hal> Core<H> {
             let mut buf = [0u8; 127];
             match self.hal.receive(&mut buf) {
                 Some(meta) => {
-                    #[cfg(feature = "sense")]
-                    if self.sense_heard(buf.get(..meta.len).unwrap_or(&[]), meta.rssi) {
-                        continue;
-                    }
                     if app.raw_frame(&mut Cx::new(self), buf.get(..meta.len).unwrap_or(&[]), meta.rssi) {
                         continue;
                     }
@@ -1021,8 +997,6 @@ impl LightApp {
             ct_max: identity.ct_max,
             color: identity.color,
             ble: identity.ble,
-            #[cfg(feature = "sense")]
-            sense: identity.sense,
             manufacturer_code: identity.manufacturer_code,
         };
         LightApp {
@@ -1344,8 +1318,6 @@ impl<H: Hal> Core<H> {
             self.store_tables(app);
         }
         app.tick(&mut Cx::new(self), now);
-        #[cfg(feature = "sense")]
-        self.sense_timers(now);
     }
 
     pub(crate) fn next_fc(&mut self) -> u32 {

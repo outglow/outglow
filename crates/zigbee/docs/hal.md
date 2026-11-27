@@ -555,8 +555,6 @@ const IDENTITY: Identity = Identity {
     role: Role::Router,
     mains_powered: true,
     ble: false,
-#     #[cfg(feature = "sense")]
-#     sense: false,
 };
 
 let mut stack = Stack::new(Host::default(), IDENTITY);

@@ -1,0 +1,27 @@
+[package]
+name = "zigbee-sense"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The motion sensing of the Outglow bulb on the Zigbee stack (no_std, no allocation): an application around the lamp with the Occupancy Sensing cluster 0x0406, the manufacturer cluster 0xFC5E, the probes and the RSSI of the frames between bulbs for the detector of the sense crate"
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bulb-core = { path = "../bulb-core" }
+sense = { path = "../sense" }
+zigbee = { path = "../zigbee", default-features = false }
+
+# The tests run the bulb as the firmware builds it (the stack's profile
+# profile-router-light) on the stack's simulator (crates/zigbee/tests/sim),
+# with the channel model of the sense crate's tests.
+[dev-dependencies]
+memcap = { path = "../memcap" }
+zigbee = { path = "../zigbee", default-features = false, features = ["profile-router-light"] }
+
+# One test binary, as for the stack: tests/main.rs declares every file of tests/.
+[[test]]
+name = "sensing"
+path = "tests/main.rs"

@@ -1,13 +1,14 @@
 use super::*;
 use crate::nv;
 use crate::sim;
+use crate::zb::Tc32Hal;
 use zigbee::hal::NvItem;
 
-fn stack_in(slot: &mut Option<Stack<Tc32Hal>>) -> &mut Stack<Tc32Hal> {
-    Stack::new_in(slot, Tc32Hal::new(), crate::zb::IDENTITY)
+fn stack_in(slot: &mut Option<Bulb>) -> &mut Bulb {
+    crate::zb::stack_in(slot, Tc32Hal::new())
 }
 
-fn at_ms(stack: &mut Stack<Tc32Hal>, ms: u32) {
+fn at_ms(stack: &mut Bulb, ms: u32) {
     let now = stack.hal.now_ms();
     sim::with(|c| c.tick = c.tick.wrapping_add(ms.wrapping_sub(now).wrapping_mul(16_000)).wrapping_sub(16));
 }

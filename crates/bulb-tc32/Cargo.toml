@@ -28,15 +28,16 @@ ble = ["dep:ble"]
 # emulator (the profile bulb-trace). Not for the bulbs.
 trace = ["zigbee/fwlog"]
 # Motion sensing from the RSSI of frames between bulbs (docs/rf-sensing.md):
-# probes, Occupancy Sensing and the manufacturer cluster 0xFC5E. In every
-# image, off until switched on from Zigbee; the profile bulb-nosense
-# leaves it out.
-sense = ["zigbee/sense"]
+# probes, Occupancy Sensing and the manufacturer cluster 0xFC5E, the
+# application of crates/zigbee-sense around the lamp. In every image, off
+# until switched on from Zigbee; the profile bulb-nosense leaves it out.
+sense = ["dep:zigbee-sense"]
 
 [dependencies]
 bulb-core = { path = "../bulb-core" }
 zigbee = { path = "../zigbee", default-features = false }
 ble = { path = "../ble", optional = true }
+zigbee-sense = { path = "../zigbee-sense", optional = true }
 
 [profile.release]
 opt-level = "z"

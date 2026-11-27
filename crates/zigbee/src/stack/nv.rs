@@ -308,11 +308,7 @@ impl LightApp {
     pub const SCENES: AppItem = AppItem::new(5);
     pub const SETTINGS: AppItem = AppItem::new(18);
     #[doc = include_str!("../../docs/light-app-nv-last.md")]
-    #[cfg(not(feature = "sense"))]
     pub const NV_LAST: u8 = LightApp::SETTINGS.get();
-    #[doc = include_str!("../../docs/light-app-nv-last.md")]
-    #[cfg(feature = "sense")]
-    pub const NV_LAST: u8 = super::sense::RECORD.get();
 }
 
 #[cfg(test)]

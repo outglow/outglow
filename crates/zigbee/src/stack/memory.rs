@@ -11,12 +11,7 @@ use crate::hal::Hal;
 
 pub type Part = (&'static str, usize, usize);
 
-pub const PARTS: usize = 38;
-
-#[cfg(feature = "sense")]
-const SENSE: usize = size_of::<super::sense::Sense>();
-#[cfg(not(feature = "sense"))]
-const SENSE: usize = 0;
+pub const PARTS: usize = 37;
 
 impl<H: Hal> Stack<H> {
     pub const MEMORY: [Part; PARTS] = [
@@ -56,7 +51,6 @@ impl<H: Hal> Stack<H> {
         ("stack.core.diag", size_of::<diag::Diag>(), 1),
         ("stack.core.diag.n", size_of::<u32>(), diag::k::COUNT),
         ("stack.core.diag.events", size_of::<diag::Event>(), diag::EVENTS),
-        ("stack.core.sense", SENSE, 1),
         ("stack.core.awake", size_of::<super::awake::Awake>(), 1),
     ];
 }

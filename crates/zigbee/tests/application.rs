@@ -1020,3 +1020,126 @@ fn zdo_describes_endpoints_of_two_profiles_and_matches_their_input_and_output_cl
     let without = match_desc(me, SE, &[CLUSTER], &[]);
     assert_eq!(rig.zdo(0x0006, &without[..without.len() - 1]), ok(&[EP_SE]), "a request without the count of output clusters is");
 }
+
+const OTHER_PAN: u16 = 0x5E55;
+
+#[derive(Default)]
+struct Listener {
+    taken: Vec<(Vec<u8>, i8)>,
+    left: usize,
+    drained: Vec<bool>,
+    send: Option<Vec<u8>>,
+    sent: Vec<zigbee::TxStatus>,
+    report: bool,
+    node: Vec<(u16, u16, zigbee::stack::OtaState)>,
+}
+
+impl Application for Listener {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        ENDPOINTS.get(index).copied()
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        setpoint(ep, cluster, each);
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, out: &mut Long) {
+        out.u16(0);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        Some(Status::UNSUP_COMMAND)
+    }
+
+    fn restore<H: Hal>(&mut self, cx: &mut Cx<'_, H>, _joined: bool) {
+        cx.extra_pan(OTHER_PAN);
+    }
+
+    fn raw_frame<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, mpdu: &[u8], rssi: i8) -> bool {
+        let other = mpdu.get(3..5) == Some(&OTHER_PAN.to_le_bytes()[..]);
+        match other {
+            true => self.taken.push((mpdu.to_vec(), rssi)),
+            false => self.left += 1,
+        }
+        other
+    }
+
+    fn tick<H: Hal>(&mut self, cx: &mut Cx<'_, H>, _now: u32) {
+        self.drained.push(cx.rx_drained());
+        self.node.push((cx.short(), cx.pan(), cx.ota_state()));
+        if let Some(mpdu) = self.send.take() {
+            let status = cx.transmit_raw(&mpdu);
+            self.sent.push(status);
+        }
+        if std::mem::take(&mut self.report) {
+            let seq = cx.next_zcl_seq();
+            let again = cx.next_zcl_seq();
+            assert_eq!(again, seq.wrapping_add(1));
+            let value = cx.random() as u8;
+            cx.aps_data(0x0000, 1, CLUSTER, 0x0104, EP, &[0x18, again, 0x0A, 0x10, 0x00, T_U16, value, 0]);
+        }
+    }
+}
+
+fn other_pan_broadcast(seq: u8) -> Vec<u8> {
+    let p = OTHER_PAN.to_le_bytes();
+    vec![0x41, 0x88, seq, p[0], p[1], 0xFF, 0xFF, 0x34, 0x12, 0xAA]
+}
+
+#[test]
+fn an_application_takes_the_frames_of_another_pan_before_the_mac_and_leaves_the_rest_to_the_core() {
+    let mut rig = Rig::joined(Listener::default());
+    assert_eq!(rig.net.air.borrow().ports[rig.port].probe_pan, OTHER_PAN, "the extra PAN in the receive filter");
+    rig.net.air.borrow_mut().rssi_model = Some(Box::new(|_, _, _| Some(-61)));
+    let (left, rx) = (rig.stack.app().left, rig.stack.stats.rx);
+    let coord = rig.net.coord.id;
+    rig.net.air.borrow_mut().transmit(coord, &other_pan_broadcast(7));
+    rig.run(10);
+    assert_eq!(rig.stack.app().taken, [(other_pan_broadcast(7), -61)], "taken with its RSSI");
+    assert_eq!(rig.stack.stats.rx, rx, "and never seen by the core");
+    assert_eq!(rig.stack.app().left, left, "nothing else came");
+    let seq = rig.send(EP, CLUSTER, &[0x10], 0x00, &[0x10, 0x00]);
+    rig.run(100);
+    assert!(rig.stack.app().left > left, "a frame of the network is shown to the application");
+    assert!(rig.stack.stats.rx > rx, "and left to the core");
+    assert!(!rig.answers(CLUSTER, 1, seq).is_empty(), "which answers it");
+    let (short, pan) = (rig.short(), rig.stack.pan_id());
+    assert_eq!(rig.stack.app().node.last(), Some(&(short, pan, zigbee::stack::OtaState::Idle)));
+}
+
+#[test]
+fn an_application_sends_a_frame_past_the_core_and_knows_when_the_receive_queue_was_empty() {
+    let mut rig = Rig::joined(Listener::default());
+    rig.run(10);
+    rig.stack.app_mut().drained.clear();
+    rig.stack.step();
+    assert_eq!(rig.stack.app().drained, [true], "nothing came: the queue was empty");
+    for seq in 0..5 {
+        rig.net.air.borrow_mut().ports[rig.port].queue.push_back((other_pan_broadcast(seq), 200));
+    }
+    rig.stack.app_mut().drained.clear();
+    rig.stack.step();
+    rig.stack.step();
+    assert_eq!(rig.stack.app().drained, [false, true], "four frames a step: the fifth is for the next");
+    let since = rig.net.air.borrow().log.len();
+    rig.stack.app_mut().send = Some(other_pan_broadcast(99));
+    rig.stack.step();
+    assert_eq!(rig.stack.app().sent, [zigbee::TxStatus::Sent]);
+    let sent: Vec<Vec<u8>> = rig.net.air.borrow().log[since..].iter().filter(|e| e.1 == rig.port).map(|e| e.2.clone()).collect();
+    assert_eq!(sent, [other_pan_broadcast(99)], "as it is, nothing of the core's around it");
+}
+
+#[test]
+fn an_application_reports_through_the_core_with_the_core_s_sequence_numbers() {
+    let mut rig = Rig::joined(Listener::default());
+    let n0 = rig.net.coord.zcl_rx.len();
+    rig.stack.with_app(|app, cx| {
+        app.report = cx.joined();
+    });
+    rig.run(100);
+    let reports: Vec<Vec<u8>> = rig.net.coord.zcl_rx[n0..].iter().filter(|(s, c, _)| *s == rig.short() && *c == CLUSTER).map(|r| r.2.clone()).collect();
+    assert_eq!(reports.len(), 1, "{reports:x?}");
+    assert_eq!(reports[0][..6], [0x18, reports[0][1], 0x0A, 0x10, 0x00, T_U16]);
+}

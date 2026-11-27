@@ -6,17 +6,25 @@ use zigbee::hal::{NvId, NvItem, ResetCause};
 use zigbee::mac::{self, Addr};
 use zigbee::nwk;
 use zigbee::stack::{BleMode, Identity, LightApp, OtaState, State};
-#[cfg(feature = "sense")]
-use zigbee::stack::{SENSE_ON_RATE, SENSE_RECORD};
 use zigbee::util::Buf;
 
 type Records = BTreeMap<u8, Vec<u8>>;
+pub(crate) type Net = crate::sim::Net<crate::Bulb>;
+
+pub(crate) trait Product: SimApp {
+    const RECORDS: &'static [(NvId, &'static str)] = &[];
+    const NV_LAST: u8;
+
+    fn populate(_net: &mut Net, _short: u16, _other: u16) {}
+}
+
+impl Product for LightApp {
+    const NV_LAST: u8 = LightApp::NV_LAST;
+}
 
 const ORIGIN: &str = "e807a0f";
 const SCENES_RECORD: NvId = LightApp::SCENES.id();
 const SETTINGS_RECORD: NvId = LightApp::SETTINGS.id();
-#[cfg(feature = "sense")]
-const SENSE_RECORD_ID: NvId = SENSE_RECORD.id();
 
 const ITEMS: &[(NvId, &str)] = &[
     (NvItem::Network.id(), "Network"),
@@ -37,8 +45,6 @@ const ITEMS: &[(NvId, &str)] = &[
     (NvItem::Boot.id(), "Boot"),
     (NvItem::Reports.id(), "Reports"),
     (SETTINGS_RECORD, "Settings"),
-    #[cfg(feature = "sense")]
-    (SENSE_RECORD_ID, "Sense"),
 ];
 
 const BASIC: u16 = 0x0000;
@@ -52,16 +58,14 @@ const GP: u16 = 0x0021;
 const COLOR: u16 = 0x0300;
 const OCCUPANCY: u16 = 0x0406;
 const DIAGNOSTICS: u16 = 0x0B05;
-#[cfg(feature = "sense")]
-const SENSE: u16 = 0xFC5E;
 const SETTINGS: u16 = 0xFC5F;
 const CODE: u16 = 0x1141;
 
 const BIND_REQ: u16 = 0x0021;
 
 const T_BITMAP8: u8 = 0x18;
-const T_U8: u8 = 0x20;
-const T_U16: u8 = 0x21;
+pub(crate) const T_U8: u8 = 0x20;
+pub(crate) const T_U16: u8 = 0x21;
 const T_ENUM8: u8 = 0x30;
 
 const KEY_AFTER_ROTATION: [u8; 16] = [0x5A, 0x4B, 0x3C, 0x2D, 0x1E, 0x0F, 0xF0, 0xE1, 0xD2, 0xC3, 0xB4, 0xA5, 0x96, 0x87, 0x78, 0x69];
@@ -73,10 +77,6 @@ const LEVEL_OPTIONS: u8 = 0x01;
 const COLOR_OPTIONS: u8 = 0x00;
 const ON_LEVEL: u8 = 128;
 const BLE_WINDOW_MIN: u16 = 90;
-#[cfg(feature = "sense")]
-const OCCUPIED_TO_UNOCCUPIED_S: u16 = 7;
-#[cfg(feature = "sense")]
-const CALIBRATION_S: u8 = 30;
 const CHILDREN_JOINED: usize = 27;
 const GPD_KEY: [u8; 16] = [0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF];
 const GP_SHARED_KEY: [u8; 16] = [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF];
@@ -95,15 +95,10 @@ const OTA_FILE_HEADERS: usize = 62;
 const OTA_STAGED_AT_THE_CUT: usize = OTA_BLOCKS_AT_THE_CUT as usize * OTA_BLOCK - OTA_FILE_HEADERS;
 
 fn product(identity: Identity) -> Identity {
-    Identity {
-        ble: true,
-        #[cfg(feature = "sense")]
-        sense: true,
-        ..identity
-    }
+    Identity { ble: true, ..identity }
 }
 
-fn bulbs() -> [(&'static str, Identity); 3] {
+pub(crate) fn bulbs() -> [(&'static str, Identity); 3] {
     [
         ("dimm", product(IDENTITY)),
         ("tw", product(IDENTITY_TW)),
@@ -111,8 +106,12 @@ fn bulbs() -> [(&'static str, Identity); 3] {
     ]
 }
 
+fn items() -> impl Iterator<Item = &'static (NvId, &'static str)> {
+    ITEMS.iter().chain(<crate::Bulb as Product>::RECORDS)
+}
+
 fn name_of(id: u8) -> &'static str {
-    ITEMS.iter().find(|(item, _)| item.get() == id).map_or("unknown", |(_, name)| name)
+    items().find(|(item, _)| item.get() == id).map_or("unknown", |(_, name)| name)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -124,7 +123,7 @@ fn unhex(text: &str) -> Vec<u8> {
 }
 
 fn snapshot_path(bulb: &str) -> PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("nv_snapshot").join(format!("{bulb}.txt"))
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../zigbee/tests/nv_snapshot").join(format!("{bulb}.txt"))
 }
 
 fn render(bulb: &str, records: &Records) -> String {
@@ -171,7 +170,7 @@ fn command(net: &mut Net, short: u16, cluster: u16, cmd: u8, payload: &[u8]) {
     assert_eq!(net.coord.last_zcl(short, cluster, 0x0B), Some(vec![0x18, seq, 0x0B, cmd, 0x00]), "cluster {cluster:#06x} command {cmd:#04x}");
 }
 
-fn read(net: &mut Net, short: u16, ep: u8, cluster: u16, attr: u16) -> Vec<u8> {
+pub(crate) fn read(net: &mut Net, short: u16, ep: u8, cluster: u16, attr: u16) -> Vec<u8> {
     let a = attr.to_le_bytes();
     let seq = net.coord.zcl_ep(short, ep, cluster, 0x00, 0x00, &a);
     net.run(100);
@@ -180,7 +179,7 @@ fn read(net: &mut Net, short: u16, ep: u8, cluster: u16, attr: u16) -> Vec<u8> {
     rsp[6..].to_vec()
 }
 
-fn write(net: &mut Net, short: u16, cluster: u16, attr: u16, ty: u8, value: &[u8]) {
+pub(crate) fn write(net: &mut Net, short: u16, cluster: u16, attr: u16, ty: u8, value: &[u8]) {
     let mut p = attr.to_le_bytes().to_vec();
     p.push(ty);
     p.extend_from_slice(value);
@@ -189,7 +188,7 @@ fn write(net: &mut Net, short: u16, cluster: u16, attr: u16, ty: u8, value: &[u8
     assert_eq!(net.coord.last_zcl(short, cluster, 0x04), Some(vec![0x18, seq, 0x04, 0x00]), "cluster {cluster:#06x} attribute {attr:#06x}");
 }
 
-fn read_mfr(net: &mut Net, short: u16, cluster: u16, attr: u16) -> Vec<u8> {
+pub(crate) fn read_mfr(net: &mut Net, short: u16, cluster: u16, attr: u16) -> Vec<u8> {
     let a = attr.to_le_bytes();
     let seq = net.coord.zcl_mfr(short, cluster, 0x00, CODE, 0x00, &a);
     net.run(100);
@@ -198,7 +197,7 @@ fn read_mfr(net: &mut Net, short: u16, cluster: u16, attr: u16) -> Vec<u8> {
     rsp[8..].to_vec()
 }
 
-fn write_mfr(net: &mut Net, short: u16, cluster: u16, attr: u16, ty: u8, value: &[u8]) {
+pub(crate) fn write_mfr(net: &mut Net, short: u16, cluster: u16, attr: u16, ty: u8, value: &[u8]) {
     let mut p = attr.to_le_bytes().to_vec();
     p.push(ty);
     p.extend_from_slice(value);
@@ -413,31 +412,6 @@ fn scene_ids(identity: &Identity) -> Vec<u8> {
     [(1, true), (2, identity.color), (3, identity.color), (4, identity.color_temperature), (5, true), (6, true)].into_iter().filter(|(_, stored)| *stored).map(|(id, _)| id).collect()
 }
 
-#[cfg(feature = "sense")]
-fn jitter(net: &mut Net) {
-    let mut x = 0x2545_F491u32;
-    net.air.borrow_mut().rssi_model = Some(Box::new(move |_, _, _| {
-        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        Some(-52 + ((x >> 24) % 5) as i8)
-    }));
-}
-
-#[cfg(feature = "sense")]
-fn sense(net: &mut Net, short: u16, other: u16) {
-    jitter(net);
-    for bulb in [short, other] {
-        write_mfr(net, bulb, SENSE, 0x0001, T_U8, &[SENSE_ON_RATE]);
-    }
-    write(net, short, OCCUPANCY, 0x0010, T_U16, &OCCUPIED_TO_UNOCCUPIED_S.to_le_bytes());
-    write_mfr(net, short, SENSE, 0x0004, T_U8, &[1]);
-    let t = net.now();
-    net.run(70_000u32.saturating_sub(t));
-    write_mfr(net, short, SENSE, 0x0003, T_U8, &[CALIBRATION_S]);
-    net.run(CALIBRATION_S as u32 * 1000 + 5_000);
-    assert_eq!(read_mfr(net, short, SENSE, 0x0003), vec![T_U8, 0], "the calibration over");
-    net.air.borrow_mut().rssi_model = None;
-}
-
 fn child_is_sleepy(i: usize) -> bool {
     !i.is_multiple_of(3)
 }
@@ -493,12 +467,11 @@ fn download_until_the_cut(net: &mut Net, n: usize, identity: &Identity) {
 }
 
 fn populate(identity: Identity) -> (Net, usize) {
-    let mut net = Net::new();
+    let mut net = Net::empty();
     net.identity = identity;
     let n = net.join_node();
     let m = net.join_node();
     let short = net.nodes[n].short();
-    #[cfg(feature = "sense")]
     let other = net.nodes[m].short();
     net.run(5_000);
     for node in [n, m] {
@@ -554,8 +527,7 @@ fn populate(identity: Identity) -> (Net, usize) {
     net.run(2_000);
     restart(&mut net, n, ResetCause::PowerOn);
     net.run(20_000);
-    #[cfg(feature = "sense")]
-    sense(&mut net, short, other);
+    crate::Bulb::populate(&mut net, short, other);
     let zeds = children(&mut net, short);
     assert_eq!(net.nodes[n].stack.child_count(), zeds.len());
     download_until_the_cut(&mut net, n, &identity);
@@ -564,7 +536,7 @@ fn populate(identity: Identity) -> (Net, usize) {
 }
 
 fn populate_rekeying() -> (Net, usize) {
-    let mut net = Net::new();
+    let mut net = Net::empty();
     net.identity = bulbs()[0].1;
     let n = net.add_node();
     let port = net.nodes[n].id;
@@ -589,7 +561,7 @@ fn regenerate_the_snapshots() {
         let (again, k) = populate(identity);
         assert_eq!(stored(&again, k), records, "{bulb}: the same records from a second run");
         let ids: Vec<u8> = records.keys().copied().collect();
-        assert_eq!(ids, (1..=LightApp::NV_LAST).collect::<Vec<u8>>(), "{bulb}: every item is stored");
+        assert_eq!(ids, (1..=<crate::Bulb as Product>::NV_LAST).collect::<Vec<u8>>(), "{bulb}: every item is stored");
         std::fs::create_dir_all(snapshot_path(bulb).parent().unwrap()).unwrap();
         std::fs::write(snapshot_path(bulb), render(bulb, &records)).unwrap();
     }
@@ -627,22 +599,16 @@ const DIAGNOSTICS_MAC_RX_UCAST: usize = 11;
 const OTA_PROGRESS_OFFSET: usize = 9;
 const CHILD_RECORD: usize = 12;
 const CHILDREN_IN_A_PART: usize = 13;
-#[cfg(feature = "sense")]
-const SENSE_HEAD: usize = 7;
-#[cfg(feature = "sense")]
-const SENSE_LINE: usize = 6;
-#[cfg(feature = "sense")]
-const NO_LINE: u16 = 0xFFFF;
 
-struct Restored {
-    net: Net,
-    n: usize,
+pub(crate) struct Restored {
+    pub(crate) net: Net,
+    pub(crate) n: usize,
     port: usize,
-    short: u16,
+    pub(crate) short: u16,
     records: Records,
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> u16 {
+pub(crate) fn u16_at(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])
 }
 
@@ -672,7 +638,7 @@ fn restore(bulb: &str, identity: Identity, cause: ResetCause) -> Restored {
 
 fn restore_with(bulb: &str, identity: Identity, cause: ResetCause, keys: Keys) -> Restored {
     let records = snapshot(bulb);
-    let mut net = Net::new();
+    let mut net = Net::empty();
     net.identity = identity;
     if keys == Keys::Exchanged {
         net.coord.use_key(&KEY_AFTER_ROTATION, KEY_SEQ_AFTER_ROTATION, false);
@@ -695,7 +661,7 @@ fn restore_with(bulb: &str, identity: Identity, cause: ResetCause, keys: Keys) -
     Restored { net, n, port, short, records }
 }
 
-fn restored(bulb: &str, identity: Identity) -> Restored {
+pub(crate) fn restored(bulb: &str, identity: Identity) -> Restored {
     let mut r = restore(bulb, identity, ResetCause::PowerOn);
     r.net.run(2_000);
     r
@@ -710,7 +676,7 @@ impl Restored {
         self.net.air.borrow_mut().ports[self.port].nv.remove(&(item.get()));
     }
 
-    fn snapshot(&self, item: NvId) -> Vec<u8> {
+    pub(crate) fn snapshot(&self, item: NvId) -> Vec<u8> {
         record(&self.records, item).clone()
     }
 
@@ -836,8 +802,8 @@ fn a_restart_steps_the_frame_counters_and_counts_itself_and_leaves_every_other_r
         stepped.extend_from_slice(&(aps_stored + 1024).to_le_bytes());
         let (resets, watchdog) = ((RESETS_STORED + 1).to_le_bytes(), WATCHDOG_RESETS_STORED.to_le_bytes());
         for (id, bytes) in &r.records {
-            let item = ITEMS.iter().find(|(item, _)| item.get() == *id).map(|(item, _)| *item);
-            assert!(item.is_some() || *id > LightApp::NV_LAST, "{bulb}: item {id} is a known item");
+            let item = items().find(|(item, _)| item.get() == *id).map(|(item, _)| *item);
+            assert!(item.is_some() || *id > <crate::Bulb as Product>::NV_LAST, "{bulb}: item {id} is a known item");
             let want = match item {
                 Some(item) if item == NvItem::Counters.id() => stepped.clone(),
                 Some(item) if item == NvItem::Boot.id() => vec![1, resets[0], resets[1], watchdog[0], watchdog[1]],
@@ -1111,26 +1077,6 @@ fn the_ble_settings_come_back() {
     }
 }
 
-#[cfg(feature = "sense")]
-#[test]
-fn the_motion_sensing_comes_back_with_its_line() {
-    for (bulb, identity) in bulbs() {
-        let mut r = restored(bulb, identity);
-        let snapshot = r.snapshot(SENSE_RECORD_ID);
-        let lines: Vec<&[u8; SENSE_LINE]> = snapshot[SENSE_HEAD..].as_chunks::<SENSE_LINE>().0.iter().filter(|l| u16_at(&l[..], 0) != NO_LINE).collect();
-        assert_eq!(lines.len(), 1, "{bulb}: the line to the other bulb");
-        assert!(r.net.nodes[r.n].stack.sense_on(), "{bulb}");
-        assert_eq!(read_mfr(&mut r.net, r.short, SENSE, 0x0000), vec![T_U8, snapshot[1]], "{bulb}");
-        assert_eq!(read_mfr(&mut r.net, r.short, SENSE, 0x0001), vec![T_U8, SENSE_ON_RATE], "{bulb}");
-        assert_eq!(read(&mut r.net, r.short, 1, OCCUPANCY, 0x0010), [vec![T_U16], OCCUPIED_TO_UNOCCUPIED_S.to_le_bytes().to_vec()].concat(), "{bulb}");
-        assert_eq!(read_mfr(&mut r.net, r.short, SENSE, 0x0004)[1..], [1], "{bulb}: self-tuning");
-        assert_eq!(read_mfr(&mut r.net, r.short, SENSE, 0x0006)[1..], [1], "{bulb}: automatic calibration");
-        let line = lines[0];
-        assert_eq!(read_mfr(&mut r.net, r.short, SENSE, 0x0005), vec![0x41, 4, line[0], line[1], line[2], line[3]], "{bulb}: the calibrated sensitivity and its anchor");
-        assert_ne!(line[2], snapshot[1], "{bulb}: a calibration set the line apart from the default");
-    }
-}
-
 fn block_requests(net: &Net, port: usize, since: u32) -> Vec<u32> {
     net.nwk_sent_by(port, since).into_iter().filter(|(_, _, p)| p.len() > 23 && u16_at(p, 2) == OTA && p[10] == 0x03).map(|(_, _, p)| u32_at(&p, 20)).collect()
 }
@@ -1156,7 +1102,7 @@ fn the_download_goes_on_from_the_stored_checkpoint() {
     }
 }
 
-fn write_again(change: impl Fn(&mut Restored, Identity), items: &[NvId]) {
+pub(crate) fn write_again(change: impl Fn(&mut Restored, Identity), items: &[NvId]) {
     for (bulb, identity) in bulbs() {
         let mut r = restored(bulb, identity);
         for item in items {
@@ -1204,12 +1150,6 @@ fn the_reports_of_the_objects_are_written_again_byte_for_byte() {
 #[test]
 fn the_ble_settings_are_written_again_byte_for_byte() {
     write_again(|r, _| write_mfr(&mut r.net, r.short, SETTINGS, 0x0001, T_U16, &BLE_WINDOW_MIN.to_le_bytes()), &[SETTINGS_RECORD]);
-}
-
-#[cfg(feature = "sense")]
-#[test]
-fn the_motion_sensing_record_is_written_again_byte_for_byte() {
-    write_again(|r, _| write_mfr(&mut r.net, r.short, SENSE, 0x0004, T_U8, &[1]), &[SENSE_RECORD_ID]);
 }
 
 #[test]
@@ -1272,11 +1212,7 @@ const SET_BY_THE_COMMANDS_ALONE: [NvId; 12] = [
     NvItem::Boot.id(),
 ];
 
-#[cfg(feature = "sense")]
-const SET_BY_TIMING_AND_RANDOM_NUMBERS_TOO: [NvId; 7] =
-    [NvItem::Network.id(), NvItem::Counters.id(), NvItem::Children.id(), NvItem::Children1.id(), NvItem::Children2.id(), NvItem::Diagnostics.id(), SENSE_RECORD_ID];
-
-fn assert_the_same_history_stores(items: &[NvId], meaning: &str) {
+pub(crate) fn assert_the_same_history_stores(items: &[NvId], meaning: &str) {
     for (bulb, identity) in bulbs() {
         let (net, n) = populate(identity);
         let now = stored(&net, n);
@@ -1290,15 +1226,6 @@ fn assert_the_same_history_stores(items: &[NvId], meaning: &str) {
 #[test]
 fn the_same_history_stores_the_same_records() {
     assert_the_same_history_stores(&SET_BY_THE_COMMANDS_ALONE, "this record depends on the commands the bulb got and on nothing else, so its format changed");
-}
-
-#[cfg(feature = "sense")]
-#[test]
-fn the_same_history_gives_the_same_link_key_counters_child_addresses_and_calibration() {
-    assert_the_same_history_stores(
-        &SET_BY_TIMING_AND_RANDOM_NUMBERS_TOO,
-        "the format of this record is proven by the tests that restore it and write it again; a difference here alone means the stack sends at other moments or draws random numbers in another order than e807a0f did",
-    );
 }
 
 fn rekeying() -> Restored {

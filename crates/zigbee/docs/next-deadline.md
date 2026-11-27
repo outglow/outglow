@@ -23,5 +23,5 @@ for this deadline. The answer moves only through a call that does work or
 a change the device makes (a frame received, [`set_light`](Stack::set_light),
 [`app_mut`](Stack::app_mut)); ask again after each.
 
-With the `sense` feature and motion sensing on, the deadline is always
-`now`: the sensing wants every call.
+An application may ask for every call: the motion sensing of
+`zigbee-sense`, while it senses, makes the deadline always `now`.

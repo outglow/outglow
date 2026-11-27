@@ -30,8 +30,8 @@ network is stored, resume it; the stack that comes back is already in
 
 [`Stack::with_in`] and [`Stack::new_in`] exist because of size. The state of the stack — neighbour,
 routing, broadcast and child tables, the queues of held frames, the Green
-Power proxy — is about 15 kB (measured on a 64-bit host with the `sense`
-feature; the layout on a 32-bit chip differs somewhat). A chip with a call
+Power proxy — is about 14 kB (measured on a 64-bit host; the layout on a
+32-bit chip differs somewhat). A chip with a call
 stack of a few kilobytes cannot build that as a temporary and move it into
 place. `with_in` takes the `Option<Stack<H, A>>` the stack is going to live
 in, normally a field of a `static`, and builds the value there; `new_in`
@@ -214,8 +214,6 @@ const IDENTITY: Identity = Identity {
     role: Role::Router,
     mains_powered: true,
     ble: false,
-#     #[cfg(feature = "sense")]
-#     sense: false,
 };
 
 struct Lamp {

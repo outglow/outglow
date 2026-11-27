@@ -565,8 +565,6 @@ impl<H: Hal> Core<H> {
         self.log_event(super::diag::ev::LEFT, self.nib.short, 0);
         self.hal.nv_erase();
         app.factory_reset(&mut Cx::new(self));
-        #[cfg(feature = "sense")]
-        self.sense_forget();
         self.store_counters();
         self.diag_keep();
         self.reports[super::reporting::DEFAULT_REPORTS..].fill(super::Report::EMPTY);

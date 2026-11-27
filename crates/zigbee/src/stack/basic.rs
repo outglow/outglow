@@ -143,10 +143,7 @@ impl<H: Hal> Core<H> {
         self.tables_dirty = true;
         let mut cx = Cx::new(self);
         app.reset_to_defaults(&mut cx);
-        let held = cx.held();
-        #[cfg(feature = "sense")]
-        self.sense_reset();
-        held
+        cx.held()
     }
 }
 

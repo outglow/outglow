@@ -231,8 +231,5 @@ fn every_identifier_is_the_cores_or_the_applications() {
     assert_eq!(NvItem::of(NvItem::MAX_ID), Some(NvItem::Reports));
     assert!((NvItem::MAX_ID + 1..=255).all(|id| NvItem::of(id).is_none()), "the highest of the core");
     assert_eq!([LightApp::SCENES.get(), LightApp::SETTINGS.get()], [5, 18], "the lamp's records keep their numbers");
-    #[cfg(feature = "sense")]
-    assert_eq!((zigbee::stack::SENSE_RECORD.get(), LightApp::NV_LAST), (19, 19));
-    #[cfg(not(feature = "sense"))]
     assert_eq!(LightApp::NV_LAST, 18);
 }

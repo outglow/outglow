@@ -52,8 +52,6 @@ impl<H: Hal> Core<H> {
             self.ota_deadline(now),
             self.tclk_deadline(now),
             self.report_deadline(app, now),
-            #[cfg(feature = "sense")]
-            self.sense_deadline(now),
         ];
         soonest(now, modules.into_iter().flatten())
     }
@@ -180,8 +178,6 @@ impl<H: Hal> Core<H> {
             stats,
             diag,
             rx_drained: _,
-            #[cfg(feature = "sense")]
-            sense,
             awake,
         } = self;
         let black_box = hal.black_box_ref();
@@ -190,8 +186,6 @@ impl<H: Hal> Core<H> {
         dump!(w: addr_asked_slot parent ota ota_client gp conflict conflict_due pan_report_at manager booted touchlink frag reports report_defaults reports_dirty);
         dump!(w: report_at rx_signal tables_dirty reply_secured deferred announce_at beacon_at heard_at searching leave_at leave_rejoin rejoin rejoin_wait unknown_key_frames);
         dump!(w: channel_at pan_at tclk_step tclk_at tclk_tries stats diag awake);
-        #[cfg(feature = "sense")]
-        dump!(w: sense);
         Ok(())
     }
 }

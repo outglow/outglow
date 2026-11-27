@@ -49,8 +49,7 @@ The core does, for any application:
   from.
 - **Clusters of its own.** Diagnostics (0x0B05) is served by the core on
   every endpoint whose input clusters list it, without asking the
-  application, and so are the motion sensing clusters of the `sense`
-  feature. The one exception: under a manufacturer code, a Diagnostics
+  application. The one exception: under a manufacturer code, a Diagnostics
   attribute the core does not have is the application's. The core asks
   [`attributes`](Application::attributes) for Diagnostics on that endpoint
   with that code (in ascending order of identifier, none the core has),
@@ -164,8 +163,6 @@ NWK (secured with the record's network key) and MAC headers and queues it.
 #     manufacturer: "Example", model: "host-node", sw_build: "0.1.0", manufacturer_code: 0xFFFF,
 #     app_version: 1, hw_version: 1, image_type: 0x0001, file_version: 1,
 #     touchlink_master_key: None, install_code: None, role: Role::Router, mains_powered: true,
-#     #[cfg(feature = "sense")]
-#     sense: false,
 # };
 # const PAN: u16 = 0x1A2B;
 # const SHORT: u16 = 0x4C21;
@@ -413,8 +410,7 @@ with a code for which it returns `false` is answered with `UNSUP_COMMAND`
 and reaches neither the global commands nor
 [`command`](Application::command). (The core itself claims its own
 manufacturer code, [`NodeInfo::manufacturer_code`](crate::stack::NodeInfo::manufacturer_code), for Diagnostics on
-every endpoint that lists it, and for the motion sensing cluster with the
-`sense` feature.)
+every endpoint that lists it.)
 
 ## Values
 
@@ -616,9 +612,6 @@ the lamp on this branch:
   reports start from 0 after a restart.
 - **Groups.** The group table has no endpoint: a node in a group has every
   endpoint with the Groups cluster in it, whichever endpoint added it.
-- **Motion sensing.** With the `sense` feature, [`NodeInfo`](crate::stack::NodeInfo)
-  has the product's field `sense`, and the core serves the motion sensing
-  clusters on endpoint 1.
 - **`bulb-core`.** The crate depends on it for the lamp's command and state
   types, whatever the application.
 

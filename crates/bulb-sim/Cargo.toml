@@ -13,8 +13,10 @@ bulb-core = { path = "../bulb-core" }
 
 [dev-dependencies]
 memcap = { path = "../memcap" }
-# the item ids of the Zigbee stack's store (`LightApp::NV_LAST`), with every
-# feature as in the firmware image
-zigbee = { path = "../zigbee", default-features = false, features = ["profile-router-light", "sense"] }
+# the item ids of the Zigbee stack's store, with every feature as in the
+# firmware image: the lamp's and the core's, and the motion sensing's record
+# (`zigbee_sense::NV_LAST`)
+zigbee = { path = "../zigbee", default-features = false, features = ["profile-router-light"] }
+zigbee-sense = { path = "../zigbee-sense" }
 # images finalised as the build finalises them: the staging check's oracle
 outglow-image = { path = "../outglow-image" }

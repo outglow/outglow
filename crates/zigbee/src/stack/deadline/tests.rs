@@ -433,8 +433,6 @@ fn the_dump_of_the_state_names_every_field_and_shows_the_black_box() {
     let s = quiet_as(1_000, IDENTITY, true);
     let text = dump(&s);
     let fields = ["black_box Some(BlackBox", "state Up", "timer 1000", "routing Routing", "seen [", "parent Parent", "gp Gp", "frag Frag", "diag Diag", "report_at 101000", "scenes [", "light_known false"];
-    #[cfg(feature = "sense")]
-    assert!(text.lines().any(|l| l.starts_with("sense Sense")));
     for field in fields {
         assert!(text.lines().any(|l| l.starts_with(field)), "{field}");
     }
@@ -515,4 +513,12 @@ fn thirty_days_off_the_network_leave_no_timer_of_a_joined_stack_on_the_wrong_sid
         assert_eq!((s.diag_deadline(back), s.report_at, s.ota.at), (Some(back), back, back), "from {start}");
         assert!(s.next_deadline(back).is_some_and(|at| at.wrapping_sub(back) < 1_000));
     }
+}
+
+#[test]
+fn what_the_last_step_saw_of_the_receive_queue_is_no_state() {
+    let mut s = quiet(1_000);
+    let before = dump(&s);
+    s.rx_drained = !s.rx_drained;
+    assert_eq!(dump(&s), before);
 }

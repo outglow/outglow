@@ -54,10 +54,6 @@ fn served(app: &impl Application, r: &Report) -> bool {
 
 impl<H: Hal> Core<H> {
     pub(crate) fn report_value(&mut self, app: &mut impl Application, r: &Report) -> Option<(u32, u8)> {
-        #[cfg(feature = "sense")]
-        if r.ep == super::aps::ENDPOINT && !r.mfr && self.sense_reportable(r.cluster, r.attr) {
-            return Some(((self.sense_lines_on() != 0) as u32, super::objects::T_BITMAP8));
-        }
         if r.cluster == super::zcl::DIAGNOSTICS {
             match diag::attribute(r.mfr, r.attr) {
                 Some(a) => {

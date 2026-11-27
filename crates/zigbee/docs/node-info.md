@@ -17,7 +17,6 @@ The fields, since they carry no documentation of their own:
 | `install_code` | a 16-octet install code, without its CRC | the link key derived from it is accepted, next to the default keys, for the network key at joining |
 | `role` | the device's [`Role`](crate::mac::Role) | capability information and node descriptor only; see there |
 | `mains_powered` | whether the device is mains powered | capability information |
-| `sense` | (only with the `sense` feature) the product's motion sensing is offered | the core's motion sensing glue, until it moves out of the core |
 
 The Basic cluster is served by the application, not by the core: the lamp
 shows the names and versions there, and another application reads them

@@ -1,6 +1,6 @@
 use bulb_core::command::Command;
 use crate::sim::*;
-use zigbee::stack::Identity;
+use zigbee::stack::{Identity, LightApp};
 
 const BASIC: u16 = 0x0000;
 const IDENTIFY: u16 = 0x0003;
@@ -541,26 +541,12 @@ fn light_clusters(net: &mut Net, short: u16) -> Vec<u16> {
     d[12..12 + 2 * n].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 
-#[cfg(feature = "sense")]
-fn variant(tw: bool, ble: bool, sense: bool) -> Identity {
-    Identity { color_temperature: tw, ble, sense, ..IDENTITY }
-}
-
-#[cfg(not(feature = "sense"))]
-fn variant(tw: bool, ble: bool, _sense: bool) -> Identity {
-    Identity { color_temperature: tw, ble, ..IDENTITY }
-}
-
 #[test]
 fn the_light_endpoint_serves_the_clusters_of_its_variant() {
-    const OCC: u16 = 0x0406;
-    const SENSE: u16 = 0xFC5E;
     let base = [BASIC, IDENTIFY, GROUPS, SCENES, ON_OFF, LEVEL];
-    for (tw, ble, sense) in [(true, true, false), (true, false, true), (false, true, true), (true, true, true)] {
-        if sense && !cfg!(feature = "sense") {
-            continue;
-        }
-        let (mut net, _, short) = bulb_with(variant(tw, ble, sense));
+    for (tw, ble) in [(true, true), (true, false), (false, true)] {
+        let identity = Identity { color_temperature: tw, ble, ..IDENTITY };
+        let (mut net, _, short) = bulb_with(identity);
         let mut want = base.to_vec();
         if tw {
             want.push(COLOR);
@@ -569,10 +555,8 @@ fn the_light_endpoint_serves_the_clusters_of_its_variant() {
         if ble {
             want.push(SETTINGS);
         }
-        if sense {
-            want.extend_from_slice(&[OCC, SENSE]);
-        }
-        assert_eq!(light_clusters(&mut net, short), want, "tw {tw} ble {ble} sense {sense}");
+        assert_eq!(light_clusters(&mut net, short), want, "tw {tw} ble {ble}");
+        assert_eq!(LightApp::clusters(&identity), want, "tw {tw} ble {ble}: the list of the descriptor is the lamp's const one");
     }
 }
 
@@ -584,7 +568,6 @@ fn writing_the_identify_time_starts_identifying() {
     assert_eq!(read(&mut net, short, IDENTIFY, &[0x0000]), vec![ok(0, &[0x21, 5, 0])]);
 }
 
-#[cfg(feature = "sense")]
 fn discover(net: &mut Net, short: u16, ep: u8, cluster: u16, mfr: bool, start: u16, max: u8) -> Vec<u8> {
     let p = [&start.to_le_bytes()[..], &[max]].concat();
     net.coord.zcl_rx.clear();
@@ -597,20 +580,14 @@ fn discover(net: &mut Net, short: u16, ep: u8, cluster: u16, mfr: bool, start: u
     rsp[at..].to_vec()
 }
 
-#[cfg(feature = "sense")]
 #[test]
-fn the_attributes_of_an_object_and_of_the_sense_clusters_can_be_discovered() {
-    let (mut net, _, short) = bulb_with(Identity { sense: true, ..IDENTITY });
+fn the_attributes_of_an_object_can_be_discovered() {
+    let (mut net, _, short) = bulb_with(IDENTITY);
     assert_eq!(
         discover(&mut net, short, 7, 0x0010, false, 0, 20),
         vec![1, 0x1C, 0x00, 0x42, 0x01, 0x51, 0x00, 0x10, 0x01, 0x55, 0x00, 0x10, 0x07, 0x6F, 0x00, 0x18, 0x05, 0xFD, 0xFF, 0x21, 0x01]
     );
     assert_eq!(discover(&mut net, short, 7, 0x0010, false, 0x52, 1), vec![0, 0x55, 0x00, 0x10, 0x07]);
-    assert_eq!(
-        discover(&mut net, short, 1, 0x0406, false, 0, 3),
-        vec![0, 0x00, 0x00, 0x18, 0x05, 0x01, 0x00, 0x30, 0x01, 0x02, 0x00, 0x18, 0x01]
-    );
-    assert_eq!(discover(&mut net, short, 1, 0x0406, false, 0x0010, 9), vec![1, 0x10, 0x00, 0x21, 0x03, 0xFD, 0xFF, 0x21, 0x01]);
 }
 
 #[test]
@@ -782,15 +759,6 @@ fn a_reportable_change_of_two_bytes_is_kept_whole() {
         global(&mut net, short, COLOR, 0x08, &[0x00, 0x07, 0x00]),
         Some(vec![0x09, 0x00, 0x00, 0x07, 0x00, 0x21, 1, 0, 0x10, 0x0E, 0x02, 0x01])
     );
-}
-
-#[cfg(feature = "sense")]
-#[test]
-fn the_sense_cluster_has_no_manufacturer_commands_to_discover() {
-    let (mut net, _, short) = bulb_with(Identity { sense: true, ..IDENTITY });
-    let seq = net.coord.zcl_mfr(short, 0xFC5E, 0x00, MFR, 0x11, &[0, 0xFF]);
-    net.run(100);
-    assert_eq!(net.coord.last_zcl_mfr(short, 0xFC5E, 0x12).unwrap(), vec![0x1C, 0x41, 0x11, seq, 0x12, 1]);
 }
 
 #[test]

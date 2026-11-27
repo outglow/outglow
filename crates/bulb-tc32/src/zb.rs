@@ -44,9 +44,30 @@ pub(crate) const IDENTITY: Identity = Identity {
     role: zigbee::mac::Role::Router,
     mains_powered: true,
     ble: cfg!(feature = "ble"),
-    #[cfg(feature = "sense")]
-    sense: true,
 };
+
+#[cfg(feature = "sense")]
+pub(crate) type App = zigbee_sense::Sensing<zigbee::stack::LightApp>;
+#[cfg(not(feature = "sense"))]
+pub(crate) type App = zigbee::stack::LightApp;
+pub(crate) type Bulb = Stack<Tc32Hal, App>;
+
+#[cfg(feature = "sense")]
+static ENDPOINT_1: [u16; zigbee::stack::LightApp::clusters(&IDENTITY).len() + zigbee_sense::CLUSTERS.len()] =
+    zigbee_sense::with_sensing(zigbee::stack::LightApp::clusters(&IDENTITY));
+
+#[cfg(feature = "sense")]
+#[inline(always)]
+pub(crate) fn stack_in(slot: &mut Option<Bulb>, hal: Tc32Hal) -> &mut Bulb {
+    use zigbee::stack::LightApp;
+    Stack::with_in(slot, hal, IDENTITY.node(), |now| zigbee_sense::Sensing::new(now, LightApp::new(now, &IDENTITY), IDENTITY.manufacturer_code, &ENDPOINT_1))
+}
+
+#[cfg(not(feature = "sense"))]
+#[inline(always)]
+pub(crate) fn stack_in(slot: &mut Option<Bulb>, hal: Tc32Hal) -> &mut Bulb {
+    Stack::new_in(slot, hal, IDENTITY)
+}
 
 const MASTER_KEY: Option<[u8; 16]> = match option_env!("TOUCHLINK_MASTER_KEY") {
     Some(s) => Some(parse_key(s)),
@@ -401,7 +422,7 @@ impl zigbee::hal::ZclObserver for Tc32Hal {
 }
 
 pub struct Link {
-    stack: Option<Stack<Tc32Hal>>,
+    stack: Option<Bulb>,
     #[cfg(feature = "ble")]
     ble: Option<ble::Ble<crate::ble::BleHal>>,
     #[cfg(feature = "ble")]
@@ -442,14 +463,14 @@ impl Link {
     #[cold]
     fn start(&mut self) {
         radio::init();
-        Stack::new_in(&mut self.stack, Tc32Hal::new(), IDENTITY);
+        stack_in(&mut self.stack, Tc32Hal::new());
     }
 }
 
 #[cfg(feature = "ble")]
 #[inline(never)]
 #[cold]
-fn start_ble(stack: &mut Stack<Tc32Hal>, slot: &mut Option<ble::Ble<crate::ble::BleHal>>, diag: &mut crate::diag::Glue, light: &Option<StateReport>) {
+fn start_ble(stack: &mut Bulb, slot: &mut Option<ble::Ble<crate::ble::BleHal>>, diag: &mut crate::diag::Glue, light: &Option<StateReport>) {
     let ble = slot.insert(ble::Ble::new(crate::ble::BleHal::new(), crate::ble::IDENTITY));
     if let Some(light) = light {
         ble.set_light(light);
@@ -473,7 +494,7 @@ fn ble_counters(st: &ble::Stats) -> BleCounters {
 }
 
 #[cfg(feature = "ble")]
-fn ble_wanted(stack: &mut Stack<Tc32Hal>, window_over: &mut bool) -> bool {
+fn ble_wanted(stack: &mut Bulb, window_over: &mut bool) -> bool {
     match stack.ble_mode() {
         BleMode::On => true,
         BleMode::Off => false,
@@ -576,7 +597,7 @@ impl Radio for Link {
             staging::release(Owner::Zigbee);
         }
         #[cfg(all(feature = "sense", feature = "ble"))]
-        stack.sense_pause(self.ble.as_ref().is_some_and(|b| b.ota_busy()));
+        stack.app_mut().pause(self.ble.as_ref().is_some_and(|b| b.ota_busy()));
         let c = stack.poll();
         crate::link::publish_network(stack.state() as u8, stack.short_address(), stack.channel());
         c

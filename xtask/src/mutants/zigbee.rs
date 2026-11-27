@@ -3016,9 +3016,28 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "application: a command on a cluster of the core is passed to it",
         file: "stack/zcl.rs",
-        old: "        } else if !to_client && self.core_cluster(ep, cluster) {\n            Some(UNSUP_COMMAND)\n",
+        old: "        } else if !to_client && cluster == DIAGNOSTICS {\n            Some(UNSUP_COMMAND)\n",
         new: "        } else if false {\n            Some(UNSUP_COMMAND)\n",
     },
+    Mutation {
+        name: "application: a frame the application takes before the MAC reaches the core as well",
+        file: "stack/mod.rs",
+        old: "                    if app.raw_frame(&mut Cx::new(self), buf.get(..meta.len).unwrap_or(&[]), meta.rssi) {\n                        continue;\n                    }\n",
+        new: "                    let _ = app.raw_frame(&mut Cx::new(self), buf.get(..meta.len).unwrap_or(&[]), meta.rssi);\n",
+    },
+    Mutation {
+        name: "application: the receive queue is never said to be empty",
+        file: "stack/mod.rs",
+        old: "                None => {\n                    self.rx_drained = true;\n",
+        new: "                None => {\n",
+    },
+    Mutation {
+        name: "application: the receive queue empty in an earlier step is taken as empty in this one",
+        file: "stack/mod.rs",
+        old: "        self.rx_drained = false;\n        for _ in 0..4 {",
+        new: "        for _ in 0..4 {",
+    },
+
     Mutation {
         name: "application: no tick off the network",
         file: "stack/join.rs",
@@ -3454,8 +3473,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: the core keeps the client side of a cluster it serves",
         file: "stack/zcl.rs",
-        old: "        } else if !to_client && self.core_cluster(ep, cluster) {",
-        new: "        } else if self.core_cluster(ep, cluster) {",
+        old: "        } else if !to_client && cluster == DIAGNOSTICS {",
+        new: "        } else if cluster == DIAGNOSTICS {",
     },
     Mutation {
         name: "ZCL: a Default Response of the client goes as from a server",
@@ -3538,8 +3557,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "Basic: the answer to the reset is not held",
         file: "stack/basic.rs",
-        old: "        let held = cx.held();",
-        new: "        let held = false;",
+        old: "        app.reset_to_defaults(&mut cx);\n        cx.held()",
+        new: "        app.reset_to_defaults(&mut cx);\n        false",
     },
     Mutation {
         name: "Basic: the lamp does not hold the answer to the reset",

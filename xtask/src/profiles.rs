@@ -7,7 +7,7 @@ pub struct Profile {
 }
 
 pub const PROFILES: &[Profile] = &[
-    Profile { name: "router-light", zigbee: &["profile-router-light", "sense"], firmware: &["ble", "sense"], tc32: true, limits: &[] },
+    Profile { name: "router-light", zigbee: &["profile-router-light"], firmware: &["ble", "sense"], tc32: true, limits: &[] },
     Profile { name: "router", zigbee: &["profile-router"], firmware: &[], tc32: false, limits: &[] },
     Profile { name: "end-device", zigbee: &["profile-end-device"], firmware: &[], tc32: false, limits: &[] },
     Profile { name: "sleepy-sensor", zigbee: &["profile-sleepy-sensor"], firmware: &[], tc32: false, limits: &[] },
@@ -47,6 +47,5 @@ pub const FEATURES: &[&str] = &[
     "sleepy",
     "power-config",
     "poll-control",
-    "sense",
     "fwlog",
 ];

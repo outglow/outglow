@@ -40,7 +40,7 @@ All multi-octet values are little-endian.
 | 16 | `Boot` | 1 | the number of starts and of watchdog resets | at every start |
 | 17 | `Reports` | 1 | up to 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
 | 18 | *the lamp's* `LightApp::SETTINGS` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
-| 19 | *the lamp's* `SENSE_RECORD` | 3 | configuration and calibration of motion sensing; written only with the `sense` feature | when calibration changes |
+| 19 | *the product's* `zigbee_sense::RECORD` | 3 | configuration and calibration of motion sensing; written only by a firmware with it | when calibration changes |
 
 `NvItem::proxy(i)` and `NvItem::children(k)` map an index to the record of
 that proxy entry or that third of the child table.

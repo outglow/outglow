@@ -33,7 +33,7 @@ is:
   end-device role, including battery-powered sleepy devices, is in progress:
   [`mac::Role`] already exists but changes only what the device says about
   itself.
-- **Cargo features gate nothing yet** (except `sense`). They are declared so
+- **Cargo features gate nothing yet.** They are declared so
   that devices can already name what they use; every build contains all of
   the code.
 - **Not certified.** See the conformance section of [`stack`] for what is
@@ -131,8 +131,8 @@ the rest of the life cycle.
 | `profile-end-device` | `groups` |
 | `profile-sleepy-sensor` | `sleepy`, `power-config`, `poll-control` |
 
-Today every combination compiles the same code; only `sense` (motion sensing
-from signal strength, a function of the Outglow product) is behind a `cfg`.
+Today every combination compiles the same code. Motion sensing from signal
+strength, a function of the Outglow product, is the crate `zigbee-sense`.
 The full list, and what each feature will gate, is under [`mac::Role`].
 
 ## Rust version

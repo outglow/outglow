@@ -251,7 +251,7 @@ fn idling_ends_on_the_tick_or_as_soon_as_a_frame_is_waiting() {
 #[test]
 fn every_zigbee_item_up_to_the_last_is_kept_in_flash() {
     let _s = sim::session();
-    for id in 1..=zigbee::stack::LightApp::NV_LAST {
+    for id in 1..=crate::nv::NV_LAST {
         nv::open().store(id, &[id, 0x5a]);
     }
     for _ in 0..60 {
@@ -259,7 +259,7 @@ fn every_zigbee_item_up_to_the_last_is_kept_in_flash() {
     }
     let nv = nv::open();
     let mut buf = [0u8; 4];
-    for id in 2..=zigbee::stack::LightApp::NV_LAST {
+    for id in 2..=crate::nv::NV_LAST {
         assert_eq!(nv.load(id, &mut buf), Some(2), "item {id}");
         assert_eq!(buf[..2], [id, 0x5a]);
     }

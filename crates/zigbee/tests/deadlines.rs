@@ -16,8 +16,6 @@ const ANALOG_INPUT: u16 = 0x000C;
 const LEVEL: u16 = 0x0008;
 const COLOR: u16 = 0x0300;
 const DIAGNOSTICS: u16 = 0x0B05;
-#[cfg(feature = "sense")]
-const SENSE: u16 = 0xFC5E;
 const MFG: u16 = 0x1141;
 const IMAGE_TYPE: u16 = 0x0390;
 const SWITCH: u32 = 0x0171_2345;
@@ -637,23 +635,6 @@ fn half_an_hour_of_nothing() -> Net {
 fn half_an_hour_of_an_idle_bulb_is_the_same_however_it_is_polled_and_all_but_one_poll_in_eight_hundred_is_left_out() {
     let (_, skipped) = every_way(half_an_hour_of_nothing);
     assert!(skipped > 1_907_000 && skipped < 1_910_000, "{skipped} polls left out of 1 910 000");
-}
-
-#[cfg(feature = "sense")]
-fn a_bulb_that_senses() -> Net {
-    let (mut net, n, short) = joined_as(IDENTITY_SENSE);
-    net.run(2_000);
-    net.coord.zcl_mfr(short, SENSE, 0x00, MFG, 0x02, &[0x01, 0x00, 0x20, 5]);
-    net.run(70_000);
-    assert!(net.nodes[n].stack.sense_on());
-    net
-}
-
-#[cfg(feature = "sense")]
-#[test]
-fn a_bulb_that_senses_asks_for_every_poll() {
-    let (_, skipped) = every_way(a_bulb_that_senses);
-    assert!(skipped > 5_000 && skipped < 12_500, "polls are left out only before the sensing is switched on: {skipped}");
 }
 
 fn a_minute_joined() -> Net {

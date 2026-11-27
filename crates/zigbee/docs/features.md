@@ -44,7 +44,7 @@ their dependency would switch code on in a device that did not ask for it.
 **None of these features gates code yet.** They were declared ahead of the
 code so that consumers can name what they use; a build with no feature and a
 build with all of them contain the same stack. The column "will gate" is the
-plan. The one exception is `sense`, at the end.
+plan.
 
 | Feature | Enables | Will gate |
 |---|---|---|
@@ -79,25 +79,11 @@ A profile is a feature that only enables others.
 | `profile-router-light` | `profile-router`, `touchlink-target`, `ota-client`, `diagnostics`, `blackbox` | the Outglow bulb as it is today |
 
 The firmware in this repository builds the crate with `profile-router-light`
-(plus `sense` when the firmware's own `sense` feature is on), and so do the
-crate's tests.
+and so do the crate's tests.
 
-## `sense`
-
-`sense` is the one feature with code behind it. It is a function of the
-Outglow product (motion sensing from the signal strength of frames between
-bulbs) that still lives in this crate. With it:
-
-- the crate depends on the `sense` crate;
-- [`Hal`](crate::hal::Hal) additionally requires `hal::SenseRadio`;
-- [`NodeInfo`](crate::stack::NodeInfo) and [`Identity`](crate::stack::Identity)
-  have one more field, `sense`, which switches the function on for a device;
-- the lamp has one more record of its own, 19
-  (`SENSE_RECORD`), and
-  [`LightApp::NV_LAST`](crate::stack::LightApp::NV_LAST) is one higher; the
-  core's register [`NvItem`](crate::hal::NvItem) is the same with and
-  without the feature.
-
-Because it changes public types, a HAL, a `NodeInfo` or an `Identity` written without the
-feature does not compile with it, and the other way round. It is due to move
-out of the stack.
+The motion sensing of the Outglow bulb is not a feature of this crate: it
+is an application around the lamp in the crate `zigbee-sense`, which the
+firmware adds with its own `sense` feature. It reaches the radio through
+[`Application::raw_frame`](crate::stack::Application::raw_frame),
+[`Cx::transmit_raw`](crate::stack::Cx::transmit_raw) and
+[`ExtraPanRadio`](crate::hal::ExtraPanRadio), which are in every build.

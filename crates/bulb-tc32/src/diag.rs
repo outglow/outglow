@@ -3,10 +3,9 @@ use ble::diag::{code, Config, DiagCommand, FrameLog, Info, LogEntry, State, COUN
 use bulb_core::Command;
 use zigbee::stack::{ble_ev, ev, LightSettings, DIAG_COUNTERS_MAX};
 use zigbee::hal::{Clock as _, Radio as _, Retain as _};
-use zigbee::Stack;
 
 use crate::ble::IDENTITY;
-use crate::zb::Tc32Hal;
+use crate::zb::Bulb;
 
 static FRAMES: Shared<FrameLog> = Shared::new(FrameLog::EMPTY);
 static FRAMES_IN: Shared<u32> = Shared::new(0);
@@ -71,7 +70,7 @@ impl Glue {
         Glue { refresh_at: 0, frames_seen: 0, log_seq: None, restart: None }
     }
 
-    pub fn start(&mut self, ble: &mut ble::Ble<crate::ble::BleHal>, stack: &mut Stack<Tc32Hal>) {
+    pub fn start(&mut self, ble: &mut ble::Ble<crate::ble::BleHal>, stack: &mut Bulb) {
         ble.set_diag_info(&Info {
             tunable: IDENTITY.tunable,
             watchdog: true,
@@ -87,7 +86,7 @@ impl Glue {
         self.refresh(ble, stack);
     }
 
-    pub fn refresh(&mut self, ble: &mut ble::Ble<crate::ble::BleHal>, stack: &mut Stack<Tc32Hal>) {
+    pub fn refresh(&mut self, ble: &mut ble::Ble<crate::ble::BleHal>, stack: &mut Bulb) {
         let frames_in = FRAMES_IN.get();
         if frames_in != self.frames_seen {
             self.frames_seen = frames_in;
@@ -137,7 +136,7 @@ impl Glue {
         ble.set_diag_counters(&counters[..len]);
     }
 
-    pub fn execute(&mut self, c: DiagCommand, stack: &mut Stack<Tc32Hal>) -> Option<Command> {
+    pub fn execute(&mut self, c: DiagCommand, stack: &mut Bulb) -> Option<Command> {
         let now = stack.hal.now_ms();
         let at = now.wrapping_add(RESTART_MS);
         self.refresh_at = now;
@@ -159,7 +158,7 @@ impl Glue {
         None
     }
 
-    pub fn restart_due(&mut self, stack: &mut Stack<Tc32Hal>) {
+    pub fn restart_due(&mut self, stack: &mut Bulb) {
         let Some((at, factory)) = self.restart else { return };
         if !reached(stack.hal.now_ms(), at) {
             return;

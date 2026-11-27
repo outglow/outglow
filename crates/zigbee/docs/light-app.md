@@ -14,8 +14,9 @@ It serves, through the [`Application`] trait like any other application:
   Identify, Groups, Scenes, On/Off, Level Control, Color Control (with
   `color_temperature`), Diagnostics (served by the core), the touchlink
   commissioning cluster, the product's BLE settings cluster 0xFC5F (with
-  `ble`) and motion sensing (with the `sense` feature and `sense`, served by
-  the core); OTA Upgrade as its output cluster;
+  `ble`); OTA Upgrade as its output cluster
+  ([`LightApp::clusters`] lists the input clusters; the motion sensing of
+  the crate `zigbee-sense` adds its two after them);
 - **endpoints 2 to 8**, one Analog Input, Analog Output or Binary Output
   cluster each, showing values of the router from [`Cx`]: relayed frames
   lost, MAC retries, the BLE share of radio time, neighbours, children,
