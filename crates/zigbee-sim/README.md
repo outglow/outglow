@@ -19,6 +19,9 @@ the stack against. Not published: it is a test helper of this repository.
 - [`Net`]: the coordinator, parents and the nodes of the stack under test, run
   millisecond by millisecond or, with `ZIGBEE_SIM_POLLING`, only when a node
   is due ([`leap`]).
+- [`sleeper::Sleeper`]: a battery node with an application of its own next to
+  the nodes of a [`Net`], run by its own sleep loop while the network runs on
+  in its sleeps, with the counts of its wakes, receiver time and frames.
 
 A node is a [`Stack`](zigbee::Stack) with an application and the model of the
 device around it ([`Model`]): what the harness does with what the stack asks
