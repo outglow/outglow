@@ -53,5 +53,7 @@ pub const FEATURES: &[&str] = &[
     "poll-control",
     "zcl-client",
     "finding-binding",
+    "eui64",
+    "sender-check",
     "fwlog",
 ];
