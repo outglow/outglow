@@ -1461,7 +1461,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: End Device Initiator ignored",
         file: "stack/net.rs",
-        old: "                if mac_src == h.src && !rejoining && self.end_device_child(h.src).is_none() {",
+        old: "                if mac_src == h.src && !rejoining && !leaving && self.end_device_child(h.src).is_none() {",
         new: "                if false {",
     },
     Mutation {
@@ -1479,8 +1479,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: a marked rejoin request of a stranger is turned away",
         file: "stack/net.rs",
-        old: "                if mac_src == h.src && !rejoining && self.end_device_child(h.src).is_none() {",
-        new: "                if mac_src == h.src && self.end_device_child(h.src).is_none() {",
+        old: "                if mac_src == h.src && !rejoining && !leaving && self.end_device_child(h.src).is_none() {",
+        new: "                if mac_src == h.src && !leaving && self.end_device_child(h.src).is_none() {",
+    },
+    Mutation {
+        name: "ED-13: the Leave of a device the parent no longer has is answered with a Leave to rejoin",
+        file: "stack/net.rs",
+        old: "                if mac_src == h.src && !rejoining && !leaving && self.end_device_child(h.src).is_none() {",
+        new: "                if mac_src == h.src && !rejoining && self.end_device_child(h.src).is_none() {",
     },
     Mutation {
         name: "NWK: End Device Initiator passed on",

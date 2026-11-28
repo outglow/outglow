@@ -53,6 +53,8 @@ mod nwk_commands;
 mod objects;
 #[cfg(feature = "ota-client")]
 mod ota;
+#[cfg(all(feature = "parent", feature = "sleepy"))]
+mod pairs;
 #[cfg(feature = "parent")]
 mod parent;
 mod persistence;
@@ -61,6 +63,8 @@ mod receive;
 mod relay;
 mod reporting;
 mod settings;
+#[cfg(feature = "sleepy")]
+mod sim_activity;
 mod sim_radio;
 mod sleep_loop;
 mod sleepy_commissioning;

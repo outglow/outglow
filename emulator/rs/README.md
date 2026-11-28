@@ -174,8 +174,14 @@ firmware (`board_check`), frames read by Wireshark (`wireshark`,
 behind a wall switch (`addr_conflict*`, `enddev_wallswitch*`), a node that
 sleeps (`sleepy_node`: a hand-assembled program, no image needed; see Sleep
 below) and the sensor image on it (`sleepy_sensor`, after `cargo xtask build
---profile sensor`), and the sensor's energy budget (`sensor_day`, see Currents
-below).
+--profile sensor`), the sensor's energy budget (`sensor_day`, see Currents
+below), and the sensor image as the child of a bulb (`ed_join`, `ed_poll`,
+`ed_parent_lost`, `ed_forgotten`, ED-13: the Rust bulb by default, the original
+with `--firmware stock`, the C firmware with `--firmware c`; each measures what
+the end device needs to know of its parent: its Parent Information, how long
+after the ACK with frame pending it hands a frame over, whether it takes a Rejoin
+Request without the destination's IEEE address, and how it tells a poller it
+does not know to rejoin).
 
 Scenarios defined outside this crate can run next to these:
 `scenarios::sims::runner::main_with_extra(argv, defs)`.

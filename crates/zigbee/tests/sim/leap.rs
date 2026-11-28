@@ -10,6 +10,7 @@ pub enum Polling {
     Every,
     Watched,
     Leaping,
+    Jumping,
 }
 
 thread_local! {
@@ -23,7 +24,8 @@ fn polling_of_the_run() -> Polling {
     *MODE.get_or_init(|| match std::env::var(POLLING_ENV).as_deref() {
         Ok("watch") => Polling::Watched,
         Ok("leap") => Polling::Leaping,
-        Ok(other) => panic!("{POLLING_ENV} is watch or leap, not {other}"),
+        Ok("jump") => Polling::Jumping,
+        Ok(other) => panic!("{POLLING_ENV} is watch, leap or jump, not {other}"),
         Err(_) => Polling::Every,
     })
 }
@@ -156,11 +158,17 @@ impl<A: SimApp> Node<A> {
 
     fn work(&mut self) {
         self.woken += 1;
+        let before = self.audits.then(|| self.seen());
         while let Some(c) = self.stack.poll() {
             self.apply(c);
         }
         self.stack.hal.air.borrow_mut().ports[self.id].nv_log.back = false;
         self.tick();
+        let empty = before.is_some_and(|b| b == self.seen());
+        let mut air = self.stack.hal.air.borrow_mut();
+        let activity = &mut air.ports[self.id].activity;
+        activity.cpu_polls += 1;
+        activity.empty_polls += empty as u64;
     }
 
     fn poll_early(&mut self, n: usize, now: u32, quiet: &Quiet) {
@@ -196,6 +204,51 @@ impl<A: SimApp> Net<A> {
 
     fn leap(&mut self, ms: u32) {
         for _ in 0..ms {
+            let now = self.tick_world();
+            for n in 0..self.nodes.len() {
+                if !self.powered(n) {
+                    continue;
+                }
+                if self.nodes[n].idle(now) {
+                    SKIPPED.set(SKIPPED.get() + 1);
+                    continue;
+                }
+                self.nodes[n].work();
+            }
+        }
+    }
+
+    fn next_event(&self, now: u32) -> u32 {
+        let soon = now.wrapping_add(1);
+        if !self.parents.is_empty() {
+            return soon;
+        }
+        let mut next = self.coord.next_event(now);
+        for n in 0..self.nodes.len() {
+            if !self.powered(n) {
+                continue;
+            }
+            let node = &self.nodes[n];
+            let at = match node.woken(soon) {
+                true => soon,
+                false => node.deadline(now).map_or(next, |at| if (at.wrapping_sub(now) as i32) > 0 { at } else { soon }),
+            };
+            if at.wrapping_sub(now) < next.wrapping_sub(now) {
+                next = at;
+            }
+        }
+        next
+    }
+
+    fn jump(&mut self, ms: u32) {
+        let end = self.now().wrapping_add(ms);
+        while self.now() != end {
+            let now = self.now();
+            let next = self.next_event(now);
+            let to = if next.wrapping_sub(now) < end.wrapping_sub(now) { next } else { end };
+            let skipped = to.wrapping_sub(now) - 1;
+            SKIPPED.set(SKIPPED.get() + skipped as u64 * self.nodes.len() as u64);
+            self.air.borrow_mut().now = to.wrapping_sub(1);
             let now = self.tick_world();
             for n in 0..self.nodes.len() {
                 if !self.powered(n) {
@@ -247,6 +300,7 @@ impl<A: SimApp> Net<A> {
             Polling::Every => unreachable!("the plain run is Net::run itself"),
             Polling::Watched => self.watch(ms, ms > 1),
             Polling::Leaping => self.leap(ms),
+            Polling::Jumping => self.jump(ms),
         }
     }
 }

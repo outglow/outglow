@@ -85,8 +85,10 @@ fn every_way(script: fn() -> Net) -> (Outcome, u64) {
     let (polled, _) = under(Polling::Every, || outcome(&script()));
     let (watched, _) = under(Polling::Watched, || outcome(&script()));
     let (leaping, skipped) = under(Polling::Leaping, || outcome(&script()));
+    let (jumping, _) = under(Polling::Jumping, || outcome(&script()));
     assert_eq!(difference(&polled, &watched), None, "polled every millisecond and watched");
     assert_eq!(difference(&polled, &leaping), None, "polled only when the stack asks");
+    assert_eq!(difference(&polled, &jumping), None, "the clock moved straight to the next event of the coordinator or a node");
     (polled, skipped)
 }
 

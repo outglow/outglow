@@ -16,6 +16,7 @@ use zigbee::nwk;
 use zigbee::stack::{Identity, Light, LightApp, Stack, State};
 use zigbee::util::{Buf, Reader};
 
+pub mod airtime;
 pub mod leap;
 pub mod parent;
 pub mod sleep;
@@ -219,9 +220,22 @@ pub struct Port {
     pub no_black_box: bool,
     pub noise: Option<i8>,
     pub measures_noise: bool,
+    pub missed: u32,
+    pub activity: airtime::Activity,
+    pub wakes: Vec<(u32, zigbee::hal::Wake)>,
 }
 
 impl Port {
+    pub fn activity(&self, now: u32) -> airtime::Activity {
+        airtime::Activity {
+            rx_us: self.listening(now).ms as u64 * 1000,
+            missed: self.missed,
+            nv_writes: self.nv_writes,
+            nv_erases: self.nv_log.erases,
+            ..self.activity
+        }
+    }
+
     pub fn listen(&mut self, on: bool, now: u32) {
         match (self.rx_on, on) {
             (false, true) => {
@@ -359,8 +373,13 @@ impl Air {
             while let Some(ack) = acks.next_if(|a| a.after == i) {
                 frames.push((ack.from, ack.mpdu().to_vec()));
             }
-            for (from, mpdu) in frames {
-                senders.push_str(if self.ports[from].ext >> 40 == BULB_OUI { "B\n" } else { "T\n" });
+            for (k, (from, mpdu)) in frames.into_iter().enumerate() {
+                senders.push_str(if self.ports[from].ext >> 40 == BULB_OUI { "B" } else { "T" });
+                let first = k == 0 && !self.log[..i].iter().rev().take_while(|e| e.0 == *at).any(|e| e.1 == from);
+                if let Some((_, why)) = self.ports[from].wakes.iter().find(|w| first && w.0 == *at) {
+                    senders.push_str(&format!(" woken {why:?}"));
+                }
+                senders.push('\n');
                 out.extend_from_slice(&(at / 1000).to_le_bytes());
                 out.extend_from_slice(&(at % 1000 * 1000).to_le_bytes());
                 out.extend_from_slice(&(mpdu.len() as u32).to_le_bytes());
@@ -426,6 +445,9 @@ impl Air {
             no_black_box: false,
             noise: Some(-97),
             measures_noise: true,
+            missed: 0,
+            activity: airtime::Activity::default(),
+            wakes: Vec::new(),
         });
         let n = self.ports.len();
         for row in self.lqi.iter_mut() {
@@ -477,7 +499,8 @@ impl Air {
                 let p = &self.ports[j];
                 (p.powered && p.rx_on, p.channel, p.pan, p.short, p.ext, p.probe_pan)
             };
-            if j == from || lqi == 0 || !hears || port_channel != channel {
+            let asleep = self.ports[j].powered && !self.ports[j].rx_on;
+            if j == from || lqi == 0 || !(hears || asleep) || port_channel != channel {
                 continue;
             }
             let pan_ok = h.dst_pan == 0xFFFF || h.dst_pan == pan;
@@ -488,6 +511,10 @@ impl Air {
                 Addr::Ext(e) => (pan_ok && e == ext, true),
             };
             if !accept {
+                continue;
+            }
+            if asleep {
+                self.ports[j].missed += 1;
                 continue;
             }
             let pending = ack && ack_frame_pending(&self.ports[j], mpdu);
@@ -530,6 +557,7 @@ impl Air {
         let p = &mut self.ports[from];
         if h.ack_request && !acked {
             p.last_attempts = 4;
+            p.activity.sent(mpdu.len(), 4, false, true);
             return TxStatus::NoAck;
         }
         if lossy_attempts > 0 {
@@ -537,6 +565,7 @@ impl Air {
         } else {
             p.last_attempts = if h.ack_request { core::mem::take(&mut p.next_attempts).max(1) } else { 1 };
         }
+        p.activity.sent(mpdu.len(), p.last_attempts, h.ack_request, h.ack_request);
         if let Some(j) = serves {
             self.release_indirect(j, h.src);
         }
@@ -891,6 +920,7 @@ pub struct Node<A: SimApp = LightApp> {
     pub command_frames: Vec<usize>,
     pub leaps: bool,
     pub woken: u64,
+    pub audits: bool,
 }
 
 impl<A: SimApp> Node<A> {
@@ -1500,6 +1530,18 @@ impl Coord {
 
     pub fn last_zdo(&self, src: u16, cluster: u16) -> Option<Vec<u8>> {
         self.zdo_rx.iter().rev().find(|(s, c, _)| *s == src && *c == cluster).map(|e| e.2.clone())
+    }
+
+    pub fn next_event(&self, now: u32) -> u32 {
+        let air = self.air.borrow();
+        let port = &air.ports[self.id];
+        if !port.queue.is_empty() {
+            return now.wrapping_add(1);
+        }
+        let expiries = port.indirect.iter().map(|(at, ..)| at.wrapping_add(parent::PERSISTENCE_MS));
+        let keys = self.key_due.iter().map(|e| e.0);
+        let after = |t: u32| if (t.wrapping_sub(now) as i32) > 0 { t } else { now.wrapping_add(1) };
+        expiries.chain(keys).chain([self.next_link_status]).map(after).min_by_key(|t| t.wrapping_sub(now)).unwrap()
     }
 
     pub fn poll(&mut self) {
@@ -2728,7 +2770,7 @@ impl<A: SimApp> Net<A> {
         let ext = (BULB_OUI << 40) + self.nodes.len() as u64 + 1;
         let id = self.air.borrow_mut().add_port(ext);
         let stack = stack_of(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, identity);
-        self.nodes.push(Node { id, stack, on: true, level: 254, color_temp: bulb_core::CT_DEFAULT, color_mode: bulb_core::colour::ColorMode::Temperature, hue: 170, sat: 254, x: 0, y: 0, hue_moving: false, off_at: None, level_fade: None, ct_fade: None, colour_fade: None, commands: vec![], command_frames: vec![], leaps: false, woken: 0 });
+        self.nodes.push(Node { id, stack, on: true, level: 254, color_temp: bulb_core::CT_DEFAULT, color_mode: bulb_core::colour::ColorMode::Temperature, hue: 170, sat: 254, x: 0, y: 0, hue_moving: false, off_at: None, level_fade: None, ct_fade: None, colour_fade: None, commands: vec![], command_frames: vec![], leaps: false, woken: 0, audits: false });
         self.nodes.last_mut().unwrap().report();
         self.nodes.len() - 1
     }
@@ -2823,6 +2865,7 @@ impl<A: SimApp> Net<A> {
                     continue;
                 }
                 node.woken += 1;
+                node.stack.hal.air.borrow_mut().ports[node.id].activity.cpu_polls += 1;
                 while let Some(c) = node.stack.poll() {
                     node.apply(c);
                 }
