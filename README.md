@@ -42,7 +42,10 @@ Written from scratch in Rust, with no vendor code: the chip start-up, the
 
 | Path | What |
 |---|---|
-| `crates/zigbee` | Zigbee PRO stack, `no_std`, no allocation, no `unsafe` |
+| `crates/zigbee` | Zigbee PRO stack, `no_std`, no allocation, no `unsafe`; generic over its HAL and its application, with no light in it |
+| `crates/zigbee-light` | the lamp on the stack: On/Off, Level, Color Control, Scenes, the light side of Identify and Groups, the lamp's attribute tables |
+| `crates/zigbee-sense` | the bulb's motion sensing on the stack, an application around the lamp |
+| `crates/zigbee-sim` | the simulated network the tests of the stack and its applications run on (not published) |
 | `crates/ble` | BLE link layer, ATT and the vendor mesh/OTA profile |
 | `crates/bulb-core` | the light: curves, colour, persistence, factory reset |
 | `crates/bulb-tc32` | the firmware for the chip: start-up, radio drivers, flash |
@@ -97,7 +100,7 @@ and `cargo xtask mutants` (coverage and mutation tests, under Testing).
 
 `cargo xtask clippy` runs clippy with warnings as errors (`--all-targets
 --no-deps -- -D warnings`) over the workspace crate by crate (the Zigbee
-stack bare, with every feature and with each profile), over the firmware
+stack and the lamp bare, with every feature and with each profile), over the firmware
 (`crates/bulb-tc32`) with each feature set its tests run with in CI, the
 sensor's for its board, over the emulator's workspace and over the
 website's emulator (`emulator/rs/web`, a workspace of its own), and CI runs
@@ -106,19 +109,24 @@ it; the table is in `xtask/src/clippy.rs`. A lint is switched off only in
 and `emulator/rs/Cargo.toml`, with its reason, never by an attribute in the
 code.
 
-The Zigbee stack has no feature on by default and no dev-dependency on
-itself, so its tests take the features the command names: `cargo test -p
-zigbee` tests the stack without any, `--all-features` with every one, and
-`cargo test --workspace` with the bulb's (`profile-router-light` and
+The Zigbee stack has no feature on by default, so its tests take the
+features the command names: `cargo test -p zigbee` tests the stack without
+any, `--all-features` with every one, and `cargo test --workspace` with the
+bulb's (`profile-router-light` and
 `sense`, which `bulb-sim` names). The profiles are one table,
 `xtask/src/profiles.rs` (`cargo xtask test-profiles --list`), held to the
-features of `crates/zigbee/Cargo.toml` by xtask's tests.
-`cargo xtask test-profiles [--profile <name>]` runs the stack's host tests
-once per profile and once without features (`none`), each in a target
+features of `crates/zigbee/Cargo.toml` by xtask's tests. The lamp,
+`crates/zigbee-light`, has the stack's features under the same names, only
+passed on to the stack, so its tests (the lamp on the simulated network)
+take them the same way. The tests of both run on `crates/zigbee-sim`: those
+of the stack on a node with no device (`zigbee_sim::plain`), the lamp's with
+its model of the hardware (`crates/zigbee-light/tests/sim.rs`).
+`cargo xtask test-profiles [--profile <name>]` runs the host tests of the
+stack and the lamp once per profile and once without features (`none`), each in a target
 directory of its own under `target/profiles/` (about 400 MB each, 2 GB for
 all five), and prints a table; CI runs the bulb's profile in the host job
 and the others side by side in `host-profiles`. `cargo xtask check-profiles`
-runs `cargo check -p zigbee` for the chip (`thumbv4t-none-eabi`, `core`
+runs `cargo check -p zigbee -p zigbee-light` for the chip (`thumbv4t-none-eabi`, `core`
 built from source as `cargo xtask build` does it, no link and no
 llvm-tc32, in `target/check-profiles/`) for every profile, none, every
 feature alone and all of them at once: the features are additive, so each
@@ -129,7 +137,10 @@ set: every feature, but none for the Zigbee stack's list `WITHOUT_FEATURES`
 a build with every feature leaves out) and `profile-end-device` for its list
 `END_DEVICE` (what the feature sleepy covers in a build with every feature);
 `--all-features`, `--features` and `--no-default-features` test every chosen
-list with another set.
+list with another set. A mutation of the stack's lists runs the tests of the
+stack and of the lamp (`-p zigbee -p zigbee-light`), since the lamp's tests
+run the stack's code too; the lamp's own list, `xtask/src/mutants/light.rs`,
+runs the lamp's tests.
 
 `cargo xtask image-hash` prints the SHA-256 of an image built with a fixed
 file version and no touchlink key. `xtask/image.lock` holds it for the
@@ -245,14 +256,17 @@ weekly in 16 parts, with the table per crate in the summary of the job
 break behaviour the specifications describe (a counter not counted, a frame
 not relayed, a timeout of the wrong length) across whole statements and
 constants, which cargo-mutants' operator and return-value mutants do not
-reach. The test infrastructure (bulb-sim, memcap) is not mutated, nor is
+reach. The test infrastructure (bulb-sim, memcap, zigbee-sim) is not mutated, nor is
 the outglow command's glue to the Bluetooth adapter and the MQTT broker
 (`flash/bt.rs`, `diag/mqtt.rs`, left out of the coverage too: it needs a
-bulb or a broker; the logic behind it runs on fakes in the tests), and
-bulb-core's mutants run bulb-sim's tests too:
+bulb or a broker; the logic behind it runs on fakes in the tests),
+bulb-core's mutants run bulb-sim's tests too, and the stack's run the lamp's
+tests too (they run the stack's code as well; the hand-written lists of the
+stack do the same):
 
 ```sh
 cargo mutants -p bulb-core --test-package bulb-core,bulb-sim --timeout 120 -j 2
+cargo mutants -p zigbee --test-package zigbee,zigbee-light -j 2
 ```
 
 Every host test binary runs on memcap's capped allocator (4 GiB,
