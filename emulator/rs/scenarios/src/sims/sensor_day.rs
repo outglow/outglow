@@ -76,7 +76,7 @@ const PLANS: [Plan; 3] = [
         report_s: None,
         poll_ms: 5_000.0,
         report_ms: 30_000.0,
-        per_hour: Limits { wakes: 1_030.0, awake_ms: 5_700.0, rx_on_ms: 2_050.0, tx_mode_ms: 840.0, tx_ms: 700.0, chip_low_ua: 5.4, chip_high_ua: 14.0 },
+        per_hour: Limits { wakes: 1_000.0, awake_ms: 5_700.0, rx_on_ms: 1_620.0, tx_mode_ms: 840.0, tx_ms: 700.0, chip_low_ua: 5.4, chip_high_ua: 14.0 },
     },
     Plan {
         name: "report every 5 min, poll every 7.5 s",
@@ -84,7 +84,7 @@ const PLANS: [Plan; 3] = [
         report_s: Some(300),
         poll_ms: 7_500.0,
         report_ms: 300_000.0,
-        per_hour: Limits { wakes: 790.0, awake_ms: 3_600.0, rx_on_ms: 1_270.0, tx_mode_ms: 410.0, tx_ms: 340.0, chip_low_ua: 3.5, chip_high_ua: 8.9 },
+        per_hour: Limits { wakes: 760.0, awake_ms: 3_600.0, rx_on_ms: 1_040.0, tx_mode_ms: 410.0, tx_ms: 340.0, chip_low_ua: 3.5, chip_high_ua: 8.9 },
     },
     Plan {
         name: "report every 5 min, poll every hour",
@@ -92,7 +92,7 @@ const PLANS: [Plan; 3] = [
         report_s: Some(300),
         poll_ms: HOUR_MS,
         report_ms: 300_000.0,
-        per_hour: Limits { wakes: 300.0, awake_ms: 940.0, rx_on_ms: 75.0, tx_mode_ms: 44.0, tx_ms: 39.0, chip_low_ua: 0.82, chip_high_ua: 1.98 },
+        per_hour: Limits { wakes: 270.0, awake_ms: 940.0, rx_on_ms: 46.0, tx_mode_ms: 44.0, tx_ms: 39.0, chip_low_ua: 0.82, chip_high_ua: 1.98 },
     },
 ];
 
