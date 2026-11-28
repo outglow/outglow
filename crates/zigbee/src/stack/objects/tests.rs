@@ -1,5 +1,6 @@
 use super::super::address_tests::{Scripted, IDENTITY};
 use super::super::reporting::DEFAULT_REPORTS;
+use super::super::identify::Identifying;
 use super::super::Report;
 use crate::stack::{Application, Identity, Stack};
 extern crate std;
@@ -132,7 +133,7 @@ fn the_remaining_time_of_a_transition_long_over_stays_zero_when_the_clock_wraps(
 fn an_identify_over_before_the_timers_tick_is_no_longer_identifying() {
     let mut s = stack();
     let t = s.hal.now;
-    s.app.identify_until = Some(t - 5);
+    s.identify = [Identifying { ep: 1, until: t - 5 }];
     let ep = s.app.endpoint(0).unwrap();
     s.core.on_zcl(&mut s.app, 0x0000, 1, ep, 0x0004, &[0x01, 7, 0x05, 0x34, 0x12], true);
     assert!(!s.groups.contains(&0x1234), "Add Group If Identifying after the identify ended");

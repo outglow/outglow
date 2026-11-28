@@ -1792,20 +1792,20 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: Identify Query to everyone not answered",
         file: "stack/zcl.rs",
-        old: "(IDENTIFY, 0x01) | (GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));",
-        new: "(GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));",
+        old: "            if !(unicast || cmd == identify::CMD_IDENTIFY_QUERY) {",
+        new: "            if !unicast {",
     },
     Mutation {
         name: "ZCL: Get Group Membership to everyone not answered",
         file: "stack/zcl.rs",
-        old: "(IDENTIFY, 0x01) | (GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));",
-        new: "(IDENTIFY, 0x01) | (SCENES_CLUSTER, 0x06));",
+        old: "(GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));",
+        new: "(SCENES_CLUSTER, 0x06));",
     },
     Mutation {
         name: "ZCL: Get Scene Membership to a group not answered",
         file: "stack/zcl.rs",
-        old: "(IDENTIFY, 0x01) | (GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));",
-        new: "(IDENTIFY, 0x01) | (GROUPS_CLUSTER, 0x02));",
+        old: "(GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));",
+        new: "(GROUPS_CLUSTER, 0x02));",
     },
     Mutation {
         name: "ZCL: Get Group Membership to everyone answered with no group to name",
@@ -1864,8 +1864,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "groups: Add Group If Identifying hides what went wrong",
         file: "stack/zcl.rs",
-        old: "                    return Some(Some(if self.identify_left(cx).is_none() { SUCCESS } else { cx.group_add(group).0 }));",
-        new: "                    if self.identify_left(cx).is_some() {\n                        cx.group_add(group);\n                    }\n                    return Some(Some(SUCCESS));",
+        old: "                    return Some(Some(if !cx.identifying(ENDPOINT) { SUCCESS } else { cx.group_add(group).0 }));",
+        new: "                    if cx.identifying(ENDPOINT) {\n                        cx.group_add(group);\n                    }\n                    return Some(Some(SUCCESS));",
     },
     Mutation {
         name: "scenes: a group identifier out of range is an unknown group",
@@ -1984,8 +1984,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: cluster revisions no revision of the library has",
         file: "stack/zcl.rs",
-        old: "                IDENTIFY | ON_OFF | LEVEL => 2,",
-        new: "                IDENTIFY | ON_OFF | LEVEL => 4,",
+        old: "                ON_OFF | LEVEL => 2,",
+        new: "                ON_OFF | LEVEL => 4,",
     },
     Mutation {
         name: "reporting: a maximum interval below the minimum accepted",
@@ -4623,9 +4623,105 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "",
     },
     Mutation {
+        name: "ZCL-09: the end of an identification is no deadline of the stack",
+        file: "stack/deadline.rs",
+        old: "self.client_deadline(now), self.identify_deadline(now), soonest(now, reset)];",
+        new: "self.client_deadline(now), soonest(now, reset)];",
+    },
+    Mutation {
+        name: "ZCL-09: the end of an identification is not told",
+        file: "stack/identify.rs",
+        old: "                self.identify_tell(app, Event::Identify { ep: s.ep, seconds: 0 });\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-09: an identification ends a second late",
+        file: "stack/identify.rs",
+        old: "            if s.ep != 0 && due(now, s.until) {",
+        new: "            if s.ep != 0 && due(now, s.until.wrapping_add(1_000)) {",
+    },
+    Mutation {
+        name: "ZCL-09: IdentifyTime rounded down",
+        file: "stack/identify.rs",
+        old: "    ms.div_ceil(1000) as u16",
+        new: "    (ms / 1000) as u16",
+    },
+    Mutation {
+        name: "ZCL-09: Identify 0 does not stop the identification",
+        file: "stack/identify.rs",
+        old: "            if let Some(i) = slot {\n                self.identify[i] = Identifying::NONE;\n            }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-09: the application is not told of an Identify command",
+        file: "stack/identify.rs",
+        old: "        self.identify_tell(app, Event::Identify { ep, seconds })\n",
+        new: "        false\n",
+    },
+    Mutation {
+        name: "ZCL-09: Identify Query answered while not identifying",
+        file: "stack/identify.rs",
+        old: "                if let Some(left) = self.identify_left(ep) {",
+        new: "                if let Some(left) = self.identify_left(ep).or(Some(0)) {",
+    },
+    Mutation {
+        name: "ZCL-09: Trigger Effect told with its variant as the effect",
+        file: "stack/identify.rs",
+        old: "Event::IdentifyEffect { ep, effect, variant }",
+        new: "Event::IdentifyEffect { ep, effect: variant, variant }",
+    },
+    Mutation {
+        name: "ZCL-09: IdentifyTime is read-only",
+        file: "stack/identify.rs",
+        old: "AttrInfo { ty: T_U16, writable: true, reportable: false }",
+        new: "AttrInfo { ty: T_U16, writable: false, reportable: false }",
+    },
+    Mutation {
+        name: "ZCL-09: a write of IdentifyTime asks the application to check it",
+        file: "stack/zcl.rs",
+        old: "        if core_identify(c, cluster) {\n            return SUCCESS;\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-09: a write of IdentifyTime goes to the application",
+        file: "stack/zcl.rs",
+        old: "        if core_identify(c, cluster) {\n            let _ = self.identify_set(app, c.ep, le(value) as u16);\n            return;\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-09: Discover Commands of Identify asks the application",
+        file: "stack/zcl.rs",
+        old: "                    (None, false) if cluster == IDENTIFY => identify::commands(cmd == DISCOVER_COMMANDS_GENERATED),\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-09: Reset to Factory Defaults leaves the identification running",
+        file: "stack/basic.rs",
+        old: "        let identify = self.identify_reset(app);\n",
+        new: "        let identify = false;\n",
+    },
+    Mutation {
+        name: "ZCL-09: the lamp blinks 255 s at most no longer",
+        file: "stack/zcl.rs",
+        old: "Event::Identify { seconds, .. } => self.blink(cx, seconds.min(255) as u8),",
+        new: "Event::Identify { seconds, .. } => self.blink(cx, seconds as u8),",
+    },
+    Mutation {
+        name: "ZCL-09: the lamp's blink for an Identify does not hold the Default Response",
+        file: "stack/zcl.rs",
+        old: "        self.push_command(cx, Command::Identify { times });\n        if self.queued() > queued {\n            cx.hold_reply();\n        }\n",
+        new: "        self.push_command(cx, Command::Identify { times });\n        let _ = queued;\n",
+    },
+    Mutation {
+        name: "ZCL-09: another endpoint that starts identifying does not tell the end of the first",
+        file: "stack/identify.rs",
+        old: "            self.identify_tell(app, Event::Identify { ep: other, seconds: 0 });\n",
+        new: "",
+    },
+    Mutation {
         name: "application: not told of a touchlink identify",
         file: "stack/touchlink.rs",
-        old: "                app.identify(&mut Cx::new(self), seconds);\n",
+        old: "                app.event(&mut Cx::new(self), Event::Identify { ep: sub_device(app).id, seconds });\n",
         new: "                let _ = seconds;\n",
     },
     Mutation {
@@ -5129,8 +5225,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "Basic: the answer to the reset is not held",
         file: "stack/basic.rs",
-        old: "        app.reset_to_defaults(&mut cx);\n        cx.held()",
-        new: "        app.reset_to_defaults(&mut cx);\n        false",
+        old: "        app.reset_to_defaults(&mut cx);\n        identify | cx.held()",
+        new: "        app.reset_to_defaults(&mut cx);\n        identify",
     },
     Mutation {
         name: "Basic: the lamp does not hold the answer to the reset",
@@ -5339,8 +5435,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: the next poll is not a deadline of the stack",
         file: "stack/deadline.rs",
-        old: "by_state, self.poll_deadline(now), self.awake.deadline(now), self.client_deadline(now), soonest(now, reset)];",
-        new: "by_state, self.awake.deadline(now), self.client_deadline(now), soonest(now, reset)];",
+        old: "by_state, self.poll_deadline(now), self.awake.deadline(now), self.client_deadline(now), self.identify_deadline(now), soonest(now, reset)];",
+        new: "by_state, self.awake.deadline(now), self.client_deadline(now), self.identify_deadline(now), soonest(now, reset)];",
     },
     Mutation {
         name: "ED: a frame heard is not looked at for the receive window and the pending bit",
@@ -5873,8 +5969,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-04: a send of the client is never told, so its deadline is no deadline of the stack",
         file: "stack/deadline.rs",
-        old: "self.awake.deadline(now), self.client_deadline(now), soonest(now, reset)];",
-        new: "self.awake.deadline(now), soonest(now, reset)];",
+        old: "self.awake.deadline(now), self.client_deadline(now), self.identify_deadline(now), soonest(now, reset)];",
+        new: "self.awake.deadline(now), self.identify_deadline(now), soonest(now, reset)];",
     },
     Mutation {
         name: "ZCL-04: a send off the network goes out",

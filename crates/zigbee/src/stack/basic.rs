@@ -141,9 +141,10 @@ impl<H: Hal> Core<H> {
     pub(crate) fn reset_to_defaults(&mut self, app: &mut impl Application) -> bool {
         self.reset_default_reports();
         self.tables_dirty = true;
+        let identify = self.identify_reset(app);
         let mut cx = Cx::new(self);
         app.reset_to_defaults(&mut cx);
-        cx.held()
+        identify | cx.held()
     }
 }
 

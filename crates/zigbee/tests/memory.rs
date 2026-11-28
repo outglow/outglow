@@ -111,7 +111,7 @@ const WITHOUT_THE_FRAGMENTATION: (usize, usize) = (840 - FRAG.0, 820 - FRAG.1);
 const WITHOUT_THE_ROUTER_S_TABLES: usize = (80 - BTT) * 8;
 
 const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 34] = [
-    ("stack.app", 412, 1),
+    ("stack.app", 404, 1),
     ("stack.app.scenes", 20, 8),
     ("stack.app.cmds", 12, 8),
     ("stack.core.nib", 96, 1),

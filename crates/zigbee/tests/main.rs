@@ -34,6 +34,7 @@ mod frames;
 mod green_power;
 mod hal_defaults;
 mod hibernation;
+mod identify;
 mod joining;
 mod keys;
 mod light_bursts;

@@ -3,9 +3,9 @@ use bulb_core::command::{Command, HueDirection, PowerOnBehavior};
 use super::aps::{ENDPOINT, PROFILE_HA};
 use super::app::endpoints;
 use super::basic::{self, BasicInfo, PowerSource};
-use super::{diag, frag, objects};
+use super::{diag, frag, identify, objects};
 use super::{
-    Application, Attr, AttrInfo, BleMode, Core, Cx, Endpoint, LightApp, LightConfig, NodeInfo, ReportDefault, Scene, Status, ZclCommand, BLE_WINDOW_DEFAULT_MIN,
+    Application, Attr, AttrInfo, BleMode, Core, Cx, Endpoint, Event, LightApp, LightConfig, NodeInfo, ReportDefault, Scene, Status, ZclCommand, BLE_WINDOW_DEFAULT_MIN,
     BLE_WINDOW_MAX_MIN,
 };
 use crate::hal::Hal;
@@ -113,9 +113,7 @@ pub(crate) const SCENE_NO_COLOR: u8 = 0x04;
 const SCENE_NO_STATE: u8 = 0x07;
 const DEFAULT_MOVE_RATE: u32 = 50;
 
-const ATTRIBUTES: [(u16, u16, u8); 45] = [
-    (IDENTIFY, 0x0000, T_U16),
-    (IDENTIFY, CLUSTER_REVISION, T_U16),
+const ATTRIBUTES: [(u16, u16, u8); 43] = [
     (GROUPS_CLUSTER, 0x0000, T_BITMAP8),
     (GROUPS_CLUSTER, CLUSTER_REVISION, T_U16),
     (SCENES_CLUSTER, 0x0000, T_U8),
@@ -209,23 +207,16 @@ pub(crate) fn put_number(out: &mut Long, ty: u8, v: u32) {
 fn writable(cluster: u16, id: u16) -> bool {
     matches!(
         (cluster, id),
-        (IDENTIFY, 0x0000)
-            | (ON_OFF, 0x4001..=0x4003)
+        (ON_OFF, 0x4001..=0x4003)
             | (LEVEL, 0x000F | 0x0011 | 0x4000)
             | (COLOR, 0x000F | 0x4010)
             | (SETTINGS, 0x0000 | 0x0001)
     )
 }
 
-fn seconds_left(ms: u32) -> u16 {
-    ms.div_ceil(1000) as u16
-}
-
 fn commands(cluster: u16, generated: bool) -> &'static [u8] {
     match (cluster, generated) {
         (BASIC, false) => &[0x00],
-        (IDENTIFY, false) => &[0x00, 0x01, 0x40],
-        (IDENTIFY, true) => &[0x00],
         (GROUPS_CLUSTER, false) => &[0x00, 0x01, 0x02, 0x03, 0x04, 0x05],
         (GROUPS_CLUSTER, true) => &[0x00, 0x01, 0x02, 0x03],
         (SCENES_CLUSTER, false) => &[0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x40, 0x41, 0x42],
@@ -275,6 +266,17 @@ pub(crate) fn attribute_of(app: &impl Application, at: Attr) -> Option<AttrInfo>
         }
     });
     found
+}
+
+fn core_identify(c: Ctx, cluster: u16) -> bool {
+    cluster == IDENTIFY && c.mfr.is_none()
+}
+
+fn info_at(app: &impl Application, c: Ctx, cluster: u16, id: u16) -> Option<AttrInfo> {
+    match core_identify(c, cluster) {
+        true => identify::attribute(id),
+        false => attribute_of(app, c.attr(cluster, id)),
+    }
 }
 
 pub(crate) fn clusters_of(app: &impl Application, ep: u8) -> &'static [u16] {
@@ -407,6 +409,13 @@ impl<H: Hal> Core<H> {
         } else if (to_client, manufacturer, cluster, cmd) == (false, None, basic::CLUSTER, basic::RESET_TO_FACTORY_DEFAULTS) {
             held = self.reset_to_defaults(app);
             Some(SUCCESS)
+        } else if (to_client, manufacturer, cluster) == (false, None, IDENTIFY) {
+            let status;
+            (status, held) = self.identify_command(app, ep, cmd, r, seq, &mut rsp);
+            if !(unicast || cmd == identify::CMD_IDENTIFY_QUERY) {
+                rsp.clear();
+            }
+            Some(status)
         } else {
             let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, to_client, global: false, payload: r.rest() };
             let mut cx = Cx::new(self);
@@ -468,7 +477,7 @@ impl<H: Hal> Core<H> {
             }
             return diag::attribute(mfr, id).map(diag::Attr::ty).or_else(|| app_diag(app, c, id).map(|a| a.ty));
         }
-        attribute_of(app, c.attr(cluster, id)).map(|a| a.ty)
+        info_at(app, c, cluster, id).map(|a| a.ty)
     }
 
     fn list_of(&self, app: &impl Application, c: Ctx, cluster: u16, start: u16, mut each: impl FnMut(u16, u8)) {
@@ -493,6 +502,9 @@ impl<H: Hal> Core<H> {
             }
             return;
         }
+        if core_identify(c, cluster) {
+            return identify::ATTRIBUTES.iter().filter(|a| a.0 >= start).for_each(|a| each(a.0, a.1.ty));
+        }
         app.attributes(c.ep, cluster, c.mfr, &mut |id, info| {
             if id >= start {
                 each(id, info.ty);
@@ -504,14 +516,14 @@ impl<H: Hal> Core<H> {
         if cluster == DIAGNOSTICS {
             return false;
         }
-        attribute_of(app, c.attr(cluster, id)).is_some_and(|a| a.writable)
+        info_at(app, c, cluster, id).is_some_and(|a| a.writable)
     }
 
     fn reportable_at(&self, app: &impl Application, c: Ctx, cluster: u16, id: u16) -> bool {
         if cluster == DIAGNOSTICS {
             return diag_reportable(id, c.mfr.is_some()) || app_diag(app, c, id).is_some_and(|a| a.reportable);
         }
-        attribute_of(app, c.attr(cluster, id)).is_some_and(|a| a.reportable)
+        info_at(app, c, cluster, id).is_some_and(|a| a.reportable)
     }
 
     fn value_of(&mut self, app: &mut impl Application, c: Ctx, cluster: u16, id: u16, out: &mut Long) {
@@ -521,6 +533,9 @@ impl<H: Hal> Core<H> {
                 None if c.mfr.is_some() => {}
                 None => return out.u16(DIAGNOSTICS_REVISION),
             }
+        }
+        if core_identify(c, cluster) {
+            return self.identify_value(c.ep, id, out);
         }
         app.read(&mut Cx::new(self), c.attr(cluster, id), out);
     }
@@ -535,10 +550,17 @@ impl<H: Hal> Core<H> {
         if !self.writable_at(app, c, cluster, id) {
             return READ_ONLY;
         }
+        if core_identify(c, cluster) {
+            return SUCCESS;
+        }
         app.check(c.attr(cluster, id), value).0
     }
 
     fn write_at(&mut self, app: &mut impl Application, c: Ctx, cluster: u16, id: u16, value: &[u8]) {
+        if core_identify(c, cluster) {
+            let _ = self.identify_set(app, c.ep, le(value) as u16);
+            return;
+        }
         app.write(&mut Cx::new(self), c.attr(cluster, id), value);
     }
 
@@ -801,6 +823,7 @@ impl<H: Hal> Core<H> {
                 let list: &[u8] = match (c.mfr, cluster == DIAGNOSTICS) {
                     (Some(_), _) if cluster == DIAGNOSTICS && cmd == DISCOVER_COMMANDS_RECEIVED => &[diag::CMD_CLEAR],
                     (Some(_), _) | (None, true) => &[],
+                    (None, false) if cluster == IDENTIFY => identify::commands(cmd == DISCOVER_COMMANDS_GENERATED),
                     (None, false) => app.commands(c.ep, cluster, cmd == DISCOVER_COMMANDS_GENERATED),
                 };
                 for id in list.iter().filter(|id| **id >= start) {
@@ -950,7 +973,7 @@ impl Application for LightApp {
         if self.queued() > queued {
             cx.hold_reply();
         }
-        let asks_everyone = matches!((c.cluster, c.id), (IDENTIFY, 0x01) | (GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));
+        let asks_everyone = matches!((c.cluster, c.id), (GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));
         if !(c.unicast || asks_everyone) {
             rsp.clear();
         }
@@ -967,11 +990,6 @@ impl Application for LightApp {
             return;
         }
         self.on_off_timers(cx, now);
-        if let Some(until) = self.identify_until {
-            if due(now, until) {
-                self.identify_until = None;
-            }
-        }
         if self.scenes_dirty {
             self.scenes_dirty = false;
             self.store_scenes(cx);
@@ -997,7 +1015,6 @@ impl Application for LightApp {
         self.global_scene_control = true;
         self.on_time = 0;
         self.off_wait = 0;
-        self.identify(cx, 0);
         self.light.startup_color_temp = 0xFFFF;
         if self.config.ble {
             self.ble_mode = BleMode::On;
@@ -1018,8 +1035,13 @@ impl Application for LightApp {
         Some(light_basic(node))
     }
 
-    fn identify<H: Hal>(&mut self, cx: &mut Cx<'_, H>, seconds: u16) {
-        self.push_command(cx, Command::Identify { times: seconds.min(255) as u8 });
+    #[inline(always)]
+    fn event<H: Hal>(&mut self, cx: &mut Cx<'_, H>, event: Event<'_>) {
+        match event {
+            Event::Identify { seconds, .. } => self.blink(cx, seconds.min(255) as u8),
+            Event::IdentifyEffect { .. } => self.blink(cx, 1),
+            _ => {}
+        }
     }
 
     fn settled(&self) -> bool {
@@ -1071,6 +1093,15 @@ fn light_basic(node: &NodeInfo) -> BasicInfo {
 }
 
 impl LightApp {
+    #[inline(never)]
+    fn blink<H: Hal>(&mut self, cx: &mut Cx<'_, H>, times: u8) {
+        let queued = self.queued();
+        self.push_command(cx, Command::Identify { times });
+        if self.queued() > queued {
+            cx.hold_reply();
+        }
+    }
+
     fn queued(&self) -> usize {
         self.cmds.iter().filter(|c| c.is_some()).count()
     }
@@ -1159,14 +1190,11 @@ impl LightApp {
             }
             (_, CLUSTER_REVISION) => out.u16(match cluster {
                 SETTINGS => 1,
-                IDENTIFY | ON_OFF | LEVEL => 2,
+                ON_OFF | LEVEL => 2,
                 _ => 3,
             }),
             (LEVEL, 0x0002) => out.u8(1),
             (LEVEL, 0x0003) => out.u8(254),
-            (IDENTIFY, 0x0000) => {
-                out.u16(self.identify_left(cx).map_or(0, seconds_left));
-            }
             (GROUPS_CLUSTER, 0x0000) => out.u8(0),
             (ON_OFF, 0x0000) => out.u8(self.light.on as u8),
             (ON_OFF, 0x4000) => out.u8(self.global_scene_control as u8),
@@ -1237,7 +1265,6 @@ impl LightApp {
             (LEVEL, 0x4000) => {
                 self.push_command(cx, Command::SetStartupLevel(v as u8));
             }
-            (IDENTIFY, 0x0000) => self.identify(cx, v),
             (COLOR, 0x4010) => {
                 self.push_command(cx, Command::SetStartupColorTemperature(v));
             }
@@ -1252,44 +1279,13 @@ impl LightApp {
         }
     }
 
-    fn identify_left<H: Hal>(&mut self, cx: &mut Cx<'_, H>) -> Option<u32> {
-        let now = cx.now();
-        self.identify_until.filter(|&until| !due(now, until)).map(|until| until.wrapping_sub(now))
-    }
-
-    fn identify<H: Hal>(&mut self, cx: &mut Cx<'_, H>, seconds: u16) {
-        let now = cx.now();
-        if seconds == 0 {
-            self.identify_until = None;
-        } else {
-            self.identify_until = Some(now.wrapping_add(seconds as u32 * 1000));
-        }
-        self.push_command(cx, Command::Identify { times: seconds.min(255) as u8 });
-    }
-
     fn zcl_cluster<H: Hal>(&mut self, cx: &mut Cx<'_, H>, cluster: u16, cmd: u8, mut r: Reader, seq: u8, unicast: bool, rsp: &mut Long) -> Option<Option<u8>> {
         let header = |rsp: &mut Long, id: u8| rsp.bytes(&[FC_CLUSTER_RSP, seq, id]);
         let status = match (cluster, cmd) {
-            (IDENTIFY, 0x00) => {
-                let seconds = r.u16()?;
-                self.identify(cx, seconds);
-                SUCCESS
-            }
-            (IDENTIFY, 0x01) => {
-                if let Some(left) = self.identify_left(cx) {
-                    header(rsp, 0x00);
-                    rsp.u16(seconds_left(left));
-                }
-                SUCCESS
-            }
-            (IDENTIFY, 0x40) => {
-                self.push_command(cx, Command::Identify { times: 1 });
-                SUCCESS
-            }
             (GROUPS_CLUSTER, 0x00 | 0x05) => {
                 let group = r.u16()?;
                 if cmd == 0x05 {
-                    return Some(Some(if self.identify_left(cx).is_none() { SUCCESS } else { cx.group_add(group).0 }));
+                    return Some(Some(if !cx.identifying(ENDPOINT) { SUCCESS } else { cx.group_add(group).0 }));
                 }
                 let status = cx.group_add(group).0;
                 header(rsp, 0x00);
@@ -2019,7 +2015,7 @@ impl LightApp {
     }
 
     pub(crate) fn light_deadline(&self, now: u32) -> Option<u32> {
-        super::deadline::soonest(now, [self.timed_off_at(), self.identify_until].into_iter().flatten())
+        super::deadline::soonest(now, self.timed_off_at())
     }
 
     pub(crate) fn reported(&self) -> [u16; 3] {
@@ -2063,7 +2059,6 @@ impl LightApp {
             scenes_dirty,
             light,
             cmds,
-            identify_until,
             ble_mode,
             ble_window,
             ble_active,
@@ -2072,7 +2067,7 @@ impl LightApp {
         } = self;
         super::deadline::dump!(w: scenes scene_current scene_valid level_options color_options on_level global_scene_control on_time off_wait tenths_since level_until);
         super::deadline::dump!(w: level_off_until color_until level_from level_to stopped_level colour_target stopped_colour level_since ct_from sat_from color_since);
-        super::deadline::dump!(w: hue_move scenes_dirty light cmds identify_until ble_mode ble_window ble_active ble_counters light_known);
+        super::deadline::dump!(w: hue_move scenes_dirty light cmds ble_mode ble_window ble_active ble_counters light_known);
         Ok(())
     }
 }

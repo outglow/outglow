@@ -1,5 +1,6 @@
 use super::super::address_tests::{Scripted, IDENTITY};
 use super::super::join::STEERING_OPEN_DUE;
+use super::super::identify::Identifying;
 use super::super::touchlink::Transaction;
 use super::super::reporting::DEFAULT_REPORTS;
 use super::super::{Application, Attr, Deferred, Identity, Report, NO_TRUST_CENTER};
@@ -127,8 +128,7 @@ const TIMERS: [(&str, Set); 21] = [
     ("touchlink transaction", |s, at| s.touchlink = Some(Transaction { id: 1, initiator: 2, until: at, response: 3, pan: 4 })),
 ];
 
-#[cfg(feature = "router")]
-const APPLICATION: [(&str, Set); 1] = [("identify", |s, at| s.app.identify_until = Some(at))];
+const IDENTIFYING: [(&str, Set); 1] = [("identify", |s, at| s.identify = [Identifying { ep: 1, until: at }])];
 
 const TRANSITIONS: [(&str, Set); 2] = [("level transition", |s, at| s.app.level_until = Some(at)), ("colour transition", |s, at| s.app.color_until = Some(at))];
 
@@ -143,7 +143,7 @@ const WAITS: [(&str, Set); 5] = [
 #[cfg(feature = "router")]
 fn joined_timers() -> Vec<(&'static str, Set)> {
     let modules = [&super::super::routing::tests::TIMERS[..], &super::super::parent::tests::TIMERS[..], &super::super::gp::tests::TIMERS[..]];
-    TIMERS.iter().chain(APPLICATION.iter()).chain(TRANSITIONS.iter()).chain(modules.into_iter().flatten()).copied().collect()
+    TIMERS.iter().chain(IDENTIFYING.iter()).chain(TRANSITIONS.iter()).chain(modules.into_iter().flatten()).copied().collect()
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn a_quiet_joined_stack_waits_for_the_noise_measurement_of_its_diagnostics() {
 #[cfg(feature = "router")]
 #[test]
 fn every_timer_of_a_joined_stack_is_its_deadline_and_a_poll_before_it_changes_nothing() {
-    for (name, set) in TIMERS.iter().chain(APPLICATION.iter()).chain(TRANSITIONS.iter()) {
+    for (name, set) in TIMERS.iter().chain(IDENTIFYING.iter()).chain(TRANSITIONS.iter()) {
         announced(name, *set);
     }
 }
@@ -192,14 +192,14 @@ fn the_earlier_of_two_timers_is_the_deadline() {
 
 #[test]
 fn a_stack_not_joined_waits_for_its_one_timer_whatever_the_timers_of_a_joined_one() {
-    for (name, set) in WAITS.iter().chain(TRANSITIONS.iter()) {
+    for (name, set) in WAITS.iter().chain(TRANSITIONS.iter()).chain(IDENTIFYING.iter()) {
         announced_in(
             name,
             |now| {
                 let mut s = quiet(now);
                 s.state = State::Down;
                 s.timer = now.wrapping_add(900);
-                (s.leave_at, s.leave_rejoin, s.app.identify_until) = (Some(now), true, Some(now));
+                (s.leave_at, s.leave_rejoin) = (Some(now), true);
                 super::super::routing::tests::link_status_at(&mut s, now);
                 (s.app.light.on, s.app.on_time, s.app.tenths_since) = (true, 1, now.wrapping_sub(100));
                 s
@@ -267,12 +267,11 @@ fn the_deadlines_of_a_module_with_nothing_waiting_are_none() {
 fn the_application_tells_its_transitions_always_and_its_ticks_only_while_joined() {
     let mut s = quiet(1_000);
     (s.app.light.on, s.app.on_time, s.app.tenths_since) = (true, 3, 1_000);
-    (s.app.identify_until, s.app.level_until) = (Some(1_200), Some(1_700));
-    assert_eq!(s.app.next_deadline(1_000, true), Some(1_200));
+    s.app.level_until = Some(1_700);
+    assert_eq!(s.app.next_deadline(1_000, true), Some(1_300));
     assert_eq!(s.app.next_deadline(1_000, false), Some(1_700));
     s.app.level_until = None;
     assert_eq!(s.app.next_deadline(1_000, false), None);
-    s.app.identify_until = None;
     assert_eq!(s.app.next_deadline(1_000, true), Some(1_300));
 }
 

@@ -569,6 +569,7 @@ pub struct Core<H: Hal> {
     pub(crate) window: window::Window,
     pub(crate) poll: poll::Poll,
     pub(crate) client: client::Client,
+    pub(crate) identify: [identify::Identifying; identify::SLOTS],
 }
 
 #[derive(Clone, Copy)]
@@ -609,7 +610,6 @@ pub struct LightApp {
     pub(crate) scenes_dirty: bool,
     pub(crate) light: LightState,
     pub(crate) cmds: [Option<Command>; CMDS],
-    pub(crate) identify_until: Option<u32>,
     pub(crate) ble_mode: BleMode,
     pub(crate) ble_window: u16,
     pub(crate) ble_active: bool,
@@ -823,6 +823,7 @@ impl<H: Hal> Core<H> {
             window: window::Window::new(),
             poll: poll::Poll::new(now),
             client: client::Client::new(),
+            identify: [identify::Identifying::NONE; identify::SLOTS],
         }
     }
 
@@ -981,7 +982,6 @@ impl LightApp {
                 y: 0,
             },
             cmds: [None; CMDS],
-            identify_until: None,
             ble_mode: BleMode::On,
             ble_window: BLE_WINDOW_DEFAULT_MIN,
             ble_active: false,
@@ -1342,6 +1342,7 @@ mod window;
 pub mod client;
 #[doc = include_str!("../../docs/basic.md")]
 pub mod basic;
+pub mod identify;
 #[doc = include_str!("../../docs/power-config.md")]
 #[cfg(any(feature = "power-config", doc))]
 pub mod power_config;

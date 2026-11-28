@@ -566,10 +566,6 @@ impl<A: Application> Application for Sensing<A> {
         self.reset(cx);
     }
 
-    fn identify<H: Hal>(&mut self, cx: &mut Cx<'_, H>, seconds: u16) {
-        self.app.identify(cx, seconds);
-    }
-
     fn settled(&self) -> bool {
         self.app.settled()
     }
@@ -621,6 +617,7 @@ impl<A: Application> Application for Sensing<A> {
         self.app.commissioned(cx, status);
     }
 
+    #[inline(always)]
     fn event<H: Hal>(&mut self, cx: &mut Cx<'_, H>, event: Event<'_>) {
         self.app.event(cx, event);
     }

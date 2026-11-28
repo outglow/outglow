@@ -55,6 +55,7 @@ impl Application for Remote {
             Event::Bound { ep, cluster } => self.bound.push((ep, cluster)),
             Event::Sent { .. } | Event::DefaultResponse { .. } | Event::Response { .. } | Event::Unanswered { .. } => panic!("this application sends nothing: {event:?}"),
             Event::Rejoined | Event::RejoinFailed { .. } => panic!("a router does not rejoin at its start: {event:?}"),
+            Event::Identify { .. } | Event::IdentifyEffect { .. } => panic!("this application serves no Identify: {event:?}"),
             Event::AddressChanged { short } => {
                 assert_eq!(short, cx.short(), "the address told is the one the core has");
                 self.addresses.push(short);

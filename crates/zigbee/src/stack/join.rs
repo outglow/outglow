@@ -289,6 +289,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn timers(&mut self, app: &mut impl Application, now: u32) {
+        self.identify_timers(app, now);
         self.state_timers(app, now);
         self.poll_timers(now);
         if let Some(status) = self.bdb.finished.take() { crate::fwlog!(self.hal, commissioning(status));

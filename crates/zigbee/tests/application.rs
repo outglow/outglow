@@ -2,7 +2,7 @@ use crate::sim::*;
 use std::collections::BTreeSet;
 use zigbee::hal::{AppItem, Hal, NvItem};
 use zigbee::mac::{self, Addr};
-use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, ReportDefault, Stack, State, Status, ZclCommand};
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, ReportDefault, Stack, State, Status, ZclCommand};
 use zigbee::util::{Buf, Long, Reader};
 
 const EP: u8 = 5;
@@ -85,7 +85,7 @@ struct Recorder {
     ticks: Vec<(u32, u32, bool)>,
     restored: Vec<bool>,
     resets: u32,
-    identified: Vec<u16>,
+    identified: Vec<(u8, u16)>,
     busy: bool,
     full: bool,
     bytes: [u8; 3],
@@ -154,8 +154,10 @@ impl Application for Recorder {
         self.resets += 1;
     }
 
-    fn identify<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, seconds: u16) {
-        self.identified.push(seconds);
+    fn event<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, event: Event<'_>) {
+        if let Event::Identify { ep, seconds } = event {
+            self.identified.push((ep, seconds));
+        }
     }
 
     fn settled(&self) -> bool {
@@ -532,7 +534,7 @@ fn the_application_is_told_of_ticks_a_restart_a_touchlink_identify_and_a_leave()
     rig.restart(Recorder::default());
     assert_eq!(rig.stack.app().loaded, [[Some(0xA1), None, None]], "a record of an older firmware has fewer");
     rig.touchlink_identify(4);
-    assert_eq!(rig.stack.app().identified, [4]);
+    assert_eq!(rig.stack.app().identified, [(EP, 4)], "told on the first endpoint, the one touchlink names");
     assert_eq!(rig.stack.app().resets, 0);
     rig.stack.leave();
     rig.run(100);

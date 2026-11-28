@@ -11,6 +11,8 @@ What the core tells the application of, through
 | `Bound { ep, cluster }` | a `Bind_req` or `Unbind_req` made or removed a binding of `ep` and `cluster` ([`Cx::has_binding`](crate::stack::Cx::has_binding) says which is left); a request that changes nothing tells nothing | now |
 | `Rejoined` | an end device that started on its network got its Rejoin Response and is `Up` again (BDB 3.0.1 clause 7.1 step 5) | now |
 | `RejoinFailed { retry_in_ms }` | a session of that rejoin found no parent; the next one starts in `retry_in_ms` | now |
+| `Identify { ep, seconds }` | endpoint `ep` starts identifying for `seconds` (an Identify command, a write of IdentifyTime, ZCL8 3.5.2.3.1, 3.5.2.2.1), stops (`seconds` 0: Identify 0, Reset to Factory Defaults, another endpoint starting), or its time ran out (`seconds` 0, told once at the end, ZCL8 3.5.2.2.1); also a touchlink initiator's Identify Request (ZLL 7.1.2.2.4, 0xFFFF the default 3 s), which sets no IdentifyTime. What the device shows is the application's; [`Cx::identify_time`](crate::stack::Cx::identify_time) reads the same seconds | now |
+| `IdentifyEffect { ep, effect, variant }` | a Trigger Effect command (ZCL8 3.5.2.3.3): the effect identifier (0x00 blink, 0x01 breathe, 0x02 okay, 0x0B channel change, 0xFE finish, 0xFF stop) and its variant, as received; no IdentifyTime | now |
 | `AddressChanged { short }` | the node's network address changed during a step in which it was on its network and is `Up` after it: a router that chose a new one after an address conflict, an end device given one by its parent in a Rejoin Response, asked for or not (the NLME-NWK-STATUS.indication "Network Address Update" of R22 3.6.1.9.3), told after `Link` | now |
 
 For one send the order is `Sent`, then at most one of `DefaultResponse`,
@@ -22,5 +24,8 @@ reaches [`Application::command`](crate::stack::Application::command) with
 
 `Response` borrows the received frame, so the event is made while the frame
 is handled, and the application may not keep it beyond the call. That a
-touchlink initiator asks the node to identify is not an event either; it has
-its own hook, [`Application::identify`](crate::stack::Application::identify).
+touchlink initiator asks the node to identify is `Identify` on the first
+endpoint of the application. The events of Identify are told with a
+[`Cx`](crate::stack::Cx) whose [`hold_reply`](crate::stack::Cx::hold_reply)
+holds the Default Response of the command, as for a command of the
+application.
