@@ -159,7 +159,7 @@ impl Rig {
     fn requests(&self) -> Vec<Request> {
         let air = self.net.air.borrow();
         let data: Vec<(u32, u8)> = air.log.iter().filter(|e| e.1 == self.port).filter_map(|e| mac::Header::parse(&e.2).filter(|(h, _)| h.frame_type == mac::FRAME_DATA).map(|(h, _)| (e.0, h.seq))).collect();
-        let sent = |handled: u32, seq: u8| data.iter().filter(|&&(t, s)| t <= handled && s == seq).map(|e| e.0).last().expect("the request on the air");
+        let sent = |handled: u32, seq: u8| data.iter().rev().find(|&&(t, s)| t <= handled && s == seq).map(|e| e.0).expect("the request on the air");
         let parse = |(at, seq, b): &(u32, u8, Vec<u8>)| Request {
             at: sent(*at, *seq),
             control: b[0],
@@ -500,7 +500,7 @@ fn a_whole_download_costs_one_request_and_one_poll_per_block() {
     assert_eq!(r.len(), whole(&image));
     assert_eq!(polls.len(), r.len(), "one poll for each answer, none other");
     assert_eq!(frames.len(), 2 * r.len() + 2, "the request and the poll of each block, the poll for the answer to the query and the Upgrade End Request");
-    assert_eq!(writes, (image.len() / 0x1000) as usize, "a checkpoint for every 4 KB of the image");
+    assert_eq!(writes, image.len() / 0x1000, "a checkpoint for every 4 KB of the image");
     assert!(polls.iter().zip(&r).all(|(p, q)| p - q.at == ANSWER_POLL_MS), "each poll 100 ms after its request");
 }
 
