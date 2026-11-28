@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/memcap", "crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-sim", "crates/ble", "crates/sense", "crates/zigbee-sense", "crates/outglow-image", "crates/outglow", "xtask"]
+members = ["crates/memcap", "crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-sim", "crates/ble", "crates/sense", "crates/zigbee-sense", "crates/zigbee-examples", "crates/zigbee-sensors", "crates/outglow-image", "crates/outglow", "xtask"]
 
 # Alternative firmware for the EGLO/AwoX Connect.Z bulb (Telink TLSR825x chip,
 # TC32 core). Written as a portable `no_std` logic core + a hardware emulator
@@ -59,9 +59,13 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.zigbee-light]
 opt-level = 3
+[profile.dev.package.zigbee-examples]
+opt-level = 3
 [profile.dev.package.zigbee-sim]
 opt-level = 3
 [profile.dev.package.zigbee-sense]
+opt-level = 3
+[profile.dev.package.zigbee-sensors]
 opt-level = 3
 [profile.dev.package.zb-crypto]
 opt-level = 3
