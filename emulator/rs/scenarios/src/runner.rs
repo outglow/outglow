@@ -194,6 +194,22 @@ fn run_group(image: &Image, session: &str, tests: &[&Test], cpi: i64, verbose: u
         let _ = out.send(Outcome { image: image.label.clone(), id, verdict, obs, sim_s });
     };
     crate::fwlog::set_case(&format!("{}-{session}", image.label));
+    let ed;
+    let image = match def.end_device {
+        false => image,
+        true => match spec::end_device_role::subject(image) {
+            Ok(i) => {
+                ed = i;
+                &ed
+            }
+            Err(why) => {
+                for t in tests {
+                    send(t.id, Verdict::NotApplicable, why.clone(), 0.0);
+                }
+                return;
+            }
+        },
+    };
     let mut s = match Session::new(image, SessionOpts { cpi, join: def.join, log, tc: def.tc, ..Default::default() }) {
         Ok(mut s) => {
             s.set_note(spec::misc_ota_gp::IMAGE_PATH, image.path.clone());

@@ -85,6 +85,15 @@ ZCL 8, BDB 3.0.1, Green Power, Bluetooth Core). A test drives the bulb as a
 black box: radio frames, the PWM registers of the light, the BLE central.
 Any image works.
 
+The end device tests (`ED-*`, `scenarios/src/spec/end_device_role.rs`) run
+the sensor image (`cargo xtask build --profile sensor`,
+`target/tc32-lilygo_t_zigbee-1.00-sensor/bulb-tc32.bin`) instead of the bulb
+of the run, under the scripted coordinator as its parent (frames held for
+the poll, End Device Timeout Response, Rejoin Response, a Leave of either
+form, an unsolicited Rejoin Response); a sensor image given with `--image`
+is taken as it is. On the original firmware and the C firmware they are N/A:
+neither has an end device image here.
+
 ```sh
 cargo spec -- 'ZCL-ONOFF-01|NWK-RREQ' -v         # some tests (substring of the ID, | = or), observations too
 cargo spec -- --skip ZCL-COLOR --cpi 24 --jobs 3 # skip some; faster model; parallel sessions

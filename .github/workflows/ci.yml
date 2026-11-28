@@ -286,6 +286,15 @@ jobs:
             target/tc32/bulb-tc32.map
             target/tc32/size.json
             target/tc32/size.tsv
+      # the end device of cargo spec's ED-* tests (spec/end_device_role.rs)
+      - name: Build the firmware (the sensor on the LILYGO T-Zigbee)
+        run: cargo xtask build --profile sensor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-sensor
+          path: |
+            target/tc32-lilygo_t_zigbee-1.00-sensor/bulb-tc32.bin
+            target/tc32-lilygo_t_zigbee-1.00-sensor/bulb-tc32.elf
 
   # the image built once, the emulator runs in parallel jobs; every bulb on
   # the Rust firmware (the original firmware: firmware-nightly-stock)
@@ -315,6 +324,10 @@ jobs:
         with:
           name: firmware-dimm
           path: target/tc32
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware-sensor
+          path: target/tc32-lilygo_t_zigbee-1.00-sensor
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: emulator/rs
