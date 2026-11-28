@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use memcap as _;
 
-#[cfg(feature = "ias-zone")]
+#[cfg(all(feature = "ias-zone", feature = "sleepy"))]
 mod ias_zone;
 
 #[test]

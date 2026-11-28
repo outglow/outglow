@@ -14,6 +14,12 @@ default = []
 # IAS Zone 0x0500 (ZCL8 8.2): enrollment by trip-to-pair, auto-enroll-response
 # and auto-enroll-request, Zone Status Change Notification.
 ias-zone = ["zigbee/eui64", "zigbee/sender-check", "zigbee/zcl-client"]
+# The stack's polling of the parent, for the tests of a sleepy zone
+# (`cargo test -p zigbee-sensors --all-features`); a product names it
+# through its own dependency on zigbee. Not in a dev-dependency: one would
+# reach every crate's tests in `cargo test --workspace` by feature
+# unification.
+sleepy = ["zigbee/sleepy"]
 
 [dependencies]
 zigbee = { path = "../zigbee", default-features = false }
@@ -21,7 +27,6 @@ zigbee = { path = "../zigbee", default-features = false }
 # The tests run a sleepy end device on the stack's simulator.
 [dev-dependencies]
 memcap = { path = "../memcap" }
-zigbee = { path = "../zigbee", default-features = false, features = ["sleepy"] }
 zigbee-sim = { path = "../zigbee-sim" }
 
 # One test binary: tests/main.rs declares every file of tests/.
