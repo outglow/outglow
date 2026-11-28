@@ -20,6 +20,7 @@ const COLOR: u16 = 0x0300;
 const TOGGLE: u8 = 0x02;
 const GROUP: u16 = 0x2B2B;
 const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0000, device_version: 1, in_clusters: &[0x0000], out_clusters: &[ON_OFF, LEVEL, SCENES, IDENTIFY] }];
+const IDENTIFY_BOTH: [Endpoint; 1] = [Endpoint { in_clusters: &[0x0000, IDENTIFY], ..ENDPOINTS[0] }];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Heard {
@@ -34,11 +35,14 @@ pub(crate) enum Heard {
 pub(crate) struct Switch {
     pub(crate) heard: Vec<Heard>,
     pub(crate) commands: Vec<(u16, u8, bool, Vec<u8>)>,
+    pub(crate) toggles_on: Option<(u16, u16)>,
+    pub(crate) toggled: Option<Handle>,
+    pub(crate) identify_server: bool,
 }
 
 impl Application for Switch {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {
-        ENDPOINTS.get(index).copied()
+        if self.identify_server { IDENTIFY_BOTH.get(index) } else { ENDPOINTS.get(index) }.copied()
     }
 
     fn attributes(&self, _ep: u8, _cluster: u16, _mfr: Option<u16>, _each: &mut dyn FnMut(u16, AttrInfo)) {}
@@ -47,8 +51,11 @@ impl Application for Switch {
 
     fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
 
-    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+    fn command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
         self.commands.push((c.cluster, c.id, c.to_client, c.payload.to_vec()));
+        if let Some((_, await_ms)) = self.toggles_on.filter(|(cluster, _)| *cluster == c.cluster) {
+            self.toggled = cx.send(EP, Dest::Node { short: 0x0000, ep: 1 }, ON_OFF, TOGGLE, &[], SendOptions { await_ms, ..SendOptions::default() }).ok();
+        }
         Some(Status::SUCCESS)
     }
 
@@ -234,6 +241,20 @@ fn without_a_binding_nothing_is_sent_and_the_application_is_told() {
 }
 
 #[test]
+fn a_binding_removed_is_no_binding_of_a_send() {
+    let mut rig = Rig::joined(Switch::default());
+    assert_eq!(bind_node(&mut rig, ON_OFF, 0x00AB_CDEF_0000_0001), 0x00);
+    let mut p = EXT.to_le_bytes().to_vec();
+    p.push(EP);
+    p.extend_from_slice(&ON_OFF.to_le_bytes());
+    p.push(3);
+    p.extend_from_slice(&0x00AB_CDEF_0000_0001u64.to_le_bytes());
+    p.push(1);
+    assert_eq!(rig.zdo(0x0022, &p)[0], 0x00, "unbound");
+    assert_eq!(send(&mut rig, Dest::Bindings, ON_OFF, TOGGLE, &[], SendOptions::default()), Err(SendError::NoBinding), "the entry the binding left is free, not a binding");
+}
+
+#[test]
 fn a_cluster_the_endpoint_does_not_list_as_output_is_refused() {
     let mut rig = Rig::new(Switch::default());
     assert_eq!(send(&mut rig, Dest::Group(GROUP), ON_OFF, TOGGLE, &[], SendOptions::default()), Err(SendError::NotJoined));
@@ -364,6 +385,12 @@ fn a_default_response_for_another_transaction_or_from_another_node_closes_nothin
         rig.run(100);
         assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered)], "{case}");
     }
+    from(&mut rig, 0x0000, false, ON_OFF, &[0x1A, seq, 0x0B, 0x01, 0x00]);
+    rig.run(100);
+    assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered)], "a frame of the reserved type 0b10 is no answer");
+    from(&mut rig, 0x0000, false, ON_OFF, &[0x18, seq, 0x0B, 0x01]);
+    rig.run(100);
+    assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered)], "nor a Default Response cut short before its status");
     rig.run(1_500);
     assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered), Heard::Unanswered(handle)], "still open, so unanswered at its time");
     answered(&mut rig, ON_OFF, &[0x18, seq, 0x0B, 0x01, 0x00]);
@@ -555,4 +582,167 @@ fn a_command_sent_without_waiting_costs_no_poll_at_all() {
     assert_eq!(rig.stack.app().heard, [Heard::Sent(handle, Outcome::Delivered)]);
     rig.run(10);
     assert_eq!(polls(&rig, sent_at).len(), 1, "that one comes as before");
+}
+
+#[test]
+fn a_transaction_is_a_deadline_of_the_stack_until_it_is_told() {
+    const AWAIT_MS: u32 = 100;
+    let mut rig = Rig::joined(Switch::default());
+    rig.run(1_000);
+    rig.stack.app_mut().heard.clear();
+    let sent_at = rig.net.now();
+    let handle = send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], waiting(AWAIT_MS as u16)).expect("sent");
+    assert_eq!(rig.stack.next_deadline(sent_at), Some(sent_at), "the send is told in the next step");
+    rig.stack.step();
+    assert!(matches!(rig.stack.app().heard.as_slice(), [Heard::Sent(h, _)] if *h == handle), "told it was sent, once");
+    let at = rig.stack.next_deadline(sent_at);
+    assert!(at.is_some_and(|at| at.wrapping_sub(sent_at) <= AWAIT_MS), "the end of the wait for the answer is a deadline: {at:?} from {sent_at}");
+    rig.net.run(AWAIT_MS);
+    rig.stack.step();
+    assert_eq!(rig.stack.app().heard.last(), Some(&Heard::Unanswered(handle)), "told at the deadline, in the one step it brings");
+}
+
+#[cfg(feature = "router")]
+#[test]
+fn a_frame_held_for_a_route_is_not_told_with_the_outcome_of_the_frame_before() {
+    let mut rig = Rig::joined(Switch::default());
+    rig.run(1_000);
+    let short = rig.short();
+    assert_eq!(rig.zdo(0x0005, &short.to_le_bytes())[0], 0x00, "an Active_EP_rsp, a data frame of the stack's own, delivered");
+    rig.stack.app_mut().heard.clear();
+    let held = send(&mut rig, Dest::Node { short: 0x7777, ep: 1 }, ON_OFF, TOGGLE, &[], SendOptions::default()).expect("taken");
+    rig.run(10);
+    assert!(!rig.stack.app().heard.contains(&Heard::Sent(held, Outcome::Delivered)), "held for a route discovery, not delivered: {}", rig.stack.app().heard.len());
+}
+
+fn toggled_and_answered_in_one_step(await_ms: u16) -> Rig<Switch> {
+    let mut rig = Rig::joined(Switch { toggles_on: Some((IDENTIFY, await_ms)), ..Switch::default() });
+    let probe = send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], SendOptions::default()).expect("sent");
+    rig.run(100);
+    rig.stack.app_mut().heard.clear();
+    let next = probe.seq().wrapping_add(1);
+    rig.send(EP, IDENTIFY, &[0x19], IDENTIFY_QUERY_RESPONSE, &[0x0A, 0x00]);
+    from(&mut rig, 0x0000, false, ON_OFF, &[0x18, next, 0x0B, TOGGLE, 0x00]);
+    rig.run(100);
+    assert_eq!(rig.stack.app().toggled.map(Handle::seq), Some(next), "a toggle sent from the command, in the step that brings its answer");
+    rig
+}
+
+#[test]
+fn a_send_that_waits_for_nothing_takes_no_answer_even_in_the_step_it_is_made_in() {
+    let rig = toggled_and_answered_in_one_step(0);
+    assert!(!rig.stack.app().heard.iter().any(|h| matches!(h, Heard::DefaultResponse(..))), "it waits for no answer, so the Default Response is none of its");
+}
+
+#[test]
+fn an_answer_in_the_step_of_its_send_is_told_after_the_sent() {
+    let rig = toggled_and_answered_in_one_step(1_000);
+    let h = rig.stack.app().toggled.unwrap();
+    assert_eq!(rig.stack.app().heard, [Heard::Sent(h, Outcome::Delivered), Heard::DefaultResponse(h, TOGGLE, Status::SUCCESS)]);
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn the_answer_of_a_transaction_leaves_the_polls_fast_for_the_nwk_addr_rsp_still_awaited() {
+    let mut rig = sleeper();
+    for dst in [COORD_EXT, 0x00AB_CDEF_0000_0001] {
+        let mut p = DEVICE_EXT.to_le_bytes().to_vec();
+        p.push(EP);
+        p.extend_from_slice(&ON_OFF.to_le_bytes());
+        p.push(3);
+        p.extend_from_slice(&dst.to_le_bytes());
+        p.push(1);
+        let short = rig.short();
+        let seq = rig.net.coord.zdo(short, 0x0021, &p);
+        let bound = |rig: &Rig<Switch>| rig.net.coord.last_zdo(short, 0x8021).is_some_and(|f| f.first() == Some(&seq));
+        while !bound(&rig) && rig.net.now() < 60_000_000 {
+            rig.run(1);
+        }
+        assert_eq!(rig.net.coord.last_zdo(short, 0x8021).unwrap()[1], 0x00, "bound to {dst:016X}");
+    }
+    while rig.stack.fast_poll_until(rig.net.now()).is_some() {
+        rig.run(1);
+    }
+    rig.stack.app_mut().heard.clear();
+    let sent_at = rig.net.now();
+    let handle = send(&mut rig, Dest::Bindings, ON_OFF, TOGGLE, &[], waiting(2_000)).expect("sent");
+    rig.run(300);
+    answered(&mut rig, ON_OFF, &[0x18, handle.seq(), 0x0B, TOGGLE, 0x00]);
+    while rig.net.now() < sent_at + 2_000 && !rig.stack.app().heard.iter().any(|h| matches!(h, Heard::DefaultResponse(..))) {
+        rig.run(1);
+    }
+    assert!(rig.stack.app().heard.iter().any(|h| matches!(h, Heard::DefaultResponse(..))), "answered by the coordinator");
+    assert_eq!(rig.stack.fast_poll_until(rig.net.now()), Some(sent_at + 10_000), "the NWK_addr_req of the other binding, sent with the toggle, is still awaited for its 10 s");
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn the_answer_of_one_transaction_leaves_the_polls_fast_for_another_still_open() {
+    let mut rig = sleeper();
+    let first = send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], waiting(2_000)).expect("sent");
+    let second_at = rig.net.now();
+    send(&mut rig, COORDINATOR, ON_OFF, 0x01, &[], waiting(5_000)).expect("sent");
+    rig.run(300);
+    answered(&mut rig, ON_OFF, &[0x18, first.seq(), 0x0B, TOGGLE, 0x00]);
+    while rig.net.now() < second_at + 2_000 && !rig.stack.app().heard.iter().any(|h| matches!(h, Heard::DefaultResponse(..))) {
+        rig.run(1);
+    }
+    assert!(rig.stack.app().heard.contains(&Heard::DefaultResponse(first, TOGGLE, Status::SUCCESS)), "the first answered");
+    assert_eq!(rig.stack.fast_poll_until(rig.net.now()), Some(second_at + 5_000), "the second still waits for its answer, polling fast");
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn a_send_that_waits_for_an_answer_polls_for_it_100_ms_later() {
+    let mut rig = sleeper();
+    let sent_at = rig.net.now();
+    send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], waiting(2_000)).expect("sent");
+    rig.run(RATE.short_ms + 10);
+    assert_eq!(polls(&rig, sent_at).first(), Some(&(sent_at + 100)), "the first poll 100 ms after the request, then every short period from it");
+}
+
+#[cfg(feature = "router")]
+#[test]
+fn a_send_held_for_a_route_that_waits_for_an_answer_is_told_unanswered_at_its_time() {
+    let mut rig = Rig::joined(Switch::default());
+    rig.run(1_000);
+    rig.stack.app_mut().heard.clear();
+    let held = send(&mut rig, Dest::Node { short: 0x7777, ep: 1 }, ON_OFF, TOGGLE, &[], waiting(1_000)).expect("taken");
+    rig.run(1_100);
+    assert_eq!(rig.stack.app().heard.last(), Some(&Heard::Unanswered(held)), "kept while it waits, though nothing was sent yet");
+}
+
+#[test]
+fn an_answer_to_a_send_to_a_group_or_to_several_bindings_may_come_from_any_node() {
+    const OTHER: u64 = 0x00AB_CDEF_0000_4444;
+    for case in ["a group", "two nodes"] {
+        let mut rig = Rig::joined(Switch::default());
+        if case == "a group" {
+            assert_eq!(bind_group(&mut rig, ON_OFF, GROUP), 0x00);
+        } else {
+            assert_eq!(bind_node(&mut rig, ON_OFF, COORD_EXT), 0x00);
+            let mut annce = 0x4444u16.to_le_bytes().to_vec();
+            annce.extend_from_slice(&OTHER.to_le_bytes());
+            annce.push(0x8E);
+            rig.net.coord.zdo(0xFFFD, 0x0013, &annce);
+            rig.run(100);
+            assert_eq!(bind_node(&mut rig, ON_OFF, OTHER), 0x00);
+        }
+        rig.stack.app_mut().heard.clear();
+        let handle = send(&mut rig, Dest::Bindings, ON_OFF, TOGGLE, &[], waiting(1_000)).expect("sent");
+        rig.run(50);
+        answered(&mut rig, ON_OFF, &[0x18, handle.seq(), 0x0B, TOGGLE, 0x00]);
+        assert!(rig.stack.app().heard.contains(&Heard::DefaultResponse(handle, TOGGLE, Status::SUCCESS)), "bound to {case}: the coordinator's answer ends it");
+    }
+}
+
+#[test]
+fn a_frame_in_the_direction_of_the_send_is_no_answer_even_for_a_cluster_on_both_sides() {
+    let mut rig = Rig::joined(Switch { identify_server: true, ..Switch::default() });
+    let handle = send(&mut rig, COORDINATOR, IDENTIFY, IDENTIFY_QUERY, &[], waiting(1_000)).expect("sent");
+    rig.run(50);
+    from(&mut rig, 0x0000, false, IDENTIFY, &[0x01, handle.seq(), IDENTIFY_QUERY]);
+    rig.run(100);
+    assert!(!rig.stack.app().heard.iter().any(|h| matches!(h, Heard::Response(..) | Heard::DefaultResponse(..))), "an Identify Query to its own Identify server, with the number of its query, answers nothing");
+    assert_eq!(rig.stack.app().commands, [(IDENTIFY, IDENTIFY_QUERY, false, vec![])], "a command of the client side, to the server");
 }

@@ -140,13 +140,17 @@ fn zdo(rig: &mut Dev, cluster: u16, payload: &[u8]) -> Vec<u8> {
 }
 
 fn bind(rig: &mut Dev, ext: u64) -> u8 {
+    binding(rig, 0x0021, ext)
+}
+
+fn binding(rig: &mut Dev, req: u16, ext: u64) -> u8 {
     let mut p = DEVICE_EXT.to_le_bytes().to_vec();
     p.push(EP);
     p.extend_from_slice(&POLL.to_le_bytes());
     p.push(3);
     p.extend_from_slice(&ext.to_le_bytes());
     p.push(1);
-    zdo(rig, 0x0021, &p)[0]
+    zdo(rig, req, &p)[0]
 }
 
 fn bind_group(rig: &mut Dev, group: u16) -> u8 {
@@ -365,6 +369,16 @@ fn a_bound_client_gets_a_check_in_every_interval_to_the_millisecond() {
 }
 
 #[test]
+fn a_check_in_made_late_keeps_the_next_one_on_its_interval() {
+    let mut rig = device(&[COORD_EXT]);
+    for (late, intervals) in [(1_000, 1), (CHECK_IN_MS + 1_000, 2)] {
+        let due = rig.stack.app().poll.next_check_in();
+        rig.stack.with_app(|app, cx| app.poll.tick(cx, due + late));
+        assert_eq!(rig.stack.app().poll.next_check_in(), due + intervals * CHECK_IN_MS, "a check-in {late} ms late: the next one where it would have been, not counted from the late one");
+    }
+}
+
+#[test]
 fn without_a_binding_no_check_in_is_sent_and_no_wakeup_is_asked_for() {
     let mut rig = device(&[]);
     let since = rig.net.now();
@@ -399,6 +413,19 @@ fn an_interval_of_zero_turns_the_check_in_off() {
     rig.run(3 * CHECK_IN_MS);
     assert_eq!(check_ins(&rig, since), [], "no Check-in (ZCL8 3.16.4.1.1)");
     assert_eq!(rig.stack.app().stored, 1, "the setting stored");
+}
+
+#[test]
+fn a_request_for_fast_polling_outlives_the_next_check_in_left_unanswered() {
+    let mut rig = device(&[COORD_EXT]);
+    next_check_in(&mut rig);
+    let heard = respond(&mut rig, COORDINATOR, true, 120);
+    assert_eq!(heard.status, Some(Status::SUCCESS));
+    let end = heard.at + 30_000;
+    assert_eq!(fast_until(&rig), Some(end), "fast for 30 s, past the next check-in 20 s on");
+    next_check_in(&mut rig);
+    rig.run(CHECK_IN_WAIT_MS + 100);
+    assert_eq!(fast_until(&rig), Some(end), "the request still runs when the wait for answers to the new check-in has ended");
 }
 
 #[test]
@@ -507,6 +534,16 @@ fn two_clients_keep_the_device_awake_for_the_longer_request() {
     assert_eq!(fast_until(&rig), None);
     let fast: Vec<u32> = polls(&rig, at).into_iter().filter(|p| *p <= long.at + 6_000).collect();
     assert!(gaps(&fast).iter().all(|g| *g == SHORT_MS), "fast throughout: {fast:?}");
+}
+
+#[test]
+fn a_stop_from_a_client_unbound_since_its_request_is_refused() {
+    let mut rig = device(&[COORD_EXT]);
+    next_check_in(&mut rig);
+    let heard = respond(&mut rig, COORDINATOR, true, 120);
+    assert_eq!(binding(&mut rig, 0x0022, COORD_EXT), 0x00, "unbound");
+    assert_eq!(ask(&mut rig, COORDINATOR, pc::FAST_POLL_STOP, &[]).status, Some(Status::FAILURE), "no longer a client of the device");
+    assert_eq!(fast_until(&rig), Some(heard.at + 30_000), "its request runs on");
 }
 
 #[test]
@@ -631,6 +668,7 @@ fn the_intervals_survive_a_battery_change() {
     rig.stack = Stack::with(crate::application::hal(&rig.net, rig.port), node(), |_| Device::new());
     assert_eq!(rig.stack.app().poll.intervals(), kept, "taken back from the record");
     assert_eq!(rig.stack.app().poll.next_check_in(), restarted + 60_000, "the check-in counted from the start");
+    assert_eq!(rig.stack.app().poll.next_deadline(true), Some(restarted + 60_000), "and a deadline: the binding taken back with the tables is seen at the start");
     for who in Holder::ALL {
         rig.stack.release(who);
     }
