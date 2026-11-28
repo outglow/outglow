@@ -26,4 +26,4 @@ pub mod util;
 pub use hal::{Hal, RxMeta, TxStatus};
 pub use zb_crypto::{aes, crypto};
 pub use stack::blackbox::BlackBox;
-pub use stack::{LightStack, Stack};
+pub use stack::Stack;

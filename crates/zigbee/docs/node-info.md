@@ -24,7 +24,7 @@ through [`Cx::node`](crate::stack::Cx::node) for a Basic cluster of its own.
 
 [`Stack::with`](crate::stack::Stack::with) and
 [`Stack::with_in`](crate::stack::Stack::with_in) take a `NodeInfo`; the
-lamp's constructors take an [`Identity`](crate::stack::Identity), which
+lamp's constructors take an `zigbee_light::Identity`, which
 holds the same fields and the lamp's, and give the core its
-[`node`](crate::stack::Identity::node). A `NodeInfo` is `Copy` and all its
+`zigbee_light::Identity::node`. A `NodeInfo` is `Copy` and all its
 fields are plain data, so it can be a `const`.

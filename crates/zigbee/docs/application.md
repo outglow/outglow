@@ -6,7 +6,7 @@ application is a type the device writes that implements this trait; it says
 which endpoints the device has, which attributes and commands each cluster
 on them has, and what the values are. A
 [`Stack<H, A>`](crate::stack::Stack) holds one of each. The lamp of the
-Outglow bulbs, [`LightApp`](crate::stack::LightApp), is one implementation
+Outglow bulbs, `zigbee_light::LightApp`, is one implementation
 and the default type parameter; the test `tests/application.rs` of the crate runs the stack with
 two others.
 
@@ -57,7 +57,7 @@ The core does, for any application:
   lists them among its own in Discover Attributes, reads them with
   [`read`](Application::read) and reports them when `reportable`; they are
   never writable. The lamp puts the counters of the Outglow bulb's BLE
-  stack there, on endpoint 1 ([`BleCounters`](crate::stack::BleCounters)).
+  stack there, on endpoint 1 (`zigbee_light::BleCounters`).
   The OTA Upgrade client (with the feature `ota-client`), touchlink (with
   `touchlink-target`) and the Green Power proxy (endpoint 242, with the
   feature `green-power-proxy`) are the core's as well.
@@ -353,7 +353,7 @@ handles each completely, then runs the timers, then calls
 wants the device to do it keeps in its own fields, which the device reads
 through [`Stack::app`](crate::stack::Stack::app) and changes through
 [`Stack::app_mut`](crate::stack::Stack::app_mut).
-([`Stack::poll`](crate::stack::Stack::poll) is `step` followed by taking
+(`zigbee_light::LightStackExt::poll` is `step` followed by taking
 one command of the lamp.)
 
 ```text
@@ -636,7 +636,7 @@ eleven.
 - **Where it starts from.** A configured report starts from the value at
   the time it was configured, and, after a restart, from the value at the
   start (and the lamp's first
-  [`Stack::set_light`](crate::stack::Stack::set_light)); a default report
+  `zigbee_light::LightStackExt::set_light`); a default report
   starts from 0 at construction, so a value other than 0 is reported soon
   after a start with its binding kept. With
   [`spreads_reports`](Application::spreads_reports) the first periodic
@@ -669,13 +669,12 @@ eleven.
 # What still assumes the lamp
 
 The core no longer names the lamp's clusters for delivery, ZDO or the
-global commands, nor the lamp's endpoint 1, but some of it still assumes
-the lamp on this branch:
+global commands, nor the lamp's endpoint 1, and it does not depend on the
+lamp's crates (`zigbee-light`, `bulb-core`); one thing still assumes a
+single application endpoint like the lamp's:
 
 - **Groups.** The group table has no endpoint: a node in a group has every
   endpoint with the Groups cluster in it, whichever endpoint added it.
-- **`bulb-core`.** The crate depends on it for the lamp's command and state
-  types, whatever the application.
 
 # The endpoints the core picks
 

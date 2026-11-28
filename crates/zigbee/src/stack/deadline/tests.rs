@@ -4,16 +4,15 @@ use super::super::identify::Identifying;
 #[cfg(feature = "touchlink-target")]
 use super::super::touchlink::Transaction;
 use super::super::reporting::DEFAULT_REPORTS;
-use super::super::{Application, Attr, Deferred, Identity, Report, NO_TRUST_CENTER};
+use super::super::{Attr, Deferred, Identity, Report, NO_TRUST_CENTER};
 use super::soonest;
 use crate::stack::{Stack, State};
-use bulb_core::command::Command;
 extern crate std;
 use std::boxed::Box;
 use std::string::String;
 use std::vec::Vec;
 
-pub(crate) type Bulb = Stack<Scripted>;
+pub(crate) type Bulb = Stack<Scripted, crate::stack::TestApp>;
 pub(crate) type Set = fn(&mut Bulb, u32);
 
 const FAR: u32 = 100_000;
@@ -44,8 +43,8 @@ pub(crate) fn quiet_as(now: u32, identity: Identity, black_box: bool) -> Bulb {
     s.ota_thaw(far, &kept);
     super::super::routing::tests::link_status_at(&mut s, far);
     super::super::routing::tests::age_at(&mut s, far);
-    s.reports[LEVEL].last = s.app.light.level as u32;
-    s.reports[COLOR_TEMP].last = s.app.light.color_temp as u32;
+    s.reports[LEVEL].last = s.app.level as u32;
+    s.reports[COLOR_TEMP].last = s.app.mireds as u32;
     s.reports.iter_mut().for_each(|r| r.pending = false);
     s.box_rows_from(far);
     assert_eq!(s.poll(), None);
@@ -57,7 +56,7 @@ pub(crate) fn quiet(now: u32) -> Bulb {
     quiet_as(now, IDENTITY, false)
 }
 
-fn poll_at(s: &mut Bulb, at: u32) -> (Option<Command>, bool) {
+fn poll_at(s: &mut Bulb, at: u32) -> (Option<u8>, bool) {
     s.hal.now = at;
     let (before, sent) = (dump(s), s.hal.sent.len());
     let command = s.poll();
@@ -130,7 +129,7 @@ const TIMERS: [(&str, Set); 19] = [
         (s.reports[DEFAULT_REPORTS], s.report_at) = (Report { ep: 2, cluster: 0x000C, attr: 0x0055, max_s: 3600, last_sent: at, ..Report::EMPTY }, at);
         bind(s, 2, 0x000C);
     }),
-    ("timed off", |s, at| (s.app.light.on, s.reports[ON_OFF].last, s.app.on_time, s.app.tenths_since) = (true, 1, 7, at.wrapping_sub(700))),
+    ("timer of the application while joined", |s, at| s.app.joined_at = Some(at)),
 ];
 
 #[cfg(all(feature = "router", feature = "ota-client"))]
@@ -145,7 +144,7 @@ const TOUCHLINK: [(&str, Set); 0] = [];
 
 const IDENTIFYING: [(&str, Set); 1] = [("identify", |s, at| s.identify = [Identifying { ep: 1, until: at }])];
 
-const TRANSITIONS: [(&str, Set); 2] = [("level transition", |s, at| s.app.level_until = Some(at)), ("colour transition", |s, at| s.app.color_until = Some(at))];
+const TRANSITIONS: [(&str, Set); 1] = [("timer of the application", |s, at| s.app.at = Some(at))];
 
 const WAITS: [(&str, Set); 5] = [
     ("retry of a join", |s, at| (s.state, s.timer) = (State::Down, at)),
@@ -216,7 +215,7 @@ fn a_stack_not_joined_waits_for_its_one_timer_whatever_the_timers_of_a_joined_on
                 s.timer = now.wrapping_add(900);
                 (s.leave_at, s.leave_rejoin) = (Some(now), true);
                 super::super::routing::tests::link_status_at(&mut s, now);
-                (s.app.light.on, s.app.on_time, s.app.tenths_since) = (true, 1, now.wrapping_sub(100));
+                s.app.joined_at = Some(now);
                 s
             },
             *set,
@@ -271,25 +270,12 @@ fn the_deadlines_of_a_module_with_nothing_waiting_are_none() {
     assert_eq!(s.touchlink_deadline(1_000), None);
     assert_eq!(s.frag_deadline(1_000), None);
     assert_eq!(s.box_deadline(1_000), None);
-    assert_eq!(s.app.transition_deadline(1_000), None);
     assert_eq!(s.link_deadline(1_000), Some(181_001));
     assert_eq!(s.routing_deadline(1_000), Some(101_000));
     assert_eq!(s.parent_deadline(1_000), None);
     assert_eq!(s.ota_deadline(1_000), cfg!(feature = "ota-client").then_some(101_000));
-    assert_eq!(s.app.light_deadline(1_000), None);
+    assert_eq!(crate::stack::Application::next_deadline(&s.app, 1_000, true), None);
     assert_eq!(s.report_deadline(&s.app, 1_000), None, "no binding, no report");
-}
-
-#[test]
-fn the_application_tells_its_transitions_always_and_its_ticks_only_while_joined() {
-    let mut s = quiet(1_000);
-    (s.app.light.on, s.app.on_time, s.app.tenths_since) = (true, 3, 1_000);
-    s.app.level_until = Some(1_700);
-    assert_eq!(s.app.next_deadline(1_000, true), Some(1_300));
-    assert_eq!(s.app.next_deadline(1_000, false), Some(1_700));
-    s.app.level_until = None;
-    assert_eq!(s.app.next_deadline(1_000, false), None);
-    assert_eq!(s.app.next_deadline(1_000, true), Some(1_300));
 }
 
 #[test]
@@ -426,7 +412,7 @@ fn an_announced_report_without_a_binding_is_not_made_when_due_and_starts_again_a
         let mut s = quiet(now);
         let late = now.wrapping_add(3_700_000);
         s.hal.now = late;
-        s.app.light.level -= 1;
+        s.app.level -= 1;
         s.core.report_changed(Attr { ep: 1, cluster: 0x0008, id: 0x0000, mfr: None });
         s.reports[COLOR_TEMP].pending = true;
         let (seq, before) = (s.zcl_seq, s.reports);
@@ -438,7 +424,7 @@ fn an_announced_report_without_a_binding_is_not_made_when_due_and_starts_again_a
         let slot = s.bindings.iter().rposition(|b| b.used).unwrap();
         s.core.reports_rebound(&mut s.app, slot);
         let level = s.reports[LEVEL];
-        assert_eq!((level.pending, level.last, level.last_sent), (false, s.app.light.level as u32, late), "from {now}: its first binding drops the change it had no destination for, takes the value and starts the maximum again");
+        assert_eq!((level.pending, level.last, level.last_sent), (false, s.app.level as u32, late), "from {now}: its first binding drops the change it had no destination for, takes the value and starts the maximum again");
         assert_eq!(s.report_deadline(&s.app, late), Some(late.wrapping_add(3_600_000)));
         assert!(s.reports[COLOR_TEMP].pending && s.reports[ON_OFF].last_sent == before[ON_OFF].last_sent, "from {now}: the reports of other clusters stay as they were");
         s.core.report_changed(Attr { ep: 1, cluster: 0x0008, id: 0x0000, mfr: None });
@@ -451,9 +437,9 @@ fn an_announced_report_without_a_binding_is_not_made_when_due_and_starts_again_a
 
 #[test]
 fn the_deadline_follows_the_announced_changes_of_a_bound_lamp_that_has_the_cluster() {
-    const TUNABLE: Identity = Identity { color_temperature: true, ..IDENTITY };
-    for (identity, colour) in [(IDENTITY, None), (TUNABLE, Some(3_000))] {
-        let mut s = quiet_as(1_000, identity, false);
+    for (has, colour) in [(false, None), (true, Some(3_000))] {
+        let mut s = quiet(1_000);
+        s.app.colour = has;
         s.reports.iter_mut().for_each(|r| (r.min_s, r.last_sent, r.pending) = (0, 1_000, false));
         for cluster in [0x0006, 0x0008, 0x0300] {
             bind(&mut s, 1, cluster);
@@ -480,39 +466,28 @@ fn the_deadline_follows_the_announced_changes_of_a_bound_lamp_that_has_the_clust
 }
 
 #[test]
-fn the_light_announces_the_values_it_reports_and_no_other() {
+fn a_change_the_application_announces_makes_its_report_pending_and_no_other() {
     use crate::stack::Cx;
-    let mut s = quiet(1_000);
-    let at = |ep: u8, cluster: u16, id: u16| Attr { ep, cluster, id, mfr: None };
-    assert!(s.app.announces(at(1, 0x0006, 0x0000)) && s.app.announces(at(1, 0x0008, 0x0000)) && s.app.announces(at(1, 0x0300, 0x0007)));
-    assert!(!s.app.announces(at(2, 0x0006, 0x0000)) && !s.app.announces(at(1, 0x0008, 0x0011)) && !s.app.announces(at(1, 0x0300, 0x0003)));
-    assert!(!s.app.announces(Attr { mfr: Some(0x1141), ..at(1, 0x0006, 0x0000) }));
-    assert!(!s.app.spreads_reports(), "the lamp keeps its reports a whole interval after its start");
-    for (change, slot) in [(0usize, ON_OFF), (1, LEVEL), (2, COLOR_TEMP)] {
+    let at = |cluster: u16, id: u16| Attr { ep: 1, cluster, id, mfr: None };
+    for (changed, slot) in [(at(0x0006, 0x0000), ON_OFF), (at(0x0008, 0x0000), LEVEL), (at(0x0300, 0x0007), COLOR_TEMP)] {
+        let mut s = quiet(1_000);
+        s.app.colour = true;
         s.reports.iter_mut().for_each(|r| r.pending = false);
-        let before = s.app.reported();
-        match change {
-            0 => s.app.light.on = !s.app.light.on,
-            1 => s.app.light.level -= 1,
-            _ => s.app.light.color_temp += 1,
-        }
-        s.app.light.hue = s.app.light.hue.wrapping_add(1);
-        let app = &s.app;
-        app.announce(&mut Cx::new(&mut s.core), before);
+        Cx::new(&mut s.core).changed(changed);
         assert_eq!(s.reports.iter().map(|r| r.pending).collect::<Vec<_>>()[..3], [slot == ON_OFF, slot == LEVEL, slot == COLOR_TEMP]);
     }
+    let mut s = quiet(1_000);
     s.reports.iter_mut().for_each(|r| r.pending = false);
-    let before = s.app.reported();
-    let app = &s.app;
-    app.announce(&mut Cx::new(&mut s.core), before);
-    assert!(s.reports.iter().all(|r| !r.pending), "nothing changed, nothing announced");
+    Cx::new(&mut s.core).changed(at(0x0006, 0x0001));
+    Cx::new(&mut s.core).changed(Attr { mfr: Some(0x1141), ..at(0x0008, 0x0000) });
+    assert!(s.reports.iter().all(|r| !r.pending), "nothing reported changed, nothing pending");
 }
 
 pub(crate) const WORK: [(&str, fn(&mut Bulb)); 7] = [
     ("deferred reply", |s| s.deferred = Some(Deferred { dst: 0, dst_ep: 1, ep: 1, cluster: 6, profile: 0x0104, secured: false, len: 3, data: [0; 8] })),
-    ("queued command", |s| s.app.cmds[0] = Some(Command::On)),
+    ("queued command", |s| s.app.queued = Some(1)),
     ("unsaved tables", |s| s.tables_dirty = true),
-    ("unsaved scenes", |s| s.app.scenes_dirty = true),
+    ("unsaved state of the application", |s| s.app.dirty = true),
     ("unsaved reporting", |s| s.reports_dirty = true),
     ("network to open after joining", |s| s.steering = STEERING_OPEN_DUE),
     ("child list not yet given to the radio", |s| s.children_to_publish()),
@@ -560,9 +535,9 @@ fn a_network_is_opened_after_joining_only_once_the_device_was_announced() {
 #[test]
 fn a_queued_command_is_work_while_a_reply_waits_behind_it() {
     let mut s = quiet(1_000);
-    s.app.cmds[0] = Some(Command::Off);
+    s.app.queued = Some(2);
     s.deferred = Some(Deferred { dst: 0, dst_ep: 1, ep: 1, cluster: 6, profile: 0x0104, secured: false, len: 3, data: [0; 8] });
-    assert_eq!(poll_at(&mut s, 1_000).0, Some(Command::Off));
+    assert_eq!(poll_at(&mut s, 1_000).0, Some(2));
     assert!(s.wants_poll());
     assert!(s.deferred.is_some());
     assert_eq!(poll_at(&mut s, 1_000), (None, true));
@@ -573,7 +548,7 @@ fn a_queued_command_is_work_while_a_reply_waits_behind_it() {
 fn the_dump_of_the_state_names_every_field_and_shows_the_black_box() {
     let s = quiet_as(1_000, IDENTITY, true);
     let text = dump(&s);
-    let fields = ["black_box Some(BlackBox", "state Up", "timer 1000", "routing Routing", "seen [", "parent Parent", "gp Gp", "frag Frag", "diag Diag", "report_at 101000", "scenes [", "light_known false"];
+    let fields = ["black_box Some(BlackBox", "state Up", "timer 1000", "routing Routing", "seen [", "parent Parent", "gp Gp", "frag Frag", "diag Diag", "report_at 101000", "queued None", "dirty false"];
     for field in fields {
         assert!(text.lines().any(|l| l.starts_with(field)), "{field}");
     }

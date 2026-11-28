@@ -385,3 +385,6 @@ impl<H: Hal> Core<H> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

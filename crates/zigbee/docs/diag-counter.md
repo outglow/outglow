@@ -11,5 +11,5 @@ endpoint 1, type uint32, and in the counters of
 They are there because the Diagnostics snapshot of the firmware in the
 field has these two places (the Outglow bulb counted the radio lent to BLE
 in them, and the lamp still does, from
-[`BleCounters`](crate::stack::BleCounters)); a record of an older firmware
+`zigbee_light::BleCounters`); a record of an older firmware
 loads with them as they were.

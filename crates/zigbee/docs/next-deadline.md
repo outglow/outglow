@@ -1,5 +1,5 @@
 When the stack next needs a call of [`step`](Stack::step) (for the lamp,
-[`poll`](Stack::poll)) with nothing received, as a reading of the HAL's
+`zigbee_light::LightStackExt::poll`) with nothing received, as a reading of the HAL's
 millisecond clock. It is never more than
 [`MAX_SLEEP_MS`](crate::stack::MAX_SLEEP_MS) (2³⁰ ms, 12.4 days) away, also when no timer is
 waiting, so that the stack sees every half of the range of the `u32` clock
@@ -20,7 +20,7 @@ A call before the deadline, with no frame received and
 no record is written, the state is the same. A device that sleeps between
 calls may therefore wake only for a received frame, for `wants_poll` and
 for this deadline. The answer moves only through a call that does work or
-a change the device makes (a frame received, [`set_light`](Stack::set_light),
+a change the device makes (a frame received, `zigbee_light::LightStackExt::set_light`,
 [`app_mut`](Stack::app_mut)); ask again after each.
 
 An application may ask for every call: the motion sensing of

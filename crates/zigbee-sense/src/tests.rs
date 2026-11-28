@@ -2,7 +2,8 @@ use super::*;
 use zigbee::hal::{
     BlackBoxStore, Clock, Entropy, ExtraPanRadio, HalCounters, NoiseRadio, Nv, NvId, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, ZclObserver,
 };
-use zigbee::stack::{Identity, Stack};
+use zigbee::stack::Stack;
+use zigbee_light::Identity;
 
 #[derive(Default)]
 struct Scripted {

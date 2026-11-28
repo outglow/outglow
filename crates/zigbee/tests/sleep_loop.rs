@@ -110,7 +110,7 @@ pub(crate) struct Rig {
 }
 
 pub(crate) fn node() -> NodeInfo {
-    NodeInfo { role: SLEEPY, mains_powered: false, ..IDENTITY.node() }
+    NodeInfo { role: SLEEPY, mains_powered: false, ..IDENTITY }
 }
 
 impl Rig {

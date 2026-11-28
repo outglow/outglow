@@ -31,4 +31,4 @@ device needs none of the router's ([`ParentRadio`], [`TimedRadio`]).
 [`Stack`](crate::Stack) and [`Core`](crate::stack::Core) are generic over
 `H: Hal` (and `Stack` also over its application). The parts are not
 features: a device of any role may have any of them, and the role (the
-[`Identity`](crate::stack::Identity)) decides which the stack uses.
+`zigbee_light::Identity`) decides which the stack uses.

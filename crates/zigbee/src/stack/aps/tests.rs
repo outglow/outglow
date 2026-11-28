@@ -14,7 +14,7 @@ fn a_full_duplicate_table_gives_up_the_first_of_the_entries_that_end_soonest() {
     assert!(!s.aps_duplicate(0x2000, 1), "the first given up");
 }
 
-fn stack() -> Stack<Scripted> {
+fn stack() -> Stack<Scripted, crate::stack::TestApp> {
     Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY)
 }
 

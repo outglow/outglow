@@ -98,8 +98,8 @@ impl Rig {
         }
         let hal = SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) };
         let node = match role {
-            Some(role) => NodeInfo { role, mains_powered: false, ..IDENTITY.node() },
-            None => IDENTITY.node(),
+            Some(role) => NodeInfo { role, mains_powered: false, ..IDENTITY },
+            None => IDENTITY,
         };
         let stack = Stack::with(hal, node, |_| NoLight::default());
         let mut rig = Rig { net, port, stack };

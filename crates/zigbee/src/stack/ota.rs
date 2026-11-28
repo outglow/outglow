@@ -778,4 +778,4 @@ impl<H: Hal> Core<H> {
     }
 }
 
-pub(crate) const OUT_CLUSTERS: &[u16] = &[OTA];
+pub const OUT_CLUSTERS: &[u16] = &[OTA];

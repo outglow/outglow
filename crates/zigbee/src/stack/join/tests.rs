@@ -5,7 +5,7 @@ use crate::stack::Stack;
 extern crate std;
 use std::vec::Vec;
 
-fn stack() -> Stack<Scripted> {
+fn stack() -> Stack<Scripted, crate::stack::TestApp> {
     Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY)
 }
 
@@ -29,13 +29,13 @@ fn candidate(short: u16, lqi: u8, router_capacity: bool, depth: u8) -> Candidate
     }
 }
 
-fn order(s: &Stack<Scripted>) -> Vec<u16> {
+fn order(s: &Stack<Scripted, crate::stack::TestApp>) -> Vec<u16> {
     s.scan_found.iter().flatten().map(|c| c.beacon.short).collect()
 }
 
 const AWAKE: crate::mac::Role = crate::mac::Role::EndDevice { rx_on_when_idle: true };
 
-fn end_device() -> Stack<Scripted> {
+fn end_device() -> Stack<Scripted, crate::stack::TestApp> {
     let scripted = Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None };
     Stack::new(scripted, crate::stack::Identity { role: AWAKE, mains_powered: true, ..IDENTITY })
 }
@@ -166,7 +166,7 @@ fn a_scan_takes_only_beacons_of_zigbee_pro_routers_that_let_it_in() {
 }
 
 #[cfg(feature = "router")]
-fn assoc_rsp(s: &mut Stack<Scripted>, src: crate::mac::Addr, short: u16) {
+fn assoc_rsp(s: &mut Stack<Scripted, crate::stack::TestApp>, src: crate::mac::Addr, short: u16) {
     let h = crate::mac::Header {
         frame_type: crate::mac::FRAME_CMD,
         security: false,
@@ -213,7 +213,7 @@ use crate::mac::{self, Addr};
 use crate::stack::State;
 
 #[cfg(feature = "parent")]
-fn mac_cmd(s: &mut Stack<Scripted>, dst: Addr, dst_pan: u16, src: Addr, payload: &[u8]) {
+fn mac_cmd(s: &mut Stack<Scripted, crate::stack::TestApp>, dst: Addr, dst_pan: u16, src: Addr, payload: &[u8]) {
     let h = mac::Header { frame_type: mac::FRAME_CMD, security: false, pending: false, ack_request: true, seq: 1, dst_pan, dst, src_pan: dst_pan, src };
     s.on_mac_command(&h, payload);
 }
@@ -252,7 +252,7 @@ fn a_rejoin_response_without_a_rejoin_is_ignored() {
 
 #[test]
 fn beacons_are_taken_only_while_scanning_and_when_searching_only_those_of_the_network() {
-    let beacon = |s: &mut Stack<Scripted>, ext_pan: u64| {
+    let beacon = |s: &mut Stack<Scripted, crate::stack::TestApp>, ext_pan: u64| {
         let mut c = candidate(1, 200, true, 1).beacon;
         c.ext_pan = ext_pan;
         let mut f = crate::util::Buf::new();
@@ -469,7 +469,7 @@ fn a_pan_conflict_heard_long_after_the_last_report_is_reported_again() {
     s.nib.ext_pan = 9;
     s.nib.short = 0x1234;
     s.manager = 0x0000;
-    let beacon = |s: &mut Stack<Scripted>| {
+    let beacon = |s: &mut Stack<Scripted, crate::stack::TestApp>| {
         let c = candidate(1, 200, true, 1).beacon;
         let mut f = crate::util::Buf::new();
         c.write(7, &mut f);
@@ -663,7 +663,7 @@ fn each_role_takes_the_broadcasts_of_its_kind_of_device() {
 
 #[test]
 fn a_join_a_rejoin_and_leaving_the_network_forget_the_parent_information() {
-    let steps: [(&str, fn(&mut Stack<Scripted>)); 3] = [
+    let steps: [(&str, fn(&mut Stack<Scripted, crate::stack::TestApp>)); 3] = [
         ("association", |s| s.associate(1_000, &candidate(0x1234, 200, true, 1))),
         ("rejoin", |s| {
             s.scan_found[0] = Some(candidate(0x1234, 200, true, 1));

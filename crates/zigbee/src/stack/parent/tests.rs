@@ -4,11 +4,11 @@ use crate::stack::{Stack, INDIRECT};
 extern crate std;
 use std::vec::Vec;
 
-fn stack() -> Stack<Scripted> {
+fn stack() -> Stack<Scripted, crate::stack::TestApp> {
     Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY)
 }
 
-fn child(s: &mut Stack<Scripted>, i: usize, short: u16, polled_at: u32, poll_ms: u32) {
+fn child(s: &mut Stack<Scripted, crate::stack::TestApp>, i: usize, short: u16, polled_at: u32, poll_ms: u32) {
     let c = &mut s.parent.children[i];
     c.used = true;
     c.joined = true;
@@ -17,7 +17,7 @@ fn child(s: &mut Stack<Scripted>, i: usize, short: u16, polled_at: u32, poll_ms:
     c.poll_ms = poll_ms;
 }
 
-fn put(s: &mut Stack<Scripted>, slot: usize, short: u16, expires: u32) {
+fn put(s: &mut Stack<Scripted, crate::stack::TestApp>, slot: usize, short: u16, expires: u32) {
     let e = &mut s.parent.indirect[slot];
     e.used = true;
     e.ext = false;
@@ -121,7 +121,7 @@ fn an_associating_device_is_heard_now_and_unauthenticated() {
 
 const EXT: u64 = 0x00124B00_0000_7777;
 
-fn rejoin(s: &mut Stack<Scripted>, src: u16, capability: u8, secured: bool) -> Option<(u16, u8)> {
+fn rejoin(s: &mut Stack<Scripted, crate::stack::TestApp>, src: u16, capability: u8, secured: bool) -> Option<(u16, u8)> {
     let mut h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0x0042, src, 1, 1);
     h.src_ext = Some(EXT);
     s.hal.sent.clear();
@@ -131,7 +131,7 @@ fn rejoin(s: &mut Stack<Scripted>, src: u16, capability: u8, secured: bool) -> O
     (!secured).then(|| (u16::from_le_bytes([r[1], r[2]]), r[3]))
 }
 
-fn up_parent() -> Stack<Scripted> {
+fn up_parent() -> Stack<Scripted, crate::stack::TestApp> {
     let mut s = stack();
     s.state = crate::stack::State::Up;
     s.nib.short = 0x0042;
@@ -343,7 +343,7 @@ fn a_refused_rejoin_of_a_sleepy_device_waits_for_its_poll_when_there_is_room() {
     assert_eq!(s.parent.indirect.iter().filter(|e| e.addr == 0x5000).count(), 1, "an expired one makes room");
 }
 
-fn frame(s: &mut Stack<Scripted>, slot: usize) {
+fn frame(s: &mut Stack<Scripted, crate::stack::TestApp>, slot: usize) {
     let mut f = crate::util::Buf::new();
     crate::mac::Header {
         frame_type: crate::mac::FRAME_DATA,
@@ -449,7 +449,7 @@ fn a_frame_late_by_half_the_clock_or_more_is_not_late_but_early() {
     assert_eq!(s.too_late(Owner::Child(0), 1u32.wrapping_sub(0x7FFF_FFFF)), Some(0x7FFF_FFFF));
 }
 
-fn marked(s: &mut Stack<Scripted>, slot: usize, ext: bool, addr: u64, expires: u32, mark: u8) {
+fn marked(s: &mut Stack<Scripted, crate::stack::TestApp>, slot: usize, ext: bool, addr: u64, expires: u32, mark: u8) {
     let e = &mut s.parent.indirect[slot];
     e.used = true;
     e.ext = ext;
@@ -515,7 +515,7 @@ fn a_sleepy_device_rejoining_on_a_taken_address_gets_its_answer_at_its_poll() {
     let c = s.parent.children.iter().find(|c| c.used).copied().unwrap();
     assert_eq!(c.short, 0x0777);
     let answer = [crate::nwk::CMD_REJOIN_RESPONSE, 0x77, 0x07, 0x00];
-    let on_air = |s: &Stack<Scripted>| s.hal.sent.iter().filter(|f| f.ends_with(&answer)).count();
+    let on_air = |s: &Stack<Scripted, crate::stack::TestApp>| s.hal.sent.iter().filter(|f| f.ends_with(&answer)).count();
     let held = s.parent.indirect.iter().filter(|e| e.used).count();
     assert_eq!((on_air(&s), held), (0, 1), "the rejoin response to a sleepy child went straight on air instead of waiting for its poll");
     s.hal.sent.clear();

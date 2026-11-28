@@ -9,7 +9,8 @@ use super::reporting::TICK_MS;
 const UNKNOWN_KEY_FRAMES: u8 = 5;
 pub const MAX_SLEEP_MS: u32 = 1 << 30;
 
-pub(crate) fn soonest(now: u32, at: impl IntoIterator<Item = u32>) -> Option<u32> {
+#[doc = include_str!("../../docs/soonest.md")]
+pub fn soonest(now: u32, at: impl IntoIterator<Item = u32>) -> Option<u32> {
     at.into_iter().map(|at| (at.wrapping_sub(now) as i32).max(0)).min().map(|left| now.wrapping_add(left as u32))
 }
 
@@ -115,8 +116,6 @@ macro_rules! dump {
         $(writeln!($w, concat!(stringify!($field), " {:?}"), $field)?;)*
     };
 }
-
-pub(crate) use dump;
 
 impl<H: Hal> Core<H> {
     fn dump_state(&self, w: &mut dyn Write) -> fmt::Result {

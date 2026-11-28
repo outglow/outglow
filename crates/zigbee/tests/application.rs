@@ -2,12 +2,14 @@ use crate::sim::*;
 #[cfg(feature = "ota-client")]
 use std::collections::BTreeSet;
 use zigbee::hal::{AppItem, Hal, NvItem};
-#[cfg(any(feature = "router", feature = "touchlink-target"))]
-use zigbee::mac::{self, Addr};
-use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, ReportDefault, Stack, State, Status, ZclCommand};
-#[cfg(any(feature = "router", feature = "touchlink-target"))]
-use zigbee::util::Buf;
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, ReportDefault, Status, ZclCommand};
+#[cfg(feature = "router")]
+use zigbee::stack::{Stack, State};
 use zigbee::util::{Long, Reader};
+#[cfg(feature = "router")]
+use zigbee_sim::rig::hal;
+#[cfg(any(feature = "router", feature = "touchlink-target"))]
+use zigbee_sim::rig::EXT;
 
 const EP: u8 = 5;
 const CLUSTER: u16 = 0xFC01;
@@ -15,7 +17,8 @@ const OTHER_CLUSTER: u16 = 0x0006;
 const SETPOINT: u16 = 0x0010;
 const T_U16: u8 = 0x21;
 const CODE: u16 = 0x1234;
-pub(crate) const EXT: u64 = 0xA4C1_3800_0000_0055;
+
+pub(crate) type Rig<A> = zigbee_sim::rig::Rig<Plain, A>;
 #[cfg(feature = "router")]
 const TABLES_APPLICATION_BYTES: usize = 1 + 8 * 2 + 8 * 12 + 3 * 6;
 
@@ -181,154 +184,6 @@ impl Application for Recorder {
     }
 }
 
-pub(crate) struct Rig<A: Application> {
-    pub(crate) net: Net,
-    pub(crate) port: usize,
-    pub(crate) stack: Stack<SimHal, A>,
-    pub(crate) seq: u8,
-}
-
-pub(crate) fn hal(net: &Net, port: usize) -> SimHal {
-    SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) }
-}
-
-impl<A: Application> Rig<A> {
-    pub(crate) fn new(app: A) -> Self {
-        let net = Net::new();
-        let port = net.air.borrow_mut().add_port(EXT);
-        let stack = Stack::with(hal(&net, port), IDENTITY.node(), |_| app);
-        Rig { net, port, stack, seq: 0x80 }
-    }
-
-    pub(crate) fn joined(app: A) -> Self {
-        let mut rig = Self::new(app);
-        for _ in 0..20_000 {
-            if rig.stack.state() == State::Up && rig.net.coord.devices.iter().any(|d| d.ext == EXT && d.announced && d.verified) {
-                return rig;
-            }
-            rig.run(1);
-        }
-        panic!("the application's node did not join");
-    }
-
-    pub(crate) fn run(&mut self, ms: u32) {
-        for _ in 0..ms {
-            self.net.run(1);
-            self.stack.step();
-        }
-    }
-
-    pub(crate) fn restart(&mut self, app: A) {
-        self.net.air.borrow_mut().ports[self.port].queue.clear();
-        self.stack = Stack::with(hal(&self.net, self.port), IDENTITY.node(), |_| app);
-    }
-
-    pub(crate) fn short(&self) -> u16 {
-        self.stack.short_address()
-    }
-
-    pub(crate) fn send(&mut self, ep: u8, cluster: u16, header: &[u8], cmd: u8, payload: &[u8]) -> u8 {
-        self.seq += 1;
-        let mut zcl = header.to_vec();
-        zcl.extend_from_slice(&[self.seq, cmd]);
-        zcl.extend_from_slice(payload);
-        let aps = self.net.coord.aps_frame(0x40, ep, cluster, 0x0104, 1, &zcl);
-        self.net.coord.nwk_data(self.short(), &aps);
-        self.seq
-    }
-
-    pub(crate) fn answers(&self, cluster: u16, seq_at: usize, seq: u8) -> Vec<(u8, Vec<u8>)> {
-        let rx = &self.net.coord;
-        rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).filter(|((src, c, f), _)| *src == self.short() && *c == cluster && f.get(seq_at) == Some(&seq)).map(|((_, _, f), ep)| (*ep, f.clone())).collect()
-    }
-
-    pub(crate) fn asked(&mut self, ep: u8, cluster: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<(u8, Vec<u8>)> {
-        let seq = self.send(ep, cluster, &[fc], cmd, payload);
-        self.run(100);
-        self.answers(cluster, 1, seq).into_iter().map(|(ep, f)| (ep, [&f[..1], &f[2..]].concat())).collect()
-    }
-
-    pub(crate) fn zcl(&mut self, fc: u8, cmd: u8, payload: &[u8]) -> Vec<Vec<u8>> {
-        self.asked(EP, CLUSTER, fc, cmd, payload).into_iter().map(|(ep, f)| [&[ep][..], &f].concat()).collect()
-    }
-
-    pub(crate) fn zcl_mfr(&mut self, code: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<Vec<u8>> {
-        let c = code.to_le_bytes();
-        let seq = self.send(EP, CLUSTER, &[fc | 0x04, c[0], c[1]], cmd, payload);
-        self.run(100);
-        self.answers(CLUSTER, 3, seq).into_iter().map(|(_, f)| [&f[..3], &f[4..]].concat()).collect()
-    }
-
-    pub(crate) fn zdo(&mut self, cluster: u16, payload: &[u8]) -> Vec<u8> {
-        let short = self.short();
-        self.net.coord.zdo(short, cluster, payload);
-        self.run(100);
-        self.net.coord.last_zdo(short, cluster | 0x8000).unwrap()[1..].to_vec()
-    }
-
-    pub(crate) fn bind(&mut self, ep: u8) -> u8 {
-        self.bind_to(ep, CLUSTER)
-    }
-
-    pub(crate) fn bind_to(&mut self, ep: u8, cluster: u16) -> u8 {
-        let mut p = EXT.to_le_bytes().to_vec();
-        p.push(ep);
-        p.extend_from_slice(&cluster.to_le_bytes());
-        p.push(3);
-        p.extend_from_slice(&COORD_EXT.to_le_bytes());
-        p.push(1);
-        self.zdo(0x0021, &p)[0]
-    }
-
-    #[cfg(feature = "router")]
-    pub(crate) fn reports(&self) -> Vec<(u8, Vec<u8>)> {
-        self.reports_of(CLUSTER)
-    }
-
-    pub(crate) fn reports_of(&self, cluster: u16) -> Vec<(u8, Vec<u8>)> {
-        let rx = &self.net.coord;
-        rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).filter(|((_, c, f), _)| *c == cluster && f.get(2) == Some(&0x0A)).map(|((_, _, f), ep)| (*ep, f[3..].to_vec())).collect()
-    }
-
-    pub(crate) fn tables(&self) -> Vec<u8> {
-        self.net.air.borrow().ports[self.port].nv[&(NvItem::Tables as u8)].clone()
-    }
-
-    #[cfg(any(feature = "router", feature = "touchlink-target"))]
-    pub(crate) fn interpan(&mut self, to: Option<u64>, cmd: u8, payload: &[u8]) {
-        let from = 0x00AA_BBCC_DDEE_FF01;
-        let ports = self.net.air.borrow().ports.len();
-        let port = (0..ports).find(|p| self.net.air.borrow().ports[*p].ext == from).unwrap_or_else(|| self.net.air.borrow_mut().add_port(from));
-        let mut f = Buf::new();
-        mac::Header {
-            frame_type: mac::FRAME_DATA,
-            security: false,
-            pending: false,
-            ack_request: to.is_some(),
-            seq: cmd,
-            dst_pan: 0xFFFF,
-            dst: to.map_or(Addr::Short(0xFFFF), Addr::Ext),
-            src_pan: 0x1234,
-            src: Addr::Ext(from),
-        }
-        .write(&mut f);
-        f.u16(0x000B);
-        f.u8(if to.is_some() { 0x03 } else { 0x0B });
-        f.u16(0x1000);
-        f.u16(0xC05E);
-        f.bytes(&[0x11, cmd, cmd, 0x78, 0x56, 0x34, 0x12]);
-        f.bytes(payload);
-        self.net.air.borrow_mut().transmit(port, f.as_slice());
-        self.run(20);
-    }
-
-    #[cfg(feature = "router")]
-    pub(crate) fn touchlink_identify(&mut self, seconds: u16) {
-        self.interpan(None, 0x00, &[0x05, 0x12]);
-        self.interpan(Some(EXT), 0x06, &seconds.to_le_bytes());
-    }
-}
-
 #[test]
 fn one_attribute_on_endpoint_5_is_read_written_and_discovered_by_the_global_commands() {
     let mut rig = Rig::joined(Minimal { value: 0x1234 });
@@ -359,9 +214,9 @@ fn an_application_built_in_place_comes_back_up_on_its_network_and_a_stack_in_the
     let short = rig.short();
     rig.net.air.borrow_mut().ports[rig.port].queue.clear();
     let mut slot = None;
-    let made = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY.node(), |_| Minimal { value: 3 });
+    let made = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY, |_| Minimal { value: 3 });
     assert_eq!((made.state(), made.short_address(), made.app().value), (State::Up, short, 3));
-    let again = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY.node(), |_| Minimal { value: 4 });
+    let again = Stack::with_in(&mut slot, hal(&rig.net, rig.port), IDENTITY, |_| Minimal { value: 4 });
     assert_eq!((again.state(), again.app().value), (State::Up, 3), "the stack already in the slot, read again");
     rig.stack = slot.take().unwrap();
     rig.run(1_000);
@@ -875,7 +730,16 @@ impl Application for Profiles {
     }
 }
 
-impl Rig<Profiles> {
+trait ProfilesRig {
+    fn asked_as(&mut self, profile: u16, ep: u8, cluster: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<(u8, u16, Vec<u8>)>;
+
+    fn answered(&self, cluster: u16, seq: u8) -> Vec<(u8, u16, Vec<u8>)>;
+
+    #[cfg(feature = "groups")]
+    fn to_group(&mut self, profile: u16, cmd: u8);
+}
+
+impl ProfilesRig for Rig<Profiles> {
     fn asked_as(&mut self, profile: u16, ep: u8, cluster: u16, fc: u8, cmd: u8, payload: &[u8]) -> Vec<(u8, u16, Vec<u8>)> {
         self.seq += 1;
         let zcl = [&[fc, self.seq, cmd][..], payload].concat();
@@ -966,23 +830,6 @@ fn a_held_answer_and_a_report_go_out_under_the_profile_of_their_endpoint() {
     let rx = &rig.net.coord;
     let reports: Vec<(u8, u16)> = rx.zcl_rx.iter().zip(rx.zcl_rx_ep.iter()).zip(rx.zcl_rx_profile.iter()).filter(|(((_, c, f), _), _)| *c == CLUSTER && f.get(2) == Some(&0x0A)).map(|((_, ep), p)| (*ep, *p)).collect();
     assert_eq!(reports, [(EP_SE, SE)]);
-}
-
-impl<A: Application> Rig<A> {
-    #[cfg(feature = "touchlink-target")]
-    pub(crate) fn touchlink_answers(&mut self) -> Vec<(u8, Vec<u8>)> {
-        let from = 0x00AA_BBCC_DDEE_FF01;
-        let port = (0..self.net.air.borrow().ports.len()).find(|p| self.net.air.borrow().ports[*p].ext == from).unwrap();
-        let mut out = vec![];
-        while let Some((mpdu, _)) = self.net.air.borrow_mut().ports[port].queue.pop_front() {
-            let (h, off) = mac::Header::parse(&mpdu).unwrap();
-            let p = &mpdu[off..];
-            if h.dst == Addr::Ext(from) && p[0] & 3 == 3 {
-                out.push((p[9], p[10..].to_vec()));
-            }
-        }
-        out
-    }
 }
 
 #[test]

@@ -19,6 +19,6 @@ leaves the rest 0 (`HalCounters::default()`).
 These are the radio's and the platform's. Counters of other parts of a
 device (the Outglow bulb's BLE stack) are not the HAL's: the application
 shows them as attributes of its own
-([`BleCounters`](crate::stack::BleCounters) for the lamp) and keeps up to
+(`zigbee_light::BleCounters` for the lamp) and keeps up to
 two among the core's Diagnostics counters
 ([`DiagCounter`](crate::stack::DiagCounter)).

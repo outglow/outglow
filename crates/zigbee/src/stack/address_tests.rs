@@ -1,7 +1,8 @@
 extern crate std;
 use std::vec::Vec;
 
-use super::{Identity, Stack};
+use super::{Application, Attr, AttrInfo, Cx, Endpoint, NodeInfo, ReportDefault, Stack, Status, ZclCommand};
+use crate::util::Long;
 use crate::hal::{
     BlackBoxStore, Clock, Entropy, ExtraPanRadio, HalCounters, NoiseRadio, Nv, NvId, OtaStorage, ParentRadio, Platform, Radio, ResetCause, Retain, RxMeta, TimedRadio, TxStatus, ZclObserver,
 };
@@ -139,17 +140,15 @@ impl crate::hal::Hal for Scripted {
     type ZclObserver = crate::hal::Present;
 }
 
-pub(crate) const IDENTITY: Identity = Identity {
+pub(crate) type Identity = NodeInfo;
+
+pub(crate) const IDENTITY: Identity = NodeInfo {
     manufacturer: "t",
     model: "t",
     sw_build: "t",
     manufacturer_code: 0x1141,
     app_version: 1,
     hw_version: 1,
-    color_temperature: false,
-    ct_min: 153,
-    ct_max: 454,
-    color: false,
     image_type: 0x0390,
     file_version: 1,
     touchlink_master_key: None,
@@ -159,8 +158,125 @@ pub(crate) const IDENTITY: Identity = Identity {
         None => crate::mac::Role::EndDevice { rx_on_when_idle: true },
     },
     mains_powered: true,
-    ble: false,
 };
+
+pub(crate) static TEST_CLUSTERS: [u16; 5] = [0x0000, 0x0003, 0x0006, 0x0008, 0x000C];
+pub(crate) static TEST_CLUSTERS_COLOUR: [u16; 6] = [0x0000, 0x0003, 0x0006, 0x0008, 0x000C, 0x0300];
+
+const fn reported(cluster: u16, id: u16, min_s: u16, change: u32) -> ReportDefault {
+    ReportDefault::new(Attr { ep: 1, cluster, id, mfr: None }, min_s, 3600, change)
+}
+
+pub(crate) static TEST_REPORTS: [ReportDefault; 3] = [reported(0x0006, 0x0000, 0, 0), reported(0x0008, 0x0000, 1, 1), reported(0x0300, 0x0007, 1, 1)];
+
+pub(crate) struct TestApp {
+    pub on: bool,
+    pub level: u8,
+    pub mireds: u16,
+    pub analog: f32,
+    pub colour: bool,
+    pub at: Option<u32>,
+    pub joined_at: Option<u32>,
+    pub queued: Option<u8>,
+    pub dirty: bool,
+}
+
+impl Default for TestApp {
+    fn default() -> Self {
+        TestApp { on: false, level: 254, mireds: 250, analog: 0.0, colour: false, at: None, joined_at: None, queued: None, dirty: false }
+    }
+}
+
+impl TestApp {
+    fn has(&self, at: Attr) -> bool {
+        (at.ep, at.mfr) == (1, None) && matches!((at.cluster, at.id, self.colour), (0x0006 | 0x0008, 0x0000, _) | (0x0008, 0x0011, _) | (0x000C, 0x0055, _) | (0x0300, 0x0007, true))
+    }
+}
+
+impl Application for TestApp {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        let in_clusters: &'static [u16] = if self.colour { &TEST_CLUSTERS_COLOUR } else { &TEST_CLUSTERS };
+        (index == 0).then_some(Endpoint { id: 1, profile: 0x0104, device_id: 0x0100, device_version: 1, in_clusters, out_clusters: super::ota::OUT_CLUSTERS })
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        for (c, id, ty, reportable) in [(0x0006, 0x0000, 0x10, true), (0x0008, 0x0000, 0x20, true), (0x0008, 0x0011, 0x20, false), (0x000C, 0x0055, 0x39, true), (0x0300, 0x0007, 0x21, true)] {
+            if c == cluster && self.has(Attr { ep, cluster, id, mfr }) {
+                each(id, AttrInfo { ty, writable: false, reportable });
+            }
+        }
+    }
+
+    fn read<H: crate::hal::Hal>(&mut self, _cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
+        match (at.cluster, at.id) {
+            (0x0006, _) => out.u8(self.on as u8),
+            (0x0008, _) => out.u8(self.level),
+            (0x000C, _) => out.u32(self.analog.to_bits()),
+            _ => out.u16(self.mireds),
+        }
+    }
+
+    fn write<H: crate::hal::Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+
+    fn command<H: crate::hal::Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        Some(Status::UNSUP_COMMAND)
+    }
+
+    fn tick<H: crate::hal::Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
+        if self.at.is_some_and(|at| crate::util::due(now, at)) {
+            self.at = None;
+        }
+        if !cx.joined() {
+            return;
+        }
+        if self.joined_at.is_some_and(|at| crate::util::due(now, at)) {
+            self.joined_at = None;
+        }
+        self.dirty = false;
+    }
+
+    fn settled(&self) -> bool {
+        self.queued.is_none()
+    }
+
+    fn next_deadline(&self, now: u32, joined: bool) -> Option<u32> {
+        super::deadline::soonest(now, self.at.into_iter().chain(self.joined_at.filter(|_| joined)))
+    }
+
+    fn wants_poll(&self, joined: bool) -> bool {
+        self.queued.is_some() || (joined && self.dirty)
+    }
+
+    fn announces(&self, at: Attr) -> bool {
+        TEST_REPORTS.iter().any(|d| d.at == at)
+    }
+
+    fn spreads_reports(&self) -> bool {
+        false
+    }
+
+    fn default_reports(&self) -> &'static [ReportDefault] {
+        &TEST_REPORTS
+    }
+
+    fn dump_state(&self, w: &mut dyn core::fmt::Write) -> core::fmt::Result {
+        let TestApp { on, level, mireds, analog, colour, at, joined_at, queued, dirty } = self;
+        writeln!(w, "app {on} {level} {mireds} {analog} {colour} {at:?} {joined_at:?}")?;
+        writeln!(w, "queued {queued:?}")?;
+        writeln!(w, "dirty {dirty}")
+    }
+}
+
+impl<H: crate::hal::Hal> Stack<H, TestApp> {
+    pub(crate) fn new(hal: H, node: NodeInfo) -> Self {
+        Stack::with(hal, node, |_| TestApp::default())
+    }
+
+    pub(crate) fn poll(&mut self) -> Option<u8> {
+        self.step();
+        self.app.queued.take()
+    }
+}
 
 #[test]
 fn the_scripted_hal_has_no_energy_scan_no_timed_transmission_no_image_store_and_no_retained_memory() {

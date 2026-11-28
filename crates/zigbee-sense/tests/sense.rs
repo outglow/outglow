@@ -9,7 +9,7 @@ use model::{Channel, Crossing, Rng};
 use crate::sim::{self, *};
 use crate::Net;
 use zigbee::mac;
-use zigbee::stack::LightApp;
+use zigbee_light::LightApp;
 use zigbee_sense::{DEFAULT_OFF_S as SENSE_DEFAULT_OFF_S, DEFAULT_S as SENSE_DEFAULT_S, ON_RATE as SENSE_ON_RATE, RECORD as SENSE_RECORD};
 
 const OCC: u16 = 0x0406;
@@ -516,8 +516,8 @@ fn the_automatic_calibration_is_on_until_a_sensitivity_is_given_by_hand() {
 
 #[test]
 fn out_of_the_box_the_sensing_is_off_and_the_air_is_as_without_it() {
-    fn run<A: SimApp>() -> (sim::Net<A>, [usize; 2], Vec<(u32, usize, Vec<u8>)>) {
-        let mut net = sim::Net::empty();
+    fn run<A: SimApp>() -> (sim::NetOf<A>, [usize; 2], Vec<(u32, usize, Vec<u8>)>) {
+        let mut net = sim::NetOf::<A>::empty();
         let n = [net.join_node(), net.join_node()];
         net.run(35 * 60_000);
         let ports = [net.nodes[n[0]].id, net.nodes[n[1]].id];

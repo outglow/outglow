@@ -11,7 +11,7 @@ const PARENT_EXT: u64 = 0x00124B00_0000_1003;
 const AWAKE: Role = Role::EndDevice { rx_on_when_idle: true };
 const SLEEPY: Role = Role::EndDevice { rx_on_when_idle: false };
 
-fn end_device(role: Role) -> Stack<Scripted> {
+fn end_device(role: Role) -> Stack<Scripted, crate::stack::TestApp> {
     let scripted = Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None };
     let mut s = Stack::new(scripted, Identity { role, ..IDENTITY });
     (s.state, s.nib.short, s.nib.parent) = (State::Up, 0x0042, PARENT);
@@ -23,7 +23,7 @@ fn router(i: u16) -> (u16, u64) {
     (0x2B00 + i, 0x00124B00_0000_2B00 + i as u64)
 }
 
-fn heard_shorts(s: &Stack<Scripted>) -> Vec<u16> {
+fn heard_shorts(s: &Stack<Scripted, crate::stack::TestApp>) -> Vec<u16> {
     s.upstream.heard.iter().flatten().map(|h| h.short).collect()
 }
 

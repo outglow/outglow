@@ -92,14 +92,14 @@ fn off_a_network_with_nothing_planned_the_stack_waits_for_ever() {
     let mut s = quiet(1_000);
     off_the_network(&mut s);
     assert_eq!(s.idle(), Idle::Forever);
-    s.app.level_until = Some(3_000);
+    s.app.at = Some(3_000);
     assert_eq!(s.idle(), Idle::Until(3_000), "the application's deadline");
-    s.app.level_until = None;
+    s.app.at = None;
     s.bdb.rounds = Some(1);
     s.timer = 4_000;
     assert_eq!(s.idle(), Idle::Until(4_000), "the next round of steering");
     s.bdb.rounds = None;
-    s.app.cmds[0] = Some(bulb_core::command::Command::On);
+    s.app.queued = Some(1);
     assert_eq!(s.idle(), Idle::Busy, "work comes first");
 }
 

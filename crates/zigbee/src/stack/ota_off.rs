@@ -3,7 +3,7 @@ use crate::hal::Hal;
 use crate::util::Reader;
 
 pub(crate) const OTA: u16 = 0x0019;
-pub(crate) const OUT_CLUSTERS: &[u16] = &[];
+pub const OUT_CLUSTERS: &[u16] = &[];
 pub(crate) const KEPT: usize = 0;
 
 #[doc = include_str!("../../docs/ota-state.md")]

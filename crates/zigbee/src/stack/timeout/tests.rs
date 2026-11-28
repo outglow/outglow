@@ -11,7 +11,7 @@ const PARENT: u16 = 0x1003;
 const PARENT_EXT: u64 = 0x00124B00_0000_1003;
 const AWAKE: Role = Role::EndDevice { rx_on_when_idle: true };
 
-fn as_role(role: Role) -> Stack<Scripted> {
+fn as_role(role: Role) -> Stack<Scripted, crate::stack::TestApp> {
     let scripted = Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None };
     let mut s = Stack::new(scripted, Identity { role, ..IDENTITY });
     (s.state, s.nib.short, s.ext, s.nib.parent) = (State::Up, 0x0042, 0x00124B00_0000_0042, PARENT);
@@ -22,11 +22,11 @@ fn as_role(role: Role) -> Stack<Scripted> {
     s
 }
 
-fn end_device() -> Stack<Scripted> {
+fn end_device() -> Stack<Scripted, crate::stack::TestApp> {
     as_role(AWAKE)
 }
 
-fn sent(s: &Stack<Scripted>, i: usize) -> (crate::mac::Header, nwk::Header, Vec<u8>) {
+fn sent(s: &Stack<Scripted, crate::stack::TestApp>, i: usize) -> (crate::mac::Header, nwk::Header, Vec<u8>) {
     let f = &s.hal.sent[i];
     let (mh, at) = crate::mac::Header::parse(f).unwrap();
     let (h, hl) = nwk::Header::parse(&f[at..]).unwrap();
@@ -36,7 +36,7 @@ fn sent(s: &Stack<Scripted>, i: usize) -> (crate::mac::Header, nwk::Header, Vec<
     (mh, h, frame[hl + nwk::AUX_LEN..hl + nwk::AUX_LEN + len].to_vec())
 }
 
-fn answer(s: &mut Stack<Scripted>, mac_src: u16, src: u16, p: &[u8]) {
+fn answer(s: &mut Stack<Scripted, crate::stack::TestApp>, mac_src: u16, src: u16, p: &[u8]) {
     let h = nwk::Header::new(nwk::FRAME_CMD, 0x0042, src, 1, 7);
     s.on_timeout_response(&h, mac_src, p);
 }
@@ -155,7 +155,7 @@ const ALL: [EndDeviceTimeout; 15] = [
 ];
 const SECONDS10_KEEPALIVE_MS: u32 = 3_333;
 
-fn agreed(info: u8, timeout: EndDeviceTimeout) -> Stack<Scripted> {
+fn agreed(info: u8, timeout: EndDeviceTimeout) -> Stack<Scripted, crate::stack::TestApp> {
     let mut s = end_device();
     s.set_end_device_timeout(timeout);
     s.ask_for_timeout(1_000);
@@ -164,18 +164,18 @@ fn agreed(info: u8, timeout: EndDeviceTimeout) -> Stack<Scripted> {
     s
 }
 
-fn mac_sent(s: &Stack<Scripted>, i: usize) -> (crate::mac::Header, Vec<u8>) {
+fn mac_sent(s: &Stack<Scripted, crate::stack::TestApp>, i: usize) -> (crate::mac::Header, Vec<u8>) {
     let f = &s.hal.sent[i];
     let (mh, at) = crate::mac::Header::parse(f).unwrap();
     (mh, f[at..].to_vec())
 }
 
-fn is_data_request(s: &Stack<Scripted>, i: usize) -> bool {
+fn is_data_request(s: &Stack<Scripted, crate::stack::TestApp>, i: usize) -> bool {
     let (mh, p) = mac_sent(s, i);
     mh.frame_type == crate::mac::FRAME_CMD && p == [crate::mac::CMD_DATA_REQ]
 }
 
-fn is_timeout_request(s: &Stack<Scripted>, i: usize) -> bool {
+fn is_timeout_request(s: &Stack<Scripted, crate::stack::TestApp>, i: usize) -> bool {
     mac_sent(s, i).0.frame_type == crate::mac::FRAME_DATA && sent(s, i).2.first() == Some(&nwk::CMD_TIMEOUT_REQUEST)
 }
 

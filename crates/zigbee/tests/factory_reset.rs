@@ -76,7 +76,7 @@ impl Rig {
         net.coord.holds_for_sleepy = cfg!(feature = "sleepy");
         let port = net.air.borrow_mut().add_port(EXT);
         let hal = SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) };
-        let node = NodeInfo { role: SLEEPY, mains_powered: false, ..IDENTITY.node() };
+        let node = NodeInfo { role: SLEEPY, mains_powered: false, ..IDENTITY };
         let stack = Stack::with(hal, node, |_| Device { on_request, resets: 0, links: vec![] });
         Rig { net, port, stack }
     }

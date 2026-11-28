@@ -206,11 +206,11 @@ fn the_application_sees_its_bindings() {
     assert_eq!(bound(&mut rig), [false; 6], "no binding");
     assert_eq!(rig.bind_to(EP, ON_OFF), 0x00);
     assert_eq!(bound(&mut rig), [true, false, false, true, false, false], "On/Off to the coordinator");
-    let mut group = crate::application::EXT.to_le_bytes().to_vec();
+    let mut group = crate::sim::rig::EXT.to_le_bytes().to_vec();
     group.extend_from_slice(&[EP, 0x08, 0x00, 0x01, 0x34, 0x12]);
     assert_eq!(rig.zdo(0x0021, &group)[0], 0x00);
     assert_eq!(bound(&mut rig), [true, true, false, true, false, false], "Level to a group: bound, but to no node");
-    let mut unbind = crate::application::EXT.to_le_bytes().to_vec();
+    let mut unbind = crate::sim::rig::EXT.to_le_bytes().to_vec();
     unbind.extend_from_slice(&[EP, 0x06, 0x00, 0x03]);
     unbind.extend_from_slice(&COORD_EXT.to_le_bytes());
     unbind.push(1);

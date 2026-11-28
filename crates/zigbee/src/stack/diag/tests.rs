@@ -126,7 +126,7 @@ fn a_frame_sent_after_attempts_on_a_busy_channel_counts_as_sent() {
 }
 
 #[cfg(feature = "router")]
-fn with_neighbors() -> Stack<Scripted> {
+fn with_neighbors() -> Stack<Scripted, crate::stack::TestApp> {
     let mut s = Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: Some(std::boxed::Box::new(crate::BlackBox::EMPTY)) }, IDENTITY);
     for (i, short) in [0x0000u16, 0x1000, 0x1001, 0x1002, 0x1003, 0x1004].into_iter().enumerate() {
         let n = &mut s.neighbors[i];
@@ -140,7 +140,7 @@ fn with_neighbors() -> Stack<Scripted> {
 }
 
 #[cfg(feature = "router")]
-fn route(s: &mut Stack<Scripted>, i: usize, dst: u16, next: u16, status: u8, many_to_one: bool) {
+fn route(s: &mut Stack<Scripted, crate::stack::TestApp>, i: usize, dst: u16, next: u16, status: u8, many_to_one: bool) {
     s.routing.routes[i] = crate::stack::Route { status, dst, next, many_to_one, no_cache: false, record_due: false, at: 0 };
 }
 

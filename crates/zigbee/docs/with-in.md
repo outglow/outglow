@@ -14,4 +14,4 @@ closure are dropped unused, and only the persistent records are read again
 and the network resumed again, with the costs of a construction (one NV
 write, the stored frame counters moved forward by 1024).
 
-[`Stack::new_in`] is this for the lamp, [`LightApp`].
+The crate `zigbee-light`'s `NewLightStack::new_in` is this for the lamp.

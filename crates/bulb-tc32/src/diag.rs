@@ -1,11 +1,13 @@
 use crate::cell::Shared;
 use ble::diag::{code, Config, DiagCommand, FrameLog, Info, LogEntry, State, COUNTERS_MAX, TIME_PREVIOUS};
 use bulb_core::Command;
-use zigbee::stack::{ble_ev, ev, LightSettings, DIAG_COUNTERS_MAX};
+use zigbee::stack::{ev, DIAG_COUNTERS_MAX};
+use zigbee_light::{ble_ev, LightSettings};
 use zigbee::hal::{Clock as _, Radio as _, Retain as _};
 
 use crate::ble::IDENTITY;
 use crate::zb::Bulb;
+use zigbee_light::LightStackExt;
 
 static FRAMES: Shared<FrameLog> = Shared::new(FrameLog::EMPTY);
 static FRAMES_IN: Shared<u32> = Shared::new(0);

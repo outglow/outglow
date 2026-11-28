@@ -7,11 +7,11 @@ use crate::stack::AGE_LIMIT;
 extern crate std;
 use std::vec::Vec;
 
-fn stack() -> Stack<Scripted> {
+fn stack() -> Stack<Scripted, crate::stack::TestApp> {
     Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY)
 }
 
-fn fill(s: &mut Stack<Scripted>) {
+fn fill(s: &mut Stack<Scripted, crate::stack::TestApp>) {
     for (i, n) in s.neighbors.iter_mut().enumerate() {
         n.used = true;
         n.short = 0x1000 + i as u16;
@@ -146,7 +146,7 @@ fn a_link_status_lists_only_as_many_entries_as_its_count_says() {
 }
 
 #[cfg(feature = "parent")]
-fn up() -> Stack<Scripted> {
+fn up() -> Stack<Scripted, crate::stack::TestApp> {
     let mut s = stack();
     s.state = State::Up;
     s.nib.short = 0x0042;
@@ -244,7 +244,7 @@ fn an_unknown_nwk_command_is_answered_only_when_addressed_to_the_bulb() {
 }
 
 #[cfg(feature = "router")]
-fn route(s: &mut Stack<Scripted>, i: usize, dst: u16, next: u16, many_to_one: bool, at: u32) {
+fn route(s: &mut Stack<Scripted, crate::stack::TestApp>, i: usize, dst: u16, next: u16, many_to_one: bool, at: u32) {
     s.routing.routes[i] = super::super::routing::Route { status: super::super::ROUTE_ACTIVE, dst, next, many_to_one, no_cache: false, record_due: false, at };
 }
 
@@ -300,7 +300,7 @@ fn a_route_record_goes_before_every_frame_to_a_concentrator_further_away_and_onc
 }
 
 #[cfg(feature = "router")]
-fn via_table(s: &mut Stack<Scripted>) {
+fn via_table(s: &mut Stack<Scripted, crate::stack::TestApp>) {
     route(s, 0, 0x5000, 0x1000, true, 0);
     route(s, 1, 0x5001, 0x1000, false, 0);
     route(s, 2, 0x5002, 0x1001, false, 0);
@@ -309,7 +309,7 @@ fn via_table(s: &mut Stack<Scripted>) {
 }
 
 #[cfg(feature = "router")]
-fn statuses(s: &Stack<Scripted>) -> [u8; 4] {
+fn statuses(s: &Stack<Scripted, crate::stack::TestApp>) -> [u8; 4] {
     [s.routing.routes[0].status, s.routing.routes[1].status, s.routing.routes[2].status, s.routing.routes[3].status]
 }
 
@@ -534,7 +534,7 @@ fn a_full_broadcast_table_takes_a_new_broadcast_only_in_place_of_one_kept_at_mos
 }
 
 #[cfg(feature = "parent")]
-fn rreq(s: &mut Stack<Scripted>, i: usize, src: u16, id: u8) {
+fn rreq(s: &mut Stack<Scripted, crate::stack::TestApp>, i: usize, src: u16, id: u8) {
     let e = &mut s.routing.bcast[i];
     e.used = true;
     e.header = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0xFFFC, src, 5, 1);
@@ -598,7 +598,7 @@ fn a_route_reply_to_the_bulbs_own_request_stops_its_rebroadcasts() {
 }
 
 #[cfg(feature = "parent")]
-fn relaying() -> Stack<Scripted> {
+fn relaying() -> Stack<Scripted, crate::stack::TestApp> {
     let mut s = up();
     fill(&mut s);
     for n in s.neighbors.iter_mut() {
@@ -610,13 +610,13 @@ fn relaying() -> Stack<Scripted> {
 }
 
 #[cfg(feature = "parent")]
-fn relay_status(s: &mut Stack<Scripted>, dst: u16, status: u8) {
+fn relay_status(s: &mut Stack<Scripted, crate::stack::TestApp>, dst: u16, status: u8) {
     let h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, dst, 0x3000, 5, 1);
     s.relay(h, 0x1000, &[crate::nwk::CMD_NETWORK_STATUS, status, 0x00, 0x50]);
 }
 
 #[cfg(all(feature = "parent", feature = "diagnostics"))]
-fn relay_counts(s: &Stack<Scripted>) -> [u32; 3] {
+fn relay_counts(s: &Stack<Scripted, crate::stack::TestApp>) -> [u32; 3] {
     [s.diag.n[k::RELAYED_UCAST], s.diag.n[k::RELAY_DROP_MAC_FAIL], s.diag.n[k::RELAY_DROP_NO_ROUTE]]
 }
 
@@ -700,7 +700,7 @@ fn secured(h: crate::nwk::Header, ext: u64, counter: u32, key_seq: u8, key: &[u8
 }
 
 #[cfg(feature = "parent")]
-fn heard(s: &mut Stack<Scripted>, h: crate::nwk::Header, counter: u32, payload: &[u8]) {
+fn heard(s: &mut Stack<Scripted, crate::stack::TestApp>, h: crate::nwk::Header, counter: u32, payload: &[u8]) {
     let f = secured(h, SENDER, counter, 0, &[0; 16], payload);
     s.core.on_nwk(&mut s.app, 0x1000, true, &f, 200);
 }
@@ -946,7 +946,7 @@ struct Tried {
 }
 
 #[cfg(all(feature = "parent", feature = "diagnostics"))]
-fn try_route(s: &mut Stack<Scripted>, frame_type: u8, src: u16, discover: u8, payload: &[u8], retries: u8) -> Tried {
+fn try_route(s: &mut Stack<Scripted, crate::stack::TestApp>, frame_type: u8, src: u16, discover: u8, payload: &[u8], retries: u8) -> Tried {
     let mut h = crate::nwk::Header::new(frame_type, 0x5000, src, 5, 1);
     h.discover = discover;
     s.route_try(&h, payload, retries);
@@ -958,7 +958,7 @@ fn try_route(s: &mut Stack<Scripted>, frame_type: u8, src: u16, discover: u8, pa
 }
 
 #[cfg(all(feature = "parent", feature = "diagnostics"))]
-fn routed(many_to_one: bool, deaf: &[u16]) -> Stack<Scripted> {
+fn routed(many_to_one: bool, deaf: &[u16]) -> Stack<Scripted, crate::stack::TestApp> {
     let mut s = relaying();
     route(&mut s, 0, 0x5000, 0x1002, many_to_one, 0);
     route(&mut s, 1, 0x3000, 0x1001, false, 0);
@@ -1339,7 +1339,7 @@ fn a_network_status_passed_on_drops_its_route_only_when_the_hop_does_not_answer(
 }
 
 #[cfg(feature = "router")]
-fn listened(s: &mut Stack<Scripted>, short: u16, options: u8, times: u32) {
+fn listened(s: &mut Stack<Scripted, crate::stack::TestApp>, short: u16, options: u8, times: u32) {
     for _ in 0..times {
         s.hal.now += crate::stack::routing::LINK_STATUS_MS;
         s.on_link_status(short, &[crate::nwk::CMD_LINK_STATUS, options]);
@@ -1347,7 +1347,7 @@ fn listened(s: &mut Stack<Scripted>, short: u16, options: u8, times: u32) {
 }
 
 #[cfg(feature = "router")]
-fn measured_neighbor(s: &mut Stack<Scripted>, i: usize, short: u16) {
+fn measured_neighbor(s: &mut Stack<Scripted, crate::stack::TestApp>, i: usize, short: u16) {
     let n = &mut s.neighbors[i];
     (n.used, n.short, n.ext) = (true, short, 0x00124B00_0000_0000 + short as u64);
     n.delivery_sample(16, false);
@@ -1583,7 +1583,7 @@ fn a_frame_sent_unacknowledged_before_the_channel_went_busy_counts_against_its_l
 #[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn a_frame_lost_to_a_busy_channel_with_no_room_to_wait_for_a_retry_counts_as_a_full_queue() {
-    let full = |s: &mut Stack<Scripted>| {
+    let full = |s: &mut Stack<Scripted, crate::stack::TestApp>| {
         s.hal.busy = true;
         for e in s.routing.held.iter_mut() {
             e.used = true;
@@ -1654,7 +1654,7 @@ fn a_routing_entry_not_in_use_has_no_deadline_and_neither_has_a_route_not_under_
 const AWAKE: crate::mac::Role = crate::mac::Role::EndDevice { rx_on_when_idle: true };
 const PARENT: u16 = 0x1003;
 
-fn end_device() -> Stack<Scripted> {
+fn end_device() -> Stack<Scripted, crate::stack::TestApp> {
     let scripted = Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None };
     let mut s = Stack::new(scripted, crate::stack::Identity { role: AWAKE, ..IDENTITY });
     (s.state, s.nib.short, s.ext, s.nib.parent) = (State::Up, 0x0042, 0x00124B00_0000_0042, PARENT);
@@ -1665,7 +1665,7 @@ fn end_device() -> Stack<Scripted> {
     s
 }
 
-fn mac_dsts(s: &Stack<Scripted>) -> Vec<u16> {
+fn mac_dsts(s: &Stack<Scripted, crate::stack::TestApp>) -> Vec<u16> {
     s.hal.sent.iter().map(|f| u16::from_le_bytes([f[5], f[6]])).collect()
 }
 
@@ -1770,7 +1770,7 @@ fn an_end_device_drops_a_frame_marked_as_sent_by_an_end_device_and_tells_nobody_
 }
 
 #[cfg(feature = "parent")]
-fn takes(s: &mut Stack<Scripted>, h: crate::nwk::Header, payload: &[u8]) -> bool {
+fn takes(s: &mut Stack<Scripted, crate::stack::TestApp>, h: crate::nwk::Header, payload: &[u8]) -> bool {
     s.routing.discoveries[0] = super::super::routing::Discovery { used: true, id: 7, src: 0x3000, sender: 0x1002, forward_cost: 3, residual_cost: 0xFF, expires: 9_000 };
     s.neighbors[0].age = AGE_LIMIT;
     heard(s, h, 1, payload);
@@ -1817,7 +1817,7 @@ fn an_end_device_answers_no_unsecured_rejoin_request() {
 const SLEEPY: crate::mac::Role = crate::mac::Role::EndDevice { rx_on_when_idle: false };
 
 #[cfg(feature = "parent")]
-fn end_device_as(role: crate::mac::Role) -> Stack<Scripted> {
+fn end_device_as(role: crate::mac::Role) -> Stack<Scripted, crate::stack::TestApp> {
     let mut s = end_device();
     s.node.role = role;
     s

@@ -18,17 +18,16 @@ The stack was written for a light bulb and is being turned into a crate any
 Zigbee device can use. That work is in progress, and the state on this branch
 is:
 
-- **The lamp is still the default application, and the core still assumes
-  it in places.** [`Stack<H, A>`](Stack) is generic over the application;
-  the core serves the ZCL global commands, reporting and the ZDO
-  descriptors for any [`stack::Application`]. The lamp of the bulbs,
-  [`stack::LightApp`] (On/Off, Level, Color Control, Scenes, Identify,
-  Groups, Basic and a few clusters of the Outglow product), is part of the
-  crate and the default type parameter; its commands and state come from
-  the `bulb-core` crate, which this crate depends on whatever the
-  application. The core picks the endpoints for touchlink, the OTA client
-  and Diagnostics from the application's list; the [`stack::Application`]
-  page lists which, and what still assumes the lamp.
+- **The lamp is an application of its own.** [`Stack<H, A>`](Stack) is
+  generic over the application; the core serves the ZCL global commands,
+  reporting, Basic, Identify and the ZDO descriptors for any
+  [`stack::Application`], and this crate depends on no light: the lamp of
+  the bulbs (On/Off, Level, Color Control, Scenes, the light side of Identify
+  and Groups, and a few clusters of the Outglow product) is the crate
+  `zigbee-light`, and its commands and state come from the `bulb-core`
+  crate, which only `zigbee-light` depends on. The core picks the endpoints
+  for touchlink, the OTA client and Diagnostics from the application's
+  list; the [`stack::Application`] page lists which.
 - **Router only.** The stack joins as a router and behaves as one. The
   end-device role, including battery-powered sleepy devices, is in progress:
   [`mac::Role`] already exists but changes only what the device says about
@@ -51,7 +50,7 @@ The public API will change while this is done.
   | zigbee::stack::Stack<H, A>                                   |
   |                                                              |
   |   application   A: Application, the device's endpoints,      |
-  |                 attributes and commands (default: LightApp)  |
+  |                 attributes and commands (zigbee-light: lamp) |
   |                 called by the core; given a Cx: the clock,   |
   |                 storage, groups, values of the router        |
   |   ZCL           foundation: read, write, report, discover,   |
@@ -80,7 +79,7 @@ next to the radio. The stack builds and parses the frames.
 | Module | Contents |
 |---|---|
 | [`hal`] | the traits a device implements; the porting guide |
-| [`stack`] | [`Stack`], its construction, the main loop, persistence, diagnostics, OTA; the [`stack::Application`] trait and the lamp; conformance |
+| [`stack`] | [`Stack`], its construction, the main loop, persistence, diagnostics, OTA; the [`stack::Application`] trait; conformance |
 | [`mac`] | 802.15.4 frame headers and beacons, the device [`mac::Role`], Cargo features |
 | [`nwk`] | network-layer headers, the security of network frames, link costs |
 | [`util`] | byte readers and fixed-capacity buffers used for frames |
@@ -94,25 +93,27 @@ next to the radio. The stack builds and parses the frames.
    ends with a complete host-side example.
 2. **Describe the device.** Fill in a [`stack::NodeInfo`]: names, the
    manufacturer code, the OTA image type and version, the role (a lamp
-   fills in a [`stack::Identity`], the same with the lamp's fields).
+   fills in a `zigbee_light::Identity`, the same with the lamp's fields).
 3. **Write the application**, a type that implements
    [`stack::Application`]: its endpoints, the attributes of each cluster
    with their values, and its cluster commands. The page of the trait
    explains what the core does for it and has a complete, running example.
-   A lamp can use the crate's own, [`stack::LightApp`].
+   A lamp can use the one of the crate `zigbee-light`, `zigbee_light::LightApp`.
 4. **Construct the stack once.** [`Stack::with`] takes the HAL, the
    node's description and a closure that makes the application, and returns the stack
    by value; [`Stack::with_in`] builds it in place in a `static` or
    long-lived slot (the state is about 15 kB, too large for a small stack
-   frame). For the lamp, [`Stack::new_in`] and [`Stack::new`] do the same
-   from the identity alone. Construction reads the stored network, if any, and resumes it.
+   frame). For the lamp, `zigbee_light::NewLightStack::new_in` and
+   `zigbee_light::NewLightStack::new` do the same from the identity alone.
+   Construction reads the stored network, if any, and resumes it.
 5. **Call [`Stack::step`] in the main loop**, as often as the loop turns.
    Each call takes received frames from the HAL, handles them, runs the
    timers and lets the application [`tick`](stack::Application::tick). The
    device reaches its application between calls with [`Stack::app`] and
-   [`Stack::app_mut`]. The lamp is driven by [`Stack::poll`] instead, which
-   also returns its next command, and is told the light's real state with
-   [`Stack::set_light`].
+   [`Stack::app_mut`]. The lamp is driven by
+   `zigbee_light::LightStackExt::poll` instead, which also returns its next
+   command, and is told the light's real state with
+   `zigbee_light::LightStackExt::set_light`.
 
 By default a stack with no stored network looks for an open one by itself
 and joins it; an application can make it wait for

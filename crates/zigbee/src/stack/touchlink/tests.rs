@@ -8,11 +8,11 @@ use std::vec::Vec;
 const INITIATOR: u64 = 0x00124B00_0000_0077;
 const TRANSACTION: u32 = 0x1234_5678;
 
-fn stack(random: Vec<u32>) -> Stack<Scripted> {
+fn stack(random: Vec<u32>) -> Stack<Scripted, crate::stack::TestApp> {
     Stack::new(Scripted { random, now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY)
 }
 
-fn interpan(s: &mut Stack<Scripted>, cmd: u8, fields: &[u8]) {
+fn interpan(s: &mut Stack<Scripted, crate::stack::TestApp>, cmd: u8, fields: &[u8]) {
     let h = mac::Header {
         frame_type: mac::FRAME_DATA,
         security: false,
@@ -30,7 +30,7 @@ fn interpan(s: &mut Stack<Scripted>, cmd: u8, fields: &[u8]) {
     let _ = s.core.on_interpan(&mut s.app, &h, &p, 200);
 }
 
-fn in_transaction(s: &mut Stack<Scripted>) {
+fn in_transaction(s: &mut Stack<Scripted, crate::stack::TestApp>) {
     s.touchlink = Some(Transaction { id: TRANSACTION, initiator: INITIATOR, until: 9_000, response: 5, pan: 0x4321 });
 }
 

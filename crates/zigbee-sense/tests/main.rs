@@ -1,9 +1,9 @@
 use memcap as _;
 
-#[path = "../../zigbee/tests/sim/mod.rs"]
+#[path = "../../zigbee-light/tests/sim.rs"]
 mod sim;
 
-#[path = "../../zigbee/tests/nv_snapshot.rs"]
+#[path = "../../zigbee-light/tests/nv_snapshot.rs"]
 mod nv_snapshot;
 
 mod clusters;
@@ -11,11 +11,11 @@ mod nv;
 mod polling;
 mod sense;
 
-use zigbee::stack::{Identity, LightApp};
+use zigbee_light::{Identity, LightApp};
 use zigbee_sense::{Sensing, CLUSTERS};
 
 type Bulb = Sensing<LightApp>;
-type Net = sim::Net<Bulb>;
+type Net = sim::NetOf<Bulb>;
 
 impl sim::SimApp for Bulb {
     fn build(now: u32, identity: &Identity) -> Self {

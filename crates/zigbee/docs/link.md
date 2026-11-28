@@ -12,7 +12,7 @@ for the several [`State`](crate::stack::State)s of joining.
 [`Event::Link`](crate::stack::Event::Link) tells the application of every
 change, once: the core compares the link before and after each
 [`Stack::step`](crate::stack::Stack::step) (and the lamp's
-[`Stack::poll`](crate::stack::Stack::poll)) and calls
+`zigbee_light::LightStackExt::poll`) and calls
 [`Application::event`](crate::stack::Application::event) at the end of the
 step when it differs. Passing from `Scan` to `WaitKey` is one `Searching`,
 not four. A change during construction is not an event: the application

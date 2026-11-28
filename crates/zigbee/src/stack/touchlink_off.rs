@@ -2,7 +2,7 @@ use super::{Application, Core};
 use crate::hal::Hal;
 use crate::mac;
 
-pub(crate) const SERVED: bool = false;
+pub const SERVED: bool = false;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Transaction {}

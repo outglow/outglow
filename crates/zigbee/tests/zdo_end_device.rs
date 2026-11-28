@@ -71,7 +71,7 @@ impl Rig {
         net.coord.holds_for_sleepy = cfg!(feature = "sleepy");
         let port = net.air.borrow_mut().add_port(EXT);
         let hal = SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) };
-        let node = NodeInfo { role, mains_powered, ..IDENTITY.node() };
+        let node = NodeInfo { role, mains_powered, ..IDENTITY };
         let stack = Stack::with(hal, node, |_| Device { source: PowerDescriptor::DISPOSABLE, percentage_x2: 0xFF });
         let mut rig = Rig { net, port, stack };
         for _ in 0..30_000 {
@@ -164,9 +164,9 @@ fn the_power_descriptor_follows_the_battery() {
         let d = descriptor.to_le_bytes();
         assert_eq!(rig.ask(short, POWER_DESC_REQ, &s), Some(vec![0x00, s[0], s[1], d[0], d[1]]), "R22 2.3.2.4: {percentage_x2} half percent of a battery {source}, asked at the request");
     }
-    let default = PowerDescriptor::of(&NodeInfo { mains_powered: false, ..IDENTITY.node() });
+    let default = PowerDescriptor::of(&NodeInfo { mains_powered: false, ..IDENTITY });
     assert_eq!(default.encode(), 0xC440, "a battery node without a descriptor of its own: one disposable battery, full");
-    assert_eq!(PowerDescriptor::of(&IDENTITY.node()).encode(), 0xC110);
+    assert_eq!(PowerDescriptor::of(&IDENTITY).encode(), 0xC110);
 }
 
 #[test]

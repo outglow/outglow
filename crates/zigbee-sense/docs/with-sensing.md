@@ -3,8 +3,8 @@ input clusters of endpoint 1 given to [`Sensing::new`]. `N` is
 `clusters.len() + 2`; another `N` fails to compile in a `static`.
 
 ```
-use zigbee::stack::LightApp;
-# let identity = zigbee::stack::Identity {
+use zigbee_light::LightApp;
+# let identity = zigbee_light::Identity {
 #     manufacturer: "", model: "", sw_build: "", manufacturer_code: 0x1141, app_version: 1,
 #     hw_version: 1, color_temperature: false, ct_min: 153, ct_max: 454, color: false,
 #     image_type: 0, file_version: 0, touchlink_master_key: None, install_code: None,

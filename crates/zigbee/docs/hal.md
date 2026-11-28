@@ -40,7 +40,7 @@ type and needs no empty bodies; what the stack does without it is in
 optional parts at all.
 
 All methods take `&mut self` and are called from the context that calls
-[`Stack::step`](crate::Stack::step) or [`Stack::poll`](crate::Stack::poll) (or the constructor). The stack is not
+[`Stack::step`](crate::Stack::step) or `zigbee_light::LightStackExt::poll` (or the constructor). The stack is not
 re-entrant and has no interrupt entry points: whatever the radio does in an
 interrupt handler (receiving, acknowledging) is the HAL's own business, and
 the HAL hands the results over when the stack asks.
@@ -446,14 +446,16 @@ diagnostics from it. A HAL without an observer declares the part absent.
 
 A complete HAL for a host, of a sleepy end device without any of the optional
 parts: the radio drops what is sent and receives nothing, the records live in a
-map. It is enough to construct the stack and watch it
-look for a network, and it is compiled and run by `cargo test --doc`.
+map. With an application that has nothing of
+its own (`Nothing`, one endpoint with Basic alone) it is enough to construct
+the stack and watch it look for a network, and it is compiled and run by `cargo test --doc`.
 
 ```
 use std::collections::HashMap;
 use zigbee::hal::{Absent, Clock, Entropy, Hal, HalCounters, Nv, NvId, NvItem, Platform, Radio, ResetCause};
 use zigbee::mac::{self, Role};
-use zigbee::stack::{Identity, State};
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, NodeInfo, State, Status, ZclCommand};
+use zigbee::util::Long;
 use zigbee::{RxMeta, Stack, TxStatus};
 
 #[derive(Default)]
@@ -547,27 +549,36 @@ impl Hal for Host {
     type ZclObserver = Absent;
 }
 
-const IDENTITY: Identity = Identity {
+struct Nothing;
+
+impl Application for Nothing {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        (index == 0).then_some(Endpoint { id: 1, profile: 0x0104, device_id: 0x0000, device_version: 1, in_clusters: &[0x0000], out_clusters: &[] })
+    }
+    fn attributes(&self, _ep: u8, _cluster: u16, _mfr: Option<u16>, _each: &mut dyn FnMut(u16, AttrInfo)) {}
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _out: &mut Long) {}
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        Some(Status::UNSUP_COMMAND)
+    }
+}
+
+const NODE: NodeInfo = NodeInfo {
     manufacturer: "Example",
     model: "host-node",
     sw_build: "0.1.0",
     manufacturer_code: 0xFFFF,
     app_version: 1,
     hw_version: 1,
-    color_temperature: false,
-    ct_min: 153,
-    ct_max: 370,
-    color: false,
     image_type: 0x0001,
     file_version: 0x0000_0001,
     touchlink_master_key: None,
     install_code: None,
     role: Role::EndDevice { rx_on_when_idle: false },
     mains_powered: false,
-    ble: false,
 };
 
-let mut stack = Stack::new(Host::default(), IDENTITY);
+let mut stack = Stack::with(Host::default(), NODE, |_| Nothing);
 
 assert_eq!(stack.state(), State::Down);
 assert_eq!(stack.hal.filter, (0xFFFF, 0xFFFF));
@@ -575,7 +586,7 @@ assert_eq!(stack.hal.stores, 1);
 let counters = &stack.hal.records[&(NvItem::Counters as u8)];
 assert_eq!(counters[..4], 4096u32.to_le_bytes());
 
-assert!(stack.poll().is_none());
+stack.step();
 assert_eq!(stack.state(), State::Scan);
 assert_eq!(stack.hal.channel, 11);
 let beacon_request = stack.hal.sent.last().unwrap();
@@ -583,13 +594,13 @@ assert_eq!(beacon_request.last(), Some(&mac::CMD_BEACON_REQ));
 
 for _ in 0..3 {
     stack.hal.now += 140;
-    stack.poll();
+    stack.step();
 }
 assert_eq!(stack.hal.channel, 25);
 assert_eq!(stack.hal.sent.len(), 4);
 
 let hal = core::mem::take(&mut stack.hal);
-let stack = Stack::new(hal, IDENTITY);
+let stack = Stack::with(hal, NODE, |_| Nothing);
 let counters = &stack.hal.records[&(NvItem::Counters as u8)];
 assert_eq!(counters[..4], 8192u32.to_le_bytes());
 ```

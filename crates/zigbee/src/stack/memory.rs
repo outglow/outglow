@@ -1,26 +1,22 @@
 use core::mem::size_of;
 
-use bulb_core::command::Command;
-
 use super::{
-    diag, gp, join, ota, parent, touchlink, Binding, Core, Deferred, Discovery, Held, LightApp, NodeInfo, Neighbor, Nib, Report, Route, Scene, Seen, Stack, ADDR_MAP,
-    APS_DUPS, BCAST, BINDINGS, BTT, CHILDREN, CMDS, DISCOVERIES, GROUP_TABLE, HEARD, HELD, INDIRECT, NEIGHBORS, REPORTS, ROUTES, SCENES,
+    Application, diag, gp, join, ota, parent, touchlink, Binding, Core, Deferred, Discovery, Held, NodeInfo, Neighbor, Nib, Report, Route, Seen, Stack, ADDR_MAP,
+    APS_DUPS, BCAST, BINDINGS, BTT, CHILDREN, DISCOVERIES, GROUP_TABLE, HEARD, HELD, INDIRECT, NEIGHBORS, REPORTS, ROUTES,
 };
 use crate::aes::Aes128;
 use crate::hal::Hal;
 
 pub type Part = (&'static str, usize, usize);
 
-pub const PARTS: usize = 42;
+pub const PARTS: usize = 40;
 
-impl<H: Hal> Stack<H> {
+impl<H: Hal, A: Application> Stack<H, A> {
     pub const MEMORY: [Part; PARTS] = [
-        ("stack", size_of::<Stack<H>>(), 1),
+        ("stack", size_of::<Stack<H, A>>(), 1),
         ("stack.core", size_of::<Core<H>>(), 1),
         ("stack.core.hal", size_of::<H>(), 1),
-        ("stack.app", size_of::<LightApp>(), 1),
-        ("stack.app.scenes", size_of::<Scene>(), SCENES),
-        ("stack.app.cmds", size_of::<Option<Command>>(), CMDS),
+        ("stack.app", size_of::<A>(), 1),
         ("stack.core.node", size_of::<NodeInfo>(), 1),
         ("stack.core.nib", size_of::<Nib>(), 1),
         ("stack.core.key", size_of::<Aes128>(), 1),

@@ -15,7 +15,7 @@ is known to differ, and how much testing stands behind it.
 | Zigbee Cluster Library | 07-5123 revision 8 | ZCL foundation and clusters, OTA Upgrade (chapter 11), touchlink (chapter 13). Basic reports ZCLVersion 8 |
 | Base Device Behavior | 16-02828-012, version 3.0.1 | commissioning, Trust Center link key exchange, reset |
 | Green Power Basic | 14-0563-19, version 1.1.2 | the Green Power proxy |
-| Lighting & Occupancy Device Specification | 15-0014-05, version 1.0 | the device types of the lamp application, `LightApp` |
+| Lighting & Occupancy Device Specification | 15-0014-05, version 1.0 | the device types of the lamp application, `LightApp` of the crate `zigbee-light` |
 
 The MAC frame formats follow IEEE 802.15.4 as Zigbee uses it: the 2.4 GHz
 band, channels 11 to 26, a non-beacon PAN, short and extended addresses, no
@@ -63,9 +63,8 @@ reports, discover attributes (also extended), discover commands, default
 response; these are the core's, for any application. Clusters, all as
 server: Identify, served by the core on any endpoint that lists it (what
 the device shows is the application's); Basic, Groups, Scenes, On/Off,
-Level Control and Color Control in the lamp application (`LightApp`), the
-crate's only
-implementation of the `Application` trait; Power Configuration (battery
+Level Control and Color Control in the lamp application (`LightApp`, in
+the crate `zigbee-light`, which this conformance covers too); Power Configuration (battery
 voltage and percentage, the voltage thresholds and BatteryAlarmState) for
 an application to serve, with the feature `power-config`; Poll Control
 (the check-in, the fast polling a client asks for, the long and short

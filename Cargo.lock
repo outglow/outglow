@@ -1583,10 +1583,20 @@ checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
 name = "zigbee"
 version = "0.1.0"
 dependencies = [
+ "memcap",
+ "zb-crypto",
+ "zigbee-sim",
+]
+
+[[package]]
+name = "zigbee-light"
+version = "0.1.0"
+dependencies = [
  "bulb-core",
  "memcap",
  "static_assertions",
- "zb-crypto",
+ "zigbee",
+ "zigbee-sim",
 ]
 
 [[package]]
@@ -1596,6 +1606,15 @@ dependencies = [
  "bulb-core",
  "memcap",
  "sense",
+ "zigbee",
+ "zigbee-light",
+ "zigbee-sim",
+]
+
+[[package]]
+name = "zigbee-sim"
+version = "0.1.0"
+dependencies = [
  "zigbee",
 ]
 

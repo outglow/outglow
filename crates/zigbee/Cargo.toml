@@ -3,7 +3,7 @@ name = "zigbee"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Portable Zigbee PRO router stack (no_std, no allocation): 802.15.4 MAC framing, NWK with security and mesh routing, APS, ZDO and the ZCL light clusters"
+description = "Portable Zigbee PRO stack (no_std, no allocation): 802.15.4 MAC framing, NWK with security and mesh routing, APS, ZDO, the ZCL foundation and the clusters of the core, generic over its HAL and its application"
 autotests = false
 
 # Every feature adds code and none takes any away: the stack without features
@@ -61,24 +61,26 @@ fwlog = []
 profile-end-device = ["groups", "zcl-client"]
 profile-sleepy-sensor = ["sleepy", "power-config", "poll-control", "zcl-client"]
 profile-router = ["router", "parent", "green-power-proxy", "groups", "fragmentation"]
-# The bulb as it is today; motion sensing (the crate zigbee-sense) and BLE
-# are the product's to add.
+# The bulb as it is today; the lamp (the crate zigbee-light), motion sensing
+# (the crate zigbee-sense) and BLE are the product's to add.
 profile-router-light = ["profile-router", "touchlink-target", "ota-client", "diagnostics", "blackbox"]
 
 [dependencies]
-bulb-core = { path = "../bulb-core" }
 zb-crypto = { path = "../zb-crypto" }
 
 # The tests build the stack with the features the command names: bare
 # `cargo test -p zigbee` tests the stack without any, `--all-features` every
 # feature at once, `cargo xtask test-profiles` each profile of
 # xtask/src/profiles.rs. `cargo test --workspace` gets the bulb's set
-# (profile-router-light) through bulb-sim's dev-dependency. The motion
-# sensing of the bulb is tested in crates/zigbee-sense, on this crate's
-# simulator (tests/sim).
+# (profile-router-light) through bulb-sim's dev-dependency, and the lamp
+# (zigbee-light, whose features are these under the same names) the same set
+# through zigbee-sense's. The tests run on
+# the simulated network of crates/zigbee-sim with its node without a device
+# (zigbee_sim::plain); the lamp is tested in crates/zigbee-light and the motion
+# sensing of the bulb in crates/zigbee-sense, on the same simulator.
 [dev-dependencies]
 memcap = { path = "../memcap" }
-static_assertions = "1.1.0"
+zigbee-sim = { path = "../zigbee-sim" }
 
 # One test binary for every file of tests/ (autotests is off): the stack is
 # generic over its HAL, so each binary compiles all of it again for the

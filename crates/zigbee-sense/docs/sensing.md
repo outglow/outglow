@@ -29,5 +29,5 @@ not have, and a few hooks the sensing also needs:
   every poll ([`next_deadline`](zigbee::stack::Application::next_deadline)
   is now); otherwise `A`'s.
 
-With `A: Light` it is [`Light`](zigbee::stack::Light) itself, so the lamp's
+With `A: Light` it is [`Light`](zigbee_light::Light) itself, so the lamp's
 methods of `Stack` work on `Stack<H, Sensing<LightApp>>` as on the lamp.

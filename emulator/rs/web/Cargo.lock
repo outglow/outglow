@@ -59,6 +59,5 @@ dependencies = [
 name = "zigbee"
 version = "0.1.0"
 dependencies = [
- "bulb-core",
  "zb-crypto",
 ]

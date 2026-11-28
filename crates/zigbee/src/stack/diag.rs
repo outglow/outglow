@@ -85,7 +85,7 @@ pub(crate) const SNAPSHOT_LEN: usize = 1 + {
 
 pub(crate) const CMD_CLEAR: u8 = 0x00;
 pub(crate) const COUNTERS: usize = k::COUNT;
-pub(crate) const SERVED: bool = true;
+pub const SERVED: bool = true;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Src {

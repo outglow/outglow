@@ -11,12 +11,12 @@ records. Every other number from 1 to 254 is handed to the HAL as it is (as
 an [`NvId`]), so a record keeps its number across firmware updates, as the
 core's do.
 
-The lamp uses 5 ([`LightApp::SCENES`](crate::stack::LightApp::SCENES)), 18
-([`LightApp::SETTINGS`](crate::stack::LightApp::SETTINGS)), and the
+The lamp uses 5 (`zigbee_light::LightApp::SCENES`), 18
+(`zigbee_light::LightApp::SETTINGS`), and the
 motion sensing around it (`zigbee-sense`) 19: the numbers these records had when
 they were part of [`NvItem`], so a bulb updated over the air keeps them. A
 HAL whose store keeps only the identifiers up to a bound (the bulb's,
 `bulb_core::nv::NvLog`) must be sized for the application's records too
-([`LightApp::NV_LAST`](crate::stack::LightApp::NV_LAST) for the lamp).
+(`zigbee_light::LightApp::NV_LAST` for the lamp).
 
 Records are at most 160 octets, as the core's.

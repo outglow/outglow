@@ -9,9 +9,8 @@ use sense::probe::{self, Heard};
 use sense::{Core, LINES, NO_SRC};
 use zigbee::hal::{AppItem, Hal, TxStatus};
 use zigbee::stack::basic::BasicInfo;
-use zigbee::stack::{
-    Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, Event, Light, LightApp, NodeInfo, OtaState, ReportDefault, Status, ZclCommand,
-};
+use zigbee::stack::{Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, Event, NodeInfo, OtaState, ReportDefault, Status, ZclCommand};
+use zigbee_light::{Light, LightApp};
 use zigbee::util::{due, elapsed, le, pack, Long};
 
 pub const RECORD: AppItem = AppItem::new(19);

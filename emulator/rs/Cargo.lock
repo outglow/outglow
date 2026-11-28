@@ -10,10 +10,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bulb-core"
-version = "0.1.0"
-
-[[package]]
 name = "power"
 version = "0.1.0"
 
@@ -55,6 +51,5 @@ dependencies = [
 name = "zigbee"
 version = "0.1.0"
 dependencies = [
- "bulb-core",
  "zb-crypto",
 ]

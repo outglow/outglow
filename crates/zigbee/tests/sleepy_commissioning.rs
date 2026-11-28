@@ -49,7 +49,7 @@ impl Rig {
         net.coord.holds_for_sleepy = cfg!(feature = "sleepy");
         let port = net.air.borrow_mut().add_port(EXT);
         let hal = SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) };
-        let node = NodeInfo { role, mains_powered: false, ..IDENTITY.node() };
+        let node = NodeInfo { role, mains_powered: false, ..IDENTITY };
         let mut rig = Rig { net, stack: Stack::with(hal, node, |_| Sensor), joined_at: 0 };
         for _ in 0..20_000 {
             rig.run(1);

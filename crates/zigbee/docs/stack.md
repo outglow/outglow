@@ -2,11 +2,12 @@ The stack itself: construction, the main loop, joining, persistence, diagnostics
 
 A device owns one [`Stack<H, A>`](Stack), generic over its HAL
 ([`Hal`](crate::hal::Hal)) and its application
-([`Application`](stack::Application), by default the lamp
-[`LightApp`](stack::LightApp)). The stack is a plain value with no threads,
+([`Application`](stack::Application); the lamp of the crate
+`zigbee-light` is one). The stack is a plain value with no threads,
 no interrupts and no callbacks the device registers: it does something only
 inside a call, and almost everything happens inside [`Stack::step`] (for
-the lamp, [`Stack::poll`]). The application is called by the core from
+the lamp, `zigbee-light`'s `poll`, a `step` that then hands out the lamp's
+commands). The application is called by the core from
 inside those calls; how, and what the core does for it, is on the page of
 the [`Application`](stack::Application) trait.
 
@@ -15,32 +16,29 @@ the [`Application`](stack::Application) trait.
 ```text
 Stack::with(hal, node, |now| app)                    -> Stack<H, A>
 Stack::with_in(&mut slot, hal, node, |now| app)      -> &mut Stack<H, A>
-Stack::new(hal, identity)                            -> Stack<H, LightApp>
-Stack::new_in(&mut slot, hal, identity)              -> &mut Stack<H, LightApp>
 ```
 
-All take the HAL by value and the constant description of the device:
+Both take the HAL by value and the constant description of the device:
 [`Stack::with`] and [`Stack::with_in`] a [`NodeInfo`](stack::NodeInfo), the
 part the core reads, and the application as a closure, called once with the
-clock reading at construction; `new` and `new_in` an
-[`Identity`](stack::Identity), the node's fields with the lamp's, from which
-they build the lamp. All read the persistent records through the HAL and, if a
+clock reading at construction (`zigbee-light` adds `new` and `new_in`, which
+take the lamp's `Identity` and build the lamp from it). Both read the persistent records through the HAL and, if a
 network is stored, resume it; the stack that comes back is already in
 [`State::Up`](stack::State::Up) in that case, except for an end device that
 started cold: it is in [`State::Rejoin`](stack::State::Rejoin) and rejoins
 its network first (BDB 3.0.1 clause 7.1, the [`bdb`](stack::bdb) module).
 
-[`Stack::with_in`] and [`Stack::new_in`] exist because of size. The state of the stack — neighbour,
+[`Stack::with_in`] exists because of size. The state of the stack — neighbour,
 routing, broadcast and child tables, the queues of held frames, the Green
 Power proxy — is about 14 kB (measured on a 64-bit host; the layout on a
 32-bit chip differs somewhat). A chip with a call
 stack of a few kilobytes cannot build that as a temporary and move it into
 place. `with_in` takes the `Option<Stack<H, A>>` the stack is going to live
-in, normally a field of a `static`, and builds the value there; `new_in`
-does the same for the lamp (`Option<LightStack<H>>`). If the slot already
-holds a stack, both keep it and only read the persistent records again.
+in, normally a field of a `static`, and builds the value there. If the slot
+already holds a stack, it keeps it and only reads the persistent records
+again.
 
-[`Stack::new`] returns the stack by value and is meant for hosts and tests.
+[`Stack::with`] returns the stack by value and is meant for hosts and tests.
 
 The stack keeps the HAL: it is the public field `hal` of [`Core`](stack::Core), reachable
 as `stack.hal`, so the device can still use its own driver.
@@ -75,8 +73,8 @@ One call of [`Stack::step`]:
    if its [`Link`](stack::Link) is not what it was at the start of the
    call.
 
-The lamp is driven by [`Stack::poll`] instead, which is a `step` that then
-returns the oldest queued lamp command, or `None`:
+The lamp of `zigbee-light` is driven by its `poll` instead, which is a
+`step` that then returns the oldest queued lamp command, or `None`:
 
 ```text
 loop {
@@ -106,12 +104,12 @@ What follows from that:
 - **The lamp: report the state back.** The lamp answers attribute reads and
   the core sends reports from the lamp's own copy of the light's state.
   When the lamp queues a command it predicts the result;
-  [`Stack::set_light`] replaces the prediction with what the device really
+  its `set_light` replaces the prediction with what the device really
   did. Call it once after construction and after every change of the state,
   whatever caused the change. Another application keeps its values in its
   own fields, which the device changes through [`Stack::app_mut`], or, when
   the change needs the core (a frame to send, a binding to look at, the
-  node to keep polling fast), through [`Stack::with_app`].
+  node to keep polling fast), through [`Stack::with_cx`].
 - **Nothing happens between calls.** No timer fires, no frame is answered.
   The HAL acknowledges frames on its own; that is all.
 - **Or call it only when it is needed.** A call before
@@ -126,23 +124,13 @@ What follows from that:
 
 The [`Application`](stack::Application) trait is how the core asks the
 device about its endpoints, attributes and commands; its page has a
-complete application that runs, with `Stack::with` and `step`. The rest of
-this section is about the lamp.
+complete application that runs, with `Stack::with` and `step`. The lamp is
+the crate `zigbee-light`: its `LightApp`, the methods it adds to the stack
+(`LightStackExt`) and a complete loop of the lamp on a host are on its page.
 
-The lamp, [`LightApp`](stack::LightApp), speaks
-`bulb_core::command::Command` and `bulb_core::command::StateReport`: the
-vocabulary of a lamp (on, off, move to level, move to colour temperature,
-identify, start-up behaviour). It parses the ZCL commands of the lamp
-clusters into these and keeps the lamp's attributes, scenes and
-transitions. The methods of `Stack<H, LightApp>` beyond those of every
-stack (`poll`, `set_light`, `light_settings`, `set_level_options`,
-`set_color_options`, `ble_mode`, `ble_window_minutes`, `set_ble_active`)
-belong to the lamp and to the Outglow product. Expect them, and the
-lamp-specific fields of [`Identity`](stack::Identity), to change while the
-rest of the lamp moves out of the core.
-
-A complete loop of the lamp on a host, with a HAL that receives nothing (the
-HAL is the minimal one of the [`hal`](crate::hal) guide, hidden here):
+A complete loop of a device on a host, with an application that has nothing
+of its own and a HAL that receives nothing (the HAL is the minimal one of the
+[`hal`](crate::hal) guide, hidden here):
 
 ```
 # use zigbee::hal::*;
@@ -181,69 +169,38 @@ HAL is the minimal one of the [`hal`](crate::hal) guide, hidden here):
 #     fn reset_cause(&mut self) -> ResetCause { ResetCause::PowerOn }
 #     fn counters(&mut self) -> HalCounters { HalCounters::default() }
 # }
-use bulb_core::colour::ColorMode;
-use bulb_core::command::{Command, PowerOnBehavior, Shown, StateReport};
 use zigbee::mac::Role;
-use zigbee::stack::{Identity, OtaState, State};
-use zigbee::{LightStack, Stack};
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, NodeInfo, OtaState, State, Status, ZclCommand};
+use zigbee::util::Long;
+use zigbee::Stack;
 
 # #[cfg(feature = "router")]
-const IDENTITY: Identity = Identity {
+const NODE: NodeInfo = NodeInfo {
     manufacturer: "Example",
-    model: "host-lamp",
+    model: "host-node",
     sw_build: "0.1.0",
     manufacturer_code: 0xFFFF,
     app_version: 1,
     hw_version: 1,
-    color_temperature: false,
-    ct_min: 153,
-    ct_max: 370,
-    color: false,
     image_type: 0x0001,
     file_version: 0x0000_0001,
     touchlink_master_key: None,
     install_code: None,
     role: Role::Router,
     mains_powered: true,
-    ble: false,
 };
 
-struct Lamp {
-    on: bool,
-    level: u8,
-}
+struct Nothing;
 
-impl Lamp {
-    fn apply(&mut self, command: Command) {
-        match command {
-            Command::On => self.on = true,
-            Command::Off => self.on = false,
-            Command::Toggle => self.on = !self.on,
-            Command::MoveToLevel { level, .. } => self.level = level,
-            _ => {}
-        }
+impl Application for Nothing {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        (index == 0).then_some(Endpoint { id: 1, profile: 0x0104, device_id: 0x0000, device_version: 1, in_clusters: &[0x0000], out_clusters: &[] })
     }
-
-    fn state(&self) -> StateReport {
-        StateReport {
-            on: self.on,
-            level: self.level,
-            power_on_behavior: PowerOnBehavior::Previous,
-            startup_level: 0xFF,
-            color_temp: 370,
-            startup_color_temp: 0xFFFF,
-            color_mode: ColorMode::Temperature,
-            hue: 0,
-            sat: 0,
-            x: 0,
-            y: 0,
-            hue_moving: false,
-            level_fade: None,
-            ct_fade_ms: None,
-            colour_fading: false,
-            candle: false,
-            shown: Shown { level: self.level, mireds: 370, hue: 0, sat: 0 },
-        }
+    fn attributes(&self, _ep: u8, _cluster: u16, _mfr: Option<u16>, _each: &mut dyn FnMut(u16, AttrInfo)) {}
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _out: &mut Long) {}
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        Some(Status::UNSUP_COMMAND)
     }
 }
 
@@ -251,16 +208,11 @@ impl Lamp {
 # fn main() {}
 # #[cfg(feature = "router")]
 # fn main() {
-let mut slot: Option<LightStack<Host>> = None;
-let stack = Stack::new_in(&mut slot, Host::default(), IDENTITY);
-let mut lamp = Lamp { on: true, level: 254 };
-stack.set_light(&lamp.state());
+let mut slot: Option<Stack<Host, Nothing>> = None;
+let stack = Stack::with_in(&mut slot, Host::default(), NODE, |_| Nothing);
 
 for _ in 0..1000 {
-    while let Some(command) = stack.poll() {
-        lamp.apply(command);
-        stack.set_light(&lamp.state());
-    }
+    stack.step();
     stack.hal.now += 1;
 }
 
@@ -282,7 +234,7 @@ Joining is network steering of BDB 3.0.1 clause 8.2; the
 settings of [`Application::commissioning`](stack::Application::commissioning).
 By default ([`Commissioning::AUTO`](stack::Commissioning::AUTO), the bulb's)
 it starts by itself: a stack without a stored network is in
-[`State::Down`](stack::State::Down) and starts to scan at the first `step` or `poll`. Under
+[`State::Down`](stack::State::Down) and starts to scan at the first `step`. Under
 [`Start::OnRequest`](stack::Start::OnRequest) it waits in `Down`, silent, for
 [`Core::commission`](stack::Core::commission).
 

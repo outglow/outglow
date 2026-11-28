@@ -215,7 +215,7 @@ fn a_node_with_its_receiver_off_still_runs() {
     let t = net.now();
     let seq = net.coord.zcl(net.nodes[n].short(), ON_OFF, 0x01, 0x00, &[]);
     net.run(20_000);
-    assert!(net.nodes[n].on, "the command did not reach it");
+    assert!(net.nodes[n].stack.app().commands.is_empty(), "the command did not reach it");
     assert!(net.coord.last_zcl(net.nodes[n].short(), ON_OFF, 0x0B).is_none_or(|z| z[1] != seq));
     assert_eq!(net.nodes[n].stack.state(), State::Up);
     assert!(!net.sent_by(port, t).is_empty(), "its timers ran and it sent its link status");

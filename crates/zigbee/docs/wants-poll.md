@@ -1,4 +1,4 @@
-Whether a call of [`step`](Stack::step) (for the lamp, [`poll`](Stack::poll))
+Whether a call of [`step`](Stack::step) (for the lamp, `zigbee_light::LightStackExt::poll`)
 right now would do work without any time passing: a Default Response the
 application held back, tables, scenes or reporting configurations not yet
 stored, the network to open after joining once the device was announced,

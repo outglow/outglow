@@ -118,7 +118,7 @@ impl Application for Device {
 type Dev = Rig<Device>;
 
 fn node() -> NodeInfo {
-    NodeInfo { role: Role::EndDevice { rx_on_when_idle: false }, mains_powered: false, ..IDENTITY.node() }
+    NodeInfo { role: Role::EndDevice { rx_on_when_idle: false }, mains_powered: false, ..IDENTITY }
 }
 
 fn run_until(rig: &mut Dev, most_ms: u32, what: &str, done: impl Fn(&Dev) -> bool) {
@@ -175,7 +175,7 @@ fn device_with(app: Device, clients: &[u64], group: bool) -> Dev {
     let mut net = Net::new();
     net.coord.holds_for_sleepy = true;
     let port = net.air.borrow_mut().add_port(DEVICE_EXT);
-    let hal = crate::application::hal(&net, port);
+    let hal = crate::sim::rig::hal(&net, port);
     let stack = Stack::with(hal, node(), |_| app);
     let mut rig = Rig { net, port, stack, seq: 0x80 };
     run_until(&mut rig, 30_000, "the sleepy end device joined", |rig| rig.stack.state() == State::Up && rig.stack.commissioning_status() == CommissioningStatus::Success);
@@ -665,7 +665,7 @@ fn the_intervals_survive_a_battery_change() {
     assert_eq!(rig.stack.app().poll.intervals(), kept);
     rig.net.air.borrow_mut().ports[rig.port].queue.clear();
     let restarted = rig.net.now();
-    rig.stack = Stack::with(crate::application::hal(&rig.net, rig.port), node(), |_| Device::new());
+    rig.stack = Stack::with(crate::sim::rig::hal(&rig.net, rig.port), node(), |_| Device::new());
     assert_eq!(rig.stack.app().poll.intervals(), kept, "taken back from the record");
     assert_eq!(rig.stack.app().poll.next_check_in(), restarted + 60_000, "the check-in counted from the start");
     assert_eq!(rig.stack.app().poll.next_deadline(true), Some(restarted + 60_000), "and a deadline: the binding taken back with the tables is seen at the start");

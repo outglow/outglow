@@ -4,5 +4,5 @@ time: `false` by default. `joined` says whether the core is on a network.
 is.
 
 The lamp says yes while a command is queued for the device (each
-[`Stack::poll`](crate::stack::Stack::poll) hands out one) and, on a
+`zigbee_light::LightStackExt::poll` hands out one) and, on a
 network, while its scenes wait to be stored.

@@ -135,7 +135,7 @@ impl Rig {
     }
 
     fn node(role: Role) -> NodeInfo {
-        NodeInfo { role, mains_powered: role == AWAKE, ..IDENTITY.node() }
+        NodeInfo { role, mains_powered: role == AWAKE, ..IDENTITY }
     }
 
     fn with_code(role: Role) -> NodeInfo {

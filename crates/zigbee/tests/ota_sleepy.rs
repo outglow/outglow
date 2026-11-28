@@ -54,7 +54,7 @@ impl Application for Updater {
 }
 
 fn node() -> NodeInfo {
-    NodeInfo { role: SLEEPY, mains_powered: false, ..IDENTITY.node() }
+    NodeInfo { role: SLEEPY, mains_powered: false, ..IDENTITY }
 }
 
 fn updater(_now: u32) -> Updater {

@@ -11,6 +11,7 @@ use crate::nwk;
 use crate::util::{due, pack, Buf, Reader};
 
 pub(crate) const PROFILE_ZDO: u16 = 0x0000;
+#[cfg(feature = "touchlink-target")]
 pub(crate) const PROFILE_HA: u16 = 0x0104;
 pub(crate) const PROFILE_WILDCARD: u16 = 0xFFFF;
 pub(crate) const ENDPOINT: u8 = 1;

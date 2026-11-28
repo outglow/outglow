@@ -18,7 +18,7 @@ The stack (`zigbee`) knows nothing of it. This crate is an
 - its own probes, five a second while it senses, sent with
   [`Cx::transmit_raw`](zigbee::stack::Cx::transmit_raw) when the receive
   queue was empty;
-- the light the lamp shows ([`Light::shown`](zigbee::stack::Light::shown)):
+- the light the lamp shows ([`Light::shown`](zigbee_light::Light::shown)):
   a change blanks the detector for a moment;
 - its NV record 19 ([`RECORD`]), the format of the firmware before the
   sensing left the stack: version 3, the sensitivity, the rate, the delay,
@@ -29,5 +29,6 @@ Sensing is for a mains-powered router only: it needs the receiver on.
 
 Off out of the box (rate 0): the bulb then sends no probe and takes no
 frame, and the air is as without the crate. The tests run the bulb on the
-stack's simulator, `crates/zigbee/tests/sim`, with the channel model of the
-`sense` crate's tests.
+simulated network of `crates/zigbee-sim` with the lamp's model of
+`crates/zigbee-light/tests/sim.rs`, and the channel model of the `sense`
+crate's tests.

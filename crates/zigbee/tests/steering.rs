@@ -61,7 +61,7 @@ impl Rig {
         let net = Net::new();
         let port = net.air.borrow_mut().add_port(EXT);
         let hal = SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) };
-        let node = NodeInfo { role, mains_powered: role == AWAKE, ..IDENTITY.node() };
+        let node = NodeInfo { role, mains_powered: role == AWAKE, ..IDENTITY };
         let stack = Stack::with(hal, node, |_| Remote { config, results: vec![] });
         Rig { net, port, stack }
     }

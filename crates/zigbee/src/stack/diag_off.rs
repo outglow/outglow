@@ -59,9 +59,8 @@ pub(crate) const EVENTS_LEN: usize = 0;
 pub(crate) const COUNTERS: usize = 0;
 pub(crate) use super::limits::EVENTS;
 pub(crate) const NEIGHBORS_PER_PAGE: usize = 4;
-pub(crate) const SERVED: bool = false;
+pub const SERVED: bool = false;
 pub(crate) const CMD_CLEAR: u8 = 0x00;
-pub(crate) const T_U32: u8 = 0x23;
 pub(crate) const T_OCTETS: u8 = 0x41;
 
 pub mod ev {

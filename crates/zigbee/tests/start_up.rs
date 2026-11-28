@@ -78,7 +78,7 @@ impl Rig {
 
     fn stack(net: &Net, port: usize, role: Role, config: Commissioning) -> Stack<SimHal, Sensor> {
         let hal = SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) };
-        let node = NodeInfo { role, mains_powered: role == AWAKE, ..IDENTITY.node() };
+        let node = NodeInfo { role, mains_powered: role == AWAKE, ..IDENTITY };
         Stack::with(hal, node, |_| Sensor { config, told: vec![] })
     }
 

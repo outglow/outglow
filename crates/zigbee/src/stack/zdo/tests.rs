@@ -6,7 +6,7 @@ use crate::util::Reader;
 extern crate std;
 use std::vec::Vec;
 
-fn stack() -> Stack<Scripted> {
+fn stack() -> Stack<Scripted, crate::stack::TestApp> {
     Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY)
 }
 

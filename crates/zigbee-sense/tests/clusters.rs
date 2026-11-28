@@ -1,6 +1,6 @@
 use crate::sim::*;
 use crate::Net;
-use zigbee::stack::{Identity, LightApp};
+use zigbee_light::{Identity, LightApp};
 use zigbee_sense::{with_sensing, CLUSTERS, OCCUPANCY, SENSE};
 
 const MFR: u16 = 0x1141;

@@ -1,4 +1,5 @@
-use crate::application::{Rig, EXT};
+use crate::application::Rig;
+use crate::sim::rig::EXT;
 use zigbee::hal::Hal;
 use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, ReportDefault, Status, ZclCommand};
 use zigbee::util::Long;

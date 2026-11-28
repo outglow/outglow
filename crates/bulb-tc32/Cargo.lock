@@ -21,6 +21,7 @@ dependencies = [
  "ble",
  "bulb-core",
  "zigbee",
+ "zigbee-light",
  "zigbee-sense",
 ]
 
@@ -36,8 +37,15 @@ version = "0.1.0"
 name = "zigbee"
 version = "0.1.0"
 dependencies = [
- "bulb-core",
  "zb-crypto",
+]
+
+[[package]]
+name = "zigbee-light"
+version = "0.1.0"
+dependencies = [
+ "bulb-core",
+ "zigbee",
 ]
 
 [[package]]
@@ -47,4 +55,5 @@ dependencies = [
  "bulb-core",
  "sense",
  "zigbee",
+ "zigbee-light",
 ]
