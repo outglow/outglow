@@ -43,7 +43,7 @@ fn with_no_channel_in_either_set_the_defaults_are_scanned() {
 fn the_constants_are_those_of_bdb_table_1_and_the_defaults_those_of_table_3() {
     assert_eq!((MAX_SAME_NETWORK_RETRY_ATTEMPTS, MIN_COMMISSIONING_TIME_S, REC_SAME_NETWORK_RETRY_ATTEMPTS), (10, 180, 3));
     assert_eq!((TC_LINK_KEY_EXCHANGE_TIMEOUT_MS, TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX), (5_000, 3));
-    assert_eq!(NODE_COMMISSIONING_CAPABILITY, 0b0000_1001, "steering and touchlink (Table 5)");
+    assert_eq!(NODE_COMMISSIONING_CAPABILITY, 0b0000_0001 | (cfg!(feature = "touchlink-target") as u8) << 3, "steering, and touchlink with its feature (Table 5)");
     assert_eq!(Bdb::new().status, CommissioningStatus::Success);
     assert_eq!(Commissioning::ON_REQUEST.scan_rounds.map(|n| n.get()), Some(3));
     assert_eq!((Commissioning::ON_REQUEST.start, Commissioning::AUTO.start, Commissioning::AUTO.scan_rounds), (Start::OnRequest, Start::Auto, None));
@@ -157,13 +157,13 @@ fn a_fifth_network_takes_the_place_of_the_one_that_failed_least() {
 fn the_wait_between_rejoin_sessions_doubles_up_to_its_maximum_and_starts_over_after_a_rejoin() {
     let mut s = with(Commissioning { rejoin_interval_ms: 1_000, max_rejoin_interval_ms: 5_000, ..Commissioning::ON_REQUEST });
     s.rejoin_begins();
-    let waits: Vec<u32> = (0..5).map(|_| s.rejoin_failed()).collect();
+    let waits: Vec<u32> = (0..5).map(|_| s.rejoin_failed(false)).collect();
     assert_eq!(waits, [1_000, 2_000, 4_000, 5_000, 5_000], "R22 2.5.4.5.5: :Config_Rejoin_Interval up to :Config_Max_Rejoin_Interval");
     assert_eq!(s.news, Some(RejoinNews::Failed { retry_in_ms: 5_000 }));
     s.rejoined();
     assert_eq!((s.rejoining, s.news), (None, Some(RejoinNews::Rejoined)));
     s.rejoin_begins();
-    assert_eq!(s.rejoin_failed(), 1_000, "a rejoin resets the interval to its initial value");
+    assert_eq!(s.rejoin_failed(false), 1_000, "a rejoin resets the interval to its initial value");
     assert_eq!((Commissioning::AUTO.rejoin_interval_ms, Commissioning::AUTO.max_rejoin_interval_ms), (REJOIN_INTERVAL_MS, MAX_REJOIN_INTERVAL_MS));
     assert_eq!((REJOIN_INTERVAL_MS, MAX_REJOIN_INTERVAL_MS), (30_000, 900_000));
 }

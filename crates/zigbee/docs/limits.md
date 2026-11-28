@@ -22,7 +22,7 @@ byte the same.
 | `HELD` | unicast frames held for a route | 10 | 0 |
 | `BCAST` | broadcasts waiting to be relayed | 8 | 0 |
 | `APS_DUPS` | APS duplicate rejection | 16 | 4 |
-| `GROUPS` | group table | 8 | 8 |
+| `GROUPS` | group table (the entries of the record `Tables`; in RAM `GROUP_TABLE`, 0 without the feature `groups`) | 8 | 8 |
 | `BINDINGS` | binding table | 8 | 8 |
 | `ADDR_MAP` | address map | 4 | 2 |
 | `CHILDREN` | children (end devices) | 32 with `parent`, 0 without | 0 |

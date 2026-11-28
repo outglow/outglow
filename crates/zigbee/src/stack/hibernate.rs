@@ -14,6 +14,8 @@ const REJOIN_PARENT: usize = 2 + 1;
 const REJOINING: u8 = 1 << 2;
 const SCANNED: u8 = 1 << 3;
 const WAITING: u8 = 1 << 4;
+const TRUST_CENTER: u8 = 1 << 5;
+const FOUND: u8 = 1 << 6;
 const NOT_AGREED: u8 = 0xFF;
 const REPORT_KEPT: usize = 4 + 4 + 1 + 1;
 #[doc = include_str!("../../docs/hibernate-max.md")]
@@ -27,6 +29,8 @@ pub(crate) struct Rejoin {
     pub at: u32,
     pub interval: u32,
     pub scanned: bool,
+    pub found: bool,
+    pub trust_center: bool,
     pub waiting: Option<(u16, u8)>,
 }
 
@@ -79,8 +83,9 @@ impl Hibernation {
         let agreed = self.timeout_agreed.map_or(NOT_AGREED, |t| t as u8);
         b.bytes(&[self.mac_seq, self.nwk_seq, self.aps_counter, self.zdo_seq, self.zcl_seq, self.tclk_step, self.tclk_tries, self.parent_info, agreed, self.lapsed as u8, self.parent_failures]);
         b.u8(self.announce_at.is_some() as u8);
-        let rejoin = self.rejoin.unwrap_or(Rejoin { at: 0, interval: 0, scanned: false, waiting: None });
-        let rejoining = self.rejoin.map_or(0, |r| REJOINING | if r.scanned { SCANNED } else { 0 } | if r.waiting.is_some() { WAITING } else { 0 });
+        let rejoin = self.rejoin.unwrap_or(Rejoin { at: 0, interval: 0, scanned: false, found: false, trust_center: false, waiting: None });
+        let flag = |on: bool, bit: u8| if on { bit } else { 0 };
+        let rejoining = self.rejoin.map_or(0, |r| REJOINING | flag(r.scanned, SCANNED) | flag(r.waiting.is_some(), WAITING) | flag(r.trust_center, TRUST_CENTER) | flag(r.found, FOUND));
         b.u8(self.keepalive_at.is_some() as u8 | (self.kept_until.is_some() as u8) << 1 | rejoining);
         let (keepalive_at, kept_until) = (self.keepalive_at.unwrap_or(0), self.kept_until.unwrap_or(0));
         for v in [self.announce_at.unwrap_or(0), self.tclk_at, self.booted, self.heard_at, self.started, self.ota_at, self.report_at, self.snapshot_at, keepalive_at, kept_until, self.polled_at, rejoin.at, rejoin.interval] {
@@ -153,7 +158,8 @@ impl Hibernation {
         h.polled_at = r.u32()?;
         let (at, interval, parent, depth) = (r.u32()?, r.u32()?, r.u16()?, r.u8()?);
         let waiting = (keeping & WAITING != 0).then_some((parent, depth));
-        h.rejoin = (keeping & REJOINING != 0).then_some(Rejoin { at, interval, scanned: keeping & SCANNED != 0, waiting });
+        let (scanned, found, trust_center) = (keeping & SCANNED != 0, keeping & FOUND != 0, keeping & TRUST_CENTER != 0);
+        h.rejoin = (keeping & REJOINING != 0).then_some(Rejoin { at, interval, scanned, found, trust_center, waiting });
         h.keepalive_at = (keeping & 1 != 0).then_some(keepalive_at);
         h.kept_until = (keeping & 2 != 0).then_some(kept_until);
         for slot in h.reports.iter_mut() {
@@ -193,7 +199,7 @@ impl<H: Hal> Core<H> {
             booted: self.booted,
             heard_at: self.heard_at,
             started: self.diag.started,
-            ota_at: self.ota.at,
+            ota_at: self.ota_at(),
             report_at: self.report_at,
             snapshot_at: self.diag.snapshot_at,
             polled_at: self.polled_at(),
@@ -201,6 +207,8 @@ impl<H: Hal> Core<H> {
                 at: self.rejoin_wait.map_or(self.timer, |w| w.1),
                 interval: r.interval,
                 scanned: r.scanned,
+                found: r.found,
+                trust_center: r.trust_center,
                 waiting: self.rejoin_wait.map(|w| (w.2, w.3)),
             }),
             reports,
@@ -248,15 +256,16 @@ impl<H: Hal> Core<H> {
         crate::fwlog!(self.hal, state(self.state, State::Rejoin, crate::fwlog::why::RESUMED));
         self.state = State::Rejoin;
         self.timer = r.at;
-        self.bdb.rejoining = Some(Rejoining { interval: r.interval, scanned: r.scanned });
-        self.rejoin_wait = r.waiting.map(|(parent, depth)| (true, r.at, parent, depth));
+        self.bdb.rejoining = Some(Rejoining { interval: r.interval, scanned: r.scanned, found: r.found, trust_center: r.trust_center });
+        self.rejoin_wait = r.waiting.map(|(parent, depth)| (!r.trust_center, r.at, parent, depth));
     }
 
     pub(crate) fn thaw(&mut self, h: Hibernation) {
         self.tc_fc_next = h.tc_fc_next;
         (self.mac_seq, self.nwk_seq, self.aps_counter, self.zdo_seq, self.zcl_seq) = (h.mac_seq, h.nwk_seq, h.aps_counter, h.zdo_seq, h.zcl_seq);
         (self.tclk_step, self.tclk_tries, self.tclk_at, self.announce_at) = (h.tclk_step, h.tclk_tries, h.tclk_at, h.announce_at);
-        (self.booted, self.heard_at, self.ota.at, self.report_at) = (h.booted, h.heard_at, h.ota_at, h.report_at);
+        (self.booted, self.heard_at, self.report_at) = (h.booted, h.heard_at, h.report_at);
+        self.ota_thaw(h.ota_at);
         (self.diag.started, self.diag.snapshot_at) = (h.started, h.snapshot_at);
         (self.nib.parent_info, self.ed_timeout.agreed) = (h.parent_info, h.timeout_agreed);
         (self.ed_timeout.keepalive_at, self.ed_timeout.kept_until) = (h.keepalive_at, h.kept_until);

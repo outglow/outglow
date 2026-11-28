@@ -1071,6 +1071,7 @@ fn a_rejoin_response_from_the_wrong_device_is_ignored() {
     let (mut net, p, q, n) = orphan_among(&[(0x4D2E, 0)]);
     let (ed, se, ext, ext_p, ext_q) = (net.nodes[n].id, net.nodes[n].short(), ext_of(&net, n), net.parents[p].ext, net.parents[q[0]].ext);
     net.parents[p].ignore_rejoin = true;
+    net.parents[q[0]].ignore_rejoin = true;
     let t = net.now();
     net.parents[p].nwk_command(se, &[nwk::CMD_LEAVE, 0x60]);
     net.run_until(5_000, "the Rejoin Request", |net| net.parents[p].rejoins.len() == 1);
@@ -1087,7 +1088,9 @@ fn a_rejoin_response_from_the_wrong_device_is_ignored() {
     net.parents[p].rejoin_response(se, 0x7777, ext_p, 0x0012_4B00_DEAD_BEEF);
     net.run(10);
     assert_eq!((net.nodes[n].short(), net.nodes[n].stack.state()), (se, State::Rejoin), "nor to another destination IEEE address, which while it rejoins is no address conflict either (ED-11)");
-    net.run_until(REJOIN_WAIT_MS + REJOIN_INTERVAL_MS + 100, "the Rejoin Request of the next session", |net| net.parents[p].rejoins.len() == 2);
+    let trust_center_stage = 4 * REJOIN_WAIT_MS + 16 * SCAN_MS;
+    net.run_until(REJOIN_WAIT_MS + trust_center_stage + REJOIN_INTERVAL_MS + 100, "the Rejoin Request of the next session", |net| net.parents[p].rejoins.iter().filter(|r| r.2).count() == 2);
+    assert!(!net.parents[p].rejoins[1].2, "after the secured stage the Trust Center rejoin of the same session (SEC-05)");
     let at = net.nodes[n].short();
     net.parents[p].rejoin_response(at, 0x7777, ext_p, ext);
     net.run(10);

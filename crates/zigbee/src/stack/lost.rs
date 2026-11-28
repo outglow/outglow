@@ -6,6 +6,8 @@ use crate::nwk::Header;
 use crate::util::{due, elapsed};
 
 pub(crate) const PARENT_RETRIES: u8 = 3;
+pub(crate) const STALE_KEY_FRAMES: u8 = 2;
+pub(crate) const UNANSWERED_MAX: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Seek {
@@ -14,6 +16,7 @@ pub(crate) enum Seek {
     Left,
     Gone,
     Conflict,
+    Stale,
 }
 
 impl<H: Hal> Core<H> {
@@ -48,13 +51,14 @@ impl<H: Hal> Core<H> {
             Seek::Left => crate::fwlog::why::LEFT_TO_REJOIN,
             Seek::Gone => crate::fwlog::why::PARENT_LEFT,
             Seek::Conflict => crate::fwlog::why::ADDRESS_CONFLICT,
+            Seek::Stale => crate::fwlog::why::KEY_STALE,
         }));
         self.state = State::Rejoin;
         self.timer = now;
         self.forget_parent_information();
         self.bdb.rejoin_begins();
         match how {
-            Seek::Lapsed => {}
+            Seek::Lapsed | Seek::Stale => {}
             Seek::Conflict => self.await_new_address(now),
             Seek::Lost | Seek::Left | Seek::Gone => self.rejoin_scan(now),
         }
@@ -88,16 +92,41 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn lost_timers(&mut self, now: u32) -> bool {
-        if !self.lost_now() {
+        if self.lost_now() {
+            crate::fwlog!(self.hal, parent_lost(self.ed_timeout.failures, self.nib.parent));
+            self.lose_parent(now, Seek::Lost);
+            return true;
+        }
+        if !self.stale_key_due(now).is_some_and(|at| due(now, at)) {
             return false;
         }
-        crate::fwlog!(self.hal, parent_lost(self.ed_timeout.failures, self.nib.parent));
-        self.lose_parent(now, Seek::Lost);
+        if self.unknown_key_frames >= STALE_KEY_FRAMES {
+            self.bdb.key_session_begins(now);
+        }
+        self.unknown_key_frames = 0;
+        self.forget_unanswered();
+        self.lose_parent(now, Seek::Stale);
         true
     }
 
     pub(crate) fn lost_deadline(&self, now: u32) -> Option<u32> {
-        soonest(now, self.lost_now().then_some(now))
+        soonest(now, self.lost_now().then_some(now).into_iter().chain(self.stale_key_due(now)))
+    }
+
+    pub(crate) fn key_unknown(&mut self, seq: u8, mac_src: u16) {
+        let newer = seq.wrapping_sub(self.nib.key_seq) as i8 > 0;
+        if self.routes() || (newer && mac_src == self.nib.parent && self.stale_key_counts()) {
+            self.unknown_key_frames = self.unknown_key_frames.saturating_add(1);
+        }
+    }
+
+    fn stale_key_due(&self, now: u32) -> Option<u32> {
+        if self.routes() || self.rejoin_wait.is_some() || self.searching.is_some() {
+            return None;
+        }
+        let newer_key = (self.unknown_key_frames >= STALE_KEY_FRAMES).then(|| self.bdb.key_session_due(now));
+        let unanswered = (self.client_unanswered() >= UNANSWERED_MAX).then_some(now);
+        soonest(now, newer_key.into_iter().chain(unanswered))
     }
 
     pub(crate) fn rejoining(&self) -> bool {

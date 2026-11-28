@@ -45,11 +45,11 @@ fn a_frame_its_parent_acknowledges_counts_the_failures_from_zero() {
 fn the_step_that_takes_the_parent_for_lost_does_nothing_else() {
     let mut s = end_device(1_000);
     s.core.ed_timeout.failures = PARENT_RETRIES;
-    s.core.ota.at = 1_000;
-    let ota = s.core.ota.state;
+    s.core.ota_thaw(1_000);
+    let ota = s.core.ota_state();
     s.poll();
     assert_eq!(s.core.state, State::Scan, "lost, a scan for a parent first");
-    assert_eq!((s.core.ota.state, s.core.ota.at), (ota, 1_000), "the OTA query due waits for the rejoin, not sent into it to be dropped");
+    assert_eq!((s.core.ota_state(), s.core.ota_at()), (ota, if cfg!(feature = "ota-client") { 1_000 } else { 0 }), "the OTA query due waits for the rejoin, not sent into it to be dropped");
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn a_frame_brings_the_next_session_forward_only_after_the_shortest_wait() {
     let interval = s.core.bdb.config.rejoin_interval_ms;
     let ended = 100_000;
     s.core.state = State::Rejoin;
-    s.core.bdb.rejoining = Some(Rejoining { interval: 4 * interval, scanned: false });
+    s.core.bdb.rejoining = Some(Rejoining { interval: 4 * interval, scanned: false, found: false, trust_center: false });
     s.core.timer = ended + 2 * interval;
     s.core.hal.now = ended + interval - 1;
     s.core.wants_to_send();
@@ -157,7 +157,7 @@ fn a_frame_brings_the_next_session_forward_only_after_the_shortest_wait() {
 fn frames_are_held_back_only_while_it_rejoins() {
     let mut s = end_device(1_000);
     assert!(!s.core.rejoining());
-    s.core.bdb.rejoining = Some(Rejoining { interval: 1, scanned: false });
+    s.core.bdb.rejoining = Some(Rejoining { interval: 1, scanned: false, found: false, trust_center: false });
     for (state, held) in [(State::Rejoin, true), (State::Scan, true), (State::Up, false), (State::Down, false)] {
         s.core.state = state;
         assert_eq!(s.core.rejoining(), held, "{state:?}");

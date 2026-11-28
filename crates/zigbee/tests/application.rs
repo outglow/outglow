@@ -1,9 +1,13 @@
 use crate::sim::*;
+#[cfg(feature = "ota-client")]
 use std::collections::BTreeSet;
 use zigbee::hal::{AppItem, Hal, NvItem};
+#[cfg(any(feature = "router", feature = "touchlink-target"))]
 use zigbee::mac::{self, Addr};
 use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, ReportDefault, Stack, State, Status, ZclCommand};
-use zigbee::util::{Buf, Long, Reader};
+#[cfg(any(feature = "router", feature = "touchlink-target"))]
+use zigbee::util::Buf;
+use zigbee::util::{Long, Reader};
 
 const EP: u8 = 5;
 const CLUSTER: u16 = 0xFC01;
@@ -290,6 +294,7 @@ impl<A: Application> Rig<A> {
         self.net.air.borrow().ports[self.port].nv[&(NvItem::Tables as u8)].clone()
     }
 
+    #[cfg(any(feature = "router", feature = "touchlink-target"))]
     pub(crate) fn interpan(&mut self, to: Option<u64>, cmd: u8, payload: &[u8]) {
         let from = 0x00AA_BBCC_DDEE_FF01;
         let ports = self.net.air.borrow().ports.len();
@@ -534,7 +539,7 @@ fn the_application_is_told_of_ticks_a_restart_a_touchlink_identify_and_a_leave()
     rig.restart(Recorder::default());
     assert_eq!(rig.stack.app().loaded, [[Some(0xA1), None, None]], "a record of an older firmware has fewer");
     rig.touchlink_identify(4);
-    assert_eq!(rig.stack.app().identified, [(EP, 4)], "told on the first endpoint, the one touchlink names");
+    assert_eq!(rig.stack.app().identified, if cfg!(feature = "touchlink-target") { &[(EP, 4)][..] } else { &[] }, "the Identify Request of touchlink, with its feature, told on the first endpoint");
     assert_eq!(rig.stack.app().resets, 0);
     rig.stack.leave();
     rig.run(100);
@@ -815,7 +820,9 @@ const EP_NO_GROUPS: u8 = 7;
 const GROUPS: u16 = 0x0004;
 const METERING: u16 = 0x0702;
 const JOIN_GROUP: u8 = 0x05;
+#[cfg(feature = "groups")]
 const MARK: u8 = 0x06;
+#[cfg(feature = "groups")]
 const GROUP: u16 = 0x4321;
 
 const PROFILES: [Endpoint; 3] = [
@@ -885,6 +892,7 @@ impl Rig<Profiles> {
         ours.map(|(((_, _, f), ep), profile)| (*ep, *profile, [&f[..1], &f[2..]].concat())).collect()
     }
 
+    #[cfg(feature = "groups")]
     fn to_group(&mut self, profile: u16, cmd: u8) {
         let mut aps = vec![0x0C];
         aps.extend_from_slice(&GROUP.to_le_bytes());
@@ -922,6 +930,7 @@ fn a_frame_is_delivered_by_the_profile_of_its_endpoint_and_answered_under_that_p
     assert!(rig.asked_as(0x0108, 0xFF, CLUSTER, 0x00, 0x00, &read).is_empty());
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_group_frame_reaches_the_endpoints_with_the_groups_cluster_of_its_profile() {
     let mut rig = Rig::joined(Profiles::default());
@@ -960,6 +969,7 @@ fn a_held_answer_and_a_report_go_out_under_the_profile_of_their_endpoint() {
 }
 
 impl<A: Application> Rig<A> {
+    #[cfg(feature = "touchlink-target")]
     pub(crate) fn touchlink_answers(&mut self) -> Vec<(u8, Vec<u8>)> {
         let from = 0x00AA_BBCC_DDEE_FF01;
         let port = (0..self.net.air.borrow().ports.len()).find(|p| self.net.air.borrow().ports[*p].ext == from).unwrap();
@@ -978,14 +988,17 @@ impl<A: Application> Rig<A> {
 #[test]
 fn touchlink_tells_of_the_first_endpoint_and_the_hook_of_received_frames_hears_that_endpoint() {
     let mut rig = Rig::joined(Profiles::default());
-    rig.interpan(None, 0x00, &[0x05, 0x12]);
-    let scan = rig.touchlink_answers();
-    assert_eq!(scan[0].0, 0x01);
-    assert_eq!(scan[0].1[27..], [1, 0, EP, 0x04, 0x01, 0x02, 0x03, 2, 0], "one sub-device: endpoint 5, its profile, device and version");
-    rig.interpan(Some(EXT), 0x02, &[0]);
-    let info = rig.touchlink_answers();
-    assert_eq!(info[0].0, 0x03);
-    assert_eq!(info[0].1[15..], [EP, 0x04, 0x01, 0x02, 0x03, 2, 0, 0], "Device Information Response");
+    #[cfg(feature = "touchlink-target")]
+    {
+        rig.interpan(None, 0x00, &[0x05, 0x12]);
+        let scan = rig.touchlink_answers();
+        assert_eq!(scan[0].0, 0x01);
+        assert_eq!(scan[0].1[27..], [1, 0, EP, 0x04, 0x01, 0x02, 0x03, 2, 0], "one sub-device: endpoint 5, its profile, device and version");
+        rig.interpan(Some(EXT), 0x02, &[0]);
+        let info = rig.touchlink_answers();
+        assert_eq!(info[0].0, 0x03);
+        assert_eq!(info[0].1[15..], [EP, 0x04, 0x01, 0x02, 0x03, 2, 0, 0], "Device Information Response");
+    }
     rig.net.air.borrow_mut().ports[rig.port].zcl_received.clear();
     rig.asked_as(SE, EP_SE, CLUSTER, 0x00, 0x00, &[0x10, 0x00]);
     rig.asked_as(HA, EP, CLUSTER, 0x00, 0x00, &[0x10, 0x00]);
@@ -996,6 +1009,7 @@ fn touchlink_tells_of_the_first_endpoint_and_the_hook_of_received_frames_hears_t
     assert_eq!(rig.answers(DIAGNOSTICS, 3, seq), [(EP, vec![0x1C, 0x41, 0x11, seq, 0x0B, 0x00, 0x81])], "Diagnostics under the node's code on an endpoint that does not list it");
 }
 
+#[cfg(feature = "ota-client")]
 #[test]
 fn the_ota_client_asks_from_the_endpoint_with_the_ota_cluster_under_its_profile_and_without_one_asks_nothing() {
     let mut rig = Rig::joined(Profiles::default());

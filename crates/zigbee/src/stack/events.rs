@@ -47,6 +47,8 @@ pub enum Event<'a> {
     Bound { ep: u8, cluster: u16 },
     Rejoined,
     RejoinFailed { retry_in_ms: u32 },
+    NeedsCommissioning,
+    LinkKeyExchange { ok: bool },
     AddressChanged { short: u16 },
     Identify { ep: u8, seconds: u16 },
     IdentifyEffect { ep: u8, effect: u8, variant: u8 },

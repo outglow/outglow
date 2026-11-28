@@ -104,8 +104,9 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn rejoin_next(&mut self, now: u32, secure: bool) {
         let Some(c) = self.candidate_take() else {
-            match self.bdb.rejoining {
+            match self.bdb.rejoining.filter(|_| !self.routes()) {
                 Some(r) if !r.scanned => self.rejoin_scan(now),
+                Some(r) if !r.trust_center && r.found && self.trust_center_rejoins() => self.rejoin_through_the_trust_center(now),
                 Some(_) => self.rejoin_session_failed(now),
                 None => self.restore_network(),
             }
@@ -141,8 +142,23 @@ impl<H: Hal> Core<H> {
         };
         self.scan_found = [None; CANDIDATES];
         self.scan_found[0] = Some(Candidate { channel: self.nib.channel, lqi: 0, beacon });
-        self.log_event(super::diag::ev::REJOIN, 1, 0);
-        self.rejoin_next(now, true);
+        let secure = self.rejoins_secured();
+        self.log_event(super::diag::ev::REJOIN, secure as u16, 0);
+        self.rejoin_next(now, secure);
+    }
+
+    pub(crate) fn rejoins_secured(&self) -> bool {
+        !self.bdb.rejoining.is_some_and(|r| r.trust_center)
+    }
+
+    fn trust_center_rejoins(&self) -> bool {
+        self.nib.tc_ext != super::NO_TRUST_CENTER && self.bdb.trust_center_rejoins()
+    }
+
+    fn rejoin_through_the_trust_center(&mut self, now: u32) {
+        self.bdb.rejoining = self.bdb.rejoining.map(|r| bdb::Rejoining { scanned: false, trust_center: true, ..r });
+        self.restore_network();
+        self.rejoin_parent(now);
     }
 
     pub(crate) fn rejoin_at_start(&mut self, now: u32) {
@@ -176,7 +192,7 @@ impl<H: Hal> Core<H> {
         self.restore_network();
         crate::fwlog!(self.hal, state(self.state, State::Rejoin, crate::fwlog::why::NO_PARENT));
         self.state = State::Rejoin;
-        self.timer = now.wrapping_add(self.bdb.rejoin_failed());
+        self.timer = now.wrapping_add(self.bdb.rejoin_failed(self.nib.tclk_state != 2));
     }
 
     fn rejoined_at_start(&mut self, now: u32) {
@@ -202,7 +218,7 @@ impl<H: Hal> Core<H> {
             self.readdressed(h, mac_src, p);
             return;
         };
-        if mac_src != parent || p.len() < 4 {
+        if mac_src != parent || p.len() < 4 || (h.security != secure && !self.routes()) {
             return;
         }
         let from_parent = match (h.src_ext, self.ext_of(parent)) {
@@ -228,7 +244,7 @@ impl<H: Hal> Core<H> {
             false => self.adopt_parent(parent, h.src_ext.unwrap_or(0), self.rx_signal.0),
         }
         self.hal.set_filter(self.nib.pan, short);
-        if self.state == State::Rejoin {
+        if secure && self.state == State::Rejoin {
             self.rejoined_at_start(now);
         }
         if secure {
@@ -247,6 +263,7 @@ impl<H: Hal> Core<H> {
             self.state = State::WaitKey;
             self.timer = now.wrapping_add(KEY_WAIT_MS);
             self.listen_while_joining();
+            self.expect_answer(now);
         }
     }
 
@@ -298,14 +315,18 @@ impl<H: Hal> Core<H> {
         let news = self.bdb.news.take().map(|n| match n {
             RejoinNews::Rejoined => Event::Rejoined,
             RejoinNews::Failed { retry_in_ms } => Event::RejoinFailed { retry_in_ms },
+            RejoinNews::LinkKey { ok } => Event::LinkKeyExchange { ok },
         });
         if let Some(e) = news {
             app.event(&mut Cx::new(self), e);
         }
+        if core::mem::take(&mut self.bdb.unpaired) {
+            app.event(&mut Cx::new(self), Event::NeedsCommissioning);
+        }
     }
 
     fn state_timers(&mut self, app: &mut impl Application, now: u32) {
-        self.touchlink = self.touchlink.filter(|t| !due(now, t.until));
+        self.touchlink = self.touchlink.filter(|t| !due(now, t.until()));
         if self.state != State::Up {
             app.tick(&mut Cx::new(self), now);
         }
@@ -319,7 +340,7 @@ impl<H: Hal> Core<H> {
             State::Down if !self.bdb.steering() => {}
             State::Rejoin => self.rejoin_timers(now),
             _ if !due(now, self.timer) => {}
-            State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until),
+            State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until()),
             State::Down => {
                 crate::fwlog!(self.hal, state(self.state, State::Scan, crate::fwlog::why::JOIN));
                 self.bdb.round_begins();
@@ -341,11 +362,12 @@ impl<H: Hal> Core<H> {
                     self.nib.channel = home;
                     self.hal.set_channel(home);
                     self.hal.set_filter(self.nib.pan, self.nib.short);
-                    if self.bdb.rejoining.is_some() {
+                    if let Some(r) = self.bdb.rejoining.filter(|_| !self.routes()) {
                         crate::fwlog!(self.hal, state(self.state, State::Rejoin, crate::fwlog::why::SEARCH));
                         self.state = State::Rejoin;
                         self.rejoin = None;
-                        self.rejoin_next(now, true);
+                        self.bdb.rejoining = Some(bdb::Rejoining { found: r.found || found.is_some(), ..r });
+                        self.rejoin_next(now, self.rejoins_secured());
                         return;
                     }
                     crate::fwlog!(self.hal, state(self.state, State::Up, crate::fwlog::why::HOME_FOUND));
@@ -375,6 +397,7 @@ impl<H: Hal> Core<H> {
             }
             State::AssocWait => self.join_failed(now),
             State::WaitKey if self.steering == STEERING_JOINING => self.join_failed(now),
+            State::WaitKey if !self.routes() && self.bdb.rejoining.is_some() => self.rejoin_session_failed(now),
             State::WaitKey => self.back_home(now),
         }
     }
@@ -609,7 +632,7 @@ impl<H: Hal> Core<H> {
         self.mac_transmit(f.as_slice());
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)] #[cfg(feature = "touchlink-target")]
     pub(crate) fn adopt_network(&mut self, app: &mut impl Application, now: u32, channel: u8, pan: u16, ext_pan: u64, update_id: u8, short: u16, key: [u8; 16]) {
         if self.state == State::Up {
             self.send_leave();
@@ -656,11 +679,28 @@ impl<H: Hal> Core<H> {
         self.unknown_key_frames = 0;
         self.ask_for_timeout(now);
         self.window_open(now);
+        if !self.routes() && self.bdb.rejoining.is_some() {
+            self.booted = now;
+            self.parent_regained();
+            self.bdb.rejoined();
+        }
+    }
+
+    pub(crate) fn take_network_key(&mut self, key: [u8; 16], seq: u8) {
+        if !self.routes() && self.bdb.rejoining.is_some() && self.nib.tc_ext != 0 && seq != self.nib.key_seq {
+            let next = seq == self.nib.key_seq.wrapping_add(1);
+            (self.nib.alt_key, self.nib.alt_seq, self.nib.alt_valid, self.nib.alt_old) = (self.nib.key, self.nib.key_seq, next, true);
+            self.upstream.forget_counters(seq);
+            self.bdb.key_changed();
+        }
+        self.nib.key = key;
+        self.nib.key_seq = seq;
     }
 
     pub(crate) fn steering_done(&mut self) {
-        if self.steering == STEERING_JOINING {
-            self.steering = STEERING_OPEN_DUE;
+        match self.steering {
+            STEERING_JOINING => self.steering = STEERING_OPEN_DUE,
+            _ => self.bdb.news = Some(RejoinNews::LinkKey { ok: true }),
         }
     }
 
@@ -709,6 +749,9 @@ impl<H: Hal> Core<H> {
             self.bdb.finish(CommissioningStatus::TclkExFailure);
             self.leave_rejoin = false;
             self.leave_at = Some(now);
+        } else {
+            self.bdb.link_key_sessions = self.bdb.link_key_sessions.saturating_add(1);
+            self.bdb.news = Some(RejoinNews::LinkKey { ok: false });
         }
     }
 
@@ -733,9 +776,9 @@ impl<H: Hal> Core<H> {
     fn resume_tclk(&mut self, now: u32) {
         self.tclk_tries = 0;
         self.tclk_at = now.wrapping_add(1000);
-        self.tclk_step = match self.nib.tclk_state {
-            0 => 1,
-            1 => 5,
+        self.tclk_step = match (self.nib.tclk_state, self.bdb.link_key_sessions < bdb::LINK_KEY_SESSIONS_MAX) {
+            (0, true) => 1,
+            (1, true) => 5,
             _ => 0,
         };
     }
@@ -752,7 +795,7 @@ impl<H: Hal> Core<H> {
         self.leave_parent();
         self.clear_tables();
         self.leave_upstream();
-        self.groups = [0; super::GROUPS];
+        self.groups = [0; super::GROUP_TABLE];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];
         self.gp.reset();
         self.fb.reset();
@@ -767,6 +810,7 @@ impl<H: Hal> Core<H> {
         self.searching = None;
         self.rejoin = None;
         self.rejoin_wait = None;
+        self.bdb.rejoining = None;
         self.leave_rejoin = false;
         self.leave_at = None;
         self.channel_at = None;
@@ -787,24 +831,20 @@ impl<H: Hal> Core<H> {
         if self.tclk_step == 0 || !due(now, self.tclk_at) {
             return;
         }
-        match self.tclk_step {
-            1 | 3 | 5 => {
-                if self.tclk_tries >= self.bdb.config.tclk_attempts_max {
-                    self.tclk_failed(now);
-                    return;
-                }
-                self.tclk_tries += 1;
-                match self.tclk_step {
-                    1 => self.zdo_node_desc_request(),
-                    3 => self.aps_request_key(),
-                    _ => self.aps_verify_key(),
-                }
-                self.tclk_step += 1;
-                self.tclk_at = now.wrapping_add(bdb::TC_LINK_KEY_EXCHANGE_TIMEOUT_MS);
-                self.expect_answer(now);
-            }
-            _ => self.tclk_step -= 1,
+        self.tclk_step -= self.tclk_step.is_multiple_of(2) as u8;
+        if self.tclk_tries >= self.bdb.config.tclk_attempts_max {
+            self.tclk_failed(now);
+            return;
         }
+        self.tclk_tries += 1;
+        match self.tclk_step {
+            1 => self.zdo_node_desc_request(),
+            3 => self.aps_request_key(),
+            _ => self.aps_verify_key(),
+        }
+        self.tclk_step += 1;
+        self.tclk_at = now.wrapping_add(bdb::TC_LINK_KEY_EXCHANGE_TIMEOUT_MS);
+        self.expect_answer(now);
     }
 
     pub(crate) fn tclk_advance(&mut self, to: u8) {

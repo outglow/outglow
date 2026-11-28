@@ -112,7 +112,23 @@ const FRAG: (usize, usize) = (840 - 280, 820 - 272);
 const FRAG: (usize, usize) = (0, 0);
 const WITHOUT_THE_FRAGMENTATION: (usize, usize) = (840 - FRAG.0, 820 - FRAG.1);
 
+#[cfg(feature = "ota-client")]
+const OTA: usize = 64;
+#[cfg(not(feature = "ota-client"))]
+const OTA: usize = 0;
+
+#[cfg(feature = "touchlink-target")]
+const TOUCHLINK: usize = 32;
+#[cfg(not(feature = "touchlink-target"))]
+const TOUCHLINK: usize = 0;
+
+#[cfg(feature = "groups")]
+const GROUPS: usize = 8;
+#[cfg(not(feature = "groups"))]
+const GROUPS: usize = 0;
+
 const WITHOUT_THE_ROUTER_S_TABLES: usize = (80 - BTT) * 8;
+const WITHOUT_THE_CLIENTS_AND_TARGETS: usize = 64 - OTA + 32 - TOUCHLINK + 2 * (8 - GROUPS);
 
 const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 34] = [
     ("stack.app", 404, 1),
@@ -130,17 +146,17 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 34] = [
     ("stack.core.routing.bcast", BCAST.0, BCAST.1),
     ("stack.core.seen", 8, BTT),
     ("stack.core.aps_dups", 8, APS_DUPS),
-    ("stack.core.groups", 2, 8),
+    ("stack.core.groups", 2, GROUPS),
     ("stack.core.bindings", 16, 8),
     ("stack.core.addr_map", 16, ADDR_MAP),
     ("stack.core.parent.children", CHILDREN.0, CHILDREN.1),
     ("stack.core.parent.polled", 2, CHILDREN.1),
     ("stack.core.parent.indirect", INDIRECT, CHILDREN.2),
-    ("stack.core.ota", 64, 1),
+    ("stack.core.ota", OTA, 1),
     ("stack.core.gp", GP, 1),
     ("stack.core.gp.proxies", PROXIES.0, PROXIES.1),
     ("stack.core.gp.tx", TX, 1),
-    ("stack.core.touchlink", 32, 1),
+    ("stack.core.touchlink", TOUCHLINK, 1),
     ("stack.core.reports", 24, 14),
     ("stack.core.deferred", 18, 1),
     ("stack.core.diag", DIAG.0, 1),
@@ -152,8 +168,8 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 34] = [
 ];
 
 const POINTER_SIZED_FIELDS_SO_AT_MOST_THE_SIZE_ON_A_64_BIT_HOST: [(&str, usize, usize); 7] = [
-    ("stack", 14736 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 + FIND_BIND.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.0 - WITHOUT_THE_DIAGNOSTICS, 14656 + AWAKE + POLL + WINDOW + CLIENT.1 + FIND_BIND.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.1 - WITHOUT_THE_DIAGNOSTICS),
-    ("stack.core", 14352 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 + FIND_BIND.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.0 - WITHOUT_THE_DIAGNOSTICS, 14272 + AWAKE + POLL + WINDOW + CLIENT.1 + FIND_BIND.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.1 - WITHOUT_THE_DIAGNOSTICS),
+    ("stack", 14776 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 + FIND_BIND.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.0 - WITHOUT_THE_DIAGNOSTICS - WITHOUT_THE_CLIENTS_AND_TARGETS, 14696 + AWAKE + POLL + WINDOW + CLIENT.1 + FIND_BIND.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.1 - WITHOUT_THE_DIAGNOSTICS - WITHOUT_THE_CLIENTS_AND_TARGETS),
+    ("stack.core", 14392 + AWAKE + POLL + WINDOW_ON_A_HOST + CLIENT.0 + FIND_BIND.0 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.0 - WITHOUT_THE_DIAGNOSTICS - WITHOUT_THE_CLIENTS_AND_TARGETS, 14312 + AWAKE + POLL + WINDOW + CLIENT.1 + FIND_BIND.1 - WITHOUT_THE_ROUTER_S_TABLES - WITHOUT_THE_PARENT - WITHOUT_THE_ROUTER - WITHOUT_THE_PROXY - WITHOUT_THE_FRAGMENTATION.1 - WITHOUT_THE_DIAGNOSTICS - WITHOUT_THE_CLIENTS_AND_TARGETS),
     ("stack.core.client", CLIENT.0, CLIENT.1),
     ("stack.core.node", 96, 72),
     ("stack.core.key", 184, 180),

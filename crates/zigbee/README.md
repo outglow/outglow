@@ -133,7 +133,7 @@ the rest of the life cycle.
 
 Today every combination compiles the same code. Motion sensing from signal
 strength, a function of the Outglow product, is the crate `zigbee-sense`.
-The full list, and what each feature will gate, is under [`mac::Role`].
+The full list, and what each feature gates, is under [`mac::Role`].
 
 ## Rust version
 

@@ -115,6 +115,7 @@ fn every_attribute_of_the_light_clusters_has_its_type_and_value() {
     let (mut net, n, short) = bulb_with(IDENTITY_BLE);
     net.nodes[n].stack.set_ble_active(true);
     assert_eq!(read(&mut net, short, IDENTIFY, &[0x0000, 0xFFFD, 0x0001]), vec![ok(0, &[0x21, 0, 0]), ok(0xFFFD, &[0x21, 2, 0]), missing(1)]);
+    #[cfg(feature = "groups")]
     assert_eq!(read(&mut net, short, GROUPS, &[0x0000, 0xFFFD]), vec![ok(0, &[0x18, 0]), ok(0xFFFD, &[0x21, 3, 0])]);
     assert_eq!(
         read(&mut net, short, SCENES, &[0, 1, 2, 3, 4, 0xFFFD, 5]),
@@ -146,6 +147,7 @@ fn every_attribute_of_the_light_clusters_has_its_type_and_value() {
         vec![ok(1, &[0x21, 0, 0]), ok(2, &[0x20, 1]), ok(3, &[0x20, 254]), ok(0x0F, &[0x18, 0]), ok(0x11, &[0x20, 0xFF]), ok(0xFFFD, &[0x21, 2, 0]), missing(4)]
     );
     assert_eq!(read(&mut net, short, LEVEL, &[0x4000]), vec![ok(0x4000, &[0x20, 0xFF])], "the previous level at power-on");
+    #[cfg(feature = "touchlink-target")]
     assert_eq!(read(&mut net, short, TOUCHLINK, &[0xFFFD, 0x0000]), vec![ok(0xFFFD, &[0x21, 3, 0]), missing(0)]);
     #[cfg(feature = "diagnostics")]
     assert_eq!(read(&mut net, short, DIAG, &[0xFFFD]), vec![ok(0xFFFD, &[0x21, 3, 0])]);
@@ -220,7 +222,7 @@ fn the_commands_each_cluster_receives_and_generates() {
         (TOUCHLINK, vec![1, 0x41, 0x42], vec![1, 0x41, 0x42]),
         (DIAG, vec![1], vec![1]),
     ];
-    for (cluster, received, generated) in all.into_iter().filter(|a| a.0 != DIAG || cfg!(feature = "diagnostics")) {
+    for (cluster, received, generated) in all.into_iter().filter(|a| listed(a.0)) {
         assert_eq!(discover_commands(&mut net, short, cluster, false, 0, 0xFF), received, "{cluster:#06x} received");
         assert_eq!(discover_commands(&mut net, short, cluster, true, 0, 0xFF), generated, "{cluster:#06x} generated");
     }
@@ -462,6 +464,7 @@ fn move_runs_at_the_given_rate_or_the_default_one_and_a_rate_of_zero_is_invalid(
     assert_eq!(net.coord.last_zcl(short, LEVEL, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x01, 0x87]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn on_with_recall_global_scene_when_there_was_no_room_for_it_just_turns_on() {
     let (mut net, n, short) = bulb_with(IDENTITY);
@@ -478,6 +481,7 @@ fn on_with_recall_global_scene_when_there_was_no_room_for_it_just_turns_on() {
     assert_eq!(read(&mut net, short, ON_OFF, &[0x4000]), vec![ok(0x4000, &[0x10, 1])]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn the_scene_table_holds_eight_scenes() {
     let (mut net, _, short) = bulb_with(IDENTITY);
@@ -508,6 +512,7 @@ fn the_scene_table_holds_eight_scenes() {
     assert_eq!(net.coord.last_zcl(short, SCENES, 0x42).unwrap(), vec![0x19, seq, 0x42, 0x00, 0x34, 0x12, 1]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_colour_scene_without_a_mode_takes_temperature_when_it_has_one_and_xy_otherwise() {
     use bulb_core::command::Command;
@@ -550,18 +555,20 @@ fn light_clusters(net: &mut Net, short: u16) -> Vec<u16> {
 
 #[test]
 fn the_light_endpoint_serves_the_clusters_of_its_variant() {
-    let base = [BASIC, IDENTIFY, GROUPS, SCENES, ON_OFF, LEVEL];
+    let base = [BASIC, IDENTIFY, GROUPS, SCENES, ON_OFF, LEVEL].into_iter().filter(|c| listed(*c));
     for (tw, ble) in [(true, true), (true, false), (false, true)] {
         let identity = Identity { color_temperature: tw, ble, ..IDENTITY };
         let (mut net, _, short) = bulb_with(identity);
-        let mut want = base.to_vec();
+        let mut want: Vec<u16> = base.clone().collect();
         if tw {
             want.push(COLOR);
         }
         if cfg!(feature = "diagnostics") {
             want.push(DIAG);
         }
-        want.push(TOUCHLINK);
+        if listed(TOUCHLINK) {
+            want.push(TOUCHLINK);
+        }
         if ble {
             want.push(SETTINGS);
         }
@@ -640,6 +647,7 @@ fn the_object_reports_fill_a_table_of_eleven() {
     assert_eq!(net.coord.last_zcl_ep(short, 7, 0x0010, 0x07).unwrap(), vec![0x18, seq, 0x07, 0x89, 0x00, 0x6F, 0x00], "no room for a twelfth");
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_scene_extension_for_a_cluster_without_scenes_is_skipped() {
     let (mut net, _, short) = bulb_with(IDENTITY);
@@ -653,6 +661,7 @@ fn a_scene_extension_for_a_cluster_without_scenes_is_skipped() {
     assert_eq!(net.coord.last_zcl(short, SCENES, 0x01).unwrap()[10..], [0x08, 0x00, 1, 33], "only the level");
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn the_group_table_holds_eight_groups() {
     let (mut net, _, short) = bulb_with(IDENTITY);
@@ -777,6 +786,7 @@ fn a_reportable_change_of_two_bytes_is_kept_whole() {
     );
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn remove_all_groups_keeps_the_global_scene() {
     let (mut net, _, short) = bulb_with(IDENTITY);
@@ -866,6 +876,7 @@ fn the_enhanced_forms_of_remove_store_recall_and_membership_are_not_supported() 
     }
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_scene_with_a_name_a_short_colour_set_and_an_explicit_colour_mode() {
     use bulb_core::command::{Command, HueDirection};
@@ -894,6 +905,7 @@ fn a_scene_with_a_name_a_short_colour_set_and_an_explicit_colour_mode() {
     assert_eq!(recall(&mut net, 3), vec![Command::MoveToColorTemperature { mireds: 300, transition_ms: 0 }], "a reserved mode: by the temperature");
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn remove_all_scenes_removes_those_of_its_group_only() {
     let (mut net, _, short) = bulb_with(IDENTITY);
@@ -910,6 +922,7 @@ fn remove_all_scenes_removes_those_of_its_group_only() {
     assert_eq!(net.coord.last_zcl(short, SCENES, 0x01).unwrap()[..4], [0x19, seq, 0x01, 0x00]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_store_scene_with_no_room_leaves_the_current_scene_alone() {
     let (mut net, _, short) = bulb_with(IDENTITY);

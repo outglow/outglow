@@ -42,11 +42,12 @@ pub(crate) struct Client {
     endpoints: [Option<ClientEndpoint>; CLIENT_ENDPOINTS],
     seen: Option<Outcome>,
     acked: acked::Acked,
+    unanswered: u8,
 }
 
 impl Client {
     pub(crate) const fn new() -> Client {
-        Client { open: [None; TRANSACTIONS], endpoints: [None; CLIENT_ENDPOINTS], seen: None, acked: acked::NONE }
+        Client { open: [None; TRANSACTIONS], endpoints: [None; CLIENT_ENDPOINTS], seen: None, acked: acked::NONE, unanswered: 0 }
     }
 }
 
@@ -155,6 +156,14 @@ impl<H: Hal> Core<H> {
         Ok(Handle(seq))
     }
 
+    pub(crate) fn client_unanswered(&self) -> u8 {
+        self.client.unanswered
+    }
+
+    pub(crate) fn forget_unanswered(&mut self) {
+        self.client.unanswered = 0;
+    }
+
     pub(crate) fn client_deadline(&self, now: u32) -> Option<u32> {
         let open = self.client.open.iter().flatten().filter(|t| t.acks == 0);
         let told = open.clone().any(|t| t.sent.is_some()).then_some(now);
@@ -201,6 +210,8 @@ impl<H: Hal> Core<H> {
                 Some(until) if due(now, until) => {
                     self.client.open[i] = None;
                     self.client_closed();
+                    let acked = !self.routes() && self.ed_timeout.failures == 0;
+                    self.client.unanswered = self.client.unanswered.saturating_add(acked as u8);
                     app.event(&mut Cx::new(self), Event::Unanswered { handle: Handle(t.seq) });
                 }
                 Some(_) => {}
@@ -226,6 +237,7 @@ impl<H: Hal> Core<H> {
         self.told_sent(app, i);
         self.client.open[i] = None;
         self.client_closed();
+        self.forget_unanswered();
         let handle = Handle(c.seq);
         let event = match default_response {
             Some((command, status)) => Event::DefaultResponse { handle, command, status },

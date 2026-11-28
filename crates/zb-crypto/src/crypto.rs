@@ -140,6 +140,11 @@ pub fn install_code_key(code: &[u8]) -> [u8; 16] {
     mmo_hash(&[code, &crc16_x25(code).to_le_bytes()])
 }
 
+pub fn install_code_with_crc(code: &[u8; 16]) -> [u8; 18] {
+    let crc = crc16_x25(code).to_le_bytes();
+    core::array::from_fn(|i| code.get(i).copied().unwrap_or_else(|| crc[i - code.len()]))
+}
+
 pub fn hmac_mmo(key: &[u8; 16], msg: &[u8]) -> [u8; 16] {
     let mut ipad = [0u8; 16];
     let mut opad = [0u8; 16];
@@ -164,6 +169,12 @@ mod tests {
         let code = hex("83FED3407A939723A5C639B26916D505");
         assert_eq!(crc16_x25(&code), 0xB5C3);
         assert_eq!(install_code_key(&code).to_vec(), hex("66B6900981E1EE3CA4206B6B861C02BB"));
+    }
+
+    #[test]
+    fn the_printed_install_code_ends_with_the_crc_of_the_published_example() {
+        let code: [u8; 16] = hex("83FED3407A939723A5C639B26916D505").try_into().unwrap();
+        assert_eq!(install_code_with_crc(&code).to_vec(), hex("83FED3407A939723A5C639B26916D505C3B5"));
     }
 
     #[test]

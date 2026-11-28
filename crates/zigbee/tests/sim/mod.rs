@@ -16,6 +16,7 @@ use zigbee::nwk;
 use zigbee::stack::{Identity, Light, LightApp, Stack, State};
 use zigbee::util::{Buf, Reader};
 
+pub mod airtime;
 pub mod leap;
 pub mod parent;
 pub mod sleep;
@@ -85,17 +86,29 @@ pub struct OtaFile {
 
 pub const DIAGNOSTICS_LISTED: usize = (zigbee::stack::RETAIN_MAX != 0) as usize;
 
-pub fn without_absent_diagnostics(mut desc: Vec<u8>, len_at: usize, count_at: usize) -> Vec<u8> {
-    if DIAGNOSTICS_LISTED == 0 {
-        let first = count_at + 1;
-        let n = desc[count_at] as usize;
-        if let Some(i) = (0..n).map(|i| first + 2 * i).find(|&i| desc[i..i + 2] == [0x05, 0x0B]) {
-            desc.drain(i..i + 2);
-            desc[len_at] -= 2;
-            desc[count_at] -= 1;
-        }
+pub fn listed(cluster: u16) -> bool {
+    match cluster {
+        0x0B05 => DIAGNOSTICS_LISTED != 0,
+        0x0004 => zigbee::stack::limits::GROUP_TABLE != 0,
+        0x1000 => zigbee::stack::bdb::NODE_COMMISSIONING_CAPABILITY & 0x08 != 0,
+        0x0019 => Stack::<SimHal>::MEMORY.iter().any(|p| p.0 == "stack.core.ota" && p.1 != 0),
+        _ => true,
     }
-    desc
+}
+
+pub fn without_absent_clusters(desc: Vec<u8>, len_at: usize, count_at: usize) -> Vec<u8> {
+    let mut out = desc[..count_at].to_vec();
+    let mut at = count_at;
+    for _ in 0..2 {
+        let n = desc[at] as usize;
+        let kept: Vec<u8> = desc[at + 1..at + 1 + 2 * n].chunks(2).filter(|c| listed(u16::from_le_bytes([c[0], c[1]]))).flatten().copied().collect();
+        out.push((kept.len() / 2) as u8);
+        out.extend(kept);
+        at += 1 + 2 * n;
+    }
+    out.extend_from_slice(&desc[at..]);
+    out[len_at] -= (desc.len() - out.len()) as u8;
+    out
 }
 
 pub const IDENTITY: Identity = Identity {
@@ -207,9 +220,22 @@ pub struct Port {
     pub no_black_box: bool,
     pub noise: Option<i8>,
     pub measures_noise: bool,
+    pub missed: u32,
+    pub activity: airtime::Activity,
+    pub wakes: Vec<(u32, zigbee::hal::Wake)>,
 }
 
 impl Port {
+    pub fn activity(&self, now: u32) -> airtime::Activity {
+        airtime::Activity {
+            rx_us: self.listening(now).ms as u64 * 1000,
+            missed: self.missed,
+            nv_writes: self.nv_writes,
+            nv_erases: self.nv_log.erases,
+            ..self.activity
+        }
+    }
+
     pub fn listen(&mut self, on: bool, now: u32) {
         match (self.rx_on, on) {
             (false, true) => {
@@ -347,8 +373,13 @@ impl Air {
             while let Some(ack) = acks.next_if(|a| a.after == i) {
                 frames.push((ack.from, ack.mpdu().to_vec()));
             }
-            for (from, mpdu) in frames {
-                senders.push_str(if self.ports[from].ext >> 40 == BULB_OUI { "B\n" } else { "T\n" });
+            for (k, (from, mpdu)) in frames.into_iter().enumerate() {
+                senders.push_str(if self.ports[from].ext >> 40 == BULB_OUI { "B" } else { "T" });
+                let first = k == 0 && !self.log[..i].iter().rev().take_while(|e| e.0 == *at).any(|e| e.1 == from);
+                if let Some((_, why)) = self.ports[from].wakes.iter().find(|w| first && w.0 == *at) {
+                    senders.push_str(&format!(" woken {why:?}"));
+                }
+                senders.push('\n');
                 out.extend_from_slice(&(at / 1000).to_le_bytes());
                 out.extend_from_slice(&(at % 1000 * 1000).to_le_bytes());
                 out.extend_from_slice(&(mpdu.len() as u32).to_le_bytes());
@@ -414,6 +445,9 @@ impl Air {
             no_black_box: false,
             noise: Some(-97),
             measures_noise: true,
+            missed: 0,
+            activity: airtime::Activity::default(),
+            wakes: Vec::new(),
         });
         let n = self.ports.len();
         for row in self.lqi.iter_mut() {
@@ -465,7 +499,8 @@ impl Air {
                 let p = &self.ports[j];
                 (p.powered && p.rx_on, p.channel, p.pan, p.short, p.ext, p.probe_pan)
             };
-            if j == from || lqi == 0 || !hears || port_channel != channel {
+            let asleep = self.ports[j].powered && !self.ports[j].rx_on;
+            if j == from || lqi == 0 || !(hears || asleep) || port_channel != channel {
                 continue;
             }
             let pan_ok = h.dst_pan == 0xFFFF || h.dst_pan == pan;
@@ -476,6 +511,10 @@ impl Air {
                 Addr::Ext(e) => (pan_ok && e == ext, true),
             };
             if !accept {
+                continue;
+            }
+            if asleep {
+                self.ports[j].missed += 1;
                 continue;
             }
             let pending = ack && ack_frame_pending(&self.ports[j], mpdu);
@@ -518,6 +557,7 @@ impl Air {
         let p = &mut self.ports[from];
         if h.ack_request && !acked {
             p.last_attempts = 4;
+            p.activity.sent(mpdu.len(), 4, false, true);
             return TxStatus::NoAck;
         }
         if lossy_attempts > 0 {
@@ -525,6 +565,7 @@ impl Air {
         } else {
             p.last_attempts = if h.ack_request { core::mem::take(&mut p.next_attempts).max(1) } else { 1 };
         }
+        p.activity.sent(mpdu.len(), p.last_attempts, h.ack_request, h.ack_request);
         if let Some(j) = serves {
             self.release_indirect(j, h.src);
         }
@@ -879,6 +920,7 @@ pub struct Node<A: SimApp = LightApp> {
     pub command_frames: Vec<usize>,
     pub leaps: bool,
     pub woken: u64,
+    pub audits: bool,
 }
 
 impl<A: SimApp> Node<A> {
@@ -1037,6 +1079,8 @@ pub struct Coord {
     pub ignore_rejoin: bool,
     pub legacy_update_device: bool,
     pub mute_key_exchange: bool,
+    pub mute_node_desc: bool,
+    pub mute_verify_key: bool,
     pub same_link_key: bool,
     pub update_copies: Vec<(u16, u64, u8, bool)>,
     pub statuses: Vec<(u16, u8, Vec<u8>)>,
@@ -1126,6 +1170,8 @@ impl Coord {
             ignore_rejoin: false,
             legacy_update_device: false,
             mute_key_exchange: false,
+            mute_node_desc: false,
+            mute_verify_key: false,
             same_link_key: false,
             update_copies: vec![],
             statuses: vec![],
@@ -1486,6 +1532,18 @@ impl Coord {
         self.zdo_rx.iter().rev().find(|(s, c, _)| *s == src && *c == cluster).map(|e| e.2.clone())
     }
 
+    pub fn next_event(&self, now: u32) -> u32 {
+        let air = self.air.borrow();
+        let port = &air.ports[self.id];
+        if !port.queue.is_empty() {
+            return now.wrapping_add(1);
+        }
+        let expiries = port.indirect.iter().map(|(at, ..)| at.wrapping_add(parent::PERSISTENCE_MS));
+        let keys = self.key_due.iter().map(|e| e.0);
+        let after = |t: u32| if (t.wrapping_sub(now) as i32) > 0 { t } else { now.wrapping_add(1) };
+        expiries.chain(keys).chain([self.next_link_status]).map(after).min_by_key(|t| t.wrapping_sub(now)).unwrap()
+    }
+
     pub fn poll(&mut self) {
         loop {
             let next = self.air.borrow_mut().ports[self.id].queue.pop_front();
@@ -1606,6 +1664,9 @@ impl Coord {
                     let s = short.to_le_bytes();
                     self.nwk_send(rh, &[nwk::CMD_REJOIN_RESPONSE, s[0], s[1], 0], Some(mac_src));
                     self.fc_in.remove(&ext);
+                    if self.refuse_tc_rejoins {
+                        return;
+                    }
                     let now = self.air.borrow().now;
                     self.key_due.push((now.wrapping_add(30), short, ext));
                 }
@@ -1855,6 +1916,7 @@ impl Coord {
         let (ext, link) = (d.ext, d.tclk);
         match b[0] {
             0x08 | 0x0F if self.mute_key_exchange => {}
+            0x0F if self.mute_verify_key => {}
             0x08 if secured && b[1] == 0x04 => {
                 let new_key = if self.same_link_key { link } else { crypto::hmac_mmo(&TCLK, &ext.to_le_bytes()) };
                 self.device_mut(src).unwrap().tclk_new = Some(new_key);
@@ -2064,6 +2126,7 @@ impl Coord {
                     d.announced = true;
                 }
             }
+            0x0002 if self.mute_node_desc => {}
             0x0002 => {
                 let mut rsp = vec![p[0], self.node_desc_status, 0x00, 0x00, 0x00, 0x40, 0x8F, 0x41, 0x11, 0x50, 0xA0, 0x00];
                 rsp.extend_from_slice(&(0x0001 | self.stack_revision << 9).to_le_bytes());
@@ -2707,7 +2770,7 @@ impl<A: SimApp> Net<A> {
         let ext = (BULB_OUI << 40) + self.nodes.len() as u64 + 1;
         let id = self.air.borrow_mut().add_port(ext);
         let stack = stack_of(SimHal { air: self.air.clone(), id, bx: std::boxed::Box::new(zigbee::BlackBox::EMPTY) }, identity);
-        self.nodes.push(Node { id, stack, on: true, level: 254, color_temp: bulb_core::CT_DEFAULT, color_mode: bulb_core::colour::ColorMode::Temperature, hue: 170, sat: 254, x: 0, y: 0, hue_moving: false, off_at: None, level_fade: None, ct_fade: None, colour_fade: None, commands: vec![], command_frames: vec![], leaps: false, woken: 0 });
+        self.nodes.push(Node { id, stack, on: true, level: 254, color_temp: bulb_core::CT_DEFAULT, color_mode: bulb_core::colour::ColorMode::Temperature, hue: 170, sat: 254, x: 0, y: 0, hue_moving: false, off_at: None, level_fade: None, ct_fade: None, colour_fade: None, commands: vec![], command_frames: vec![], leaps: false, woken: 0, audits: false });
         self.nodes.last_mut().unwrap().report();
         self.nodes.len() - 1
     }
@@ -2802,6 +2865,7 @@ impl<A: SimApp> Net<A> {
                     continue;
                 }
                 node.woken += 1;
+                node.stack.hal.air.borrow_mut().ports[node.id].activity.cpu_polls += 1;
                 while let Some(c) = node.stack.poll() {
                     node.apply(c);
                 }

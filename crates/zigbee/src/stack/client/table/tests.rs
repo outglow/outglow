@@ -17,14 +17,18 @@ fn the_outcome_of_a_send_to_several_is_its_first_failure() {
     }
 }
 
+#[cfg(feature = "ota-client")]
 fn ota_client(s: &crate::stack::deadline::tests::Bulb) -> u8 {
     s.core.client.endpoints.iter().flatten().find(|e| e.out.contains(&crate::stack::ota::OTA)).expect("the bulb is a client of the OTA cluster").id
 }
 
+#[cfg(feature = "ota-client")]
 fn told(s: &crate::stack::deadline::tests::Bulb) -> Option<Outcome> {
     s.core.client.open.iter().flatten().next().and_then(|t| t.sent)
 }
 
+#[cfg(feature = "ota-client")]
+#[cfg(feature = "ota-client")]
 #[test]
 fn a_send_dropped_for_a_parent_whose_timeout_ran_out_is_told_no_parent() {
     let mut s = crate::stack::deadline::tests::quiet(1_000);
@@ -36,7 +40,8 @@ fn a_send_dropped_for_a_parent_whose_timeout_ran_out_is_told_no_parent() {
     assert_eq!(told(&s), Some(Outcome::NoParent));
 }
 
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "ota-client"))]
+#[cfg(feature = "ota-client")]
 #[test]
 fn a_send_held_for_a_sleeping_child_is_told_delivered() {
     let mut s = crate::stack::deadline::tests::quiet(1_000);
@@ -48,6 +53,7 @@ fn a_send_held_for_a_sleeping_child_is_told_delivered() {
     assert_eq!(told(&s), Some(Outcome::Delivered));
 }
 
+#[cfg(feature = "ota-client")]
 #[test]
 fn an_acknowledged_send_without_a_parent_ends_at_once_and_is_not_kept() {
     let mut s = crate::stack::deadline::tests::quiet(1_000);
@@ -63,6 +69,7 @@ fn an_acknowledged_send_without_a_parent_ends_at_once_and_is_not_kept() {
 }
 
 #[cfg(feature = "diagnostics")]
+#[cfg(feature = "ota-client")]
 #[test]
 fn every_copy_after_the_first_is_counted_a_retry_and_the_end_a_failure() {
     use crate::stack::diag::k;

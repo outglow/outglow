@@ -2,7 +2,7 @@ use super::aps::PROFILE_ZDO;
 use super::Core;
 use crate::hal::{Hal, NvItem};
 use crate::nwk;
-use crate::util::{due, pack, Buf, Reader};
+use crate::util::{due, fresh, pack, Buf, Reader};
 
 pub(crate) const OTA: u16 = 0x0019;
 
@@ -514,4 +514,18 @@ impl<H: Hal> Core<H> {
     pub(crate) fn ota_deadline(&self, now: u32) -> Option<u32> {
         super::deadline::soonest(now, self.ota_client.is_some().then_some(self.ota.at))
     }
+
+    pub(crate) fn ota_fresh(&mut self, now: u32) {
+        self.ota.at = fresh(now, self.ota.at, MAX_WAIT_MS);
+    }
+
+    pub(crate) fn ota_at(&self) -> u32 {
+        self.ota.at
+    }
+
+    pub(crate) fn ota_thaw(&mut self, at: u32) {
+        self.ota.at = at;
+    }
 }
+
+pub(crate) const OUT_CLUSTERS: &[u16] = &[OTA];

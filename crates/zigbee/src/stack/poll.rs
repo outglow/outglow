@@ -18,6 +18,15 @@ use crate::util::due;
 pub(crate) const WINDOW_MS: u32 = 50;
 #[cfg(feature = "sleepy")]
 pub(crate) const ANSWER_POLL_MS: u32 = 100;
+#[cfg(feature = "sleepy")]
+pub(crate) const ANSWER_POLL_MAX_MS: u32 = 3_000;
+#[cfg(feature = "sleepy")]
+const PERSISTENCE_MS: u32 = 7_680;
+#[cfg(feature = "sleepy")]
+const _: () = assert!(
+    ANSWER_POLL_MAX_MS <= 3_000 && ANSWER_POLL_MAX_MS < PERSISTENCE_MS && super::bdb::TC_LINK_KEY_EXCHANGE_TIMEOUT_MS < PERSISTENCE_MS,
+    "BDB 6.8: while it waits for an answer a sleepy device polls at least every 3 s, so an answer of the Trust Center is fetched before its parent drops it after nwkTransactionPersistenceTime, within one try of bdbcTCLinkKeyExchangeTimeout"
+);
 
 #[cfg(feature = "sleepy")]
 const _: () = assert!(
@@ -32,6 +41,7 @@ pub(crate) struct Poll {
     soon: Option<u32>,
     window: Option<u32>,
     missed: u16,
+    stale_key: bool,
 }
 
 #[cfg(not(feature = "sleepy"))]
@@ -54,7 +64,7 @@ impl<H: Hal> Core<H> {
 #[cfg(feature = "sleepy")]
 impl Poll {
     pub(crate) const fn new(now: u32) -> Poll {
-        Poll { last: now, soon: None, window: None, missed: 0 }
+        Poll { last: now, soon: None, window: None, missed: 0, stale_key: false }
     }
 }
 
@@ -100,7 +110,12 @@ impl<H: Hal> Core<H> {
         self.poll.last = now;
         self.poll.soon = self.poll.soon.filter(|&at| !due(now, at));
         self.poll.window = matches!(status, TxStatus::Acked { frame_pending: true }).then(|| now.wrapping_add(WINDOW_MS));
+        self.poll.stale_key = false;
         self.rest();
+    }
+
+    pub(crate) fn stale_key_counts(&mut self) -> bool {
+        !self.sleeps() || !core::mem::replace(&mut self.poll.stale_key, true)
     }
 
     fn rest(&mut self) {
@@ -133,13 +148,18 @@ impl<H: Hal> Core<H> {
     }
 
     fn waits_for_an_answer(&self) -> bool {
-        let waits = [self.ed_timeout.wait.is_some(), self.rejoin_wait.is_some(), self.tclk_step != 0, self.frag.receiving(), self.frag.sending(), self.acked_waits(), self.ota.state == OtaState::Downloading, self.fb.active()];
+        let waits = [self.ed_timeout.wait.is_some(), self.rejoin_wait.is_some(), self.tclk_step != 0, self.frag.receiving(), self.frag.sending(), self.acked_waits(), self.ota_state() == OtaState::Downloading, self.fb.active()];
         self.state == State::WaitKey || waits.contains(&true)
     }
 
     fn next_poll(&self, now: u32) -> Option<u32> {
-        let fast = self.awake.fast_until(now).is_some() || self.waits_for_an_answer();
-        let regular = self.poll.last.wrapping_add(self.awake.period(fast));
+        let waits = self.waits_for_an_answer();
+        let fast = self.awake.fast_until(now).is_some() || waits;
+        let period = match waits {
+            true => self.awake.period(fast).min(ANSWER_POLL_MAX_MS),
+            false => self.awake.period(fast),
+        };
+        let regular = self.poll.last.wrapping_add(period);
         soonest(now, self.poll.soon.into_iter().chain([regular]))
     }
 
@@ -223,6 +243,11 @@ impl<H: Hal> Core<H> {
 
     #[inline(always)]
     pub(crate) fn listen_while_joining(&mut self) {}
+
+    #[inline(always)]
+    pub(crate) fn stale_key_counts(&mut self) -> bool {
+        true
+    }
 
     #[inline(always)]
     pub(crate) fn poll_heard(&mut self, _h: &mac::Header) {}

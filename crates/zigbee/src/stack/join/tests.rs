@@ -681,3 +681,13 @@ fn a_join_a_rejoin_and_leaving_the_network_forget_the_parent_information() {
         assert_eq!((s.ed_timeout.keepalive, s.ed_timeout.keepalive_at, s.ed_timeout.kept_until), (false, None, None), "no keepalive and no local timeout: {what}");
     }
 }
+
+#[test]
+fn the_install_code_key_is_derived_once_when_the_stack_is_made() {
+    let code = [0x83, 0xFE, 0xD3, 0x40, 0x7A, 0x93, 0x97, 0x23, 0xA5, 0xC6, 0x39, 0xB2, 0x69, 0x16, 0xD5, 0x05];
+    let scripted = Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None };
+    let s = Stack::new(scripted, crate::stack::Identity { role: AWAKE, mains_powered: true, install_code: Some(code), ..IDENTITY });
+    assert_eq!(s.install_key, Some(crate::crypto::install_code_key(&code)), "BDB 10.1.2: the hash of the code and its CRC, kept from the start, not made again for each APS command");
+    assert_eq!(s.install_key.map(|k| k[0]), Some(0x66), "the key of the example of BDB 10.1.2");
+    assert_eq!(end_device().install_key, None, "nothing without a code");
+}

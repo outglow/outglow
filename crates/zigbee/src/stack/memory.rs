@@ -4,7 +4,7 @@ use bulb_core::command::Command;
 
 use super::{
     diag, gp, join, ota, parent, touchlink, Binding, Core, Deferred, Discovery, Held, LightApp, NodeInfo, Neighbor, Nib, Report, Route, Scene, Seen, Stack, ADDR_MAP,
-    APS_DUPS, BCAST, BINDINGS, BTT, CHILDREN, CMDS, DISCOVERIES, GROUPS, HEARD, HELD, INDIRECT, NEIGHBORS, REPORTS, ROUTES, SCENES,
+    APS_DUPS, BCAST, BINDINGS, BTT, CHILDREN, CMDS, DISCOVERIES, GROUP_TABLE, HEARD, HELD, INDIRECT, NEIGHBORS, REPORTS, ROUTES, SCENES,
 };
 use crate::aes::Aes128;
 use crate::hal::Hal;
@@ -35,7 +35,7 @@ impl<H: Hal> Stack<H> {
         ("stack.core.routing.bcast", size_of::<Held>(), BCAST),
         ("stack.core.seen", size_of::<Seen>(), BTT),
         ("stack.core.aps_dups", size_of::<Seen>(), APS_DUPS),
-        ("stack.core.groups", size_of::<u16>(), GROUPS),
+        ("stack.core.groups", size_of::<u16>(), GROUP_TABLE),
         ("stack.core.bindings", size_of::<Binding>(), BINDINGS),
         ("stack.core.addr_map", size_of::<(u64, u16)>(), ADDR_MAP),
         ("stack.core.parent", size_of::<parent::Parent>(), 1),

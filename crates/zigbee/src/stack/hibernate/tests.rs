@@ -34,7 +34,7 @@ fn every(v: u32, b: u8, on: bool) -> Hibernation {
         report_at: v ^ 10,
         snapshot_at: v ^ 11,
         polled_at: v ^ 14,
-        rejoin: on.then_some(super::Rejoin { at: v ^ 15, interval: v ^ 16, scanned: b.is_multiple_of(2), waiting: (!b.is_multiple_of(3)).then_some((v as u16 ^ 17, b ^ 18)) }),
+        rejoin: on.then_some(super::Rejoin { at: v ^ 15, interval: v ^ 16, scanned: b.is_multiple_of(2), found: b.is_multiple_of(5), trust_center: b.is_multiple_of(7), waiting: (!b.is_multiple_of(3)).then_some((v as u16 ^ 17, b ^ 18)) }),
         reports,
     }
 }
@@ -102,7 +102,8 @@ fn stack_of(h: &Hibernation, parent: u16) -> Bulb {
 fn what_a_stack_hibernates_another_takes_back_field_by_field() {
     for (v, b, on) in [(0x0102_0304, 0x11, true), (u32::MAX, u8::MAX, true), (0x0102_0304, 0x11, false)] {
         let polled_at = if cfg!(feature = "sleepy") { v ^ 14 } else { 0 };
-        let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), polled_at, ..every(v, b, on) };
+        let ota_at = if cfg!(feature = "ota-client") { v ^ 9 } else { 0 };
+        let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), polled_at, ota_at, ..every(v, b, on) };
         let thawed = stack_of(&h, 0x4A2C);
         assert_eq!(thawed.core.hibernation(), h, "every field set by thaw and read by hibernation");
         assert_eq!(thawed.core.heard_routers(), 1, "the routers heard stay");

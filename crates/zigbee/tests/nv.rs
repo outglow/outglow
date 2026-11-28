@@ -2,8 +2,11 @@ use crate::sim::*;
 use zigbee::hal::{AppItem, NvId, NvItem};
 use zigbee::stack::{LightApp, State};
 
+#[cfg(feature = "groups")]
 const GROUPS: u16 = 0x0004;
+#[cfg(feature = "groups")]
 const SCENES: u16 = 0x0005;
+#[cfg(feature = "groups")]
 const SCENES_RECORD: NvId = LightApp::SCENES.id();
 
 fn stored(net: &Net, n: usize, item: NvId) -> Vec<u8> {
@@ -46,6 +49,7 @@ fn a_network_record_of_another_version_or_with_an_impossible_channel_or_address_
     assert_ne!(net.nodes[n].stack.state(), State::Up, "cut short");
 }
 
+#[cfg(feature = "groups")]
 fn group_count(net: &mut Net, short: u16) -> u8 {
     let seq = net.coord.zcl(short, GROUPS, 0x01, 0x02, &[0]);
     net.run(50);
@@ -54,6 +58,7 @@ fn group_count(net: &mut Net, short: u16) -> u8 {
     rsp[4]
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn tables_of_another_version_or_cut_short_are_left_alone() {
     let mut net = Net::new();
@@ -76,6 +81,7 @@ fn tables_of_another_version_or_cut_short_are_left_alone() {
     assert_eq!(group_count(&mut net, short), 1);
 }
 
+#[cfg(feature = "groups")]
 fn scene_ids(net: &mut Net, short: u16) -> Vec<u8> {
     let seq = net.coord.zcl(short, SCENES, 0x01, 0x06, &[0x34, 0x12]);
     net.run(50);
@@ -84,6 +90,7 @@ fn scene_ids(net: &mut Net, short: u16) -> Vec<u8> {
     rsp[8..].to_vec()
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn scenes_of_the_older_format_are_read_too_and_a_record_cut_short_ends_them() {
     let mut net = Net::new();

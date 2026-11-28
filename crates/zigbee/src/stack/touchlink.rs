@@ -278,5 +278,13 @@ impl<H: Hal> Core<H> {
     }
 }
 
+pub(crate) const SERVED: bool = true;
+
+impl Transaction {
+    pub(crate) fn until(&self) -> u32 {
+        self.until
+    }
+}
+
 #[cfg(test)]
 mod tests;
