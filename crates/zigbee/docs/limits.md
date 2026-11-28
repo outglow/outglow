@@ -29,6 +29,7 @@ byte the same.
 | `INDIRECT` | frames kept for children | 24 with `parent`, 0 without | 0 |
 | `CANDIDATES` | parents found by a scan | 4 | 4 |
 | `APS_ACKED` | frames of the application waiting for an APS acknowledgement | 2 with `zcl-client`, 0 without | 2 with `zcl-client`, 0 without |
+| `MAX_TRANSFER` | octets of the largest fragmented transfer, the size of each fragmentation buffer (with `fragmentation`; more than one frame of 80) | 250 | 250 |
 
 Without `router` the stack is an end device (CFG-16): it has no routing
 table, no discoveries, no held frames and no broadcast queue (a build that
@@ -45,7 +46,7 @@ end device.
 Fixed, whatever the role (the features that drop the code drop the tables):
 `INDIRECT_PER_CHILD` 4, `PROXIES` 5 (0 without the feature
 `green-power-proxy`), `SINKS` 2, `SINK_GROUPS` 2, `GP_SEEN` 4, `GP_PENDING`
-2, `MAX_TRANSFER` 250, `EVENTS` 30, `LINK_FRAMES` 64, `RING` 64, `ROWS`
+2, `EVENTS` 30, `LINK_FRAMES` 64, `RING` 64, `ROWS`
 360; with the feature `zcl-client` `TRANSACTIONS` 4 (the
 application's open client transactions, none without it) and
 `CLIENT_ENDPOINTS` 4 (the endpoints it sends from). `PENDING_SHORTS` is derived: a short address for every child
@@ -53,7 +54,7 @@ and every frame kept, `CHILDREN + INDIRECT`.
 
 # Setting a size for a build
 
-The build script reads, for each of the fifteen tables of the first table,
+The build script reads, for each of the sixteen sizes of the first table,
 an environment variable `ZIGBEE_<NAME>` (`ZIGBEE_NEIGHBORS`,
 `ZIGBEE_CHILDREN`, ...): a decimal number of entries from 0 to 255, the
 most a ZDO management response counts in its octet. A variable that is set

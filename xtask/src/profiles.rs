@@ -33,7 +33,7 @@ pub const SLEEPS_DEEP: &str = "sensor";
 
 pub const NONE: &str = "none";
 
-pub const LIMITS: [&str; 15] = ["NEIGHBORS", "HEARD", "ROUTES", "DISCOVERIES", "BTT", "HELD", "BCAST", "APS_DUPS", "GROUPS", "BINDINGS", "ADDR_MAP", "CHILDREN", "INDIRECT", "CANDIDATES", "APS_ACKED"];
+pub const LIMITS: [&str; 16] = ["NEIGHBORS", "HEARD", "ROUTES", "DISCOVERIES", "BTT", "HELD", "BCAST", "APS_DUPS", "GROUPS", "BINDINGS", "ADDR_MAP", "CHILDREN", "INDIRECT", "CANDIDATES", "APS_ACKED", "MAX_TRANSFER"];
 
 pub const CHECKED_LIMITS: &[(&str, &[&str], &[(&str, usize)])] = &[("router without children", &["profile-router"], &[("CHILDREN", 0)])];
 

@@ -20,6 +20,12 @@ pub(crate) const WINDOW_MS: u32 = 50;
 pub(crate) const ANSWER_POLL_MS: u32 = 100;
 
 #[cfg(feature = "sleepy")]
+const _: () = assert!(
+    super::PollRate::DEFAULT.short_ms + ANSWER_POLL_MS < super::aps::ACK_WAIT_MS,
+    "a sleeping end device waiting for a block or an acknowledgement polls before its sender sends again"
+);
+
+#[cfg(feature = "sleepy")]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Poll {
     pub(crate) last: u32,
@@ -127,7 +133,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn waits_for_an_answer(&self) -> bool {
-        let waits = [self.ed_timeout.wait.is_some(), self.rejoin_wait.is_some(), self.tclk_step != 0, self.frag.receiving(), self.acked_waits(), self.ota.state == OtaState::Downloading];
+        let waits = [self.ed_timeout.wait.is_some(), self.rejoin_wait.is_some(), self.tclk_step != 0, self.frag.receiving(), self.frag.sending(), self.acked_waits(), self.ota.state == OtaState::Downloading];
         self.state == State::WaitKey || waits.contains(&true)
     }
 

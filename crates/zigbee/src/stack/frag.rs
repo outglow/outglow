@@ -66,17 +66,22 @@ struct Outgoing {
     buf: [u8; MAX_TRANSFER],
 }
 
+#[cfg(feature = "router")]
+const QUEUED: usize = 1;
+#[cfg(not(feature = "router"))]
+const QUEUED: usize = 0;
+
 #[derive(Debug)]
 pub(crate) struct Frag {
     rx: Incoming,
     tx: Outgoing,
-    next: Outgoing,
+    next: [Outgoing; QUEUED],
 }
 
 impl Frag {
     #[inline(always)]
     pub(crate) fn new() -> Self {
-        Frag { rx: Incoming::EMPTY, tx: Outgoing::EMPTY, next: Outgoing::EMPTY }
+        Frag { rx: Incoming::EMPTY, tx: Outgoing::EMPTY, next: [Outgoing::EMPTY; QUEUED] }
     }
 
     #[cfg(feature = "sleepy")]
@@ -84,10 +89,15 @@ impl Frag {
         self.rx.active
     }
 
+    #[cfg(feature = "sleepy")]
+    pub(crate) fn sending(&self) -> bool {
+        self.tx.active
+    }
+
     pub(crate) fn reset(&mut self) {
         self.rx = Incoming::EMPTY;
         self.tx = Outgoing::EMPTY;
-        self.next = Outgoing::EMPTY;
+        self.next = [Outgoing::EMPTY; QUEUED];
     }
 }
 
@@ -215,8 +225,8 @@ impl<H: Hal> Core<H> {
         if !self.frag.tx.active {
             self.frag.tx.load(a, payload, secure);
             self.send_block();
-        } else if !self.frag.next.active {
-            self.frag.next.load(a, payload, secure);
+        } else if let Some(next) = self.frag.next.iter_mut().find(|o| !o.active) {
+            next.load(a, payload, secure);
         } else {
             self.diag.add(super::diag::k::APS_TX_UCAST_FAIL);
         }
@@ -224,7 +234,9 @@ impl<H: Hal> Core<H> {
 
     fn frag_finished(&mut self) {
         self.frag.tx.active = false;
-        core::mem::swap(&mut self.frag.tx, &mut self.frag.next);
+        if let Some(next) = self.frag.next.first_mut() {
+            core::mem::swap(&mut self.frag.tx, next);
+        }
         if self.frag.tx.active {
             self.send_block();
         }
@@ -261,6 +273,7 @@ impl<H: Hal> Core<H> {
             f.bytes(&tx.buf[from..to]);
         }
         self.nwk_data(peer, f.as_slice());
+        self.expect_answer(now);
     }
 
     pub(crate) fn on_fragment_ack(&mut self, src: u16, counter: u8, block: u8, bits: u8) {

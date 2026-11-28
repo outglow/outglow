@@ -7268,4 +7268,22 @@ pub const MUTATIONS: &[Mutation] = &[
         old: "                    self.diag.add(k::APS_TX_UCAST_RETRY);\n",
         new: "",
     },
+    Mutation {
+        name: "SEC-11: a block waiting for its acknowledgement does not keep a sleeping end device polling fast",
+        file: "stack/poll.rs",
+        old: " self.frag.sending(),",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-11: no early poll after a block",
+        file: "stack/frag.rs",
+        old: "        self.nwk_data(peer, f.as_slice());\n        self.expect_answer(now);\n",
+        new: "        self.nwk_data(peer, f.as_slice());\n",
+    },
+    Mutation {
+        name: "SEC-11: a sleeping end device polls fast for a transfer coming in while it sends one",
+        file: "stack/frag.rs",
+        old: "    pub(crate) fn sending(&self) -> bool {\n        self.tx.active",
+        new: "    pub(crate) fn sending(&self) -> bool {\n        self.rx.active",
+    },
 ];

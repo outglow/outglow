@@ -169,8 +169,12 @@ association with the receiver on.** On this branch the role changes:
   network key, a Rejoin Response (3.6.1.4.2 asks a device that does not
   listen to poll for it, more than once if it likes), an End Device
   Timeout Response, the exchange of the Trust Center link key, a
-  fragmented message (2.5.4.5.5: at least once every
-  macTransactionPersistenceTime) and an OTA download (BDB 6.8: fast while
+  fragmented message coming in (2.5.4.5.5: at least once every
+  macTransactionPersistenceTime) until it is complete or its reassembly
+  time of 6.4 s since the last block ends, a block going out until it is
+  acknowledged or given up (with a first poll 100 ms after each block), a
+  frame sent with an APS acknowledgement until it comes or the last retry
+  ends (SEC-10) and an OTA download (BDB 6.8: fast while
   waiting for a response, at least once every 3 s). The first poll for an
   answer comes 100 ms after its request, inside the 500 ms the device
   waits for an End Device Timeout Response. When the parent takes data
@@ -429,7 +433,18 @@ router have the feature, those of an end device do not. Without it
   is dropped and counted as a failed APS unicast;
 - the three buffers of 250 octets (the transfer coming in, the one going
   out and the next one) are not in RAM: `Frag` has no size (820 octets on
-  the chip with the feature).
+  the chip with the feature, the router's; without the feature `router`
+  the next transfer has no buffer and a second long answer while one goes
+  out is dropped and counted, 548 octets).
+
+With the feature the largest transfer is `MAX_TRANSFER`, 250 octets,
+settable by `ZIGBEE_MAX_TRANSFER` (its three buffers and the node
+descriptor follow it). The polls of a sleeping end device during a transfer
+are fast, and the core asserts at compile time that the default short
+period and the first poll after a block (500 + 100 ms) come before
+apscAckWaitDuration (1.6 s), after which the sender sends the block again.
+A node sends fragments to any unicast destination without reading its node
+descriptor first, as before.
 
 On the sleepy sensor (`cargo xtask build --profile sensor`): flash
 93 004 -> 89 892 B, static RAM 6 596 -> 5 780 B, the stack's static

@@ -14,6 +14,7 @@ mod role {
     pub const BINDINGS: usize = 8;
     pub const ADDR_MAP: usize = 4;
     pub const CANDIDATES: usize = 4;
+    pub const MAX_TRANSFER: usize = 250;
     pub use super::children::{CHILDREN, INDIRECT};
     pub use super::acked::APS_ACKED;
 }
@@ -32,6 +33,7 @@ mod role {
     pub const BINDINGS: usize = 8;
     pub const ADDR_MAP: usize = 2;
     pub const CANDIDATES: usize = 4;
+    pub const MAX_TRANSFER: usize = 250;
     pub use super::children::{CHILDREN, INDIRECT};
     pub use super::acked::APS_ACKED;
 }
@@ -84,6 +86,7 @@ pub const CHILDREN: usize = or(set::CHILDREN, role::CHILDREN);
 pub const INDIRECT: usize = or(set::INDIRECT, role::INDIRECT);
 pub const CANDIDATES: usize = or(set::CANDIDATES, role::CANDIDATES);
 pub const APS_ACKED: usize = or(set::APS_ACKED, role::APS_ACKED);
+pub const MAX_TRANSFER: usize = or(set::MAX_TRANSFER, role::MAX_TRANSFER);
 
 pub const INDIRECT_PER_CHILD: usize = 4;
 pub const PENDING_SHORTS: usize = CHILDREN + INDIRECT;
@@ -95,7 +98,6 @@ pub const SINKS: usize = 2;
 pub const SINK_GROUPS: usize = 2;
 pub const GP_SEEN: usize = 4;
 pub const GP_PENDING: usize = 2;
-pub const MAX_TRANSFER: usize = 250;
 pub const EVENTS: usize = 30;
 pub const LINK_FRAMES: usize = 64;
 pub const RING: usize = 64;
@@ -117,6 +119,7 @@ const _: () = assert!(SCENE_LEN * super::SCENES < super::nv::ITEM_MAX, "the scen
 const _: () = assert!(PROXIES < 6, "five records (NvItem::proxy) hold the proxy table");
 const _: () = assert!(INDIRECT <= u8::MAX as usize, "the frames kept for one child are counted in a u8");
 const _: () = assert!(cfg!(feature = "router") || ROUTES + DISCOVERIES + HELD + BCAST == 0, "without the feature router there is no routing table, no discovery and no frame held or queued for others");
+const _: () = assert!(!cfg!(feature = "fragmentation") || MAX_TRANSFER > super::aps::SINGLE_MAX, "a fragmented transfer is longer than one frame");
 const _: () = assert!(cfg!(feature = "zcl-client") || APS_ACKED == 0, "without the feature zcl-client nothing is sent with an APS acknowledgement");
 const _: () = assert!(cfg!(feature = "parent") || CHILDREN + INDIRECT == 0, "without the feature parent there are no children and no frames kept for them");
 

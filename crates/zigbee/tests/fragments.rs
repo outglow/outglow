@@ -241,6 +241,7 @@ fn a_block_of_another_kind_or_out_of_place_or_of_the_wrong_length_ends_the_trans
     assert_eq!(acked(&net, n, t).len(), 1);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_second_long_answer_while_the_first_is_still_going_out_follows_it() {
     let mut net = Net::new();
@@ -347,6 +348,7 @@ fn a_last_block_may_fill_the_largest_transfer_but_not_go_past_it_and_may_not_be_
     }
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn two_long_answers_asked_for_back_to_back_both_arrive() {
     let mut net = Net::new();
