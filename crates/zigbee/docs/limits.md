@@ -28,6 +28,7 @@ byte the same.
 | `CHILDREN` | children (end devices) | 32 with `parent`, 0 without | 0 |
 | `INDIRECT` | frames kept for children | 24 with `parent`, 0 without | 0 |
 | `CANDIDATES` | parents found by a scan | 4 | 4 |
+| `APS_ACKED` | frames of the application waiting for an APS acknowledgement | 2 with `zcl-client`, 0 without | 2 with `zcl-client`, 0 without |
 
 Without `router` the stack is an end device (CFG-16): it has no routing
 table, no discoveries, no held frames and no broadcast queue (a build that
@@ -52,7 +53,7 @@ and every frame kept, `CHILDREN + INDIRECT`.
 
 # Setting a size for a build
 
-The build script reads, for each of the fourteen tables of the first table,
+The build script reads, for each of the fifteen tables of the first table,
 an environment variable `ZIGBEE_<NAME>` (`ZIGBEE_NEIGHBORS`,
 `ZIGBEE_CHILDREN`, ...): a decimal number of entries from 0 to 255, the
 most a ZDO management response counts in its octet. A variable that is set

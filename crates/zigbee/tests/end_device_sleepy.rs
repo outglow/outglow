@@ -529,3 +529,62 @@ fn nothing_is_written_while_nothing_changes() {
     assert_eq!(now_record, record, "the record as it was");
     assert_eq!(net.nodes[n].stack.state(), State::Up);
 }
+
+fn acked_on(counter: u8) -> Vec<u8> {
+    let mut aps = vec![0x40, 1];
+    aps.extend_from_slice(&ON_OFF.to_le_bytes());
+    aps.extend_from_slice(&0x0104u16.to_le_bytes());
+    aps.extend_from_slice(&[1, counter, 0x11, 0x42, ON]);
+    aps
+}
+
+fn aps_acks(net: &Net, n: usize, counter: u8) -> usize {
+    net.nwk_sent_by(net.nodes[n].id, 0).iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_DATA && p.first() == Some(&0x02) && p.get(7) == Some(&counter)).count()
+}
+
+#[test]
+fn a_command_retried_while_the_device_slept_runs_once() {
+    const COUNTER: u8 = 0x5C;
+    let rate = PollRate { long_ms: 7_000, short_ms: FAST_MS };
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), rate);
+    let before = polls(&net, n, 0).len();
+    net.run_until(rate.long_ms + 1, "a poll", |net| polls(net, n, 0).len() > before);
+    let se = net.nodes[n].short();
+    let before = net.nodes[n].commands.len();
+    net.run(100);
+    for copy in 0..4 {
+        net.parents[p].nwk_data(se, &acked_on(COUNTER));
+        if copy < 3 {
+            net.run(1_600);
+        }
+    }
+    assert_eq!(net.nodes[n].commands.len(), before, "all four copies wait at the parent");
+    net.run(7_000);
+    assert_eq!(net.nodes[n].commands[before..], [bulb_core::command::Command::On], "carried out once (R22 2.2.8.4.2)");
+    assert_eq!(aps_acks(&net, n, COUNTER), 4, "every copy acknowledged (R22 2.2.8.4.3)");
+    net.run(7_000);
+    assert_eq!(net.nodes[n].commands.len(), before + 1);
+}
+
+#[test]
+fn a_duplicate_renews_the_window() {
+    const COUNTER: u8 = 0x5D;
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let se = net.nodes[n].short();
+    let before = net.nodes[n].commands.len();
+    let mut fetched = vec![];
+    for wait in [1, 1, 1, 2] {
+        for _ in 0..wait {
+            until_the_next_poll(&mut net, n);
+        }
+        net.run(100);
+        net.parents[p].nwk_data(se, &acked_on(COUNTER));
+        fetched.push(until_the_next_poll(&mut net, n));
+    }
+    let gaps: Vec<u32> = fetched.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(gaps, [2 * SLOW_MS, 2 * SLOW_MS, 3 * SLOW_MS]);
+    net.run(10);
+    let ons = net.nodes[n].commands[before..].iter().filter(|c| **c == bulb_core::command::Command::On).count();
+    assert_eq!(ons, 2, "the third copy, 20 s after the first but 10 s after the second, is a duplicate; the fourth, 15 s after the third, is new");
+    assert_eq!(aps_acks(&net, n, COUNTER), 4);
+}

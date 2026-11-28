@@ -2687,6 +2687,10 @@ fn every_retransmission_of_an_aps_frame_is_known_for_one() {
     net.run(2_000);
     net.coord.nwk_data(short, &aps);
     net.run(200);
+    assert_eq!(net.nodes[n].commands.len(), before + 2, "7 s after the first copy, 2.2 s after the second: the window counts from the last copy");
+    net.run(6_400);
+    net.coord.nwk_data(short, &aps);
+    net.run(200);
     assert_eq!(net.nodes[n].commands.len(), before + 3);
     let aps = net.coord.aps_frame(0x40, 1, ON_OFF, 0x0104, 1, &[0x11, 0x44, 0x02]);
     net.coord.nwk_data(short, &aps);

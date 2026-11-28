@@ -15,6 +15,7 @@ mod role {
     pub const ADDR_MAP: usize = 4;
     pub const CANDIDATES: usize = 4;
     pub use super::children::{CHILDREN, INDIRECT};
+    pub use super::acked::APS_ACKED;
 }
 
 #[cfg(not(feature = "router"))]
@@ -32,6 +33,7 @@ mod role {
     pub const ADDR_MAP: usize = 2;
     pub const CANDIDATES: usize = 4;
     pub use super::children::{CHILDREN, INDIRECT};
+    pub use super::acked::APS_ACKED;
 }
 
 #[cfg(feature = "parent")]
@@ -44,6 +46,16 @@ mod children {
 mod children {
     pub const CHILDREN: usize = 0;
     pub const INDIRECT: usize = 0;
+}
+
+#[cfg(feature = "zcl-client")]
+mod acked {
+    pub const APS_ACKED: usize = 2;
+}
+
+#[cfg(not(feature = "zcl-client"))]
+mod acked {
+    pub const APS_ACKED: usize = 0;
 }
 
 mod set {
@@ -71,6 +83,7 @@ pub const ADDR_MAP: usize = or(set::ADDR_MAP, role::ADDR_MAP);
 pub const CHILDREN: usize = or(set::CHILDREN, role::CHILDREN);
 pub const INDIRECT: usize = or(set::INDIRECT, role::INDIRECT);
 pub const CANDIDATES: usize = or(set::CANDIDATES, role::CANDIDATES);
+pub const APS_ACKED: usize = or(set::APS_ACKED, role::APS_ACKED);
 
 pub const INDIRECT_PER_CHILD: usize = 4;
 pub const PENDING_SHORTS: usize = CHILDREN + INDIRECT;
@@ -104,6 +117,7 @@ const _: () = assert!(SCENE_LEN * super::SCENES < super::nv::ITEM_MAX, "the scen
 const _: () = assert!(PROXIES < 6, "five records (NvItem::proxy) hold the proxy table");
 const _: () = assert!(INDIRECT <= u8::MAX as usize, "the frames kept for one child are counted in a u8");
 const _: () = assert!(cfg!(feature = "router") || ROUTES + DISCOVERIES + HELD + BCAST == 0, "without the feature router there is no routing table, no discovery and no frame held or queued for others");
+const _: () = assert!(cfg!(feature = "zcl-client") || APS_ACKED == 0, "without the feature zcl-client nothing is sent with an APS acknowledgement");
 const _: () = assert!(cfg!(feature = "parent") || CHILDREN + INDIRECT == 0, "without the feature parent there are no children and no frames kept for them");
 
 #[cfg(feature = "profile-router-light")]

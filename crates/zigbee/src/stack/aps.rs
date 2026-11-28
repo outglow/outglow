@@ -30,7 +30,15 @@ const KEY_TC_LINK: u8 = 0x04;
 pub(crate) const SINGLE_MAX: usize = 80;
 pub(crate) const SECURITY_OVERHEAD: usize = 13 + crypto::MIC_LEN;
 
+const NWKC_MAX_DEPTH: u32 = 15;
+pub(crate) const ACK_WAIT_MS: u32 = 50 * (2 * NWKC_MAX_DEPTH) + 100;
+pub(crate) const MAX_FRAME_RETRIES: u8 = 3;
+pub(crate) const PERSISTENCE_MS: u32 = 0x01F4 * 960 * 16 / 1_000;
 const DUPLICATE_MS: u32 = 6_400;
+pub(crate) const SLEEPY_DUPLICATE_MS: u32 = MAX_FRAME_RETRIES as u32 * ACK_WAIT_MS + PERSISTENCE_MS;
+
+const _: () = assert!(ACK_WAIT_MS == 1_600 && PERSISTENCE_MS == 7_680, "apscAckWaitDuration of nwkcMaxDepth 15 and macTransactionPersistenceTime 0x01F4 of 2.4 GHz");
+const _: () = assert!(SLEEPY_DUPLICATE_MS > DUPLICATE_MS, "a sleeping receiver remembers a frame for the retries of its sender and the time its parent keeps the last of them");
 
 pub(crate) fn aps_key(link: &[u8; 16], key_id: u8) -> Option<[u8; 16]> {
     match key_id {
@@ -211,24 +219,44 @@ impl<H: Hal> Core<H> {
     fn on_aps_ack(&mut self, h: &nwk::Header, p: &[u8]) -> Option<()> {
         let mut r = Reader::new(p);
         let fc = r.u8()?;
-        if fc & 0x80 == 0 {
-            return None;
-        }
-        if fc & 0x10 == 0 {
-            r.skip(6)?;
-        }
+        let ends = match fc & 0x10 {
+            0 => Some((r.u8()?, r.u16()?, r.u16()?, r.u8()?)),
+            _ => None,
+        };
         let counter = r.u8()?;
-        if r.u8()? & 3 == 0 {
-            return None;
+        let fragment = match fc & 0x80 {
+            0 => 0,
+            _ => r.u8()? & 3,
+        };
+        match (fragment, ends) {
+            (0, Some((dst_ep, cluster, profile, src_ep))) => {
+                if fc & 0x20 != 0 {
+                    let mut plain = [0u8; 96];
+                    self.aps_unsecure(h, p, r.pos(), &mut plain)?;
+                }
+                let a = Addressing { peer: h.src, dst_ep: src_ep, src_ep: dst_ep, cluster, profile, counter };
+                self.on_plain_ack(a);
+            }
+            (0, None) => {}
+            _ => {
+                let block = r.u8()?;
+                let bits = r.u8()?;
+                self.on_fragment_ack(h.src, counter, block, bits);
+            }
         }
-        let block = r.u8()?;
-        let bits = r.u8()?;
-        self.on_fragment_ack(h.src, counter, block, bits);
         Some(())
+    }
+
+    fn duplicate_ms(&self) -> u32 {
+        match self.rests_between_polls() {
+            true => SLEEPY_DUPLICATE_MS,
+            false => DUPLICATE_MS,
+        }
     }
 
     fn aps_duplicate(&mut self, src: u16, counter: u8) -> bool {
         let now = self.hal.now_ms();
+        let window = self.duplicate_ms();
         let mut slot = 0;
         let mut soonest = u32::MAX;
         for (i, e) in self.aps_dups.iter_mut().enumerate() {
@@ -236,6 +264,7 @@ impl<H: Hal> Core<H> {
                 e.used = false;
             }
             if e.used && e.src == src && e.seq == counter {
+                e.expires = now.wrapping_add(window);
                 return true;
             }
             let left = if e.used { e.expires.wrapping_sub(now) } else { 0 };
@@ -244,34 +273,39 @@ impl<H: Hal> Core<H> {
                 slot = i;
             }
         }
-        self.aps_dups[slot] = Seen { used: true, src, seq: counter, expires: now.wrapping_add(DUPLICATE_MS) };
+        self.aps_dups[slot] = Seen { used: true, src, seq: counter, expires: now.wrapping_add(window) };
         false
     }
 
     pub(crate) fn aps_data(&mut self, dst: u16, dst_ep: u8, cluster: u16, profile: u16, src_ep: u8, payload: &[u8]) {
         self.aps_counter = self.aps_counter.wrapping_add(1);
         let secure = self.reply_secured && dst == 0x0000;
+        let a = Addressing { peer: dst, dst_ep, src_ep, cluster, profile, counter: self.aps_counter };
         if payload.len() > if secure { SINGLE_MAX - SECURITY_OVERHEAD } else { SINGLE_MAX } {
             if !nwk::is_broadcast(dst) {
-                let a = Addressing { peer: dst, dst_ep, src_ep, cluster, profile, counter: self.aps_counter };
                 self.send_fragmented(a, payload, secure);
             }
             return;
         }
+        self.aps_single(a, payload, secure, false);
+    }
+
+    pub(crate) fn aps_single(&mut self, a: Addressing, payload: &[u8], secure: bool, ack: bool) {
+        let ask = if ack { 0x40 } else { 0x00 };
         let mut f = Buf::new();
-        f.u8(if nwk::is_broadcast(dst) { 0x08 } else if secure { 0x20 } else { 0x00 });
-        f.u8(dst_ep);
-        f.u16(cluster);
-        f.u16(profile);
-        f.u8(src_ep);
-        f.u8(self.aps_counter);
+        f.u8(if nwk::is_broadcast(a.peer) { 0x08 } else if secure { 0x20 | ask } else { ask });
+        f.u8(a.dst_ep);
+        f.u16(a.cluster);
+        f.u16(a.profile);
+        f.u8(a.src_ep);
+        f.u8(a.counter);
         if secure {
             self.aps_secure(&mut f, payload);
         } else {
             f.bytes(payload);
         }
         if f.ok() {
-            self.nwk_data(dst, f.as_slice());
+            self.nwk_data(a.peer, f.as_slice());
         }
     }
 

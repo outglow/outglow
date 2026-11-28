@@ -1,3 +1,4 @@
+use super::aps::{ACK_WAIT_MS, MAX_FRAME_RETRIES as RETRIES};
 use super::{Application, Core};
 use crate::hal::Hal;
 use crate::util::{due, Buf, Buffer, MAX_TRANSFER};
@@ -21,8 +22,6 @@ pub(crate) fn fits<const N: usize>(_rsp: &Buffer<N>, _octets: usize) -> bool {
 }
 const BLOCK: usize = 64;
 const BLOCK_SECURED: usize = 60;
-const ACK_WAIT_MS: u32 = 1_600;
-const RETRIES: u8 = 3;
 const REASSEMBLY_MS: u32 = ACK_WAIT_MS * (1 + RETRIES as u32);
 
 const FIRST: u8 = 1;

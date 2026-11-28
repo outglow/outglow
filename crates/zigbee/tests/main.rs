@@ -9,6 +9,8 @@ type Bulb = zigbee::stack::LightApp;
 mod app_events;
 mod application;
 mod aps;
+#[cfg(feature = "zcl-client")]
+mod aps_acked;
 mod basic;
 mod battery;
 mod build_limits;

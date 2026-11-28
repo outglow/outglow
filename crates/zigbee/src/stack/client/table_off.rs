@@ -1,3 +1,4 @@
+use super::super::frag::Addressing;
 use super::super::{Application, Core, Dest, Handle, Outcome, SendError, SendOptions, ZclCommand};
 use crate::hal::Hal;
 
@@ -34,6 +35,15 @@ impl<H: Hal> Core<H> {
 
     #[inline(always)]
     pub(crate) fn client_answer(&mut self, _app: &mut impl Application, _c: &ZclCommand<'_>) -> bool {
+        false
+    }
+
+    #[inline(always)]
+    pub(crate) fn on_plain_ack(&mut self, _a: Addressing) {}
+
+    #[cfg(feature = "sleepy")]
+    #[inline(always)]
+    pub(crate) fn acked_waits(&self) -> bool {
         false
     }
 }
