@@ -266,7 +266,7 @@ export class BlePanel {
     this.gattBody.replaceChildren(
       ...list.map((c) => {
         const tr = el("tr");
-        const value = el("td", "ble-value", this.values.get(c.handle) ?? "");
+        const value = el("span", "ble-value", this.values.get(c.handle) ?? "");
         this.valueCells.set(c.handle, value);
         const read = button("Read", `ble-read-${c.handle}`, () => this.send({ type: "bleRead", handle: c.handle }));
         read.disabled = !ready || !(c.props & 0x02);
