@@ -608,6 +608,25 @@ fn a_silent_server_is_asked_for_a_block_nine_times_before_it_is_given_up_on() {
 }
 
 #[test]
+fn a_server_that_says_wait_after_each_lost_block_is_not_given_up_on() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    let image = make_image(3000, 9);
+    offer(&mut net, &image, NEW);
+    net.coord.ota_notify(short);
+    net.run_until(10_000, "download started", |net| net.coord.ota_blocks > 2);
+    for round in 0..12 {
+        (net.coord.ota_drop_blocks, net.coord.ota_wait) = (1, (1, 0));
+        net.run_until(60_000, "a lost block and a wait, or the client giving up", |net| net.coord.ota_wait.0 == 0 || net.nodes[n].stack.ota_state() == OtaState::Idle);
+        assert_eq!(net.nodes[n].stack.ota_state(), OtaState::Downloading, "round {round}: a WAIT_FOR_DATA is an answer, and the count of unanswered requests starts again from it (ZCL8 11.13.8.4)");
+    }
+    net.run_until(120_000, "upgrade end", |net| net.coord.ota_end.is_some());
+    net.run(2_000);
+    assert_eq!(staged(&net, n, image.len()), image);
+}
+
+#[test]
 fn a_block_response_nobody_asked_for_is_ignored() {
     let mut net = Net::new();
     let n = net.join_node();
