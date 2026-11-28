@@ -82,8 +82,8 @@ fn tasks_that_only_read() {
     let o = xtask(&["check-profiles"], &[("CARGO", "true"), ("RUST_LIB_SRC", "/src")]);
     assert!(o.status.success(), "{}", text(&o.stderr));
     let out = text(&o.stdout);
-    assert_eq!(out.lines().nth_back(1), Some("all                       --all-features                               ok"));
-    assert_eq!(out.lines().last(), Some("router without children   ZIGBEE_CHILDREN=0 --features profile-router  ok"));
+    assert_eq!(out.lines().nth_back(1), Some("all                         --all-features                               ok"));
+    assert_eq!(out.lines().last(), Some("router without children     ZIGBEE_CHILDREN=0 --features profile-router  ok"));
 }
 
 #[test]
