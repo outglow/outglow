@@ -70,7 +70,7 @@ fn tasks_that_only_read() {
     let out = text(&o.stdout);
     let waiting: Vec<&str> = out.lines().filter_map(|l| l.split_once(" is not checked yet: ")).map(|(name, _)| name).collect();
     assert!(waiting.is_empty(), "{out}");
-    assert_eq!(out.lines().last(), Some("clippy: 18 clean under -D warnings"));
+    assert_eq!(out.lines().last(), Some("clippy: 19 clean under -D warnings"));
     let o = xtask(&["--help"], &[]);
     assert!(text(&o.stdout).contains("mutants-report"));
     let o = xtask(&["test-profiles", "--list"], &[]);

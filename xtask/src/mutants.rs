@@ -2,6 +2,7 @@ mod ble;
 mod crypto;
 mod examples;
 mod light;
+mod sensors;
 mod zigbee;
 
 use anyhow::{bail, Context, Result};
@@ -109,7 +110,7 @@ impl Args {
     }
 }
 
-const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-sim", "crates/zigbee-examples", "crates/ble"];
+const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-sim", "crates/zigbee-examples", "crates/zigbee-sensors", "crates/ble"];
 
 pub struct List {
     krate: &'static str,
@@ -127,6 +128,7 @@ const LISTS: &[List] = &[
     List { krate: "zigbee", tests: STACK, features: Features::Named { defaults: false, list: "profile-end-device" }, mutations: zigbee::END_DEVICE },
     List { krate: "zigbee-light", tests: &["zigbee-light"], features: Features::All, mutations: light::MUTATIONS },
     List { krate: "zigbee-examples", tests: &["zigbee-examples"], features: Features::NONE, mutations: examples::MUTATIONS },
+    List { krate: "zigbee-sensors", tests: &["zigbee-sensors"], features: Features::All, mutations: sensors::MUTATIONS },
     List { krate: "ble", tests: &["ble"], features: Features::All, mutations: ble::MUTATIONS },
 ];
 
@@ -146,7 +148,7 @@ pub struct Space {
 fn chosen(suite: Suite, krate: &str) -> bool {
     match suite {
         Suite::All => true,
-        Suite::Zigbee => matches!(krate, "zb-crypto" | "zigbee" | "zigbee-light" | "zigbee-examples"),
+        Suite::Zigbee => matches!(krate, "zb-crypto" | "zigbee" | "zigbee-light" | "zigbee-examples" | "zigbee-sensors"),
         Suite::Ble => krate == "ble",
     }
 }

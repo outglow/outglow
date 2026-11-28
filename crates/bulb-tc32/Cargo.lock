@@ -23,6 +23,7 @@ dependencies = [
  "zigbee",
  "zigbee-light",
  "zigbee-sense",
+ "zigbee-sensors",
 ]
 
 [[package]]
@@ -56,4 +57,11 @@ dependencies = [
  "sense",
  "zigbee",
  "zigbee-light",
+]
+
+[[package]]
+name = "zigbee-sensors"
+version = "0.1.0"
+dependencies = [
+ "zigbee",
 ]

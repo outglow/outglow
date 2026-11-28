@@ -1621,6 +1621,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "zigbee-sensors"
+version = "0.1.0"
+dependencies = [
+ "zigbee",
+ "zigbee-sim",
+]
+
+[[package]]
 name = "zigbee-sim"
 version = "0.1.0"
 dependencies = [
