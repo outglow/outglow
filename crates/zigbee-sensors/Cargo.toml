@@ -1,0 +1,30 @@
+[package]
+name = "zigbee-sensors"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The ZCL clusters of sensors on the Zigbee stack (no_std, no allocation), one feature each, served by an application that owns them as values"
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# IAS Zone 0x0500 (ZCL8 8.2): enrollment by trip-to-pair, auto-enroll-response
+# and auto-enroll-request, Zone Status Change Notification.
+ias-zone = ["zigbee/eui64", "zigbee/sender-check", "zigbee/zcl-client"]
+
+[dependencies]
+zigbee = { path = "../zigbee", default-features = false }
+
+# The tests run a sleepy end device on the stack's simulator.
+[dev-dependencies]
+memcap = { path = "../memcap" }
+zigbee = { path = "../zigbee", default-features = false, features = ["sleepy"] }
+zigbee-sim = { path = "../zigbee-sim" }
+
+# One test binary: tests/main.rs declares every file of tests/.
+[[test]]
+name = "sensors"
+path = "tests/main.rs"
