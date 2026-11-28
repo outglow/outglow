@@ -22,6 +22,7 @@ mod deadlines;
 mod diagnostics;
 mod end_device;
 mod end_device_sleepy;
+mod factory_reset;
 #[cfg(feature = "fragmentation")]
 mod fragments;
 mod frame_counters;

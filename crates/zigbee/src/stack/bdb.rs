@@ -201,6 +201,11 @@ impl Bdb {
         }
     }
 
+    pub(crate) fn forget(&mut self) {
+        self.rounds = None;
+        self.rejoining = None;
+    }
+
     pub(crate) fn finish(&mut self, status: CommissioningStatus) {
         self.rounds = None;
         self.status = status;

@@ -308,6 +308,10 @@ impl<H: Hal> Core<H> {
         if self.state != State::Up {
             app.tick(&mut Cx::new(self), now);
         }
+        if self.state != State::Up && !self.leave_rejoin && self.leave_at.is_some_and(|at| due(now, at)) {
+            self.leave_network(app, now);
+            return;
+        }
         let touchlink = self.touchlink.filter(|_| self.searching.is_none());
         match self.state {
             State::Up => self.run_timers(app, now),

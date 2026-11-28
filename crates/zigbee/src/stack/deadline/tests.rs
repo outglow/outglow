@@ -199,7 +199,7 @@ fn a_stack_not_joined_waits_for_its_one_timer_whatever_the_timers_of_a_joined_on
                 let mut s = quiet(now);
                 s.state = State::Down;
                 s.timer = now.wrapping_add(900);
-                (s.leave_at, s.app.identify_until) = (Some(now), Some(now));
+                (s.leave_at, s.leave_rejoin, s.app.identify_until) = (Some(now), true, Some(now));
                 super::super::routing::tests::link_status_at(&mut s, now);
                 (s.app.light.on, s.app.on_time, s.app.tenths_since) = (true, 1, now.wrapping_sub(100));
                 s
@@ -207,6 +207,19 @@ fn a_stack_not_joined_waits_for_its_one_timer_whatever_the_timers_of_a_joined_on
             *set,
         );
     }
+}
+
+#[test]
+fn a_factory_reset_asked_off_a_network_is_a_deadline_of_its_own() {
+    announced_in(
+        "factory reset off a network",
+        |now| {
+            let mut s = quiet(now);
+            (s.state, s.timer) = (State::Down, now.wrapping_add(900));
+            s
+        },
+        |s, at| s.leave_at = Some(at),
+    );
 }
 
 #[test]

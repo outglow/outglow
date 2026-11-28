@@ -887,6 +887,13 @@ impl<H: Hal> Core<H> {
             self.leave_at = Some(self.hal.now_ms());
         }
     }
+    #[doc = include_str!("../../docs/factory-reset.md")]
+    pub fn factory_reset(&mut self) {
+        self.bdb.forget();
+        self.steering = 0;
+        self.leave_rejoin = false;
+        self.leave_at = Some(self.hal.now_ms());
+    }
 
     pub(crate) fn step(&mut self, app: &mut impl Application) {
         if app.settled() {

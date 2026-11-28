@@ -247,6 +247,11 @@ impl<'a, H: Hal> Cx<'a, H> {
         self.core.commission(mode);
     }
 
+    #[doc = include_str!("../../docs/factory-reset.md")]
+    pub fn factory_reset(&mut self) {
+        self.core.factory_reset();
+    }
+
     pub fn commissioning_status(&self) -> CommissioningStatus {
         self.core.commissioning_status()
     }
