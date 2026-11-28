@@ -185,8 +185,8 @@ impl Rig {
             let now = self.net.now();
             match leap::polling() {
                 Polling::Every => self.stack.step(),
-                Polling::Leaping if self.idle(now) => {}
-                Polling::Leaping => self.stack.step(),
+                Polling::Leaping | Polling::Jumping if self.idle(now) => {}
+                Polling::Leaping | Polling::Jumping => self.stack.step(),
                 Polling::Watched if self.idle(now) => {
                     let (before, deadline) = (self.seen(), self.stack.next_deadline(now));
                     self.stack.step();
