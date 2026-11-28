@@ -1,7 +1,7 @@
 // Generated from emulator/rs/web/src/layout.rs by its test protocol_gen_ts_is_current;
 // WEBEMU_WRITE_PROTOCOL=1 cargo test --manifest-path emulator/rs/web/Cargo.toml rewrites it.
 
-export const API_VERSION = 10;
+export const API_VERSION = 11;
 export const OBS_LEN = 80;
 export const OBS_PINS = 32;
 
@@ -143,6 +143,8 @@ export const E = {
   arg: 5,
   off: 6,
   full: 7,
+  cpi: 8,
+  ble: 9,
 } as const;
 
 export const ACT_LEN = 52;
@@ -318,6 +320,8 @@ export const KIND = {
   zcl: 8,
   attrs: 9,
   wake: 10,
+  ble: 11,
+  bleApp: 12,
 } as const;
 
 export const WHO = {
@@ -384,6 +388,105 @@ export const FIRMWARE_LEN = 20;
 export const WAKE_LEN = 16;
 /** The network key of the emulated coordinator: a test key of the emulator, for Wireshark. */
 export const NWK_KEY = "01:03:05:07:09:0b:0d:0f:00:02:04:06:08:0a:0c:0d";
+
+export const BLE_OBS_LEN = 24;
+
+export const B = {
+  state: 0,
+  node: 1,
+  cpi: 2,
+  cpiMax: 3,
+  since: 4,
+  intervalMs: 5,
+  events: 6,
+  missed: 7,
+  handles: 8,
+  commands: 9,
+  notifications: 10,
+  statuses: 11,
+  statusAt: 12,
+  statusFlags: 13,
+  statusLevel: 14,
+  statusMireds: 15,
+  statusHue: 16,
+  statusSat: 17,
+  statusAddr: 18,
+  statusProduct: 19,
+  loggedIn: 20,
+  addr: 21,
+  rssi: 22,
+  pending: 23,
+} as const;
+
+export const BLE = {
+  cpiMax: 3,
+  interval: 24,
+  scanMs: 400.0,
+  connectMs: 15000.0,
+  attMs: 3000.0,
+} as const;
+
+export const BLE_STATE = {
+  none: 0,
+  connecting: 1,
+  discovering: 2,
+  login: 3,
+  ready: 4,
+  closing: 5,
+  closed: 6,
+  failed: 7,
+} as const;
+
+export const BLE_DIR = {
+  toBulb: 0,
+  fromBulb: 1,
+} as const;
+
+export const BLE_LAYER = {
+  link: 0,
+  att: 1,
+  l2cap: 2,
+  smp: 3,
+  adv: 4,
+} as const;
+
+export const BLE_WHAT = {
+  state: 1,
+  login: 2,
+  command: 3,
+  status: 4,
+  notify: 5,
+  att: 6,
+  error: 7,
+} as const;
+
+export const BLE_OP = {
+  status: 0,
+  off: 1,
+  on: 2,
+  toggle: 3,
+  level: 4,
+  mireds: 5,
+  colour: 6,
+  animate: 7,
+  still: 8,
+  candle: 9,
+  steady: 10,
+} as const;
+
+export const ADV_FLAG = {
+  connectable: 1,
+  scanRsp: 2,
+  connected: 4,
+} as const;
+
+export const BLE_PDU_LEN = 8;
+export const NO_EVENT = 4294967295;
+export const BLE_APP_LEN = 4;
+export const ADV_LEN = 40;
+export const NO_MESH = 65535;
+export const CHR_LEN = 24;
+export const CHR_UUID_MAX = 16;
 
 export const BUF_HEAD_LEN = 16;
 export const REC_HEAD_LEN = 16;
@@ -522,4 +625,40 @@ export const WAKE = {
   source: { at: 0, ty: "u8" },
   sleep: { at: 1, ty: "u8" },
   from: { at: 8, ty: "f64" },
+} as const;
+
+export const BLE_PDU = {
+  dir: { at: 0, ty: "u8" },
+  layer: { at: 1, ty: "u8" },
+  ch: { at: 2, ty: "u8" },
+  event: { at: 4, ty: "u32" },
+  text: { at: 8, ty: "bytes" },
+} as const;
+
+export const BLE_APP = {
+  what: { at: 0, ty: "u8" },
+  op: { at: 1, ty: "u8" },
+  handle: { at: 2, ty: "u16" },
+  data: { at: 4, ty: "bytes" },
+} as const;
+
+export const ADV = {
+  node: { at: 0, ty: "u8" },
+  flags: { at: 1, ty: "u8" },
+  nameLen: { at: 2, ty: "u8" },
+  product: { at: 4, ty: "u16" },
+  mesh: { at: 6, ty: "u16" },
+  count: { at: 8, ty: "u32" },
+  addr: { at: 16, ty: "u64" },
+  t: { at: 24, ty: "f64" },
+  rssi: { at: 32, ty: "f64" },
+  name: { at: 40, ty: "bytes" },
+} as const;
+
+export const CHR = {
+  handle: { at: 0, ty: "u16" },
+  props: { at: 2, ty: "u8" },
+  role: { at: 3, ty: "u8" },
+  uuidLen: { at: 4, ty: "u8" },
+  uuid: { at: 8, ty: "bytes" },
 } as const;
