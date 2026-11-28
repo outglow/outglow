@@ -237,6 +237,7 @@ fn a_factory_reset_asked_off_a_network_is_a_deadline_of_its_own() {
     );
 }
 
+#[cfg(feature = "touchlink-target")]
 #[test]
 fn a_touchlink_transaction_ends_at_its_time_in_a_stack_not_joined_too() {
     announced_in(

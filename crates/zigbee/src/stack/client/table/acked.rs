@@ -114,7 +114,7 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    #[cfg(any(feature = "sleepy", test))]
+    #[cfg(any(feature = "sleepy", all(test, feature = "ota-client")))]
     pub(crate) fn acked_waits(&self) -> bool {
         self.client.acked.iter().any(Option::is_some)
     }
