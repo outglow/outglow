@@ -16,7 +16,7 @@ autotests = false
 # --all-features`.
 [features]
 default = []
-thermometer = ["zigbee/sleepy", "zigbee/power-config", "zigbee/poll-control", "zigbee/zcl-client", "dep:zigbee-sensors"]
+thermometer = ["zigbee/extra-default-reports", "zigbee/sleepy", "zigbee/power-config", "zigbee/poll-control", "zigbee/zcl-client", "dep:zigbee-sensors"]
 switch = ["zigbee/sleepy", "zigbee/power-config", "zigbee/zcl-client"]
 
 [lints]

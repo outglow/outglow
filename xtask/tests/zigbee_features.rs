@@ -12,7 +12,7 @@ use profiles::{CHECKED_LIMITS, FEATURES, IMAGES, LIMITS, NONE, PROFILES, SLEEPS_
 
 type Features = BTreeMap<String, Vec<String>>;
 
-const OUTSIDE_PROFILES: [&str; 5] = ["eui64", "finding-binding", "fwlog", "sender-check", "touchlink-initiator"];
+const OUTSIDE_PROFILES: [&str; 6] = ["eui64", "extra-default-reports", "finding-binding", "fwlog", "sender-check", "touchlink-initiator"];
 
 const ROUTER_LIGHT: [&str; 10] =
     ["blackbox", "diagnostics", "fragmentation", "green-power-proxy", "groups", "ota-client", "parent", "profile-router", "router", "touchlink-target"];
@@ -78,6 +78,7 @@ fn the_features_and_profiles_of_the_design_are_declared() {
             "default",
             "diagnostics",
             "eui64",
+            "extra-default-reports",
             "finding-binding",
             "fragmentation",
             "fwlog",
@@ -108,7 +109,7 @@ fn a_feature_brings_what_it_cannot_do_without() {
     assert_eq!(expand(&all, "parent"), set(&["router", "green-power-proxy"]));
     assert_eq!(expand(&all, "blackbox"), set(&["diagnostics"]));
     assert_eq!(expand(&all, "poll-control"), set(&["sleepy", "zcl-client"]));
-    let leaves = ["green-power-proxy", "touchlink-target", "touchlink-initiator", "ota-client", "fragmentation", "groups", "diagnostics", "sleepy", "power-config", "fwlog", "zcl-client", "finding-binding", "eui64", "sender-check"];
+    let leaves = ["green-power-proxy", "touchlink-target", "touchlink-initiator", "ota-client", "fragmentation", "groups", "diagnostics", "sleepy", "power-config", "fwlog", "zcl-client", "finding-binding", "eui64", "sender-check", "extra-default-reports"];
     for leaf in leaves {
         assert_eq!(all[leaf], Vec::<String>::new(), "{leaf}");
     }
@@ -128,7 +129,7 @@ fn the_bulb_profile_is_every_feature_but_the_sleepy_ones_and_those_outside_profi
     let all = declared();
     let mut left: BTreeSet<String> = all.keys().filter(|n| !n.starts_with("profile-") && *n != "default").cloned().collect();
     left.retain(|n| !expand(&all, "profile-router-light").contains(n));
-    assert_eq!(left, set(&["sleepy", "power-config", "poll-control", "fwlog", "touchlink-initiator", "zcl-client", "finding-binding", "eui64", "sender-check"]));
+    assert_eq!(left, set(&["sleepy", "power-config", "poll-control", "fwlog", "touchlink-initiator", "zcl-client", "finding-binding", "eui64", "sender-check", "extra-default-reports"]));
 }
 
 #[test]

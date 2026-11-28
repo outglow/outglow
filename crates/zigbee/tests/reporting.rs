@@ -584,7 +584,9 @@ fn a_sampled_report_without_a_binding_is_not_read_at_the_ticks_of_one_that_has_o
     assert_eq!(rig.stack.app().reads[1], reads[1], "the one without a binding is not");
 }
 
+#[cfg(feature = "extra-default-reports")]
 const UNLISTED: [Attr; 3] = [Attr { id: 0x0010, ..MEASURED_VALUE }, Attr { id: 0x0011, ..MEASURED_VALUE }, Attr { id: 0x0012, ..MEASURED_VALUE }];
+#[cfg(feature = "extra-default-reports")]
 static FOUR: [ReportDefault; 4] = [
     ReportDefault::new(UNLISTED[0], 0, 0, 0),
     ReportDefault::new(UNLISTED[1], 0, 0, 0),
@@ -595,6 +597,7 @@ static AS_MANY_AS_FIT: [ReportDefault; zigbee::stack::DEFAULT_REPORTS_MAX] = [Re
 static ONE_TOO_MANY: [ReportDefault; zigbee::stack::DEFAULT_REPORTS_MAX + 1] = [ReportDefault::new(MEASURED_VALUE, 10, 3600, 50); zigbee::stack::DEFAULT_REPORTS_MAX + 1];
 
 #[test]
+#[cfg(feature = "extra-default-reports")]
 fn a_fourth_default_report_is_configured_from_the_start_stored_with_the_configured_ones_and_put_back_with_the_defaults() {
     let mut rig = bound(Thermometer::new(&FOUR));
     assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 10, 3600, 50), "made at the start, not dropped");
@@ -615,8 +618,9 @@ fn a_fourth_default_report_is_configured_from_the_start_stored_with_the_configur
 
 #[test]
 fn as_many_default_reports_as_the_table_has_entries_and_one_more_stops_the_stack() {
+    assert_eq!(zigbee::stack::DEFAULT_REPORTS_MAX, if cfg!(feature = "extra-default-reports") { 14 } else { 3 });
     let _fits = Rig::new(Thermometer::new(&AS_MANY_AS_FIT));
     let refused = std::panic::catch_unwind(|| Rig::new(Thermometer::new(&ONE_TOO_MANY)));
     let message = refused.err().and_then(|e| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-    assert_eq!(message, "the application has more default reports than the reporting table has entries", "not one dropped in silence");
+    assert_eq!(message, "the application has more default reports than the reporting table takes", "not one dropped in silence");
 }

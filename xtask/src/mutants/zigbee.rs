@@ -7610,10 +7610,16 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "self.report_defaults.len() <= reporting::DEFAULT_REPORTS_MAX + 1,",
     },
     Mutation {
+        name: "ZCL-13 reporting: no extra default reports with the feature",
+        file: "stack/reporting.rs",
+        old: "const EXTRA_DEFAULTS: bool = cfg!(feature = \"extra-default-reports\");",
+        new: "const EXTRA_DEFAULTS: bool = false;",
+    },
+    Mutation {
         name: "ZCL-13 reporting: a fourth default report not made",
         file: "stack/reporting.rs",
-        old: "        for d in self.report_defaults.iter().skip(DEFAULT_REPORTS) {",
-        new: "        for d in self.report_defaults.iter().skip(REPORTS) {",
+        old: "            for d in self.report_defaults.iter().skip(DEFAULT_REPORTS) {",
+        new: "            for d in self.report_defaults.iter().skip(REPORTS) {",
     },
     Mutation {
         name: "ZCL-13 reporting: a default report made twice when its attribute is configured",
@@ -7624,20 +7630,20 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-13 reporting: a fourth default report not stored",
         file: "stack/reporting.rs",
-        old: "                *slot = Report { last: slot.last, last_sent: slot.last_sent, pending: true, ..r };\n                self.reports_dirty = true;",
-        new: "                *slot = Report { last: slot.last, last_sent: slot.last_sent, pending: true, ..r };",
+        old: "                    *slot = Report { last: slot.last, last_sent: slot.last_sent, pending: true, ..r };\n                    self.reports_dirty = true;",
+        new: "                    *slot = Report { last: slot.last, last_sent: slot.last_sent, pending: true, ..r };",
     },
     Mutation {
         name: "ZCL-13 reporting: a stored record of reports does not replace the defaults made before it",
         file: "stack/reporting.rs",
-        old: "        self.reports[DEFAULT_REPORTS..].fill(Report::EMPTY);\n",
+        old: "            self.reports[DEFAULT_REPORTS..].fill(Report::EMPTY);\n",
         new: "",
     },
     Mutation {
         name: "ZCL-13 reporting: the record of reports written again at every start",
         file: "stack/reporting.rs",
-        old: "        self.reports_dirty = false;\n        self.reports[DEFAULT_REPORTS..]",
-        new: "        self.reports[DEFAULT_REPORTS..]",
+        old: "            self.reports_dirty = false;\n            self.reports[DEFAULT_REPORTS..]",
+        new: "            self.reports[DEFAULT_REPORTS..]",
     },
     Mutation {
         name: "ZCL-12: an EUI64 value read with seven octets",

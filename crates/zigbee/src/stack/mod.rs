@@ -637,7 +637,7 @@ impl<H: Hal> Core<H> {
         self.client_endpoints(app);
         self.bdb.configure(app.commissioning());
         self.report_defaults = app.default_reports();
-        assert!(self.report_defaults.len() <= reporting::DEFAULT_REPORTS_MAX, "the application has more default reports than the reporting table has entries");
+        assert!(self.report_defaults.len() <= reporting::DEFAULT_REPORTS_MAX, "the application has more default reports than the reporting table takes");
         self.reset_default_reports();
         let thawed = self.thaw_counters();
         let joined = self.load_network();

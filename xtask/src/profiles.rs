@@ -55,5 +55,6 @@ pub const FEATURES: &[&str] = &[
     "finding-binding",
     "eui64",
     "sender-check",
+    "extra-default-reports",
     "fwlog",
 ];

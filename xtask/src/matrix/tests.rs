@@ -46,7 +46,7 @@ fn the_sets_of_the_check_add_every_feature_alone_and_all_of_them() {
     assert_eq!(sets[3].args, ["--features", "a"]);
     assert_eq!(sets[5].args, ["--all-features"]);
     assert_eq!((sets[6].args.clone(), sets[6].limits), (vec!["--features".to_string(), "profile-small".into()], &[("CHILDREN", 0)][..]));
-    assert_eq!(check_sets(PROFILES, FEATURES, CHECKED_LIMITS).len(), 4 + 1 + 18 + 1 + 1);
+    assert_eq!(check_sets(PROFILES, FEATURES, CHECKED_LIMITS).len(), 4 + 1 + 19 + 1 + 1);
     assert_eq!(CHECKED_LIMITS, [("router without children", &["profile-router"][..], &[("CHILDREN", 0)][..])]);
 }
 
