@@ -11,7 +11,7 @@ modules, and of the repository's BLE stack.
 | Module | Contents |
 |---|---|
 | [`aes`] | [`aes::Aes128`]: key schedule, block encryption and decryption; an optional hardware engine for encryption |
-| [`crypto`] | [`crypto::ccm_encrypt`] and [`crypto::ccm_decrypt`]; [`crypto::mmo_hash`], [`crypto::hmac_mmo`]; [`crypto::crc16_x25`] and [`crypto::install_code_key`] |
+| [`crypto`] | [`crypto::ccm_encrypt`] and [`crypto::ccm_decrypt`]; [`crypto::mmo_hash`], [`crypto::hmac_mmo`]; [`crypto::crc16_x25`], [`crypto::install_code_key`] and [`crypto::install_code_with_crc`] |
 
 ## AES-128
 
@@ -137,6 +137,18 @@ assert_eq!(
     install_code_key(&code),
     [0x66, 0xB6, 0x90, 0x09, 0x81, 0xE1, 0xEE, 0x3C, 0xA4, 0x20, 0x6B, 0x6B, 0x86, 0x1C, 0x02, 0xBB]
 );
+```
+
+[`crypto::install_code_with_crc`] gives the 18 octets a product prints on
+its label or writes to its production log: the code and its CRC in the
+order of BDB 10.1.1, the CRC least significant octet first, so that the
+printed groups of four hexadecimal digits end in `C3B5` for the example:
+
+```
+use zb_crypto::crypto::install_code_with_crc;
+
+let code = [0x83, 0xFE, 0xD3, 0x40, 0x7A, 0x93, 0x97, 0x23, 0xA5, 0xC6, 0x39, 0xB2, 0x69, 0x16, 0xD5, 0x05];
+assert_eq!(install_code_with_crc(&code)[16..], [0xC3, 0xB5]);
 ```
 
 And the first hash vector of the specification's annex C, a message of the

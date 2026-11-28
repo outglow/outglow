@@ -19,4 +19,10 @@ pub const MUTATIONS: &[Mutation] = &[
         old: "            key.copy_from_slice(&self.rk[..16]);",
         new: "            key.copy_from_slice(&self.rk[160..]);",
     },
+    Mutation {
+        name: "install code: the CRC printed most significant octet first",
+        file: "crypto.rs",
+        old: "    let crc = crc16_x25(code).to_le_bytes();\n",
+        new: "    let crc = crc16_x25(code).to_be_bytes();\n",
+    },
 ];
