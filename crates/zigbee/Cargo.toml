@@ -50,6 +50,17 @@ zcl-client = []
 # Simple_Desc_req and IEEE_addr_req, bindings to the respondents; with
 # groups also group bindings and the Add Group to the respondent.
 finding-binding = []
+# The ZCL data type EUI64 (0xF0, 8 octets) of an application's attribute:
+# Write Attributes and Configure Reporting take its value (ZCL8 2.6.2,
+# Table 2-11); a discrete type, so no reportable change. IAS_CIE_Address of
+# the IAS Zone server (ZCL8 8.2.2.1.2) is one.
+eui64 = []
+# Application::accepts, asked before the core acts on a ZCL command toward
+# a server cluster of the application or on a ZDO Bind_req/Unbind_req for a
+# cluster (refused with NOT_AUTHORIZED), and Cx::sender, the node of the
+# frame being handled: the IAS Zone server acts only on its CIE
+# (ZCL8 8.2.2.1.3).
+sender-check = []
 
 # The firmware log for the website's emulator (src/fwlog.rs): the events of
 # the stack written through Platform::trace by the macro fwlog!, which

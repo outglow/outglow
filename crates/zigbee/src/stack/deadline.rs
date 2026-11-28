@@ -199,6 +199,7 @@ impl<H: Hal> Core<H> {
             client,
             identify,
             fb,
+            sender: _,
         } = self;
         let black_box = hal.black_box_ref();
         dump!(w: black_box ext state timer scan_index scan_found join_lqi steering bdb nib fc_out fc_stored aps_fc_out aps_fc_stored tc_fc_next);
