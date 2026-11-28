@@ -88,6 +88,15 @@ pub struct OtaFile {
     pub data: Vec<u8>,
 }
 
+pub const OTA_RELAY_SLACK_MS: u32 = 50;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OtaRate {
+    pub burst: u32,
+    pub rest_s: u32,
+    pub period_ms: u16,
+}
+
 pub const DIAGNOSTICS_LISTED: usize = (zigbee::stack::RETAIN_MAX != 0) as usize;
 
 pub fn listed(cluster: u16) -> bool {
@@ -1009,6 +1018,10 @@ pub struct Coord {
     pub match_profiles: Vec<u16>,
     pub ota_wait: (u32, u32),
     pub ota_wait_period: Option<u16>,
+    pub ota_rate: Option<OtaRate>,
+    pub ota_waits: u32,
+    pub ota_too_soon: u32,
+    ota_served: (u32, Option<u32>),
     pub ota_requests: Vec<(u32, u8, Vec<u8>)>,
     rx_mac_seq: u8,
     pub ota_upgrade_time: Option<u32>,
@@ -1104,6 +1117,10 @@ impl Coord {
             match_profiles: vec![],
             ota_wait: (0, 0),
             ota_wait_period: None,
+            ota_rate: None,
+            ota_waits: 0,
+            ota_too_soon: 0,
+            ota_served: (0, None),
             ota_requests: vec![],
             rx_mac_seq: 0,
             ota_upgrade_time: Some(0),
@@ -1899,6 +1916,23 @@ impl Coord {
                     let aps = self.aps_frame(0x00, 1, 0x0019, 0x0104, 1, &rsp);
                     self.nwk_data(src, &aps);
                     return;
+                }
+                if let Some(rate) = self.ota_rate {
+                    let too_soon = self.ota_served.1.is_some_and(|at| now.wrapping_sub(at) + OTA_RELAY_SLACK_MS < rate.period_ms as u32);
+                    self.ota_too_soon += too_soon as u32;
+                    if too_soon || self.ota_served.0 >= rate.burst {
+                        let rest_s = if too_soon { 0 } else { rate.rest_s };
+                        self.ota_served.0 *= too_soon as u32;
+                        self.ota_waits += 1;
+                        rsp.push(0x97);
+                        rsp.extend_from_slice(&(now / 1000).to_le_bytes());
+                        rsp.extend_from_slice(&(now / 1000 + rest_s).to_le_bytes());
+                        rsp.extend_from_slice(&rate.period_ms.to_le_bytes());
+                        let aps = self.aps_frame(0x00, 1, 0x0019, 0x0104, 1, &rsp);
+                        self.nwk_data(src, &aps);
+                        return;
+                    }
+                    self.ota_served = (self.ota_served.0 + 1, Some(now));
                 }
                 match &self.ota_file {
                     Some(f) if offset < f.data.len() => {

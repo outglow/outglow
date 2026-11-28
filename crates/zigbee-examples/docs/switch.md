@@ -1,7 +1,8 @@
 A battery one-button dimmer switch on one endpoint (HA Dimmer Switch 0x0104):
 Basic with PowerSource battery, Identify (served by the core) and Power
 Configuration as a server; On/Off (ZCL8 3.8.3) and Level Control (3.10.3) as
-a client, and the client of OTA Upgrade when the stack has it.
+a client, and the client of OTA Upgrade (ZCL8 11, the feature `switch`
+builds the stack with `ota-client`) for images of [`IMAGE_TYPE`].
 
 The button is its only source of work, as the inputs [`PRESS`], [`HOLD`] and
 [`RELEASE`] of `Application::woke`: a press sends Toggle to the bindings of

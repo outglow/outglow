@@ -9,6 +9,7 @@ use zigbee::util::Long;
 pub const EP: u8 = 1;
 pub const PROFILE_HA: u16 = 0x0104;
 pub const DIMMER_SWITCH: u16 = 0x0104;
+pub const IMAGE_TYPE: u16 = 0x0403;
 pub const BASIC: u16 = basic::CLUSTER;
 pub const IDENTIFY: u16 = identify::CLUSTER;
 pub const POWER: u16 = pc::CLUSTER;

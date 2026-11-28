@@ -2,8 +2,10 @@ use zigbee::hal::Wake;
 use zigbee::stack::poll_control::{self as poll, Intervals, CHECK_IN_WAIT_MS};
 use zigbee::stack::power_config as pc;
 use zigbee::stack::{OtaPolicy, State, OTA_OUT_CLUSTERS};
-use zigbee_examples::thermometer::{ClimateSensor, DEFAULT_REPORTS, EP, HUMIDITY, IN_CLUSTERS, LOW_100MV, MEASURE_MS, PERCENTAGE_REPORT, POLL, POWER, PROFILE_HA, TEMPERATURE, TEMPERATURE_SENSOR};
+use zigbee_examples::thermometer::{ClimateSensor, DEFAULT_REPORTS, EP, HUMIDITY, IMAGE_TYPE, IN_CLUSTERS, LOW_100MV, MEASURE_MS, PERCENTAGE_REPORT, POLL, POWER, PROFILE_HA, TEMPERATURE, TEMPERATURE_SENSOR};
+use zigbee_sim::leap::{under, Polling};
 use zigbee_sim::sleeper::{data_request, Counts};
+use zigbee_sim::{make_image, make_ota_file, OtaFile, OtaRate};
 
 use crate::home::*;
 
@@ -20,10 +22,16 @@ const COMMISSIONING: Counts = Counts { wakes: 28, rx_ms: 10, frames: 31, data_re
 const WAKES_A_DAY: usize = 17_909;
 const RX_MS_A_DAY: u32 = 1;
 const RELAY_MS: u32 = 3;
+const NEW_VERSION: u32 = 0x0002_0000;
+const IMAGE_LEN: usize = 1_500;
+const FIELD_BLOCK_PERIOD: u8 = 0x02;
+const RATE: OtaRate = OtaRate { burst: 8, rest_s: 20, period_ms: 1_000 };
+const DOWNLOAD: Counts = Counts { wakes: 177, rx_ms: 41, frames: 100, data_requests: 58 };
+const DOWNLOAD_MS: u32 = 123_144;
 const REJOIN: Counts = Counts { wakes: 206, rx_ms: 142, frames: 207, data_requests: 201 };
 
 fn sensor(bulbs: usize) -> Home<ClimateSensor> {
-    Home::joined(bulbs, EXT, "outglow-climate", ClimateSensor::new)
+    Home::joined(bulbs, EXT, node("outglow-climate", IMAGE_TYPE), ClimateSensor::new)
 }
 
 fn configure_percentage(home: &mut Home<ClimateSensor>) -> Vec<u8> {
@@ -246,4 +254,66 @@ fn a_battery_change_keeps_the_network_the_bindings_and_the_reporting_configurati
     assert!(reports.windows(2).skip(1).all(|w| w[1] - w[0] == 600 * SECOND_MS), "every 600 s as configured, not the default 3600 s: {reports:?}");
     let after = check_ins(&home).into_iter().filter(|at| *at > check_in).collect::<Vec<_>>();
     assert!(!after.is_empty(), "the check-ins go on to their binding");
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Download {
+    cost: Counts,
+    took_ms: u32,
+    requests: Vec<(u32, u8, u32, Option<u16>)>,
+    polls: Vec<u32>,
+    waits: u32,
+    too_soon: u32,
+}
+
+fn download_under(polling: Polling) -> Download {
+    under(polling, || {
+        let mut home = commissioned();
+        assert_eq!(home.dev.stack.ota_policy(), OtaPolicy::SLEEPY, "a sleeping end device takes the policy with MinimumBlockPeriod");
+        let node = home.dev.node;
+        let image = make_image(IMAGE_LEN, 13);
+        let data = make_ota_file(&image, node.manufacturer_code, node.image_type, NEW_VERSION, 0, false);
+        let short = home.short();
+        let coord = &mut home.net_mut().coord;
+        coord.ota_file = Some(OtaFile { manufacturer: node.manufacturer_code, image_type: node.image_type, version: NEW_VERSION, data });
+        coord.ota_rate = Some(RATE);
+        coord.ota_notify(short);
+        let (from, before) = (home.dev.now(), home.counts());
+        let port = home.dev.port;
+        run_measuring_until(&mut home, |home| home.net().air.borrow().ports[port].activated, |_| CALM);
+        let air = home.net().air.borrow();
+        assert_eq!(air.ports[port].staging[..image.len()], image[..], "the image is whole");
+        drop(air);
+        let coord = &home.net().coord;
+        assert_eq!(coord.ota_end, Some(0x00));
+        let requests = coord.ota_requests.iter().map(|(at, _, b)| (*at, b[0], u32::from_le_bytes([b[9], b[10], b[11], b[12]]), (b[0] & FIELD_BLOCK_PERIOD != 0).then(|| u16::from_le_bytes([b[14], b[15]])))).collect();
+        let polls = polls_between(&home, from, home.dev.now());
+        Download { cost: home.counts() - before, took_ms: home.dev.now() - from, requests, polls, waits: coord.ota_waits, too_soon: coord.ota_too_soon }
+    })
+    .0
+}
+
+#[test]
+fn an_update_is_downloaded_in_bursts_and_activated() {
+    let d = download_under(Polling::Every);
+    for polling in [Polling::Watched, Polling::Leaping, Polling::Jumping] {
+        assert_eq!(download_under(polling), d, "the same download {polling:?} as polled every millisecond");
+    }
+    let file_len = make_ota_file(&make_image(IMAGE_LEN, 13), 0, 0, NEW_VERSION, 0, false).len() as u32;
+    let blocks = file_len.div_ceil(OtaPolicy::SLEEPY.block as u32);
+    assert_eq!(d.requests.len() as u32, blocks + d.waits, "each block once and the requests answered WAIT_FOR_DATA asked again");
+    assert_eq!(d.too_soon, 1, "only the second request, before the first WAIT_FOR_DATA told the period");
+    assert_eq!(d.waits, 1 + (blocks - 1) / RATE.burst, "a rest after every {} blocks", RATE.burst);
+    assert_eq!((d.requests[0].1, d.requests[0].3), (FIELD_BLOCK_PERIOD, Some(0)), "MinimumBlockPeriod in each request (ZCL8 11.13.6.2.8), 0 until the server sets it");
+    assert!(d.requests[2..].iter().all(|r| r.3 == Some(RATE.period_ms)), "the server's period taken from its WAIT_FOR_DATA (11.13.8.2.9)");
+    let gaps: Vec<u32> = d.requests.windows(2).map(|w| w[1].0 - w[0].0).collect();
+    assert!(gaps[1..].iter().all(|g| *g + zigbee_sim::OTA_RELAY_SLACK_MS >= RATE.period_ms as u32), "never faster than the period: {gaps:?}");
+    let rests = gaps.iter().filter(|g| **g >= RATE.rest_s * SECOND_MS).count() as u32;
+    assert_eq!(rests, d.waits - 1, "the rests asked for after each burst: {gaps:?}");
+    for w in d.requests.windows(2).filter(|w| w[1].0 - w[0].0 < LONG_MS) {
+        assert_eq!(d.polls.iter().filter(|p| **p > w[0].0 && **p < w[1].0).count(), 1, "within a burst one poll for each answer and none in the period: {:?}", d.polls);
+    }
+    assert_eq!(d.polls.len(), d.cost.data_requests);
+    assert_eq!(d.cost, DOWNLOAD, "from the Image Notify to the activation");
+    assert_eq!(d.took_ms, DOWNLOAD_MS, "{} rests of {} s and {} blocks a period apart", d.waits - 1, RATE.rest_s, blocks);
 }
