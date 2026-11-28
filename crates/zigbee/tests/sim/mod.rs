@@ -85,17 +85,29 @@ pub struct OtaFile {
 
 pub const DIAGNOSTICS_LISTED: usize = (zigbee::stack::RETAIN_MAX != 0) as usize;
 
-pub fn without_absent_diagnostics(mut desc: Vec<u8>, len_at: usize, count_at: usize) -> Vec<u8> {
-    if DIAGNOSTICS_LISTED == 0 {
-        let first = count_at + 1;
-        let n = desc[count_at] as usize;
-        if let Some(i) = (0..n).map(|i| first + 2 * i).find(|&i| desc[i..i + 2] == [0x05, 0x0B]) {
-            desc.drain(i..i + 2);
-            desc[len_at] -= 2;
-            desc[count_at] -= 1;
-        }
+pub fn listed(cluster: u16) -> bool {
+    match cluster {
+        0x0B05 => DIAGNOSTICS_LISTED != 0,
+        0x0004 => zigbee::stack::limits::GROUP_TABLE != 0,
+        0x1000 => zigbee::stack::bdb::NODE_COMMISSIONING_CAPABILITY & 0x08 != 0,
+        0x0019 => Stack::<SimHal>::MEMORY.iter().any(|p| p.0 == "stack.core.ota" && p.1 != 0),
+        _ => true,
     }
-    desc
+}
+
+pub fn without_absent_clusters(desc: Vec<u8>, len_at: usize, count_at: usize) -> Vec<u8> {
+    let mut out = desc[..count_at].to_vec();
+    let mut at = count_at;
+    for _ in 0..2 {
+        let n = desc[at] as usize;
+        let kept: Vec<u8> = desc[at + 1..at + 1 + 2 * n].chunks(2).filter(|c| listed(u16::from_le_bytes([c[0], c[1]]))).flatten().copied().collect();
+        out.push((kept.len() / 2) as u8);
+        out.extend(kept);
+        at += 1 + 2 * n;
+    }
+    out.extend_from_slice(&desc[at..]);
+    out[len_at] -= (desc.len() - out.len()) as u8;
+    out
 }
 
 pub const IDENTITY: Identity = Identity {

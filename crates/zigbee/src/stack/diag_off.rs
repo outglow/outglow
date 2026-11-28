@@ -183,6 +183,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn diag_timers(&mut self, _now: u32) {}
 
+    #[cfg(feature = "ota-client")]
     pub(crate) fn diag_retain_now(&mut self) {}
 
     pub(crate) fn diag_keep(&mut self) {}

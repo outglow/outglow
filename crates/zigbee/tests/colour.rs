@@ -4,7 +4,9 @@ use crate::sim::*;
 const IDENTIFY: u16 = 0x0003;
 const LEVEL: u16 = 0x0008;
 const COLOR: u16 = 0x0300;
+#[cfg(feature = "groups")]
 const SCENES: u16 = 0x0005;
+#[cfg(feature = "groups")]
 const GROUPS: u16 = 0x0004;
 
 fn colour_bulb() -> (Net, usize, u16) {
@@ -129,6 +131,7 @@ fn a_light_that_is_off_takes_a_colour_only_with_execute_if_off() {
     assert_eq!(last_command(&net, n), Command::MoveToXy { x: 0x0201, y: 0x0403, transition_ms: 0 }, "at once");
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn scenes_keep_the_colour_and_its_mode() {
     let (mut net, n, short) = colour_bulb();
@@ -332,6 +335,7 @@ fn colour_commands_in_one_poll_see_the_colour_the_ones_before_set() {
     assert_eq!(in_one_poll(&[(COLOR, 0x01, &[1, 10]), (LEVEL, 0x00, &[200, 0, 0])]), vec![Command::MoveHue { up: true, rate: 10 << 8 }, level(200)]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_scene_colour_of_only_x_and_y_is_recalled_as_that_xy() {
     let (mut net, n, short) = colour_bulb();
@@ -392,6 +396,7 @@ fn a_hue_set_over_ble_during_a_move_hue_is_where_a_step_starts() {
     assert_eq!(last_command(&net, n), Command::MoveToHueSaturation { hue: 110, sat: 254, direction: HueDirection::Up, transition_ms: 0 }, "the bulb's report says the hue no longer moves");
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_scene_stored_during_a_move_hue_keeps_the_hue_reached() {
     let (mut net, n, short) = colour_bulb();

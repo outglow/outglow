@@ -9,6 +9,9 @@ The phase of the OTA client, from [`Core::ota_state`](crate::stack::Core::ota_st
 | `Waiting` | waiting for the activation time the server gave |
 | `Held` | the server said to wait for its word, or named a time more than 20 days away; the client sends Upgrade End again after an hour, or after 20 days |
 
+Built without the feature `ota-client` the stack has no OTA client and the
+state is always `Idle`.
+
 The firmware of this repository uses the state to decide who may use the
 flash area a downloaded image is staged in: it releases the area while the
 state is `Idle` or `Querying`.

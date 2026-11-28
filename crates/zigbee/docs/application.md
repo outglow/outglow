@@ -58,8 +58,9 @@ The core does, for any application:
   [`read`](Application::read) and reports them when `reportable`; they are
   never writable. The lamp puts the counters of the Outglow bulb's BLE
   stack there, on endpoint 1 ([`BleCounters`](crate::stack::BleCounters)).
-  The OTA Upgrade client, touchlink and the Green Power proxy (endpoint
-  242, with the feature `green-power-proxy`) are the core's as well.
+  The OTA Upgrade client (with the feature `ota-client`), touchlink (with
+  `touchlink-target`) and the Green Power proxy (endpoint 242, with the
+  feature `green-power-proxy`) are the core's as well.
 
 The application does everything that is specific to the device: the
 clusters it lists, including Basic, Identify, Groups and every
@@ -676,7 +677,8 @@ list [`endpoint`](Application::endpoint) gives:
   Upgrade (0x0019), as the core found it at construction: the client looks
   for the server with a `Match_Desc_req` of that endpoint's profile and
   sends its requests from that endpoint under that profile. An application
-  without such an endpoint has no OTA client: it never asks for an image.
+  without such an endpoint, or a stack built without the feature
+  `ota-client`, has no OTA client: it never asks for an image.
 - **Diagnostics** is served, its manufacturer-specific attributes and its
   command included, and reported on every endpoint whose input clusters
   list it.

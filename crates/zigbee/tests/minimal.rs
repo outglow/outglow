@@ -274,6 +274,7 @@ fn the_tables_of_a_device_without_children_say_they_would_be_allowed_as_a_parent
     assert_eq!(ask(&mut net, short, 0x0021, &p), [SUCCESS], "bound");
     net.run(100);
     assert_eq!(net.air.borrow().ports[id].nv[&(NvItem::Tables as u8)].last(), Some(&1), "the last octet of Tables, children allowed");
+    assert_eq!(net.air.borrow().ports[id].nv[&(NvItem::Tables as u8)].len(), 135, "8 groups, empty without the feature groups, 8 bindings, 3 default reports");
 }
 
 #[cfg(not(feature = "router"))]
@@ -355,4 +356,128 @@ fn without_the_client_every_send_of_the_application_is_refused_as_busy() {
     let n = end_device_of_the_coordinator(&mut net);
     let refused = net.nodes[n].stack.with_app(|_, cx| cx.send(1, Dest::Node { short: 0x0000, ep: 1 }, 0x0006, 0x02, &[], SendOptions::default()));
     assert_eq!(refused, Err(SendError::Busy));
+}
+
+const GROUPS: u16 = 0x0004;
+const ON_OFF: u16 = 0x0006;
+const OTA: u16 = 0x0019;
+const TOUCHLINK: u16 = 0x1000;
+const UNSUPPORTED_CLUSTER: u8 = 0xC3;
+const DEFAULT_RESPONSE: u8 = 0x0B;
+
+#[test]
+fn the_simple_descriptor_lists_groups_touchlink_and_the_ota_client_exactly_with_their_features() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let se = net.nodes[n].short();
+    let a = se.to_le_bytes();
+    let desc = ask(&mut net, se, SIMPLE_DESC_REQ, &[a[0], a[1], 1]);
+    let list = |at: usize| -> Vec<u16> { desc[at + 1..at + 1 + 2 * desc[at] as usize].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
+    let inputs = list(10);
+    let outputs = list(11 + 2 * inputs.len());
+    assert_eq!(inputs.contains(&GROUPS), cfg!(feature = "groups"), "{inputs:04x?}");
+    assert_eq!(inputs.contains(&TOUCHLINK), cfg!(feature = "touchlink-target"), "{inputs:04x?}");
+    assert_eq!(outputs, if cfg!(feature = "ota-client") { vec![OTA] } else { vec![] });
+}
+
+#[test]
+fn an_image_notify_starts_a_download_exactly_with_the_feature_ota_client() {
+    let ota = cfg!(feature = "ota-client");
+    let mut net = Net::new();
+    let n = if Role::ROUTER.is_some() { net.join_node() } else { end_device_of_the_coordinator(&mut net) };
+    net.run(10_000);
+    let (id, short) = (net.nodes[n].id, net.nodes[n].short());
+    let image = make_image(3_000, 7);
+    let image_type = IDENTITY.image_type;
+    net.coord.ota_file = Some(OtaFile { manufacturer: MFR, image_type, version: 0x0002_0000, data: make_ota_file(&image, MFR, image_type, 0x0002_0000, 0, false) });
+    net.coord.ota_drop_blocks = 2;
+    net.coord.ota_notify(short);
+    net.run(1_500);
+    assert_eq!(net.nodes[n].stack.ota_state() == zigbee::stack::OtaState::Downloading, ota);
+    assert_eq!(net.coord.ota_queries > 0, ota, "Query Next Image Request");
+    assert_eq!(!net.air.borrow().ports[id].staging.is_empty(), ota, "Hal::ota_begin");
+    if !ota {
+        assert!(!net.coord.zcl_rx.iter().any(|(s, c, _)| *s == short && *c == OTA), "no frame of the OTA cluster for the Image Notify, not even a Default Response");
+    }
+    net.run(60_000);
+    assert_eq!(net.air.borrow().ports[id].activated, ota, "the new image activated");
+    if !ota {
+        assert_eq!(net.nodes[n].stack.ota_state(), zigbee::stack::OtaState::Idle);
+        assert!(!net.air.borrow().ports[id].nv.contains_key(&(NvItem::OtaProgress as u8)), "no progress record");
+    }
+}
+
+fn touchlink_scan_request(net: &mut Net, port: usize, seq: u8) {
+    let mut f = zigbee::util::Buf::new();
+    mac::Header {
+        frame_type: mac::FRAME_DATA,
+        security: false,
+        pending: false,
+        ack_request: false,
+        seq,
+        dst_pan: 0xFFFF,
+        dst: Addr::Short(0xFFFF),
+        src_pan: 0x1234,
+        src: Addr::Ext(0x00AA_BBCC_DDEE_FF01),
+    }
+    .write(&mut f);
+    f.u16(0x000B);
+    f.u8(0x0B);
+    f.u16(TOUCHLINK);
+    f.u16(0xC05E);
+    f.bytes(&[0x11, seq, 0x00, 0x78, 0x56, 0x34, seq, 0x05, 0x12]);
+    for channel in 11..=26 {
+        net.air.borrow_mut().ports[port].channel = channel;
+        net.air.borrow_mut().transmit(port, f.as_slice());
+        net.run(40);
+    }
+}
+
+#[test]
+fn a_touchlink_scan_request_is_answered_exactly_with_the_feature_on_the_network_and_off_it() {
+    for joined in [true, false] {
+        let mut net = Net::new();
+        let n = match (joined, Role::ROUTER.is_some()) {
+            (true, true) => net.join_node(),
+            (true, false) => end_device_of_the_coordinator(&mut net),
+            (false, router) => {
+                net.coord.permit_join = false;
+                let n = if router { net.add_node() } else { net.add_end_device(AWAKE) };
+                net.run(500);
+                n
+            }
+        };
+        assert_eq!(net.nodes[n].stack.state() == State::Up, joined);
+        let port = net.air.borrow_mut().add_port(0x00AA_BBCC_DDEE_FF01);
+        let t = net.now();
+        touchlink_scan_request(&mut net, port, 1);
+        net.run(9_000);
+        touchlink_scan_request(&mut net, port, 2);
+        let answers = net.sent_by(net.nodes[n].id, t).iter().filter(|f| f.len() > 23 && f[0] & 7 == 1 && f[23] & 3 == 3).count();
+        assert_eq!(answers > 0, cfg!(feature = "touchlink-target"), "joined {joined}: a Scan Response");
+    }
+}
+
+#[test]
+fn a_group_is_added_and_a_frame_to_it_delivered_exactly_with_the_feature_groups() {
+    let groups = cfg!(feature = "groups");
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let (id, short) = (net.nodes[n].id, net.nodes[n].short());
+    let seq = net.coord.zcl(short, GROUPS, 0x01, 0x00, &[0x34, 0x12, 0]);
+    net.run(300);
+    match groups {
+        true => assert_eq!(net.coord.last_zcl(short, GROUPS, 0x00).unwrap(), vec![0x19, seq, 0x00, SUCCESS, 0x34, 0x12], "Add Group Response"),
+        false => assert_eq!(net.coord.last_zcl(short, GROUPS, DEFAULT_RESPONSE).unwrap(), vec![0x18, seq, DEFAULT_RESPONSE, 0x00, UNSUPPORTED_CLUSTER], "no Groups cluster"),
+    }
+    net.run(2_000);
+    let tables = net.air.borrow().ports[id].nv.get(&(NvItem::Tables as u8)).cloned();
+    if let Some(tables) = tables {
+        assert_eq!(tables.len(), 135, "the record keeps its layout of 8 groups with the feature or without");
+        assert_eq!(tables[1..3], if groups { [0x34, 0x12] } else { [0, 0] });
+    }
+    let before = net.nodes[n].commands.len();
+    net.coord.zcl_group(0x1234, ON_OFF, 0x01, &[]);
+    net.run(300);
+    assert_eq!(net.nodes[n].commands.len() > before, groups, "On to the group");
 }

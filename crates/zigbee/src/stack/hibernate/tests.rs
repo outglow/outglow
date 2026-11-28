@@ -102,7 +102,8 @@ fn stack_of(h: &Hibernation, parent: u16) -> Bulb {
 fn what_a_stack_hibernates_another_takes_back_field_by_field() {
     for (v, b, on) in [(0x0102_0304, 0x11, true), (u32::MAX, u8::MAX, true), (0x0102_0304, 0x11, false)] {
         let polled_at = if cfg!(feature = "sleepy") { v ^ 14 } else { 0 };
-        let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), polled_at, ..every(v, b, on) };
+        let ota_at = if cfg!(feature = "ota-client") { v ^ 9 } else { 0 };
+        let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), polled_at, ota_at, ..every(v, b, on) };
         let thawed = stack_of(&h, 0x4A2C);
         assert_eq!(thawed.core.hibernation(), h, "every field set by thaw and read by hibernation");
         assert_eq!(thawed.core.heard_routers(), 1, "the routers heard stay");

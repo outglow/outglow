@@ -61,6 +61,7 @@ fn a_stack_with_work_waiting_is_busy() {
 fn an_idle_stack_waits_for_its_next_deadline() {
     for now in STARTS {
         let mut s = quiet(now);
+        s.announce_at = Some(now.wrapping_add(100_000));
         let at = s.next_deadline(now).unwrap();
         assert_ne!(at, now);
         assert_eq!(s.idle(), Idle::Until(at), "from {now}");
@@ -126,6 +127,7 @@ fn only_a_sleepy_end_device_sleeps_deep() {
 fn a_turn_of_the_loop_sleeps_until_the_deadline_and_wakes_there() {
     for now in STARTS {
         let mut s = sleepy(now);
+        s.announce_at = Some(now.wrapping_add(5_000));
         let at = s.next_deadline(now).unwrap();
         slept();
         assert_eq!(run_once(&mut s), Wake::Timer);

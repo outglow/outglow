@@ -136,7 +136,7 @@ fn a_broadcast_simple_descriptor_request_for_a_missing_endpoint_is_not_answered_
     let (mut net, _, short) = bulb();
     let s = short.to_le_bytes();
     assert_eq!(ask(&mut net, 0xFFFD, SIMPLE_DESC_REQ, &[s[0], s[1], 0]), None);
-    assert_eq!(ask(&mut net, 0xFFFD, SIMPLE_DESC_REQ, &[s[0], s[1], 1]).unwrap()[..6], [0x00, s[0], s[1], 26 - 2 * (1 - DIAGNOSTICS_LISTED as u8), 1, 0x04]);
+    assert_eq!(ask(&mut net, 0xFFFD, SIMPLE_DESC_REQ, &[s[0], s[1], 1]).unwrap()[..6], [0x00, s[0], s[1], 26 - 2 * [0x0B05, 0x0004, 0x1000, 0x0019].into_iter().filter(|c| !listed(*c)).count() as u8, 1, 0x04]);
 }
 
 #[test]
@@ -358,6 +358,7 @@ fn a_device_announce_cut_short_teaches_nothing() {
     assert_eq!(net.nodes[n].stack.state(), zigbee::stack::State::Up);
 }
 
+#[cfg(feature = "ota-client")]
 #[test]
 fn a_match_descriptor_response_without_a_match_finds_no_ota_server() {
     let mut net = Net::new();

@@ -1,7 +1,13 @@
 use bulb_core::command::Command;
-use zigbee::mac::{self, Addr};
+#[cfg(feature = "touchlink-target")]
+use zigbee::mac::Addr;
+#[cfg(any(feature = "router", feature = "touchlink-target"))]
+use zigbee::mac;
 use zigbee::nwk;
-use zigbee::stack::{Identity, OtaState, State};
+#[cfg(feature = "ota-client")]
+use zigbee::stack::OtaState;
+use zigbee::stack::{Identity, State};
+#[cfg(any(feature = "router", feature = "touchlink-target"))]
 use zigbee::util::Buf;
 
 use crate::sim::leap::{under, with_deadlines_late_by, Polling};
@@ -18,9 +24,12 @@ const LEVEL: u16 = 0x0008;
 const COLOR: u16 = 0x0300;
 #[cfg(feature = "router")]
 const DIAGNOSTICS: u16 = 0x0B05;
+#[cfg(any(feature = "router", feature = "ota-client"))]
 const MFG: u16 = 0x1141;
+#[cfg(feature = "ota-client")]
 const IMAGE_TYPE: u16 = 0x0390;
 const SWITCH: u32 = 0x0171_2345;
+#[cfg(feature = "touchlink-target")]
 const INITIATOR: u64 = 0x00AA_BBCC_DDEE_FF01;
 
 struct Outcome {
@@ -246,6 +255,7 @@ fn a_parent_without_a_trust_center_sends_the_key_at_the_same_time_however_it_is_
     every_way(a_parent_without_a_trust_center);
 }
 
+#[cfg(feature = "ota-client")]
 fn an_update_over_the_air() -> Net {
     let (mut net, n, short) = joined();
     let image = make_image(3_000, 7);
@@ -260,6 +270,7 @@ fn an_update_over_the_air() -> Net {
     net
 }
 
+#[cfg(feature = "ota-client")]
 #[test]
 fn an_update_is_downloaded_block_by_block_at_the_same_times_however_the_stack_is_polled() {
     every_way(an_update_over_the_air);
@@ -320,6 +331,7 @@ fn a_green_power_proxy_forwards_and_ends_commissioning_the_same_however_it_is_po
     every_way(green_power_commissioning);
 }
 
+#[cfg(feature = "touchlink-target")]
 fn touchlink_scan(net: &mut Net, port: usize, seq: u8, channels: &[u8]) {
     let mut f = Buf::new();
     mac::Header {
@@ -346,6 +358,7 @@ fn touchlink_scan(net: &mut Net, port: usize, seq: u8, channels: &[u8]) {
     }
 }
 
+#[cfg(feature = "touchlink-target")]
 fn a_touchlink_scan() -> Net {
     let mut net = Net::new();
     net.coord.permit_join = false;
@@ -361,6 +374,7 @@ fn a_touchlink_scan() -> Net {
     net
 }
 
+#[cfg(feature = "touchlink-target")]
 fn a_touchlink_scan_of_a_joined_bulb() -> Net {
     let (mut net, _, _) = joined();
     let port = net.air.borrow_mut().add_port(INITIATOR);
@@ -371,11 +385,13 @@ fn a_touchlink_scan_of_a_joined_bulb() -> Net {
     net
 }
 
+#[cfg(feature = "touchlink-target")]
 #[test]
 fn a_touchlink_transaction_with_a_joined_bulb_ends_at_the_same_time_however_it_is_polled() {
     every_way(a_touchlink_scan_of_a_joined_bulb);
 }
 
+#[cfg(feature = "touchlink-target")]
 #[test]
 fn a_touchlink_transaction_holds_the_scan_and_ends_the_same_however_the_stack_is_polled() {
     every_way(a_touchlink_scan);
@@ -765,6 +781,7 @@ fn a_report_waits_for_its_minimum_interval_and_comes_at_its_maximum_however_the_
     assert!(skipped > 3_000_000, "{skipped} polls left out of an hour");
 }
 
+#[cfg(feature = "ota-client")]
 #[cfg(feature = "diagnostics")]
 fn a_bulb_asked_for_no_copy_of_its_diagnostics_and_no_noise() -> Net {
     let mut net = Net::new();
@@ -790,6 +807,7 @@ fn a_bulb_asked_for_no_copy_of_its_diagnostics_and_no_noise() -> Net {
     net
 }
 
+#[cfg(feature = "ota-client")]
 #[cfg(feature = "diagnostics")]
 #[test]
 fn a_hal_without_a_period_gets_a_copy_of_the_diagnostics_only_before_a_restart_however_the_stack_is_polled() {

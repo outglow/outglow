@@ -46,6 +46,7 @@ mod nv_snapshot;
 #[cfg(feature = "router")]
 mod nwk_commands;
 mod objects;
+#[cfg(feature = "ota-client")]
 mod ota;
 #[cfg(feature = "parent")]
 mod parent;
@@ -61,6 +62,7 @@ mod sleepy_commissioning;
 mod sleepy_radio;
 mod start_up;
 mod steering;
+#[cfg(feature = "touchlink-target")]
 mod touchlink;
 #[cfg(feature = "router")]
 mod traces;

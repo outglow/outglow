@@ -18,7 +18,7 @@ mod neighbor_tests;
 mod net;
 mod nv;
 mod objects;
-mod ota;
+#[cfg_attr(not(feature = "ota-client"), path = "ota_off.rs")] mod ota;
 #[cfg(feature = "parent")]
 mod parent;
 #[cfg(not(feature = "parent"))]
@@ -32,7 +32,7 @@ mod routing;
 #[path = "routing_off.rs"]
 mod routing;
 mod timeout;
-mod touchlink;
+#[cfg_attr(not(feature = "touchlink-target"), path = "touchlink_off.rs")] mod touchlink;
 mod upstream;
 mod zcl;
 mod zdo;
@@ -69,7 +69,7 @@ pub(crate) use limits::DISCOVERIES;
 pub(crate) use limits::BTT;
 pub(crate) use limits::{BCAST, HELD};
 pub(crate) use limits::APS_DUPS;
-pub(crate) use limits::{BINDINGS, GROUPS};
+pub(crate) use limits::{BINDINGS, GROUPS, GROUP_TABLE};
 pub(crate) use limits::ADDR_MAP;
 pub(crate) const CMDS: usize = 8;
 const CMDS_PER_POLL: usize = 5;
@@ -519,7 +519,7 @@ pub struct Core<H: Hal> {
     pub(crate) routing: routing::Routing,
     pub(crate) seen: [Seen; BTT],
     pub(crate) aps_dups: [Seen; APS_DUPS],
-    pub(crate) groups: [u16; GROUPS],
+    pub(crate) groups: [u16; GROUP_TABLE],
     pub(crate) bindings: [Binding; BINDINGS],
     pub(crate) addr_map: [(u64, u16); ADDR_MAP],
     pub(crate) addr_next: u8,
@@ -773,7 +773,7 @@ impl<H: Hal> Core<H> {
             routing: routing::Routing::new(now),
             seen: [Seen::EMPTY; BTT],
             aps_dups: [Seen::EMPTY; APS_DUPS],
-            groups: [0; GROUPS],
+            groups: [0; GROUP_TABLE],
             bindings: [Binding::EMPTY; BINDINGS],
             addr_map: [(0, 0xFFFF); ADDR_MAP],
             addr_next: 0,

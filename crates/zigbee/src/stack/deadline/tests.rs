@@ -1,5 +1,6 @@
 use super::super::address_tests::{Scripted, IDENTITY};
 use super::super::join::STEERING_OPEN_DUE;
+#[cfg(feature = "touchlink-target")]
 use super::super::touchlink::Transaction;
 use super::super::reporting::DEFAULT_REPORTS;
 use super::super::{Application, Attr, Deferred, Identity, Report, NO_TRUST_CENTER};
@@ -15,7 +16,11 @@ pub(crate) type Bulb = Stack<Scripted>;
 pub(crate) type Set = fn(&mut Bulb, u32);
 
 const FAR: u32 = 100_000;
-pub(crate) const QUIET: u32 = if cfg!(feature = "diagnostics") { 60_000 } else { FAR };
+pub(crate) const QUIET: u32 = match (cfg!(feature = "diagnostics"), cfg!(any(feature = "router", feature = "ota-client"))) {
+    (true, _) => 60_000,
+    (false, true) => FAR,
+    (false, false) => super::MAX_SLEEP_MS,
+};
 const ON_OFF: usize = 0;
 const LEVEL: usize = 1;
 const COLOR_TEMP: usize = 2;
@@ -33,7 +38,8 @@ pub(crate) fn quiet_as(now: u32, identity: Identity, black_box: bool) -> Bulb {
     let far = now.wrapping_add(FAR);
     s.state = State::Up;
     s.timer = now;
-    (s.report_at, s.ota.at) = (far, far);
+    s.report_at = far;
+    s.ota_thaw(far);
     super::super::routing::tests::link_status_at(&mut s, far);
     super::super::routing::tests::age_at(&mut s, far);
     s.reports[LEVEL].last = s.app.light.level as u32;
@@ -93,7 +99,7 @@ pub(crate) fn earlier_of_two(start: fn(u32) -> Bulb, timers: &[(&str, Set)]) {
 }
 
 #[cfg(feature = "router")]
-const TIMERS: [(&str, Set); 21] = [
+const TIMERS: [(&str, Set); 19] = [
     ("leave", |s, at| s.leave_at = Some(at)),
     ("channel change", |s, at| s.channel_at = Some((at, 20))),
     ("PAN change", |s, at| s.pan_at = Some((at, 0x2222))),
@@ -107,7 +113,6 @@ const TIMERS: [(&str, Set); 21] = [
     ("address conflict memory", |s, at| s.conflict = (0x1234, at)),
     ("broadcast transaction", |s, at| (s.seen[super::super::BTT - 1].used, s.seen[super::super::BTT - 1].expires) = (true, at)),
     ("APS duplicate", |s, at| (s.aps_dups[super::super::APS_DUPS - 1].used, s.aps_dups[super::super::APS_DUPS - 1].expires) = (true, at)),
-    ("OTA", |s, at| s.ota.at = at),
     ("link key exchange", |s, at| (s.tclk_step, s.tclk_at) = (1, at)),
     ("end device timeout response", |s, at| s.ed_timeout.wait = Some(at)),
     ("periodic report", |s, at| {
@@ -124,8 +129,17 @@ const TIMERS: [(&str, Set); 21] = [
         bind(s, 2, 0x000C);
     }),
     ("timed off", |s, at| (s.app.light.on, s.reports[ON_OFF].last, s.app.on_time, s.app.tenths_since) = (true, 1, 7, at.wrapping_sub(700))),
-    ("touchlink transaction", |s, at| s.touchlink = Some(Transaction { id: 1, initiator: 2, until: at, response: 3, pan: 4 })),
 ];
+
+#[cfg(all(feature = "router", feature = "ota-client"))]
+const OTA: [(&str, Set); 1] = [("OTA", |s, at| s.ota.at = at)];
+#[cfg(all(feature = "router", not(feature = "ota-client")))]
+const OTA: [(&str, Set); 0] = [];
+
+#[cfg(all(feature = "router", feature = "touchlink-target"))]
+const TOUCHLINK: [(&str, Set); 1] = [("touchlink transaction", |s, at| s.touchlink = Some(Transaction { id: 1, initiator: 2, until: at, response: 3, pan: 4 }))];
+#[cfg(all(feature = "router", not(feature = "touchlink-target")))]
+const TOUCHLINK: [(&str, Set); 0] = [];
 
 #[cfg(feature = "router")]
 const APPLICATION: [(&str, Set); 1] = [("identify", |s, at| s.app.identify_until = Some(at))];
@@ -143,7 +157,7 @@ const WAITS: [(&str, Set); 5] = [
 #[cfg(feature = "router")]
 fn joined_timers() -> Vec<(&'static str, Set)> {
     let modules = [&super::super::routing::tests::TIMERS[..], &super::super::parent::tests::TIMERS[..], &super::super::gp::tests::TIMERS[..]];
-    TIMERS.iter().chain(APPLICATION.iter()).chain(TRANSITIONS.iter()).chain(modules.into_iter().flatten()).copied().collect()
+    TIMERS.iter().chain(&OTA).chain(&TOUCHLINK).chain(APPLICATION.iter()).chain(TRANSITIONS.iter()).chain(modules.into_iter().flatten()).copied().collect()
 }
 
 #[test]
@@ -179,7 +193,7 @@ fn a_quiet_joined_stack_waits_for_the_noise_measurement_of_its_diagnostics() {
 #[cfg(feature = "router")]
 #[test]
 fn every_timer_of_a_joined_stack_is_its_deadline_and_a_poll_before_it_changes_nothing() {
-    for (name, set) in TIMERS.iter().chain(APPLICATION.iter()).chain(TRANSITIONS.iter()) {
+    for (name, set) in TIMERS.iter().chain(&OTA).chain(&TOUCHLINK).chain(APPLICATION.iter()).chain(TRANSITIONS.iter()) {
         announced(name, *set);
     }
 }
@@ -209,6 +223,7 @@ fn a_stack_not_joined_waits_for_its_one_timer_whatever_the_timers_of_a_joined_on
     }
 }
 
+#[cfg(feature = "touchlink-target")]
 #[test]
 fn a_touchlink_transaction_ends_at_its_time_in_a_stack_not_joined_too() {
     announced_in(
@@ -245,7 +260,7 @@ fn the_deadlines_of_a_module_with_nothing_waiting_are_none() {
     assert_eq!(s.link_deadline(1_000), Some(181_001));
     assert_eq!(s.routing_deadline(1_000), Some(101_000));
     assert_eq!(s.parent_deadline(1_000), None);
-    assert_eq!(s.ota_deadline(1_000), Some(101_000));
+    assert_eq!(s.ota_deadline(1_000), cfg!(feature = "ota-client").then_some(101_000));
     assert_eq!(s.app.light_deadline(1_000), None);
     assert_eq!(s.report_deadline(&s.app, 1_000), None, "no binding, no report");
 }
@@ -623,7 +638,7 @@ fn thirty_days_off_the_network_leave_no_timer_of_a_joined_stack_on_the_wrong_sid
         s.core.resume(back);
         #[cfg(feature = "diagnostics")]
         assert_eq!(s.diag.noise_at, back, "the noise is measured at once, not in nineteen days");
-        assert_eq!((s.diag_deadline(back), s.report_at, s.ota.at), (cfg!(feature = "diagnostics").then_some(back), back, back), "from {start}");
+        assert_eq!((s.diag_deadline(back), s.report_at, s.ota_at()), (cfg!(feature = "diagnostics").then_some(back), back, if cfg!(feature = "ota-client") { back } else { 0 }), "from {start}");
         assert!(s.next_deadline(back).is_some_and(|at| at.wrapping_sub(back) < 1_000));
     }
 }
@@ -653,6 +668,7 @@ fn what_the_last_step_saw_of_the_receive_queue_is_no_state() {
     assert_eq!(dump(&s), before);
 }
 
+#[cfg(feature = "ota-client")]
 #[test]
 fn an_application_without_an_ota_client_has_no_ota_deadline() {
     for now in STARTS {

@@ -304,7 +304,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn state_timers(&mut self, app: &mut impl Application, now: u32) {
-        self.touchlink = self.touchlink.filter(|t| !due(now, t.until));
+        self.touchlink = self.touchlink.filter(|t| !due(now, t.until()));
         if self.state != State::Up {
             app.tick(&mut Cx::new(self), now);
         }
@@ -314,7 +314,7 @@ impl<H: Hal> Core<H> {
             State::Down if !self.bdb.steering() => {}
             State::Rejoin => self.rejoin_timers(now),
             _ if !due(now, self.timer) => {}
-            State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until),
+            State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until()),
             State::Down => {
                 crate::fwlog!(self.hal, state(self.state, State::Scan, crate::fwlog::why::JOIN));
                 self.bdb.round_begins();
@@ -604,7 +604,7 @@ impl<H: Hal> Core<H> {
         self.mac_transmit(f.as_slice());
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)] #[cfg(feature = "touchlink-target")]
     pub(crate) fn adopt_network(&mut self, app: &mut impl Application, now: u32, channel: u8, pan: u16, ext_pan: u64, update_id: u8, short: u16, key: [u8; 16]) {
         if self.state == State::Up {
             self.send_leave();
@@ -743,7 +743,7 @@ impl<H: Hal> Core<H> {
         self.leave_parent();
         self.clear_tables();
         self.leave_upstream();
-        self.groups = [0; super::GROUPS];
+        self.groups = [0; super::GROUP_TABLE];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];
         self.gp.reset();
         self.parent.reset();

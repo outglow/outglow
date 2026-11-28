@@ -8,6 +8,7 @@ const ON_OFF: u16 = 0x0006;
 const LEVEL: u16 = 0x0008;
 const COLOR: u16 = 0x0300;
 
+#[cfg(feature = "groups")]
 fn in_group() -> (Net, usize, u16) {
     let mut net = Net::new();
     let n = net.join_node();
@@ -22,6 +23,7 @@ fn level(net: &mut Net, short: u16, level: u8) {
     net.run(50);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_stored_scene_is_recalled() {
     let (mut net, n, short) = in_group();
@@ -53,6 +55,7 @@ fn a_stored_scene_is_recalled() {
     assert_eq!(net.coord.last_zcl(short, SCENES, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x05, 0x8B]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn scenes_are_added_viewed_listed_and_removed() {
     let (mut net, n, short) = in_group();
@@ -85,6 +88,7 @@ fn scenes_are_added_viewed_listed_and_removed() {
     assert_eq!(net.coord.last_zcl(short, SCENES, 0x01).unwrap(), vec![0x19, seq, 0x01, 0x8B, 0x34, 0x12, 3]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn scenes_survive_a_power_cycle_and_go_with_their_group() {
     let (mut net, n, short) = in_group();
@@ -122,7 +126,7 @@ fn the_tunable_white_bulb_is_a_color_temperature_light() {
     net.run(50);
     assert_eq!(
         net.coord.last_zdo(short, 0x8004).unwrap(),
-        without_absent_diagnostics(
+        without_absent_clusters(
             vec![
                 seq, 0x00, s[0], s[1], 28, 1, 0x04, 0x01, 0x0C, 0x01, 1, 9, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00,
                 0x06, 0x00, 0x08, 0x00, 0x00, 0x03, 0x05, 0x0B, 0x00, 0x10, 1, 0x19, 0x00
@@ -427,6 +431,7 @@ fn on_with_timed_off_turns_the_light_off_again_and_guards_the_off_state() {
     assert_eq!(net.nodes[n].commands.last(), Some(&Command::On));
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn scenes_take_transition_times_in_tenths_and_can_be_copied() {
     let (mut net, n, short) = in_group();
@@ -478,6 +483,7 @@ fn scenes_take_transition_times_in_tenths_and_can_be_copied() {
     assert_eq!(&net.coord.last_zcl(short, SCENES, 0x41).unwrap()[..9], &[0x19, seq, 0x41, 0x00, 0x78, 0x56, 9, 25, 0]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn commands_sent_to_a_group_or_to_everyone_get_no_cluster_response() {
     let (mut net, n, short) = in_group();
@@ -494,6 +500,7 @@ fn commands_sent_to_a_group_or_to_everyone_get_no_cluster_response() {
     let _ = n;
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn commands_and_attribute_access_can_be_discovered() {
     let (mut net, _, short) = tunable();
@@ -519,7 +526,7 @@ fn commands_and_attribute_access_can_be_discovered() {
         ]
     );
     for (cluster, payload) in
-        [(0x0000u16, vec![]), (IDENTIFY, vec![0; 4]), (GROUPS, vec![0; 4]), (SCENES, vec![0; 8]), (ON_OFF, vec![0; 6]), (LEVEL, vec![1; 8]), (COLOR, vec![1; 12]), (0x1000, vec![0])]
+        [(0x0000u16, vec![]), (IDENTIFY, vec![0; 4]), (GROUPS, vec![0; 4]), (SCENES, vec![0; 8]), (ON_OFF, vec![0; 6]), (LEVEL, vec![1; 8]), (COLOR, vec![1; 12]), (0x1000, vec![0])].into_iter().filter(|c| listed(c.0))
     {
         let seq = net.coord.zcl(short, cluster, 0x00, 0x11, &[0x00, 40]);
         net.run(50);
@@ -537,6 +544,7 @@ fn commands_and_attribute_access_can_be_discovered() {
     }
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn on_level_remaining_time_and_reset_to_factory_defaults() {
     let (mut net, n, short) = tunable();
@@ -654,20 +662,25 @@ fn the_endpoint_shows_its_limits_its_signal_and_that_it_is_a_touchlink_target() 
     assert_eq!(read(&mut net, short, 0x0B05, 0x011C), vec![0x00, 0x20, 100]);
     #[cfg(feature = "diagnostics")]
     assert_eq!(read(&mut net, short, 0x0B05, 0x011D), vec![0x00, 0x28, (-67i8) as u8]);
-    assert_eq!(read(&mut net, short, 0x1000, 0xFFFD), vec![0x00, 0x21, 3, 0]);
-    let seq = net.coord.zcl(short, 0x1000, 0x01, 0x41, &[0]);
-    net.run(50);
-    assert_eq!(net.coord.last_zcl(short, 0x1000, 0x41).unwrap(), vec![0x19, seq, 0x41, 0, 0, 0]);
-    let seq = net.coord.zcl(short, 0x1000, 0x01, 0x42, &[2]);
-    net.run(50);
-    assert_eq!(net.coord.last_zcl(short, 0x1000, 0x42).unwrap(), vec![0x19, seq, 0x42, 0, 2, 0]);
+    #[cfg(feature = "touchlink-target")]
+    {
+        assert_eq!(read(&mut net, short, 0x1000, 0xFFFD), vec![0x00, 0x21, 3, 0]);
+        let seq = net.coord.zcl(short, 0x1000, 0x01, 0x41, &[0]);
+        net.run(50);
+        assert_eq!(net.coord.last_zcl(short, 0x1000, 0x41).unwrap(), vec![0x19, seq, 0x41, 0, 0, 0]);
+        let seq = net.coord.zcl(short, 0x1000, 0x01, 0x42, &[2]);
+        net.run(50);
+        assert_eq!(net.coord.last_zcl(short, 0x1000, 0x42).unwrap(), vec![0x19, seq, 0x42, 0, 2, 0]);
+    }
 }
 
+#[cfg(feature = "groups")]
 fn tenths(net: &mut Net, short: u16, id: u16) -> u16 {
     let v = read(net, short, ON_OFF, id);
     u16::from_le_bytes([v[2], v[3]])
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn every_command_that_turns_the_light_on_sets_global_scene_control() {
     let (mut net, _, short) = in_group();
@@ -705,6 +718,7 @@ fn every_command_that_turns_the_light_on_sets_global_scene_control() {
     assert_eq!(read(&mut net, short, ON_OFF, 0x4000), vec![0x00, 0x10, 0]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn level_commands_and_scenes_that_switch_the_light_end_the_timed_on_period_or_the_guard() {
     let (mut net, n, short) = in_group();
@@ -788,6 +802,7 @@ fn with_on_off_the_lowest_level_is_off_and_a_step_cut_short_takes_less_time() {
     assert_eq!(net.nodes[n].commands.last(), Some(&Command::MoveToLevel { level: 31, transition_ms: 4_000 }));
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_scene_changes_only_the_clusters_it_has_field_sets_for() {
     let (mut net, n, short) = tunable();
@@ -860,6 +875,7 @@ fn a_scene_changes_only_the_clusters_it_has_field_sets_for() {
     assert_eq!(view(&mut net, 4).len(), 24);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn who_is_identifying_in_a_group_or_has_scenes_is_answered_however_it_is_asked() {
     let (mut net, _, short) = in_group();
@@ -901,6 +917,7 @@ fn who_is_identifying_in_a_group_or_has_scenes_is_answered_however_it_is_asked()
     assert_eq!(net.coord.last_zcl(short, SCENES, 0x06).unwrap(), vec![0x19, seq, 0x06, 0x00, 7, 0, 0, 0]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn what_the_bulb_does_not_have_is_unsup_command_and_a_group_twice_is_no_error() {
     let (mut net, n, short) = in_group();
@@ -925,6 +942,7 @@ fn what_the_bulb_does_not_have_is_unsup_command_and_a_group_twice_is_no_error() 
     assert_eq!(net.coord.last_zcl(short, GROUPS, 0x02).unwrap(), vec![0x19, seq, 0x02, 7, 1, 0x34, 0x12]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn group_identifiers_out_of_range_are_invalid_values_and_unknown_groups_are_told_apart() {
     let (mut net, n, short) = in_group();
@@ -988,6 +1006,7 @@ fn group_identifiers_out_of_range_are_invalid_values_and_unknown_groups_are_told
     let _ = n;
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_cluster_command_cut_short_gets_a_default_response_not_half_a_response() {
     let (mut net, _, short) = in_group();
@@ -1018,7 +1037,7 @@ fn the_basic_cluster_says_which_zcl_this_is_and_has_the_attributes_a_light_must_
         vec![0x18, seq, 0x0D, 0, 0x05, 0x00, 0x42, 0x06, 0x00, 0x42, 0x07, 0x00, 0x30, 0x08, 0x00, 0x30, 0x09, 0x00, 0x30, 0x0A, 0x00, 0x41, 0x0B, 0x00, 0x42]
     );
     for (cluster, revision) in
-        [(0x0000u16, 3u8), (IDENTIFY, 2), (GROUPS, 3), (SCENES, 3), (ON_OFF, 2), (LEVEL, 2), (COLOR, 3), (0x0B05, 3), (0x1000, 3)].into_iter().filter(|c| c.0 != 0x0B05 || cfg!(feature = "diagnostics"))
+        [(0x0000u16, 3u8), (IDENTIFY, 2), (GROUPS, 3), (SCENES, 3), (ON_OFF, 2), (LEVEL, 2), (COLOR, 3), (0x0B05, 3), (0x1000, 3)].into_iter().filter(|c| listed(c.0))
     {
         assert_eq!(read(&mut net, short, cluster, 0xFFFD), vec![0x00, 0x21, revision, 0], "cluster {cluster:#06x}");
     }
@@ -1146,6 +1165,7 @@ fn a_scene_colour_of_only_x_and_y_is_recalled_as_a_colour_temperature_on_a_tunab
     assert_eq!(&view[view.len() - 16..], &[0x00, 0x03, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 250, 0]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn a_scene_stored_during_a_fade_keeps_the_level_and_colour_temperature_reached() {
     let mut net = Net::new();

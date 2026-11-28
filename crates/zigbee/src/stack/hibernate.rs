@@ -193,7 +193,7 @@ impl<H: Hal> Core<H> {
             booted: self.booted,
             heard_at: self.heard_at,
             started: self.diag.started,
-            ota_at: self.ota.at,
+            ota_at: self.ota_at(),
             report_at: self.report_at,
             snapshot_at: self.diag.snapshot_at,
             polled_at: self.polled_at(),
@@ -256,7 +256,8 @@ impl<H: Hal> Core<H> {
         self.tc_fc_next = h.tc_fc_next;
         (self.mac_seq, self.nwk_seq, self.aps_counter, self.zdo_seq, self.zcl_seq) = (h.mac_seq, h.nwk_seq, h.aps_counter, h.zdo_seq, h.zcl_seq);
         (self.tclk_step, self.tclk_tries, self.tclk_at, self.announce_at) = (h.tclk_step, h.tclk_tries, h.tclk_at, h.announce_at);
-        (self.booted, self.heard_at, self.ota.at, self.report_at) = (h.booted, h.heard_at, h.ota_at, h.report_at);
+        (self.booted, self.heard_at, self.report_at) = (h.booted, h.heard_at, h.report_at);
+        self.ota_thaw(h.ota_at);
         (self.diag.started, self.diag.snapshot_at) = (h.started, h.snapshot_at);
         (self.nib.parent_info, self.ed_timeout.agreed) = (h.parent_info, h.timeout_agreed);
         (self.ed_timeout.keepalive_at, self.ed_timeout.kept_until) = (h.keepalive_at, h.kept_until);

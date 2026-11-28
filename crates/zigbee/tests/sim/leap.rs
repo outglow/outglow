@@ -117,7 +117,8 @@ impl<A: SimApp> Node<A> {
 
     fn deadline(&self, now: u32) -> Option<u32> {
         let late = LATE_BY.get();
-        self.stack.next_deadline(now.wrapping_sub(late)).map(|at| at.wrapping_add(late))
+        let from = now.wrapping_sub(late);
+        self.stack.next_deadline(from).filter(|at| at.wrapping_sub(from) != zigbee::stack::MAX_SLEEP_MS).map(|at| at.wrapping_add(late))
     }
 
     pub fn idle(&self, now: u32) -> bool {

@@ -1,6 +1,6 @@
 use super::reporting::DEFAULT_REPORTS;
 use super::diag::SNAPSHOT_MS;
-use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, GROUPS};
+use super::{Application, Binding, BleMode, Core, Cx, LightApp, Nib, BINDINGS, BLE_WINDOW_MAX_MIN, GROUPS, GROUP_TABLE};
 use crate::aes::Aes128;
 use crate::hal::{AppItem, Hal, NvId, NvItem};
 use crate::mac::Role;
@@ -253,6 +253,7 @@ impl<H: Hal> Core<H> {
         for g in self.groups {
             b.u16(g);
         }
+        (GROUP_TABLE..GROUPS).for_each(|_| b.u16(0));
         for bind in self.bindings {
             b.u8(pack(&[(bind.used as u16, 0), (bind.group as u16, 1), ((bind.src_ep.wrapping_sub(1) & 0x3F) as u16, 2)]) as u8);
             b.u16(bind.cluster);
@@ -276,7 +277,7 @@ impl<H: Hal> Core<H> {
         let Some(len) = self.hal.nv_load(NvItem::Tables.into(), &mut raw) else {
             return;
         };
-        let mut groups = [0u16; GROUPS];
+        let mut groups = [0u16; GROUP_TABLE];
         let mut bindings = self.bindings;
         let mut reports = [(0u16, 0u16, 0u16); DEFAULT_REPORTS];
         let ok = (|| {
@@ -287,6 +288,7 @@ impl<H: Hal> Core<H> {
             for g in groups.iter_mut() {
                 *g = r.u16()?;
             }
+            (GROUP_TABLE..GROUPS).try_for_each(|_| r.u16().map(drop))?;
             for bind in bindings.iter_mut().take(BINDINGS) {
                 let flags = r.u8()?;
                 *bind = Binding {

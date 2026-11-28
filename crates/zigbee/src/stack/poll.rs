@@ -127,7 +127,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn waits_for_an_answer(&self) -> bool {
-        let waits = [self.ed_timeout.wait.is_some(), self.rejoin_wait.is_some(), self.tclk_step != 0, self.frag.receiving(), self.ota.state == OtaState::Downloading];
+        let waits = [self.ed_timeout.wait.is_some(), self.rejoin_wait.is_some(), self.tclk_step != 0, self.frag.receiving(), self.ota_state() == OtaState::Downloading];
         self.state == State::WaitKey || waits.contains(&true)
     }
 
