@@ -32,6 +32,7 @@ import { SpeedNotice } from "./bench/speed.ts";
 import { SleepPanel } from "./sleep/panel.ts";
 import { wakeOf } from "./sleep/model.ts";
 import { isGeneral, isZdo } from "./controls/zcl.ts";
+import { BlePanel } from "./ble/panel.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -155,6 +156,11 @@ const netPanel = new NetPanel(
     glyph: (id) => pageNodes.get(id)?.glyph ?? "?",
   },
 );
+const blePanel = new BlePanel($("ble"), (m) => send(m), { name: (id) => pageNodes.get(id)?.name ?? `node ${id}` }, (cpi) => {
+  cpiSel.value = String(cpi);
+  setState({ cpi });
+  void start();
+});
 let walls: number = RADIO.defaultWalls;
 const speed = new SpeedNotice($("st-speed"), $("speed-note"), (cpi) => {
   cpiSel.value = String(cpi);
@@ -268,6 +274,7 @@ function logState(m: Extract<FromWorker, { type: "state" }>): void {
   for (const bytes of m.records) {
     const batch = parseBatch(bytes);
     reorder.push(builder.add(batch));
+    blePanel.records(batch.records);
     let shownFrame = -1;
     for (const r of batch.records) {
       if (r.kind === KIND.wake && r.node === shown) sleep.wake(wakeOf(r));
@@ -350,6 +357,7 @@ async function start(): Promise<void> {
   fwBadge.textContent = "";
   fwLines.clear();
   zcl.reset();
+  blePanel.reset();
   reorder.clear();
   builder = new EntryBuilder();
   netPanel.reset();
@@ -409,6 +417,7 @@ async function start(): Promise<void> {
       for (const r of m.replies) if (!isZdo(r) && isGeneral(r) && r.cmd === 0x0a) sleep.report(r.t);
       sleep.update(m.obs, m.act);
       zcl.update(m.obs, m.replies);
+      blePanel.update(m.ble, m.adverts, m.gatt, m.obs[O.now] ?? 0);
     } else if (m.type === "added") {
       const n = waitingAdd.get(m.name);
       waitingAdd.delete(m.name);
@@ -655,7 +664,11 @@ function render(): void {
     latest = null;
     latestNow = f.obs[O.now] ?? latestNow;
     status.update(f, state.cpi);
-    speed.update(f, state.cpi, state.speed);
+    // A BLE connection keeps the cpi it was made at (3): no other is offered or chosen while it holds.
+    const holding = blePanel.holding;
+    speed.update(f, state.cpi, state.speed, holding);
+    cpiSel.disabled = holding;
+    cpiSel.title = holding ? "A BLE connection holds: its events need cpi 3, so the cpi stays until it is closed" : "";
     view?.update(f);
     pins.update(f);
     power.update(f.obs);

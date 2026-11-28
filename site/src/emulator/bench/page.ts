@@ -5,7 +5,7 @@
 // the report (for the headless test); on a failure it is "failed".
 import { parseCatalog } from "../catalog.ts";
 import { parseManifest, place } from "../image.ts";
-import { BENCH_MS, PHASES, type BenchRun, type RunResult } from "./bench.ts";
+import { ALL_PHASES, BENCH_MS, type BenchRun, type RunResult } from "./bench.ts";
 import { report } from "./options.ts";
 import type { FromBench, ToBench } from "./worker.ts";
 
@@ -17,7 +17,7 @@ async function fetchBytes(path: string): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await r.arrayBuffer());
 }
 
-const label = (r: BenchRun): string => `cpi ${r.cpi}, idle loop ${r.idleSkip ? "skipped" : "emulated"}`;
+const label = (r: BenchRun): string => `cpi ${r.cpi}, idle loop ${r.idleSkip ? "skipped" : "emulated"}${r.ble ? ", BLE" : ""}`;
 const fmt = (v: number | null | undefined): string => (v == null ? "–" : `×${v.toFixed(2)}`);
 
 // onIndex: the raw emulator/index.json, for the footer's source.
@@ -33,19 +33,19 @@ export async function runBenchPage(runs: BenchRun[], onIndex: (raw: unknown) => 
   const rows = runs.map((r) => {
     const tr = body.insertRow();
     tr.insertCell().textContent = label(r);
-    for (let i = 0; i < PHASES.length + 2; i++) tr.insertCell().textContent = "…";
+    for (let i = 0; i < ALL_PHASES.length + 2; i++) tr.insertCell().textContent = i < ALL_PHASES.length && !r.ble && i >= 4 ? "–" : "…";
     return tr;
   });
   const fill = (i: number, res: RunResult): void => {
     const cells = rows[i]?.cells;
     if (!cells) return;
-    res.phases.forEach((p, k) => {
-      const c = cells[k + 1];
+    for (const p of res.phases) {
+      const c = cells[ALL_PHASES.indexOf(p.phase) + 1];
       if (c) c.textContent = fmt(p.speed);
-    });
-    const all = cells[PHASES.length + 1];
+    }
+    const all = cells[ALL_PHASES.length + 1];
     if (all) all.textContent = fmt(res.speed);
-    const joined = cells[PHASES.length + 2];
+    const joined = cells[ALL_PHASES.length + 2];
     if (joined) joined.textContent = res.joinedAtMs == null ? "not joined" : `${(res.joinedAtMs / 1000).toFixed(1)} s`;
   };
   try {

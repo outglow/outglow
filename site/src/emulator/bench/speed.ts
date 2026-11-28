@@ -59,7 +59,8 @@ export class SpeedNotice {
     this.cell.classList.toggle("slow", pace === "slow");
     this.cell.title = pace === "slow" ? "emulation slower than real time" : pace === "chosen" ? "slower than real time, as chosen" : "";
     const offer = this.policy.observe({ now: performance.now(), capacity: f.capacity, cpi, running, ble });
-    if (offer !== null && !this.dismissed) this.offered = offer;
+    if (ble) this.offered = null;
+    else if (offer !== null && !this.dismissed) this.offered = offer;
     this.render(pace, cpi);
   }
 

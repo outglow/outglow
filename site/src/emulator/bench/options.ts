@@ -1,8 +1,10 @@
 // What the page's ?bench mode runs (every cpi of the page, with the idle loop
-// skipped and emulated in full, or what ?cpi=3,24 and ?idle=1 narrow it to),
+// skipped and emulated in full, or what ?cpi=3,24 and ?idle=1 narrow it to;
+// ?ble=1 runs those at cpi 3, the only one BLE stands, with the app's central),
 // the browser a user agent names, and the JSON a run hands over to copy.
 import { CPIS } from "../catalog.ts";
-import { BENCH_MS, WARM_UP_MS, type BenchRun, type RunResult } from "./bench.ts";
+import { BLE } from "../protocol.ts";
+import { BENCH_MS, BLE_HELD_MS, WARM_UP_MS, type BenchRun, type RunResult } from "./bench.ts";
 
 export const REPORT_SCHEMA = 1;
 
@@ -16,6 +18,7 @@ export function benchRuns(search: string): BenchRun[] | null {
   const cpis = listed.length ? [...new Set(listed)] : [...CPIS];
   const idle = q.get("idle");
   const skips = idle === "1" ? [true] : idle === "0" ? [false] : [true, false];
+  if (q.get("ble") === "1") return skips.flatMap((idleSkip) => cpis.filter((cpi) => cpi <= BLE.cpiMax).map((cpi) => ({ cpi, idleSkip, ble: true })));
   return skips.flatMap((idleSkip) => cpis.map((cpi) => ({ cpi, idleSkip })));
 }
 
@@ -65,10 +68,16 @@ export function report(r: ReportInput): object {
     deviceMemory: r.deviceMemory ?? null,
     device: r.device ?? null,
     image: r.image,
-    scenario: { emulatedMs: BENCH_MS, warmUpMs: WARM_UP_MS, phases: "boot 0-1 s and scan to 5 s alone, join from 5 s with a coordinator, idle to 30 s" },
+    scenario: {
+      emulatedMs: BENCH_MS,
+      warmUpMs: WARM_UP_MS,
+      phases: "boot 0-1 s and scan to 5 s alone, join from 5 s with a coordinator, idle to 30 s",
+      ...(r.runs.some((x) => x.ble) ? { ble: `then with BLE: connect (until the app logged in), ble (the connection held ${BLE_HELD_MS / 1000} s, a status request every second)` } : {}),
+    },
     runs: r.runs.map((x) => ({
       cpi: x.cpi,
       idle: x.idleSkip ? "skipped" : "emulated",
+      ...(x.ble ? { ble: true, bleReadyAtMs: x.bleReadyAtMs ?? null } : {}),
       speed: x.speed,
       joinedAtMs: x.joinedAtMs,
       phases: Object.fromEntries(x.phases.map((p) => [p.phase, { speed: p.speed, emulatedMs: p.emulatedMs, wallMs: p.wallMs }])),

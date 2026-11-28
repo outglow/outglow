@@ -4,10 +4,13 @@
 // what it says. The names come from names.gen.ts, generated from the module.
 import { CAUSE, FLAG, KIND, LAYER, WHO, ATTR_NONE } from "../protocol.ts";
 import { APS_CMD, CLUSTER, MAC_CMD, NWK_CMD, TO_CLIENT, TO_SERVER, ZCL_ATTR, ZCL_GENERAL, ZCL_SPECIFIC, ZCL_STATUS, ZCL_TYPE, ZDO, GLOBAL } from "../names.gen.ts";
-import { frameOf, joinedOf, layersOf, startOf, textOf, attrsOf, type Batch, type Frame, type Layers, type Start, type ZclAttr, type ZclRecord } from "../records.ts";
+import { frameOf, joinedOf, layersOf, startOf, textOf, attrsOf, type Batch, type Frame, type Layers, type Rec, type Start, type ZclAttr, type ZclRecord } from "../records.ts";
+import { appOf, appText, fromBulb, pduOf, pduText, toBulb } from "../ble/model.ts";
 
-export type Layer = "MAC" | "NWK" | "APS" | "ZDO" | "ZCL" | "event";
-export const LAYERS: readonly Layer[] = ["MAC", "NWK", "APS", "ZDO", "ZCL", "event"];
+// BLE is a channel of its own: the PDUs of the page's central with a chip and
+// the app's events over them, beside the 802.15.4 frames.
+export type Layer = "MAC" | "NWK" | "APS" | "ZDO" | "ZCL" | "BLE" | "event";
+export const LAYERS: readonly Layer[] = ["MAC", "NWK", "APS", "ZDO", "ZCL", "BLE", "event"];
 
 export interface Entry {
   /** The record's sequence number: the order of records with the same time. */
@@ -253,6 +256,20 @@ export function frameEntry(names: Names, f: Frame, l: Layers, z?: ZclRecord): En
   };
 }
 
+/** A record of the page's BLE central: a PDU of the link layer, or an event of the app. */
+export function bleEntry(names: Names, r: Rec): Entry {
+  const chip = names.labels.get(r.node) ?? (r.node === 0 ? "dut" : `chip${r.node}`);
+  const base = { seq: r.seq, t: r.t, kind: r.kind, layer: "BLE" as const, cluster: null, ack: false, linkStatus: false };
+  if (r.kind === KIND.ble) {
+    const p = pduOf(r);
+    const [from, to] = toBulb(p) ? ["phone", chip] : [chip, "phone"];
+    return { ...base, ch: p.ch, from, to, text: pduText(p) };
+  }
+  const a = appOf(r);
+  const [from, to] = fromBulb(a) ? [chip, "phone"] : ["phone", chip];
+  return { ...base, ch: null, from, to, text: appText(r.t, a) };
+}
+
 export function event(seq: number, t: number, kind: number, text: string): Entry {
   return { seq, t, kind, ch: null, from: kind === 0 ? "page" : "world", to: "", layer: "event", cluster: null, ack: false, linkStatus: false, text };
 }
@@ -285,6 +302,9 @@ export class EntryBuilder {
         // the firmware's own events, which the Firmware tab prints, and the
         // chip's wakes, which the sleep strip under the drawing shows.
         continue;
+      } else if (r.kind === KIND.ble || r.kind === KIND.bleApp) {
+        this.flush(out);
+        out.push(bleEntry(this.names, r));
       } else if (r.kind === KIND.attrs) {
         const z = attrsOf(r);
         if (this.frame && this.layers && z.frame === this.frame.seq) out.push(frameEntry(this.names, this.frame, this.layers, z));

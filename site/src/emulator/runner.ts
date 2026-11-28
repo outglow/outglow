@@ -7,7 +7,7 @@
 import { replyOf, type Reply } from "./controls/zcl.ts";
 import { ADDR, E, KIND, O, type Exports, type FromWorker, type LogLine, type ToWorker } from "./protocol.ts";
 import { batchHead, parseBatch } from "./records.ts";
-import { activity, errorName, links, nodes, observe, outText, pcapBytes, pins, put, takeRecordBytes } from "./webemu.ts";
+import { activity, ble, bleAdverts, bleGatt, errorName, links, nodes, observe, outText, pcapBytes, pins, put, takeRecordBytes } from "./webemu.ts";
 import { addNode } from "./net/add.ts";
 
 export interface Clock {
@@ -85,6 +85,9 @@ export class Runner {
     const act = activity(this.x);
     const n = nodes(this.x);
     const l = links(this.x);
+    const b = ble(this.x);
+    const adverts = bleAdverts(this.x);
+    const gatt = bleGatt(this.x);
     this.drain();
     const notes = this.pending;
     const records = this.batches;
@@ -93,8 +96,8 @@ export class Runner {
     this.batches = [];
     this.replies = [];
     this.post(
-      { type: "state", obs, pins: p, act, nodes: n, links: l, records, notes, replies, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden },
-      [obs.buffer, p.buffer, act.buffer, n.buffer, l.buffer, ...records.map((r) => r.buffer)],
+      { type: "state", obs, pins: p, act, nodes: n, links: l, ble: b, adverts, gatt, records, notes, replies, rate: this.rate, capacity: this.capacity, paused: this.paused, hidden: this.hidden },
+      [obs.buffer, p.buffer, act.buffer, n.buffer, l.buffer, b.buffer, adverts.buffer, gatt.buffer, ...records.map((r) => r.buffer)],
     );
   }
 
@@ -223,6 +226,23 @@ export class Runner {
         else this.x.out_clear();
         break;
       }
+      case "bleConnect":
+        this.checked(this.x.sim_ble_connect(m.node));
+        this.postState();
+        break;
+      case "bleDisconnect":
+        this.checked(this.x.sim_ble_disconnect());
+        break;
+      case "bleCommand":
+        this.checked(this.x.sim_ble_command(m.op, m.a ?? 0, m.b ?? 0));
+        break;
+      case "bleRead":
+        this.checked(this.x.sim_ble_read(m.handle));
+        break;
+      case "bleWrite":
+        put(this.x, this.x.arg_buf, new Uint8Array(m.data));
+        this.checked(this.x.sim_ble_write(m.handle));
+        break;
       case "zdo": {
         put(this.x, this.x.arg_buf, new Uint8Array(m.payload));
         const code = this.x.sim_zdo(m.cluster);

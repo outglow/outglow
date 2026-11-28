@@ -29,7 +29,7 @@ export interface LogElements {
   reset: HTMLButtonElement;
 }
 
-const LAYER_LABEL: Record<Layer, string> = { MAC: "MAC", NWK: "NWK", APS: "APS", ZDO: "ZDO", ZCL: "ZCL", event: "Events" };
+const LAYER_LABEL: Record<Layer, string> = { MAC: "MAC", NWK: "NWK", APS: "APS", ZDO: "ZDO", ZCL: "ZCL", BLE: "BLE (phone)", event: "Events" };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);

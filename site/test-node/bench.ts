@@ -2,7 +2,7 @@
 // same module and LILYGO T-Zigbee image with its manifest, for the speed
 // matrix: prints the JSON the page's ?bench mode gives.
 //
-//   node --experimental-transform-types test-node/bench.ts [--cpi 3,24] [--idle 1|0]
+//   node --experimental-transform-types test-node/bench.ts [--cpi 3,24] [--idle 1|0] [--ble 1]
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { resolve } from "node:path";
@@ -21,7 +21,7 @@ const opt = (name: string): string | undefined => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const q = new URLSearchParams({ bench: "" });
-for (const k of ["cpi", "idle"]) {
+for (const k of ["cpi", "idle", "ble"]) {
   const v = opt(`--${k}`);
   if (v !== undefined) q.set(k, v);
 }
@@ -34,7 +34,7 @@ const runs = [];
 for (const r of benchRuns(q.toString())!) {
   const x = await instantiate(wasm);
   const res = runBench(x, { image, shift: m.flash_offset, idle: m.idle }, r);
-  console.error(`cpi ${r.cpi}, idle ${r.idleSkip ? "skipped" : "emulated"}: ${res.phases.map((p) => `${p.phase} x${p.speed}`).join(", ")}, joined at ${res.joinedAtMs} ms`);
+  console.error(`cpi ${r.cpi}, idle ${r.idleSkip ? "skipped" : "emulated"}${r.ble ? `, BLE (logged in at ${res.bleReadyAtMs} ms)` : ""}: ${res.phases.map((p) => `${p.phase} x${p.speed}`).join(", ")}, joined at ${res.joinedAtMs} ms`);
   runs.push(res);
 }
 const out = report({

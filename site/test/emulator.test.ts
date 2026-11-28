@@ -204,6 +204,20 @@ function fakeModule(clock: FakeClock, cap: number): Exports & { runs: number[]; 
     sim_mac: () => E.ok,
     sim_nodes: () => 24576,
     sim_links: () => 28672,
+    sim_ble: () => 40960,
+    sim_ble_adverts: () => {
+      outLen = 0;
+      return E.ok;
+    },
+    sim_ble_gatt: () => {
+      outLen = 0;
+      return E.ok;
+    },
+    sim_ble_connect: () => E.ok,
+    sim_ble_disconnect: () => E.ok,
+    sim_ble_command: () => E.ok,
+    sim_ble_read: () => E.ok,
+    sim_ble_write: () => E.ok,
     sim_counter_at: () => E.ok,
     out_ptr: () => outAt,
     out_len: () => outLen,

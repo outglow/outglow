@@ -50,11 +50,11 @@
     <div class="card-head"><h2 id="bench-title">Speed benchmark</h2></div>
     <p class="muted small">The default image with its manifest, 30 s of emulated time as fast as this device goes:
       boot (1 s, alone), scan (to 5 s, alone), join (a coordinator appears) and idle (joined, to 30 s), at every cpi,
-      with the idle loop skipped and emulated in full. Keep the tab in front and the screen on.</p>
+      with the idle loop skipped and emulated in full; with <code>&amp;ble=1</code>, at cpi 3 with the AwoX app connected after the idle phase. Keep the tab in front and the screen on.</p>
     <p id="bench-state" role="status">Starting…</p>
     <div class="table-wrap">
       <table class="emu-bench-table">
-        <thead><tr><th>Run</th><th>Boot</th><th>Scan</th><th>Join</th><th>Idle</th><th>All</th><th>Joined at</th></tr></thead>
+        <thead><tr><th>Run</th><th>Boot</th><th>Scan</th><th>Join</th><th>Idle</th><th>BLE connect</th><th>BLE held</th><th>All</th><th>Joined at</th></tr></thead>
         <tbody id="bench-rows"></tbody>
       </table>
     </div>
@@ -158,6 +158,14 @@
         <span class="muted small">TLSR8258, from the datasheet</span>
       </div>
       <div id="current"></div>
+    </section>
+
+    <section class="card emu-ble" aria-labelledby="ble-title">
+      <div class="card-head">
+        <h2 id="ble-title">Bluetooth</h2>
+        <span class="muted small">the AwoX app on a phone, emulated</span>
+      </div>
+      <div id="ble"></div>
     </section>
 
     <section class="card emu-log" aria-labelledby="log-title">

@@ -51,6 +51,14 @@
 //     its firmware log and current are its own, and dragged out of
 //     everyone's reach its links and their LQI leave the map within 5 s of
 //     emulated time;
+//   - Bluetooth on the default image: the board's advertising is listed with
+//     its name, product, address and RSSI, the AwoX app's central connects
+//     and logs in, the cpi selector is held at 3 while it is connected, the
+//     app's Off puts the green LED out and its On lights it with a status
+//     0x80 that says so, the log's BLE layer shows the notification and the
+//     status in words and no empty PDU, the characteristics are listed and
+//     1914 reads; a disconnect frees the cpi again; at cpi 24 the card
+//     offers a restart at cpi 3 in place of Connect, and after it connects;
 //   - ?bench ends and hands over its JSON with every phase of every run
 //     (written to --bench FILE for the speed matrix);
 // with --long, the page then runs as fast as it can to 30 min of emulated
@@ -58,9 +66,9 @@
 // and, with --shots DIR, screenshots in the light and the dark theme and at
 // phone width. CHROME names the browser (default google-chrome, chromium).
 //
-// --net runs the network's part alone.
+// --net runs the network's part alone, --ble the Bluetooth part.
 //
-//   node test-browser/emulator.mjs [--shots DIR] [--bin PATH] [--bench FILE] [--bench-query cpi=3] [--long] [--net]
+//   node test-browser/emulator.mjs [--shots DIR] [--bin PATH] [--bench FILE] [--bench-query cpi=3] [--long] [--net] [--ble]
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -77,6 +85,7 @@ const opt = (name) => {
 const shots = opt("--shots");
 const long = args.includes("--long");
 const netOnly = args.includes("--net");
+const bleOnly = args.includes("--ble");
 const ownBin = resolve(opt("--bin") ?? join(site, "..", "target/tc32/bulb-tc32.bin"));
 const benchOut = opt("--bench");
 const benchQuery = opt("--bench-query");
@@ -339,6 +348,69 @@ async function network(b) {
   await b.send("Target.closeTarget", { targetId: h.targetId });
 }
 
+// The Bluetooth card on the default image (the LILYGO T-Zigbee, built with BLE).
+async function bluetooth(b) {
+  const p = await page(b, `${origin}emulator.html`);
+  const led = `Number(document.querySelector('[data-tip="led-green"]')?.dataset.level ?? NaN)`;
+  const text = (id) => `document.getElementById('${id}').textContent`;
+  const click = (id) => p.evaluate(`document.getElementById('${id}').click(), true`);
+  await p.until("the board's advertising is listed", "document.querySelectorAll('#ble-scan tbody tr').length === 1", 20_000);
+  const row = await p.evaluate("[...document.querySelectorAll('#ble-scan tbody tr td')].map((t) => t.textContent)");
+  check("the board's advertising is listed with its name, product, address and RSSI", row[1] !== "–" && /^0x[0-9a-f]{4}$/.test(row[2]) && /^([0-9A-F]{2}:){5}[0-9A-F]{2}/.test(row[3]) && /^-\d+ dBm$/.test(row[4]) && /\d+ ×/.test(row[5]), row.join(" | "));
+  await click("ble-connect-0");
+  const tc = await p.until("the app connects and logs in", `${text("ble-state")}.includes('connected and logged in')`, 30_000);
+  const held = await p.evaluate("[document.getElementById('cpi').disabled, document.getElementById('cpi').value]");
+  check("the app's central connects and logs in, and the cpi selector is held at 3", held[0] === true && held[1] === "3", `${tc.toFixed(1)} s; ${await p.evaluate(text("ble-state"))}`);
+  await click("ble-off");
+  await p.until("the app's Off puts the LED out", `${led} <= 0.05 && ${text("ble-last")}.includes(': off,')`, 10_000);
+  await click("ble-on");
+  const ton = await p.until("the app's On lights the LED", `${led} >= 0.9 && ${text("ble-last")}.includes(': on,')`, 10_000);
+  check("the app's Off puts the green LED out, its On lights it, and the status 0x80 says so", ton <= 10, await p.evaluate(text("ble-last")));
+  await p.evaluate("(() => { const s = document.getElementById('log-layer'); s.value = 'BLE'; s.dispatchEvent(new Event('change')); return true; })()");
+  await wait(500);
+  const lines = await p.evaluate("[...document.querySelectorAll('#emu-log .log-row .c-text')].map((t) => t.textContent)");
+  const ntf = lines.some((l) => /ATT Handle Value Ntf 1b[0-9a-f]{4}80/.test(l));
+  const status = lines.some((l) => /^status 0x80 on 0x[0-9a-f]{4}: on, level/.test(l));
+  check("the log's BLE layer shows the notification 0x80 and the status in words, and no empty PDU", ntf && status && !lines.some((l) => l.includes("empty")), `${lines.length} rows shown; ${lines.slice(-4).join(" / ")}`);
+  await p.evaluate("(() => { const s = document.getElementById('log-layer'); s.value = ''; s.dispatchEvent(new Event('change')); return true; })()");
+  const gatt = await p.evaluate("[...document.querySelectorAll('#ble-gatt tbody tr')].map((r) => r.textContent)");
+  const pair = await p.evaluate("[...document.querySelectorAll('#ble-gatt tbody tr')].find((r) => r.textContent.includes('1914'))?.querySelector('button')?.id ?? ''");
+  if (pair) await click(pair);
+  const read = pair ? await p.until("1914 reads", `(document.getElementById('${pair}').nextElementSibling?.textContent ?? '').length > 0`, 5_000).then(() => true, () => false) : false;
+  check("the characteristics are listed with their roles, and 1914 reads", gatt.length >= 5 && gatt.some((r) => r.includes("commands (1912)")) && read, `${gatt.length} characteristics`);
+  if (shots) {
+    for (const [name, o] of [
+      ["light", { width: 1280, height: 900, scale: 1, dark: false }],
+      ["phone", { width: 360, height: 780, scale: 2, dark: false }],
+      ["phone-dark", { width: 360, height: 780, scale: 2, dark: true }],
+    ]) {
+      const overflow = await screenshot(p, join(shots, `ble-${name}.png`), o);
+      const r = await p.evaluate(`(() => { const b = document.querySelector('.emu-ble').getBoundingClientRect(); return [b.x, b.y + scrollY, b.width, b.height]; })()`);
+      const { data } = await p.s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: r[0], y: r[1], width: r[2], height: r[3], scale: o.width < 600 ? 1 : 2 } });
+      writeFileSync(join(shots, `ble-${name}-card.png`), Buffer.from(data, "base64"));
+      check(`no horizontal scroll with Bluetooth connected at ${o.width} px (${name})`, overflow <= 0, `${overflow} px`);
+    }
+    await p.s("Emulation.clearDeviceMetricsOverride");
+    await p.s("Emulation.setEmulatedMedia", { features: [] });
+  }
+  await click("ble-disconnect");
+  await p.until("disconnected", `${text("ble-state")}.endsWith('disconnected') && !document.getElementById('cpi').disabled`, 10_000);
+  check("a disconnect frees the cpi selector again", true, await p.evaluate(text("ble-state")));
+  check("no error in the console with Bluetooth", p.errors.length === 0, p.errors.join(" | "));
+  await b.send("Target.closeTarget", { targetId: p.targetId });
+
+  const f = await page(b, `${origin}emulator.html?cpi=24`);
+  await f.until("the board's advertising is listed at cpi 24", "document.querySelectorAll('#ble-scan tbody tr').length === 1", 20_000);
+  const blocked = await f.evaluate("[document.getElementById('ble-connect-0').disabled, !document.getElementById('ble-cpi').hidden, document.getElementById('ble-cpi-restart').textContent]");
+  await f.evaluate("document.getElementById('ble-cpi-restart').click(), true");
+  await f.until("the page restarts at cpi 3", "document.getElementById('cpi').value === '3' && !location.search.includes('cpi=24') && document.querySelectorAll('#ble-scan tbody tr').length === 1", 20_000);
+  await f.evaluate("document.getElementById('ble-connect-0').click(), true");
+  const tf = await f.until("connected after the restart", `document.getElementById('ble-state').textContent.includes('connected and logged in')`, 30_000);
+  check("at cpi 24 the card offers a restart at cpi 3 in place of Connect, and after it the app connects", blocked[0] === true && blocked[1] === true && blocked[2] === "Restart at cpi 3", `${blocked.join(", ")}; connected ${tf.toFixed(1)} s after`);
+  check("no error in the console at cpi 24", f.errors.length === 0, f.errors.join(" | "));
+  await b.send("Target.closeTarget", { targetId: f.targetId });
+}
+
 const origin = `${ORIGIN}${base}`;
 const b = chrome();
 await b.ready;
@@ -346,6 +418,10 @@ class Only extends Error {}
 try {
   if (netOnly) {
     await network(b);
+    throw new Only();
+  }
+  if (bleOnly) {
+    await bluetooth(b);
     throw new Only();
   }
   const p = await page(b, `${origin}emulator.html`);
@@ -795,6 +871,7 @@ try {
   }
 
   await network(b);
+  await bluetooth(b);
 
   // alone in the browser, so that nothing else runs beside it
   // a page closed before may still be listed while it goes

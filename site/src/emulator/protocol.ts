@@ -44,7 +44,12 @@ export type ToWorker =
   | { type: "power"; on: boolean }
   | { type: "reset" }
   | { type: "factoryReset" }
-  | { type: "eraseNv" };
+  | { type: "eraseNv" }
+  | { type: "bleConnect"; node: number }
+  | { type: "bleDisconnect" }
+  | { type: "bleCommand"; op: number; a?: number; b?: number }
+  | { type: "bleRead"; handle: number }
+  | { type: "bleWrite"; handle: number; data: number[] };
 
 export type FromWorker =
   | {
@@ -54,6 +59,10 @@ export type FromWorker =
       act: Float64Array;
       nodes: Float64Array;
       links: Float64Array;
+      /** The page's BLE central (BLE_OBS_LEN numbers, B), what the chips advertise (ADV entries) and the characteristics found (CHR entries). */
+      ble: Float64Array;
+      adverts: Uint8Array;
+      gatt: Uint8Array;
       records: Uint8Array[];
       notes: LogLine[];
       replies: Reply[];
@@ -109,6 +118,14 @@ export interface Exports {
   sim_mac(at: number): number;
   sim_nodes(): number;
   sim_links(): number;
+  sim_ble_connect(node: number): number;
+  sim_ble_disconnect(): number;
+  sim_ble_command(op: number, a: number, b: number): number;
+  sim_ble_read(handle: number): number;
+  sim_ble_write(handle: number): number;
+  sim_ble(): number;
+  sim_ble_adverts(): number;
+  sim_ble_gatt(): number;
   out_ptr(): number;
   out_len(): number;
   out_clear(): void;

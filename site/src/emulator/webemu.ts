@@ -1,4 +1,4 @@
-import { ACT_LEN, API_VERSION, E, LINKS_LEN, NODES_LEN, OBS_LEN, PINS_LEN, type Exports } from "./protocol.ts";
+import { ACT_LEN, API_VERSION, BLE_OBS_LEN, E, LINKS_LEN, NODES_LEN, OBS_LEN, PINS_LEN, type Exports } from "./protocol.ts";
 import { parseBatch, type Batch } from "./records.ts";
 
 export class ApiError extends Error {}
@@ -87,4 +87,25 @@ export function nodes(x: Exports): Float64Array {
 /** The links between every two nodes, their count first (LINK_STRIDE numbers each). */
 export function links(x: Exports): Float64Array {
   return new Float64Array(x.memory.buffer, x.sim_links(), LINKS_LEN).slice();
+}
+
+/** The page's BLE central: its state, connection and the app's last status (BLE_OBS_LEN numbers, B). */
+export function ble(x: Exports): Float64Array {
+  return new Float64Array(x.memory.buffer, x.sim_ble(), BLE_OBS_LEN).slice();
+}
+
+/** What every chip advertises (ADV entries). */
+export function bleAdverts(x: Exports): Uint8Array {
+  check(x, x.sim_ble_adverts(), "sim_ble_adverts");
+  const b = outBytes(x);
+  x.out_clear();
+  return b;
+}
+
+/** The characteristics the central found (CHR entries). */
+export function bleGatt(x: Exports): Uint8Array {
+  check(x, x.sim_ble_gatt(), "sim_ble_gatt");
+  const b = outBytes(x);
+  x.out_clear();
+  return b;
 }
