@@ -41,6 +41,10 @@ jobs:
       # sense, through bulb-sim's dev-dependency): the profile with the most
       # tests; the other profiles in the job host-profiles
       - run: cargo test --workspace
+      # the battery devices of zigbee-examples (sleepy end devices under the
+      # lamp): out of the workspace's run, whose stack must keep the bulb's
+      # features for the lamp's tests
+      - run: cargo test -p zigbee-examples --all-features
       # the firmware's drivers on the simulated chip (crates/bulb-tc32/src/sim.rs),
       # with every feature and with none of the firmware's (the stack keeps
       # the bulb's profile), and as the sensor (a sleepy end device)

@@ -1592,8 +1592,11 @@ dependencies = [
 name = "zigbee-examples"
 version = "0.1.0"
 dependencies = [
+ "bulb-core",
  "memcap",
  "zigbee",
+ "zigbee-light",
+ "zigbee-sensors",
  "zigbee-sim",
 ]
 

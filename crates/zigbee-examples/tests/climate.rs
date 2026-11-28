@@ -1,0 +1,249 @@
+use zigbee::hal::Wake;
+use zigbee::stack::poll_control::{self as poll, Intervals, CHECK_IN_WAIT_MS};
+use zigbee::stack::power_config as pc;
+use zigbee::stack::{OtaPolicy, State, OTA_OUT_CLUSTERS};
+use zigbee_examples::thermometer::{ClimateSensor, DEFAULT_REPORTS, EP, HUMIDITY, IN_CLUSTERS, LOW_100MV, MEASURE_MS, PERCENTAGE_REPORT, POLL, POWER, PROFILE_HA, TEMPERATURE, TEMPERATURE_SENSOR};
+use zigbee_sim::sleeper::{data_request, Counts};
+
+use crate::home::*;
+
+const EXT: u64 = 0x00124B00_0000_C11A;
+const COMMISSIONING_WINDOW_MS: u32 = 180_000;
+const GP_ENDPOINT: u8 = 242;
+const CALM: (i16, u16, u16) = (2_150, 4_500, 2_900);
+const SET: Intervals = Intervals::DEFAULT;
+const LONG_MS: u32 = poll::ms(SET.long_qs);
+const SHORT_MS: u32 = poll::ms(SET.short_qs as u32);
+const CHECK_IN_MS: u32 = poll::ms(SET.check_in_qs);
+
+const COMMISSIONING: Counts = Counts { wakes: 28, rx_ms: 10, frames: 31, data_requests: 18 };
+const WAKES_A_DAY: usize = 17_909;
+const RX_MS_A_DAY: u32 = 1;
+const RELAY_MS: u32 = 3;
+const REJOIN: Counts = Counts { wakes: 206, rx_ms: 142, frames: 207, data_requests: 201 };
+
+fn sensor(bulbs: usize) -> Home<ClimateSensor> {
+    Home::joined(bulbs, EXT, "outglow-climate", ClimateSensor::new)
+}
+
+fn configure_percentage(home: &mut Home<ClimateSensor>) -> Vec<u8> {
+    let (min, max) = (PERCENTAGE_REPORT.min_s.to_le_bytes(), PERCENTAGE_REPORT.max_s.to_le_bytes());
+    let id = pc::BATTERY_PERCENTAGE_REMAINING.to_le_bytes();
+    home.zcl(EP, POWER, 0x00, 0x06, &[0x00, id[0], id[1], 0x20, min[0], min[1], max[0], max[1], PERCENTAGE_REPORT.change as u8])
+}
+
+fn commissioned_under(bulbs: usize) -> Home<ClimateSensor> {
+    let mut home = sensor(bulbs);
+    for cluster in [TEMPERATURE, HUMIDITY, POWER, POLL] {
+        assert_eq!(home.bind_to_coordinator(EP, cluster), 0);
+    }
+    assert_eq!(configure_percentage(&mut home)[2..], [0x07, 0x00]);
+    let end = home.dev.now() + COMMISSIONING_WINDOW_MS;
+    run_measuring(&mut home, end, |_| CALM);
+    home
+}
+
+fn commissioned() -> Home<ClimateSensor> {
+    commissioned_under(1)
+}
+
+fn measure_if_due(home: &mut Home<ClimateSensor>, climate: &mut impl FnMut(u32) -> (i16, u16, u16)) {
+    let now = home.dev.now();
+    if home.dev.stack.app().measure_due(now) {
+        let (t, rh, mv) = climate(now);
+        home.dev.stack.with_app(|app, cx| app.measured(cx, t, rh, mv));
+    }
+}
+
+fn run_measuring(home: &mut Home<ClimateSensor>, until: u32, mut climate: impl FnMut(u32) -> (i16, u16, u16)) {
+    while (until.wrapping_sub(home.dev.now()) as i32) > 0 {
+        home.dev.turn();
+        measure_if_due(home, &mut climate);
+    }
+}
+
+fn run_measuring_until(home: &mut Home<ClimateSensor>, mut done: impl FnMut(&Home<ClimateSensor>) -> bool, mut climate: impl FnMut(u32) -> (i16, u16, u16)) {
+    for _ in 0..100_000 {
+        if done(home) {
+            return;
+        }
+        home.dev.turn();
+        measure_if_due(home, &mut climate);
+    }
+    panic!("not done in 100000 wakes");
+}
+
+fn check_ins(home: &Home<ClimateSensor>) -> Vec<u32> {
+    let short = home.short();
+    let rx = &home.net().coord;
+    rx.zcl_rx.iter().zip(rx.zcl_rx_at.iter()).filter(|((s, c, f), _)| *s == short && *c == POLL && f.get(2) == Some(&poll::CHECK_IN) && f[0] & 0x08 != 0).map(|(_, at)| *at).collect()
+}
+
+fn next_check_in(home: &mut Home<ClimateSensor>) -> u32 {
+    let seen = check_ins(home).len();
+    run_measuring_until(home, |home| check_ins(home).len() > seen, |_| CALM);
+    check_ins(home)[seen]
+}
+
+fn polls_between(home: &Home<ClimateSensor>, from: u32, to: u32) -> Vec<u32> {
+    home.dev.sent_between(from, to).into_iter().filter(|(_, m)| data_request(m)).map(|(at, _)| at).collect()
+}
+
+fn attribute_reports(home: &Home<ClimateSensor>, cluster: u16, id: u16, from: u32) -> Vec<(u32, Vec<u8>)> {
+    home.reports(cluster).into_iter().filter(|(at, r)| *at >= from && r.get(..2) == Some(&id.to_le_bytes()[..])).collect()
+}
+
+#[test]
+fn it_joins_is_interviewed_bound_and_configured_within_the_commissioning_window() {
+    let mut home = sensor(1);
+    let joined_at = home.dev.now();
+    assert_eq!(home.dev.stack.parent_address(), home.bulb_short(0), "joined through the lamp, the coordinator out of its reach");
+    let before = home.counts();
+    let s = home.short().to_le_bytes();
+    let active = home.zdo(0x0005, &s);
+    assert_eq!(active[1..4], [0x00, s[0], s[1]]);
+    let endpoints = &active[5..5 + active[4] as usize];
+    assert!(endpoints == [EP] || endpoints == [EP, GP_ENDPOINT], "its endpoint, and the stack's Green Power endpoint when the stack has the proxy: {endpoints:?}");
+    let simple = home.zdo(0x0004, &[s[0], s[1], EP]);
+    let (head, clusters) = simple[5..].split_at(6);
+    assert_eq!(head, [EP, 0x04, 0x01, TEMPERATURE_SENSOR as u8, (TEMPERATURE_SENSOR >> 8) as u8, 0], "HA profile {PROFILE_HA:#06x}, Temperature Sensor");
+    let list = |b: &[u8]| b[1..1 + 2 * b[0] as usize].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>();
+    assert_eq!(list(clusters), IN_CLUSTERS);
+    assert_eq!(list(&clusters[1 + 2 * clusters[0] as usize..]), OTA_OUT_CLUSTERS);
+    assert_eq!(home.zcl(EP, 0x0000, 0x00, 0x00, &[0x07, 0x00])[2..], [0x01, 0x07, 0x00, 0x00, 0x30, 0x03], "PowerSource battery (ZCL8 3.2.2.2.8)");
+    for cluster in [TEMPERATURE, HUMIDITY, POWER, POLL] {
+        assert_eq!(home.bind_to_coordinator(EP, cluster), 0x00, "Bind_rsp SUCCESS for {cluster:#06x}");
+    }
+    assert_eq!(home.zcl(EP, TEMPERATURE, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x29, 10, 0, 0x10, 0x0E, 10, 0])[2..], [0x07, 0x00]);
+    assert_eq!(configure_percentage(&mut home)[2..], [0x07, 0x00]);
+    let done = home.dev.now();
+    assert!(done - joined_at < COMMISSIONING_WINDOW_MS / 10, "all answered while it polls fast after joining: {} ms", done - joined_at);
+    assert_eq!(home.counts() - before, COMMISSIONING, "the interview, the bindings and the configuration");
+    home.dev.run_to(joined_at + COMMISSIONING_WINDOW_MS + 2 * LONG_MS);
+    let after = polls_between(&home, joined_at + COMMISSIONING_WINDOW_MS + LONG_MS, home.dev.now());
+    assert!(!after.is_empty() && after.windows(2).all(|w| w[1] - w[0] == LONG_MS), "the long poll once the window is over: {after:?}");
+}
+
+#[test]
+fn a_day_without_changes_costs_only_polls_periodic_reports_and_check_ins() {
+    let mut home = commissioned();
+    let start = long(|| next_check_in(&mut home));
+    let end = start + DAY_MS;
+    let before = home.counts();
+    long(|| run_measuring(&mut home, end + 1, |_| CALM));
+    let sent = home.dev.sent_between(start, end);
+    let polls = sent.iter().filter(|(_, m)| data_request(m)).count() as u32;
+    let fast = CHECK_IN_WAIT_MS / SHORT_MS + 1;
+    let slow = (CHECK_IN_MS - (fast - 1) * SHORT_MS - 1) / LONG_MS;
+    let check_ins = DAY_MS / CHECK_IN_MS;
+    assert_eq!(polls, check_ins * (fast + slow), "each check-in: a poll every short interval while it waits for an answer (ZCL8 3.16.5.1), then the long polls to the next");
+    let reports = |cluster: u16| home.reports(cluster).iter().filter(|r| r.0 >= start && r.0 < end).count() as u32;
+    let periodic = |max_s: u16| DAY_MS / (max_s as u32 * SECOND_MS);
+    let reported = [reports(TEMPERATURE), reports(HUMIDITY), reports(POWER)];
+    assert_eq!(reported, [periodic(DEFAULT_REPORTS[0].max_s), periodic(DEFAULT_REPORTS[1].max_s), periodic(PERCENTAGE_REPORT.max_s)], "the periodic reports and nothing on a change");
+    let queries = if OTA_OUT_CLUSTERS.is_empty() { 0 } else { DAY_MS / OtaPolicy::of(SLEEPY).query_period_ms };
+    assert_eq!(sent.len() as u32 - polls, check_ins + reported.iter().sum::<u32>() + queries, "beside the polls only the check-ins, the reports and the daily OTA query");
+    let wakes = home.dev.wakes_between(start, end);
+    assert_eq!(wakes.len(), WAKES_A_DAY, "the polls, the measurements every {MEASURE_MS} ms and the answer to the OTA query");
+    assert_eq!(wakes.iter().filter(|w| w.1 != Wake::Timer).count() as u32, queries, "woken by a frame only for the answer to the query");
+    let cost = home.counts() - before;
+    assert!(cost.rx_ms <= RX_MS_A_DAY, "the receiver {} ms a day", cost.rx_ms);
+}
+
+#[test]
+fn a_temperature_step_is_reported_at_the_next_measurement_and_not_before() {
+    let mut home = commissioned();
+    let step_at = home.dev.now() + 2 * MINUTE_MS + 17 * SECOND_MS;
+    let mut measured_at = home.dev.stack.app().measure_at;
+    while measured_at < step_at {
+        measured_at += MEASURE_MS;
+    }
+    let warmer = 2_250i16;
+    let climate = move |now: u32| (if now >= step_at { warmer } else { CALM.0 }, CALM.1, CALM.2);
+    let reported = |home: &Home<ClimateSensor>| attribute_reports(home, TEMPERATURE, 0x0000, step_at);
+    run_measuring_until(&mut home, |home| !reported(home).is_empty(), climate);
+    let r = reported(&home);
+    assert_eq!(r.len(), 1);
+    assert!(r[0].0 >= measured_at && r[0].0 - measured_at <= RELAY_MS, "reported in the wake of the first measurement after the step, at {measured_at}: {r:?}");
+    assert_eq!(r[0].1, [0x00, 0x00, 0x29, warmer.to_le_bytes()[0], warmer.to_le_bytes()[1]]);
+    assert_eq!(home.dev.stack.app().temperature.value(), Some(warmer));
+}
+
+#[test]
+fn the_battery_falling_below_the_threshold_is_reported_once() {
+    let mut home = commissioned();
+    let from = home.dev.now();
+    let mut low_at = None;
+    let mut mv = 2_400u16;
+    let threshold_mv = LOW_100MV as u16 * 100;
+    let mut fell = |now: u32| {
+        mv = mv.saturating_sub(25).max(2_050);
+        if mv < threshold_mv && low_at.is_none() {
+            low_at = Some(now);
+        }
+        (CALM.0, CALM.1, mv)
+    };
+    long(|| run_measuring(&mut home, from + 6 * HOUR_MS, &mut fell));
+    let low_at = low_at.expect("below the threshold within the six hours");
+    let alarms = attribute_reports(&home, POWER, pc::BATTERY_ALARM_STATE, from);
+    assert_eq!(alarms.len(), 1, "{alarms:x?}");
+    assert!(alarms[0].0 >= low_at && alarms[0].0 - low_at <= RELAY_MS, "in the wake of the measurement below {threshold_mv} mV at {low_at}: {alarms:x?}");
+    assert_eq!(alarms[0].1, [0x3E, 0x00, 0x1B, 0x01, 0x00, 0x00, 0x00], "BatteryVoltageMinThreshold (ZCL8 3.3.2.2.4.10, bit 0)");
+}
+
+#[test]
+fn a_check_in_response_lets_the_coordinator_read_attributes_quickly_and_a_stop_ends_it() {
+    let mut home = commissioned();
+    let check_in = long(|| next_check_in(&mut home));
+    let asked = home.dev.now();
+    assert!(asked - check_in <= SHORT_MS + RELAY_MS, "the harness answers at the first wake after the Check-in");
+    let (answered, rsp) = home.zcl_at(EP, POLL, 0x01, poll::CHECK_IN_RESPONSE, &[0x01, 0x78, 0x00]);
+    assert_eq!(rsp[2..], [0x0B, poll::CHECK_IN_RESPONSE, 0x00], "Default Response SUCCESS to the Check-in Response");
+    assert!(answered - asked <= SHORT_MS + RELAY_MS, "picked up at the next poll of the wait: {} ms", answered - asked);
+    let asked = home.dev.now();
+    let (read_at, read) = home.zcl_at(EP, TEMPERATURE, 0x00, 0x00, &[0x00, 0x00]);
+    assert_eq!(read[2..], [0x01, 0x00, 0x00, 0x00, 0x29, CALM.0.to_le_bytes()[0], CALM.0.to_le_bytes()[1]]);
+    assert!(read_at - asked <= SHORT_MS + RELAY_MS, "fast polling: read within {} ms", read_at - asked);
+    let asked = home.dev.now();
+    let (stopped_at, stop) = home.zcl_at(EP, POLL, 0x01, poll::FAST_POLL_STOP, &[]);
+    assert_eq!(stop[2..], [0x0B, poll::FAST_POLL_STOP, 0x00]);
+    assert!(stopped_at - asked <= SHORT_MS + RELAY_MS);
+    home.dev.run_to(stopped_at + 4 * LONG_MS);
+    let after = polls_between(&home, stopped_at, home.dev.now());
+    assert!(after.len() >= 3 && after.windows(2).all(|w| w[1] - w[0] == LONG_MS), "back to the long poll at once, not at the end of the 30 s asked for: {after:?}");
+}
+
+#[test]
+fn the_parent_disappearing_is_survived_and_reports_resume_after_the_rejoin() {
+    let mut home = commissioned_under(2);
+    let parent = home.dev.stack.parent_address();
+    let gone = (0..2).find(|n| home.bulb_short(*n) == parent).expect("a lamp is the parent");
+    home.net_mut().set_power(gone, false);
+    let off = home.dev.now();
+    let before = home.counts();
+    let warming = move |now: u32| (CALM.0 + (now.wrapping_sub(off) / MEASURE_MS) as i16 * 30, CALM.1, CALM.2);
+    let reported = |home: &Home<ClimateSensor>| attribute_reports(home, TEMPERATURE, 0x0000, off);
+    long(|| run_measuring_until(&mut home, |home| !reported(home).is_empty(), warming));
+    assert_eq!(home.dev.stack.state(), State::Up);
+    assert_eq!(home.dev.stack.parent_address(), home.bulb_short(1 - gone), "rejoined under the other lamp");
+    let first = reported(&home)[0].0;
+    assert!(first - off <= 2 * MEASURE_MS, "the first change after the loss reported at {} ms", first - off);
+    assert_eq!(home.counts() - before, REJOIN, "from the loss to the first report");
+}
+
+#[test]
+fn a_battery_change_keeps_the_network_the_bindings_and_the_reporting_configuration() {
+    let mut home = commissioned();
+    let max_s = 600u16.to_le_bytes();
+    assert_eq!(home.zcl(EP, TEMPERATURE, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x29, 10, 0, max_s[0], max_s[1], 10, 0])[2..], [0x07, 0x00]);
+    let (short, parent, devices) = (home.short(), home.dev.stack.parent_address(), home.net().coord.devices.len());
+    let check_in = long(|| next_check_in(&mut home));
+    home.dev.restart(ClimateSensor::new);
+    let t = home.dev.now();
+    long(|| run_measuring(&mut home, t + 2 * HOUR_MS, |_| CALM));
+    assert_eq!((home.short(), home.dev.stack.parent_address(), home.net().coord.devices.len()), (short, parent, devices), "the same address under the same parent, no new join");
+    let reports: Vec<u32> = attribute_reports(&home, TEMPERATURE, 0x0000, t).iter().map(|r| r.0).collect();
+    assert!(reports.windows(2).skip(1).all(|w| w[1] - w[0] == 600 * SECOND_MS), "every 600 s as configured, not the default 3600 s: {reports:?}");
+    let after = check_ins(&home).into_iter().filter(|at| *at > check_in).collect::<Vec<_>>();
+    assert!(!after.is_empty(), "the check-ins go on to their binding");
+}
