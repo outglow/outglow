@@ -3,6 +3,7 @@ pub mod ble_central;
 pub mod ble_diag;
 pub mod board_check;
 pub mod ble_mesh;
+pub mod ed_parents;
 pub mod enddev_wallswitch;
 pub mod interop;
 pub mod app_colour;
@@ -83,6 +84,7 @@ pub fn sims() -> Vec<SimDef> {
     v.extend(sensor_day::defs());
     v.extend(addr_conflict::defs());
     v.extend(enddev_wallswitch::defs());
+    v.extend(ed_parents::defs());
     v.extend(ota::defs());
     v.extend(mixed::defs());
     v.extend(transfer::defs());
