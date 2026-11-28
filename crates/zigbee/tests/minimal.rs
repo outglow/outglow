@@ -257,3 +257,102 @@ fn the_simple_descriptor_lists_the_diagnostics_exactly_with_the_feature() {
     let clusters: Vec<u16> = desc[11..11 + 2 * inputs].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     assert_eq!(clusters.contains(&DIAGNOSTICS), cfg!(feature = "diagnostics"), "{clusters:04x?}");
 }
+
+#[cfg(not(feature = "parent"))]
+#[test]
+fn the_tables_of_a_device_without_children_say_they_would_be_allowed_as_a_parent_takes_by_default() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let (short, id) = (net.nodes[n].short(), net.nodes[n].id);
+    let ext = net.air.borrow().ports[id].ext;
+    let mut p = ext.to_le_bytes().to_vec();
+    p.push(1);
+    p.extend_from_slice(&0x0006u16.to_le_bytes());
+    p.push(3);
+    p.extend_from_slice(&COORD_EXT.to_le_bytes());
+    p.push(1);
+    assert_eq!(ask(&mut net, short, 0x0021, &p), [SUCCESS], "bound");
+    net.run(100);
+    assert_eq!(net.air.borrow().ports[id].nv[&(NvItem::Tables as u8)].last(), Some(&1), "the last octet of Tables, children allowed");
+}
+
+#[cfg(not(feature = "router"))]
+#[test]
+fn an_end_device_sends_a_network_status_through_its_parent_whoever_it_is_for() {
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let (short, id) = (net.nodes[n].short(), net.nodes[n].id);
+    net.coord.nwk_cmd_rx.clear();
+    net.coord.nwk_command(short, 1, &[0x2E, 0x00]);
+    net.run(200);
+    assert!(net.coord.nwk_cmd_rx.iter().any(|(s, p)| *s == short && p[..] == [nwk::CMD_NETWORK_STATUS, nwk::STATUS_UNKNOWN_COMMAND, 0x2E]), "{:x?}", net.coord.nwk_cmd_rx);
+    let t = net.now();
+    let mut h = net.coord.header(nwk::FRAME_CMD, short, 1);
+    h.src = 0x5151;
+    h.src_ext = None;
+    net.coord.nwk_send(h, &[0x2F], None);
+    net.run(200);
+    let status: Vec<Addr> = net.nwk_sent_by(id, t).into_iter().filter(|(_, h, p)| h.dst == 0x5151 && p.first() == Some(&nwk::CMD_NETWORK_STATUS)).map(|(mh, _, _)| mh.dst).collect();
+    assert_eq!(status, [Addr::Short(0x0000)], "to 0x5151 through the parent, the one way an end device knows");
+}
+
+#[cfg(not(feature = "fragmentation"))]
+struct Many;
+
+#[cfg(not(feature = "fragmentation"))]
+const MANY_CLUSTER: u16 = 0xFC00;
+
+#[cfg(not(feature = "fragmentation"))]
+impl zigbee::stack::Application for Many {
+    fn endpoint(&self, index: usize) -> Option<zigbee::stack::Endpoint> {
+        (index == 0).then_some(zigbee::stack::Endpoint { id: 1, profile: 0x0104, device_id: 0x0100, device_version: 1, in_clusters: &[BASIC, MANY_CLUSTER], out_clusters: &[] })
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, zigbee::stack::AttrInfo)) {
+        if (ep, cluster, mfr) == (1, MANY_CLUSTER, None) {
+            for id in 0..20 {
+                each(id, zigbee::stack::AttrInfo { ty: 0x20, writable: false, reportable: false });
+            }
+        }
+    }
+
+    fn read<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, _at: zigbee::stack::Attr, out: &mut zigbee::util::Long) {
+        out.u8(0);
+    }
+
+    fn write<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, _at: zigbee::stack::Attr, _value: &[u8]) {}
+
+    fn command<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, _c: &zigbee::stack::ZclCommand<'_>, _rsp: &mut zigbee::util::Long) -> Option<zigbee::stack::Status> {
+        Some(zigbee::stack::Status::UNSUP_COMMAND)
+    }
+}
+
+#[cfg(not(feature = "fragmentation"))]
+#[test]
+fn a_discovery_of_attributes_fills_its_one_frame_to_the_last_octet() {
+    const DISCOVER_EXTENDED: u8 = 0x15;
+    let mut rig = crate::application::Rig::joined(Many);
+    let answer = rig.asked(1, MANY_CLUSTER, 0x00, DISCOVER_EXTENDED, &[0x00, 0x00, 0xFF]);
+    let f = &answer[0].1;
+    assert_eq!((f[1], f[2], (f.len() - 3) / 4, (f.len() - 3) % 4), (DISCOVER_EXTENDED + 1, 0, 19, 0), "nineteen of the twenty records of four octets after the four of the header, the 80 octets of one frame full, the list not complete");
+}
+
+#[cfg(not(feature = "diagnostics"))]
+#[test]
+fn the_uptime_without_diagnostics_is_counted_in_seconds_from_the_start() {
+    let mut net = Net::new();
+    let started = net.now();
+    let n = net.add_end_device(AWAKE);
+    net.run(12_345);
+    assert_eq!(net.nodes[n].stack.uptime_s(), (net.now() - started) / 1000);
+}
+
+#[cfg(not(feature = "zcl-client"))]
+#[test]
+fn without_the_client_every_send_of_the_application_is_refused_as_busy() {
+    use zigbee::stack::{Dest, SendError, SendOptions};
+    let mut net = Net::new();
+    let n = end_device_of_the_coordinator(&mut net);
+    let refused = net.nodes[n].stack.with_app(|_, cx| cx.send(1, Dest::Node { short: 0x0000, ep: 1 }, 0x0006, 0x02, &[], SendOptions::default()));
+    assert_eq!(refused, Err(SendError::Busy));
+}

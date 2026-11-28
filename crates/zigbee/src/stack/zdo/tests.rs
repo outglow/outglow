@@ -126,3 +126,15 @@ fn an_end_device_lists_its_parent_first_one_above_it_and_then_the_routers_it_hea
     assert_eq!((u16::from_le_bytes([entry(0)[16], entry(0)[17]]), entry(0)[18], entry(0)[20], entry(0)[21]), (0x1111, 0x01 | 0x04, 2, 180), "a router with its receiver on, the parent, one above");
     assert_eq!((u16::from_le_bytes([entry(1)[16], entry(1)[17]]), entry(1)[18], entry(1)[20], entry(1)[21]), (0x2222, 0x01 | 0x04 | 0x20, 0x0F, 90), "a sibling of a depth not known");
 }
+
+#[cfg(not(feature = "green-power-proxy"))]
+#[test]
+fn without_the_proxy_only_an_announce_without_ieee_address_at_our_own_address_is_a_conflict() {
+    const NO_IEEE: u64 = u64::MAX;
+    for (short, ext, conflict) in [(0x0042, NO_IEEE, true), (0x0042, 0x00124B00_0000_0042, false), (0x1234, NO_IEEE, false)] {
+        let mut s = stack();
+        (s.state, s.nib.short, s.ext) = (crate::stack::State::Up, 0x0042, 0x00124B00_0000_0042);
+        s.core.gp_device_announced(short, ext);
+        assert_eq!(s.conflict.0 == short, conflict, "{short:04X} {ext:016X}");
+    }
+}

@@ -168,6 +168,19 @@ fn the_depth_of_a_sleep_follows_the_role_and_the_join() {
 }
 
 #[test]
+fn a_sleepy_end_device_listens_while_it_waits_for_a_rejoin_response_unless_it_polls_for_it() {
+    for waiting in [true, false] {
+        let mut s = sleepy(1_000);
+        (s.state, s.timer) = (State::Rejoin, 5_000);
+        s.rejoin_wait = waiting.then_some((true, 5_000, 0x0000, 0));
+        slept();
+        run_once(&mut s);
+        let listens = waiting && !cfg!(feature = "sleepy");
+        assert_eq!(slept()[0].2 == Depth::Light, listens, "waiting for the answer: {waiting}; without the feature sleepy the receiver stays on for it, with it the device polls");
+    }
+}
+
+#[test]
 fn a_wake_before_the_deadline_is_returned_as_it_came() {
     let mut s = sleepy(1_000);
     WAKES.with_borrow_mut(|w| w.extend([Wake::Input(3), Wake::Radio, Wake::Other]));
