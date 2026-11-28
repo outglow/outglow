@@ -34,8 +34,20 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "scenes: kept when their group is removed",
         file: "zcl.rs",
-        old: "                    self.scenes_remove(|s| s.group == group);\n                }\n                rsp.u8(status);",
-        new: "                }\n                rsp.u8(status);",
+        old: "            Removed::Group(group) => self.scenes_remove(|s| s.group == group),",
+        new: "            Removed::Group(_) => {}",
+    },
+    Mutation {
+        name: "scenes: kept when every group is removed",
+        file: "zcl.rs",
+        old: "            Removed::All => self.scenes_remove(|s| s.group != 0),",
+        new: "            Removed::All => {}",
+    },
+    Mutation {
+        name: "groups: the commands of Groups not handed to the core's server",
+        file: "zcl.rs",
+        old: "        if c.cluster == GROUPS_CLUSTER {\n            return groups::command(",
+        new: "        if false {\n            return groups::command(",
     },
     Mutation {
         name: "colour: commands act while the light is off",
@@ -200,34 +212,16 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "            (TOUCHLINK, 0x7D) if TOUCHLINK_SERVED => {",
     },
     Mutation {
-        name: "ZCL: Get Group Membership to everyone not answered",
-        file: "zcl.rs",
-        old: "(GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));",
-        new: "(SCENES_CLUSTER, 0x06));",
-    },
-    Mutation {
         name: "ZCL: Get Scene Membership to a group not answered",
         file: "zcl.rs",
-        old: "(GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));",
-        new: "(GROUPS_CLUSTER, 0x02));",
-    },
-    Mutation {
-        name: "ZCL: Get Group Membership to everyone answered with no group to name",
-        file: "zcl.rs",
-        old: "                if !unicast && asked != 0 && count == 0 {\n                    rsp.clear();\n                }",
-        new: "",
+        old: "let asks_everyone = (c.cluster, c.id) == (SCENES_CLUSTER, 0x06);",
+        new: "let asks_everyone = false;",
     },
     Mutation {
         name: "ZCL: Get Scene Membership to a group answered without a scene of it",
         file: "zcl.rs",
         old: "                if !unicast && count == 0 {\n                    rsp.clear();\n                }",
         new: "",
-    },
-    Mutation {
-        name: "groups: Add Group If Identifying hides what went wrong",
-        file: "zcl.rs",
-        old: "                    return Some(Some(if !cx.identifying(ENDPOINT) { SUCCESS } else { cx.group_add(group).0 }));",
-        new: "                    if cx.identifying(ENDPOINT) {\n                        cx.group_add(group);\n                    }\n                    return Some(Some(SUCCESS));",
     },
     Mutation {
         name: "scenes: a group identifier out of range is an unknown group",

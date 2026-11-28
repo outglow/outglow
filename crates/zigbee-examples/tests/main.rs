@@ -14,18 +14,13 @@ use zigbee_examples::{Plug, Reading};
 use zigbee_sim::{Model, COORD_EXT};
 
 pub const NODE: NodeInfo = NodeInfo {
-    manufacturer: "Outglow",
-    model: "example-plug",
     sw_build: "test",
     manufacturer_code: 0x1141,
     app_version: 1,
     hw_version: 1,
     image_type: 0x0400,
     file_version: 0x0001_0000,
-    touchlink_master_key: None,
-    install_code: None,
-    role: Role::Router,
-    mains_powered: true,
+    ..NodeInfo::new("Outglow", "example-plug", Role::Router)
 };
 
 pub const KETTLE: Reading = Reading { volts: 230, milliamps: 8_700, deciwatts: 20_000 };

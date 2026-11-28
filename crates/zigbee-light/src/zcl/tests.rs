@@ -1,7 +1,5 @@
 use zigbee::stack::Application;
-use zigbee::util::{Long, Reader};
 
-use super::GROUPS_CLUSTER;
 use crate::tests::{set_now, stack_at, COLOUR, IDENTITY};
 use crate::LightStackExt;
 
@@ -68,13 +66,9 @@ fn an_identify_over_before_the_timers_tick_is_no_longer_identifying() {
     let t = 100_000;
     let mut s = stack_at(t, COLOUR);
     s.with_cx(|_, cx| cx.identify(1, 1));
-    let added = |s: &mut crate::LightStack<zigbee_sim::SimHal>| {
-        let mut rsp = Long::new();
-        s.with_cx(|app, cx| app.zcl_cluster(cx, GROUPS_CLUSTER, 0x05, Reader::new(&[0x34, 0x12]), 7, true, &mut rsp));
-        s.with_cx(|_, cx| cx.in_group(0x1234))
-    };
+    let identifying = |s: &mut crate::LightStack<zigbee_sim::SimHal>| s.with_cx(|_, cx| cx.identifying(1));
     set_now(&mut s, t + 1_005);
-    assert!(!added(&mut s), "Add Group If Identifying after the identify ended, before the timers tick");
+    assert!(!identifying(&mut s), "what Add Group If Identifying asks, after the identify ended, before the timers tick");
     s.with_cx(|_, cx| cx.identify(1, 1));
-    assert!(added(&mut s) || zigbee::stack::limits::GROUP_TABLE == 0, "and while it runs");
+    assert!(identifying(&mut s), "and while it runs");
 }

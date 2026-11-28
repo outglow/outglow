@@ -50,24 +50,6 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "        self.store(cx);\n",
     },
     Mutation {
-        name: "plug: Add Group If Identifying adds while not identifying",
-        file: "plug.rs",
-        old: "                return Some(match cx.identifying(ENDPOINT) {\n",
-        new: "                return Some(match true {\n",
-    },
-    Mutation {
-        name: "plug: Remove Group removes nothing",
-        file: "plug.rs",
-        old: "                    cx.group_remove(group);\n",
-        new: "",
-    },
-    Mutation {
-        name: "plug: Get Group Membership lists every group whatever was asked",
-        file: "plug.rs",
-        old: "asked == 0 || wanted.chunks(2)",
-        new: "true || wanted.chunks(2)",
-    },
-    Mutation {
         name: "plug: the end of the identification not shown",
         file: "plug.rs",
         old: "            self.identifying = seconds != 0;\n",

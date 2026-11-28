@@ -1,6 +1,7 @@
 use bulb_core::command::{Command, HueDirection, PowerOnBehavior};
 use zigbee::hal::Hal;
 use zigbee::stack::basic::{self, BasicInfo, PowerSource};
+use zigbee::stack::groups::{self, Removed};
 use zigbee::stack::{soonest, Application, Attr, AttrInfo, Cx, Endpoint, Event, NodeInfo, ReportDefault, Status, ZclCommand, DIAGNOSTICS_SERVED, TOUCHLINK_SERVED};
 use zigbee::util::{due, le, Long, Reader};
 
@@ -12,7 +13,7 @@ pub(crate) const ENDPOINT: u8 = 1;
 pub(crate) const PROFILE_HA: u16 = 0x0104;
 pub(crate) const BASIC: u16 = 0x0000;
 pub(crate) const IDENTIFY: u16 = 0x0003;
-pub(crate) const GROUPS_CLUSTER: u16 = 0x0004;
+pub(crate) const GROUPS_CLUSTER: u16 = groups::CLUSTER;
 pub(crate) const SCENES_CLUSTER: u16 = 0x0005;
 pub(crate) const ON_OFF: u16 = 0x0006;
 pub(crate) const LEVEL: u16 = 0x0008;
@@ -56,12 +57,7 @@ const DEVICE_EXTENDED_COLOR_LIGHT: u16 = 0x010D;
 const COLOR_CAPABILITIES_FULL: u16 = 0x0019;
 const COLOR_COMMANDS_FULL: [u8; 14] = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x47, 0x4B, 0x4C];
 
-pub(crate) const SUCCESS: u8 = 0x00;
-pub(crate) const UNSUP_COMMAND: u8 = 0x81;
-pub(crate) const INVALID_FIELD: u8 = 0x85;
-pub(crate) const INVALID_VALUE: u8 = 0x87;
-pub(crate) const INSUFFICIENT_SPACE: u8 = 0x89;
-pub(crate) const NOT_FOUND: u8 = 0x8B;
+pub(crate) use zigbee::stack::zcl_codes::status::{INSUFFICIENT_SPACE, INVALID_FIELD, INVALID_VALUE, NOT_FOUND, SUCCESS, UNSUP_COMMAND};
 
 const T_BOOL: u8 = 0x10;
 const T_BITMAP8: u8 = 0x18;
@@ -72,8 +68,8 @@ const T_ENUM8: u8 = 0x30;
 
 const EXECUTE_IF_OFF: u8 = 0x01;
 
-const FC_CLUSTER_RSP: u8 = 0x19;
-pub(crate) const CLUSTER_REVISION: u16 = 0xFFFD;
+use zigbee::stack::zcl_codes::FC_CLUSTER_RSP;
+pub(crate) use zigbee::stack::zcl_codes::CLUSTER_REVISION;
 const GENERIC_CLASS_LIGHTING: u8 = 0x00;
 const GENERIC_TYPE_LED_BULB: u8 = 0x05;
 const MIN_LEVEL: u8 = bulb_core::LEVEL_MIN;
@@ -154,8 +150,7 @@ fn writable(cluster: u16, id: u16) -> bool {
 fn commands(cluster: u16, generated: bool) -> &'static [u8] {
     match (cluster, generated) {
         (BASIC, false) => &[0x00],
-        (GROUPS_CLUSTER, false) => &[0x00, 0x01, 0x02, 0x03, 0x04, 0x05],
-        (GROUPS_CLUSTER, true) => &[0x00, 0x01, 0x02, 0x03],
+        (GROUPS_CLUSTER, generated) => groups::commands(generated),
         (SCENES_CLUSTER, false) => &[0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x40, 0x41, 0x42],
         (SCENES_CLUSTER, true) => &[0x00, 0x01, 0x02, 0x03, 0x04, 0x06, 0x40, 0x41, 0x42],
         (ON_OFF, false) => &[0x00, 0x01, 0x02, 0x40, 0x41, 0x42],
@@ -326,12 +321,15 @@ impl Application for LightApp {
             return Some(Status::UNSUP_COMMAND);
         }
         self.settle_counts(cx.now());
+        if c.cluster == GROUPS_CLUSTER {
+            return groups::command(cx, c, rsp, |gone| self.groups_removed(gone));
+        }
         let queued = self.queued();
         let status = self.zcl_cluster(cx, c.cluster, c.id, Reader::new(c.payload), c.seq, c.unicast, rsp);
         if self.queued() > queued {
             cx.hold_reply();
         }
-        let asks_everyone = matches!((c.cluster, c.id), (GROUPS_CLUSTER, 0x02) | (SCENES_CLUSTER, 0x06));
+        let asks_everyone = (c.cluster, c.id) == (SCENES_CLUSTER, 0x06);
         if !(c.unicast || asks_everyone) {
             rsp.clear();
         }
@@ -640,69 +638,6 @@ impl LightApp {
     fn zcl_cluster<H: Hal>(&mut self, cx: &mut Cx<'_, H>, cluster: u16, cmd: u8, mut r: Reader, seq: u8, unicast: bool, rsp: &mut Long) -> Option<Option<u8>> {
         let header = |rsp: &mut Long, id: u8| rsp.bytes(&[FC_CLUSTER_RSP, seq, id]);
         let status = match (cluster, cmd) {
-            (GROUPS_CLUSTER, 0x00 | 0x05) => {
-                let group = r.u16()?;
-                if cmd == 0x05 {
-                    return Some(Some(if !cx.identifying(ENDPOINT) { SUCCESS } else { cx.group_add(group).0 }));
-                }
-                let status = cx.group_add(group).0;
-                header(rsp, 0x00);
-                rsp.u8(status);
-                rsp.u16(group);
-                SUCCESS
-            }
-            (GROUPS_CLUSTER, 0x01) => {
-                let group = r.u16()?;
-                header(rsp, 0x01);
-                rsp.u8(cx.group_status(group).0);
-                rsp.u16(group);
-                rsp.u8(0);
-                SUCCESS
-            }
-            (GROUPS_CLUSTER, 0x02) => {
-                let asked = r.u8()?;
-                header(rsp, 0x02);
-                rsp.u8(cx.groups_free() as u8);
-                let count_at = rsp.len();
-                rsp.u8(0);
-                let mut count = 0;
-                if asked == 0 {
-                    for g in cx.groups() {
-                        rsp.u16(g);
-                        count += 1;
-                    }
-                } else {
-                    for _ in 0..asked {
-                        let g = r.u16()?;
-                        if cx.in_group(g) {
-                            rsp.u16(g);
-                            count += 1;
-                        }
-                    }
-                }
-                rsp.set(count_at, count);
-                if !unicast && asked != 0 && count == 0 {
-                    rsp.clear();
-                }
-                SUCCESS
-            }
-            (GROUPS_CLUSTER, 0x03) => {
-                let group = r.u16()?;
-                header(rsp, 0x03);
-                let status = cx.group_status(group).0;
-                if status == SUCCESS {
-                    cx.group_remove(group);
-                    self.scenes_remove(|s| s.group == group);
-                }
-                rsp.u8(status);
-                rsp.u16(group);
-                SUCCESS
-            }
-            (GROUPS_CLUSTER, 0x04) => {
-                cx.groups_clear();
-                self.scenes_remove(|s| s.group != 0);
-                SUCCESS
-            }
             (TOUCHLINK, 0x41 | 0x42) if TOUCHLINK_SERVED => {
                 let start = r.u8()?;
                 header(rsp, cmd);
@@ -861,6 +796,13 @@ impl LightApp {
         let l = &self.light;
         let colour = SceneColour { mode: l.color_mode, hue: self.hue_now(now), sat: l.sat, x: l.x, y: l.y };
         (self.level_now(now).max(MIN_LEVEL), self.ct_now(now), colour)
+    }
+
+    fn groups_removed(&mut self, gone: Removed) {
+        match gone {
+            Removed::Group(group) => self.scenes_remove(|s| s.group == group),
+            Removed::All => self.scenes_remove(|s| s.group != 0),
+        }
     }
 
     fn scenes_remove(&mut self, which: impl Fn(&Scene) -> bool) {
