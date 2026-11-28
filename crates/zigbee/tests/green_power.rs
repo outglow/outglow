@@ -250,6 +250,25 @@ fn an_answer_nobody_fetches_is_dropped_and_the_bulb_returns_to_its_channel() {
     assert!(net.air.borrow().timed.is_empty());
 }
 
+#[test]
+fn a_router_waiting_on_the_device_s_channel_stays_there_across_a_sleep_of_its_loop() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let (short, port) = (net.nodes[n].short(), net.nodes[n].id);
+    net.coord.gp_commissioning_mode(true, true);
+    net.run(100);
+    net.coord.gp_response(short, 20, 0, 0xF3, &[0x10]);
+    net.run(100);
+    assert_eq!(net.air.borrow().ports[port].channel, 20);
+    let pressed = net.now().wrapping_add(10);
+    sleep::input(port, pressed, zigbee::hal::Wake::Input(1));
+    assert_eq!(zigbee::stack::run_once(&mut net.nodes[n].stack), zigbee::hal::Wake::Input(1));
+    sleep::slept(port);
+    let air = net.air.borrow();
+    let p = &air.ports[port];
+    assert_eq!((air.now, p.channel, p.pan, p.short, p.rx_on), (pressed, 20, PAN, short, true), "a router keeps its receiver on in a sleep, and the wake leaves the radio where the device's answer waits");
+}
+
 #[cfg(feature = "router")]
 fn alias_frames(net: &Net, n: usize, alias: u16) -> Vec<(u16, u8, u8)> {
     net.sent_by(net.nodes[n].id, 0)
