@@ -237,7 +237,11 @@ pub const E_OFF: i32 = 6;
 
 pub const E_FULL: i32 = 7;
 
-pub const ERRORS: [(&str, i32); 8] = [
+pub const E_CPI: i32 = 8;
+
+pub const E_BLE: i32 = 9;
+
+pub const ERRORS: [(&str, i32); 10] = [
     ("ok", E_OK),
     ("noSim", E_NO_SIM),
     ("image", E_IMAGE),
@@ -246,6 +250,8 @@ pub const ERRORS: [(&str, i32); 8] = [
     ("arg", E_ARG),
     ("off", E_OFF),
     ("full", E_FULL),
+    ("cpi", E_CPI),
+    ("ble", E_BLE),
 ];
 
 pub const C_POWER_ON: u8 = 0;
@@ -317,8 +323,10 @@ pub const K_FIRMWARE: u8 = 7;
 pub const K_ZCL: u8 = 8;
 pub const K_ATTRS: u8 = 9;
 pub const K_WAKE: u8 = 10;
+pub const K_BLE: u8 = 11;
+pub const K_BLE_APP: u8 = 12;
 
-pub const KINDS: [(&str, u8); 10] = [
+pub const KINDS: [(&str, u8); 12] = [
     ("frame", K_FRAME),
     ("layers", K_LAYERS),
     ("world", K_WORLD),
@@ -329,6 +337,8 @@ pub const KINDS: [(&str, u8); 10] = [
     ("zcl", K_ZCL),
     ("attrs", K_ATTRS),
     ("wake", K_WAKE),
+    ("ble", K_BLE),
+    ("bleApp", K_BLE_APP),
 ];
 
 pub const WHO: [(&str, u8); 5] = [("dut", 0), ("coord", 1), ("peer", 2), ("bulb", 3), ("coord2", 4)];
@@ -488,7 +498,163 @@ pub const W_PIN: u8 = 8;
 
 pub const WAKE_BITS: [(&str, u8); 4] = [("comparator", W_COMPARATOR), ("timer", W_TIMER), ("core", W_CORE), ("pin", W_PIN)];
 
-pub const RECORDS: [(&str, &[Slot]); 13] = [
+pub const BLE_CPI_MAX: i64 = 3;
+pub const BLE_INTERVAL: i64 = 24;
+pub const BLE_SCAN_MS: f64 = 400.0;
+pub const BLE_CONNECT_MS: f64 = 15_000.0;
+pub const BLE_ATT_MS: f64 = 3_000.0;
+
+pub const BS_NONE: u8 = 0;
+pub const BS_CONNECTING: u8 = 1;
+pub const BS_DISCOVERING: u8 = 2;
+pub const BS_LOGIN: u8 = 3;
+pub const BS_READY: u8 = 4;
+pub const BS_CLOSING: u8 = 5;
+pub const BS_CLOSED: u8 = 6;
+pub const BS_FAILED: u8 = 7;
+
+pub const BLE_STATES: [(&str, u8); 8] = [
+    ("none", BS_NONE),
+    ("connecting", BS_CONNECTING),
+    ("discovering", BS_DISCOVERING),
+    ("login", BS_LOGIN),
+    ("ready", BS_READY),
+    ("closing", BS_CLOSING),
+    ("closed", BS_CLOSED),
+    ("failed", BS_FAILED),
+];
+
+pub const B_STATE: usize = 0;
+pub const B_NODE: usize = 1;
+pub const B_CPI: usize = 2;
+pub const B_CPI_MAX: usize = 3;
+pub const B_SINCE: usize = 4;
+pub const B_INTERVAL_MS: usize = 5;
+pub const B_EVENTS: usize = 6;
+pub const B_MISSED: usize = 7;
+pub const B_HANDLES: usize = 8;
+pub const B_COMMANDS: usize = 9;
+pub const B_NOTIFICATIONS: usize = 10;
+pub const B_STATUSES: usize = 11;
+pub const B_STATUS_AT: usize = 12;
+pub const B_STATUS_FLAGS: usize = 13;
+pub const B_STATUS_LEVEL: usize = 14;
+pub const B_STATUS_MIREDS: usize = 15;
+pub const B_STATUS_HUE: usize = 16;
+pub const B_STATUS_SAT: usize = 17;
+pub const B_STATUS_ADDR: usize = 18;
+pub const B_STATUS_PRODUCT: usize = 19;
+pub const B_LOGGED_IN: usize = 20;
+pub const B_ADDR: usize = 21;
+pub const B_RSSI: usize = 22;
+pub const B_PENDING: usize = 23;
+pub const BLE_OBS_LEN: usize = 24;
+
+pub const BLE_OBS: [Field; 24] = [
+    f("state", B_STATE, 1, "BLE_STATE of the page's central"),
+    f("node", B_NODE, 1, "the node it is connected to (or connecting, or was), -1 before the first"),
+    f("cpi", B_CPI, 1, "the world's cpi"),
+    f("cpiMax", B_CPI_MAX, 1, "the highest cpi BLE connection events keep their windows at"),
+    f("since", B_SINCE, 1, "ms, when the central came to this state"),
+    f("intervalMs", B_INTERVAL_MS, 1, "ms, the connection interval"),
+    f("events", B_EVENTS, 1, "count of connection events of the central"),
+    f("missed", B_MISSED, 1, "count of its packets the peripheral missed"),
+    f("handles", B_HANDLES, 1, "count of the characteristics discovered (sim_ble_gatt)"),
+    f("commands", B_COMMANDS, 1, "count of the app's commands written"),
+    f("notifications", B_NOTIFICATIONS, 1, "count of notifications received"),
+    f("statuses", B_STATUSES, 1, "count of the app's status notifications (0x80) received"),
+    f("statusAt", B_STATUS_AT, 1, "ms, when the last status came, -1 before the first"),
+    f("statusFlags", B_STATUS_FLAGS, 1, "its flags: bit 0 on, 1 hue and saturation, 2 the hue turns, 4 candle"),
+    f("statusLevel", B_STATUS_LEVEL, 1, "its level 0..254"),
+    f("statusMireds", B_STATUS_MIREDS, 1, "its colour temperature in mireds, 65535 when none is shown"),
+    f("statusHue", B_STATUS_HUE, 1, "its hue 0..254, 255 when none is shown"),
+    f("statusSat", B_STATUS_SAT, 1, "its saturation 0..254, 255 when none is shown"),
+    f("statusAddr", B_STATUS_ADDR, 1, "the bulb's mesh address in it"),
+    f("statusProduct", B_STATUS_PRODUCT, 1, "the BLE product in it"),
+    f("loggedIn", B_LOGGED_IN, 1, "bool: the mesh login gave a session key"),
+    f("addr", B_ADDR, 1, "the bulb's BLE address as a 48-bit number, -1 when not known"),
+    f("rssi", B_RSSI, 1, "dBm the phone hears the bulb at by the model of the places (the phone stands at the coordinator)"),
+    f("pending", B_PENDING, 1, "count of ATT requests waiting for their response"),
+];
+
+pub const BD_TO_BULB: u8 = 0;
+pub const BD_FROM_BULB: u8 = 1;
+pub const BLE_DIRS: [(&str, u8); 2] = [("toBulb", BD_TO_BULB), ("fromBulb", BD_FROM_BULB)];
+
+pub const BL_LINK: u8 = 0;
+pub const BL_ATT: u8 = 1;
+pub const BL_L2CAP: u8 = 2;
+pub const BL_SMP: u8 = 3;
+pub const BL_ADV: u8 = 4;
+pub const BLE_LAYERS: [(&str, u8); 5] = [("link", BL_LINK), ("att", BL_ATT), ("l2cap", BL_L2CAP), ("smp", BL_SMP), ("adv", BL_ADV)];
+
+pub const BLE_PDU: [Slot; 5] = [s("dir", 0, Ty::U8), s("layer", 1, Ty::U8), s("ch", 2, Ty::U8), s("event", 4, Ty::U32), s("text", 8, Ty::Bytes)];
+pub const BLE_PDU_LEN: usize = 8;
+pub const NO_EVENT: u32 = u32::MAX;
+
+pub const BA_STATE: u8 = 1;
+pub const BA_LOGIN: u8 = 2;
+pub const BA_COMMAND: u8 = 3;
+pub const BA_STATUS: u8 = 4;
+pub const BA_NOTIFY: u8 = 5;
+pub const BA_ATT: u8 = 6;
+pub const BA_ERROR: u8 = 7;
+pub const BLE_WHATS: [(&str, u8); 7] =
+    [("state", BA_STATE), ("login", BA_LOGIN), ("command", BA_COMMAND), ("status", BA_STATUS), ("notify", BA_NOTIFY), ("att", BA_ATT), ("error", BA_ERROR)];
+
+pub const BLE_APP: [Slot; 4] = [s("what", 0, Ty::U8), s("op", 1, Ty::U8), s("handle", 2, Ty::U16), s("data", 4, Ty::Bytes)];
+pub const BLE_APP_LEN: usize = 4;
+
+pub const BO_STATUS: u8 = 0;
+pub const BO_OFF: u8 = 1;
+pub const BO_ON: u8 = 2;
+pub const BO_TOGGLE: u8 = 3;
+pub const BO_LEVEL: u8 = 4;
+pub const BO_MIREDS: u8 = 5;
+pub const BO_COLOUR: u8 = 6;
+pub const BO_ANIMATE: u8 = 7;
+pub const BO_STILL: u8 = 8;
+pub const BO_CANDLE: u8 = 9;
+pub const BO_STEADY: u8 = 10;
+pub const BLE_OPS: [(&str, u8); 11] = [
+    ("status", BO_STATUS),
+    ("off", BO_OFF),
+    ("on", BO_ON),
+    ("toggle", BO_TOGGLE),
+    ("level", BO_LEVEL),
+    ("mireds", BO_MIREDS),
+    ("colour", BO_COLOUR),
+    ("animate", BO_ANIMATE),
+    ("still", BO_STILL),
+    ("candle", BO_CANDLE),
+    ("steady", BO_STEADY),
+];
+
+pub const AF_CONNECTABLE: u8 = 1;
+pub const AF_SCAN_RSP: u8 = 2;
+pub const AF_CONNECTED: u8 = 4;
+pub const ADV_FLAGS: [(&str, u8); 3] = [("connectable", AF_CONNECTABLE), ("scanRsp", AF_SCAN_RSP), ("connected", AF_CONNECTED)];
+pub const NO_MESH: u16 = 0xFFFF;
+
+pub const ADV: [Slot; 10] = [
+    s("node", 0, Ty::U8),
+    s("flags", 1, Ty::U8),
+    s("nameLen", 2, Ty::U8),
+    s("product", 4, Ty::U16),
+    s("mesh", 6, Ty::U16),
+    s("count", 8, Ty::U32),
+    s("addr", 16, Ty::U64),
+    s("t", 24, Ty::F64),
+    s("rssi", 32, Ty::F64),
+    s("name", 40, Ty::Bytes),
+];
+pub const ADV_LEN: usize = 40;
+
+pub const CHR: [Slot; 5] = [s("handle", 0, Ty::U16), s("props", 2, Ty::U8), s("role", 3, Ty::U8), s("uuidLen", 4, Ty::U8), s("uuid", 8, Ty::Bytes)];
+pub const CHR_LEN: usize = 24;
+pub const CHR_UUID_MAX: usize = 16;
+
+pub const RECORDS: [(&str, &[Slot]); 17] = [
     ("BUF_HEAD", &BUF_HEAD),
     ("REC_HEAD", &REC_HEAD),
     ("FRAME", &FRAME),
@@ -502,6 +668,10 @@ pub const RECORDS: [(&str, &[Slot]); 13] = [
     ("ATTRS", &ATTRS),
     ("ATTR", &ATTR),
     ("WAKE", &WAKE),
+    ("BLE_PDU", &BLE_PDU),
+    ("BLE_APP", &BLE_APP),
+    ("ADV", &ADV),
+    ("CHR", &CHR),
 ];
 
 fn consts(out: &mut String, name: &str, items: &[(&str, impl std::fmt::Display)]) {
@@ -601,6 +771,30 @@ pub fn protocol_ts() -> String {
     let key: Vec<String> = scenarios::coord::NWK_KEY.iter().map(|b| format!("{b:02x}")).collect();
     let _ = writeln!(o, "/** The network key of the emulated coordinator: a test key of the emulator, for Wireshark. */");
     let _ = writeln!(o, "export const NWK_KEY = \"{}\";", key.join(":"));
+    let _ = writeln!(o, "\nexport const BLE_OBS_LEN = {BLE_OBS_LEN};");
+    let idx: Vec<(&str, usize)> = BLE_OBS.iter().map(|x| (x.name, x.index)).collect();
+    consts(&mut o, "B", &idx);
+    let ble = [
+        ("cpiMax", BLE_CPI_MAX.to_string()),
+        ("interval", BLE_INTERVAL.to_string()),
+        ("scanMs", format!("{BLE_SCAN_MS:?}")),
+        ("connectMs", format!("{BLE_CONNECT_MS:?}")),
+        ("attMs", format!("{BLE_ATT_MS:?}")),
+    ];
+    consts(&mut o, "BLE", &ble);
+    consts(&mut o, "BLE_STATE", &BLE_STATES);
+    consts(&mut o, "BLE_DIR", &BLE_DIRS);
+    consts(&mut o, "BLE_LAYER", &BLE_LAYERS);
+    consts(&mut o, "BLE_WHAT", &BLE_WHATS);
+    consts(&mut o, "BLE_OP", &BLE_OPS);
+    consts(&mut o, "ADV_FLAG", &ADV_FLAGS);
+    let _ = writeln!(o, "\nexport const BLE_PDU_LEN = {BLE_PDU_LEN};");
+    let _ = writeln!(o, "export const NO_EVENT = {NO_EVENT};");
+    let _ = writeln!(o, "export const BLE_APP_LEN = {BLE_APP_LEN};");
+    let _ = writeln!(o, "export const ADV_LEN = {ADV_LEN};");
+    let _ = writeln!(o, "export const NO_MESH = {NO_MESH};");
+    let _ = writeln!(o, "export const CHR_LEN = {CHR_LEN};");
+    let _ = writeln!(o, "export const CHR_UUID_MAX = {CHR_UUID_MAX};");
     let _ = writeln!(o, "\nexport const BUF_HEAD_LEN = {BUF_HEAD_LEN};");
     let _ = writeln!(o, "export const REC_HEAD_LEN = {REC_HEAD_LEN};");
     let _ = writeln!(o, "\nexport type SlotType = \"u8\" | \"u16\" | \"u32\" | \"u64\" | \"f64\" | \"bytes\";");

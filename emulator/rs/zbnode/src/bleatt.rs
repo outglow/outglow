@@ -74,3 +74,10 @@ pub fn push(q: &QueueRc, c: &CentralRc, m: &mut Machine, req: Vec<u8>) {
 pub fn started(q: &QueueRc) -> bool {
     q.borrow().started
 }
+
+pub fn forget(q: &QueueRc) -> usize {
+    let mut s = q.borrow_mut();
+    let n = s.rsps.len();
+    s.rsps.clear();
+    n
+}

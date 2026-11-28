@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
@@ -15,6 +15,7 @@ use scenarios::station::{Station, Tx, MAC_RETRIES};
 use tc32emu::{PinFunction, Range, Sleep};
 use zbnode::{Node, Pin, Port};
 
+pub mod ble;
 pub mod exports;
 pub mod fwlog;
 pub mod layout;
@@ -209,6 +210,9 @@ pub struct Sim {
     nodes_out: [f64; NODES_LEN],
     links_out: Vec<f64>,
     permit_until: f64,
+    ble: Option<ble::App>,
+    adverts: BTreeMap<usize, ble::Advert>,
+    ble_out: [f64; BLE_OBS_LEN],
 }
 
 pub fn elf_idle(elf: &[u8]) -> Option<(u32, u32)> {
@@ -432,6 +436,9 @@ impl Sim {
             nodes_out: [0.0; NODES_LEN],
             links_out: vec![0.0; LINKS_LEN],
             permit_until: f64::NEG_INFINITY,
+            ble: None,
+            adverts: BTreeMap::new(),
+            ble_out: [0.0; BLE_OBS_LEN],
         };
         s.nodes[1].short = Some(0x0000);
         s.world_line(format!("image {} B, link offset {shift:#x}, cpi {}, idle loop {:?}", img.len(), o.cpi, o.idle));
@@ -1133,6 +1140,7 @@ impl Sim {
             self.w.air.frames.drain(..n - AIR_KEEP);
             self.seen = AIR_KEEP;
         }
+        self.ble_sync();
         self.forget_logs();
         for i in self.devs() {
             let d = self.dev(i);

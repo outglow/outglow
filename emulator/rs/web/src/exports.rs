@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 use crate::layout::{ADDR_DEVICE, ADDR_GROUP, API_VERSION, E_ARG, E_FULL, E_IMAGE, E_NOT_JOINED, E_NO_SIM, E_OFF, E_OK, E_STOPPED, N_DEVICE};
-use crate::{elf_idle, elf_shift, Added, Options, Sim, To, ACT_LEN, LINKS_LEN, NODES_LEN, OBS_LEN, PINS_LEN};
+use crate::{elf_idle, elf_shift, Added, Options, Sim, To, ACT_LEN, BLE_OBS_LEN, LINKS_LEN, NODES_LEN, OBS_LEN, PINS_LEN};
 
 struct State {
     sim: Option<Sim>,
@@ -14,11 +14,12 @@ struct State {
     act: [f64; ACT_LEN],
     nodes: [f64; NODES_LEN],
     links: [f64; LINKS_LEN],
+    ble: [f64; BLE_OBS_LEN],
 }
 
 thread_local! {
     static ST: RefCell<State> = const {
-        RefCell::new(State { sim: None, image: Vec::new(), elf: Vec::new(), arg: Vec::new(), out: Vec::new(), obs: [0.0; OBS_LEN], pins: [0.0; PINS_LEN], act: [0.0; ACT_LEN], nodes: [0.0; NODES_LEN], links: [0.0; LINKS_LEN] })
+        RefCell::new(State { sim: None, image: Vec::new(), elf: Vec::new(), arg: Vec::new(), out: Vec::new(), obs: [0.0; OBS_LEN], pins: [0.0; PINS_LEN], act: [0.0; ACT_LEN], nodes: [0.0; NODES_LEN], links: [0.0; LINKS_LEN], ble: [0.0; BLE_OBS_LEN] })
     };
 }
 
@@ -440,4 +441,64 @@ pub extern "C" fn regs_ptr() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn sram_ptr() -> *const u8 {
     with(|s| s.sim.as_ref().map(|x| x.machine().sram.as_ptr()).unwrap_or(std::ptr::null()))
+}
+
+#[no_mangle]
+pub extern "C" fn sim_ble_connect(node: i32) -> i32 {
+    with_sim(|sim, _, _| sim.ble_connect(node_arg(node)?))
+}
+
+#[no_mangle]
+pub extern "C" fn sim_ble_disconnect() -> i32 {
+    with_sim(|sim, _, _| sim.ble_disconnect())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_ble_command(op: i32, a: i32, b: i32) -> i32 {
+    with_sim(|sim, _, _| {
+        let (Ok(op), Ok(a), Ok(b)) = (u8::try_from(op), u16::try_from(a), u8::try_from(b)) else {
+            return Err((E_ARG, format!("app command {op} with {a}, {b} out of range")));
+        };
+        sim.ble_command(op, a, b)
+    })
+}
+
+fn handle_arg(handle: i32) -> Result<u16, (i32, String)> {
+    u16::try_from(handle).ok().filter(|h| *h > 0).ok_or_else(|| (E_ARG, format!("ATT handle {handle}: 1..0xffff")))
+}
+
+#[no_mangle]
+pub extern "C" fn sim_ble_read(handle: i32) -> i32 {
+    with_sim(|sim, _, _| sim.ble_read(handle_arg(handle)?))
+}
+
+#[no_mangle]
+pub extern "C" fn sim_ble_write(handle: i32) -> i32 {
+    with_sim(|sim, _, arg| sim.ble_write(handle_arg(handle)?, &arg))
+}
+
+#[no_mangle]
+pub extern "C" fn sim_ble() -> *const f64 {
+    with(|s| {
+        if let Some(sim) = s.sim.as_mut() {
+            s.ble = *sim.ble_table();
+        }
+        s.ble.as_ptr()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_ble_adverts() -> i32 {
+    with_sim(|sim, out, _| {
+        sim.ble_adverts(out);
+        Ok(())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_ble_gatt() -> i32 {
+    with_sim(|sim, out, _| {
+        sim.ble_gatt(out);
+        Ok(())
+    })
 }

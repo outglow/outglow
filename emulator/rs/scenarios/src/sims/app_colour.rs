@@ -11,7 +11,7 @@ pub fn def() -> SimDef {
 
 const D: NodeId = NodeId::Dut;
 
-fn telink_aes_dec(key: &[u8; 16], data: &[u8]) -> [u8; 16] {
+pub fn telink_aes_dec(key: &[u8; 16], data: &[u8]) -> [u8; 16] {
     let mut k = *key;
     k.reverse();
     let mut d: [u8; 16] = data[..16].try_into().unwrap();
@@ -21,7 +21,7 @@ fn telink_aes_dec(key: &[u8; 16], data: &[u8]) -> [u8; 16] {
     o
 }
 
-fn status_request(key: &[u8; 16], addr: u16) -> Vec<u8> {
+pub fn status_request(key: &[u8; 16], addr: u16) -> Vec<u8> {
     let body = [3u8, 0x0a, addr as u8, (addr >> 8) as u8];
     let mut blk = vec![crc8_6c(&body)];
     blk.extend_from_slice(&body);
@@ -30,7 +30,7 @@ fn status_request(key: &[u8; 16], addr: u16) -> Vec<u8> {
     v
 }
 
-fn app_status(key: &[u8; 16], v: &[u8]) -> Option<[u8; 19]> {
+pub fn app_status(key: &[u8; 16], v: &[u8]) -> Option<[u8; 19]> {
     if v.len() != 20 || v[0] != 0x80 {
         return None;
     }

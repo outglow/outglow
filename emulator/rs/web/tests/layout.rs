@@ -23,6 +23,18 @@ fn every_observation_field_has_its_own_indices_below_the_length() {
 }
 
 #[test]
+fn every_ble_field_has_its_own_index_below_the_length() {
+    let mut used = HashSet::new();
+    for f in BLE_OBS.iter() {
+        assert!(f.len == 1 && f.index < BLE_OBS_LEN, "{}", f.name);
+        assert!(used.insert(f.index), "{} shares its index", f.name);
+    }
+    assert_eq!(used.len(), BLE_OBS_LEN);
+    let ops: HashSet<u8> = BLE_OPS.iter().map(|k| k.1).collect();
+    assert_eq!(ops.len(), BLE_OPS.len());
+}
+
+#[test]
 fn every_pin_and_pwm_field_has_its_own_index_inside_its_stride() {
     for (table, stride) in [(&PIN, PIN_STRIDE), (&PWM, PWM_STRIDE)] {
         let mut seen = HashSet::new();
@@ -50,6 +62,10 @@ fn every_record_slot_lies_apart_and_inside_its_fixed_part() {
         ("ATTRS", ATTRS_LEN),
         ("ATTR", ATTR_LEN),
         ("WAKE", WAKE_LEN),
+        ("BLE_PDU", BLE_PDU_LEN),
+        ("BLE_APP", BLE_APP_LEN),
+        ("ADV", ADV_LEN),
+        ("CHR", CHR_LEN - CHR_UUID_MAX),
     ];
     for (name, slots) in RECORDS.iter() {
         let len = fixed.iter().find(|x| x.0 == *name).map(|x| x.1).unwrap();

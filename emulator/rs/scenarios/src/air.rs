@@ -122,6 +122,16 @@ impl AttTap {
         self.ntf_sent = 0;
     }
 
+    pub fn forget(&mut self) {
+        self.sync();
+        zbnode::bleatt::forget(&self.q);
+        self.c.borrow_mut().ntf.clear();
+        self.rsp_sent = 0;
+        self.ntf_sent = 0;
+        self.rsps.clear();
+        self.ntfs.clear();
+    }
+
     pub fn sync(&mut self) {
         let q = self.q.borrow();
         while self.rsp_sent < q.rsps.len() {
