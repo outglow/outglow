@@ -149,6 +149,28 @@ fn a_frequency_trim_in_flash_sets_the_crystal_capacitor() {
 }
 
 #[test]
+fn init_after_a_retention_wake_leaves_off_a_receiver_the_stack_left_off() {
+    let _s = sim::session();
+    reset_radio_state();
+    IDLE.set(STATE_OFF);
+    init();
+    let log = sim::with(|c| c.log.clone());
+    assert_eq!(modes(&log), "OO");
+    let w = w8(&log.iter().copied().filter(Op::is_write).collect::<Vec<_>>());
+    assert!(w.ends_with(&[channel_writes(0x95, 0x25, 0x14), OFF_WRITES.to_vec(), vec![(0x643, 0x01)]].concat()), "{w:x?}");
+    assert!(!listening());
+}
+
+#[test]
+fn init_on_a_cold_start_ends_listening() {
+    let _s = sim::session();
+    reset_radio_state();
+    init();
+    assert_eq!(modes(&sim::with(|c| c.log.clone())), "OR");
+    assert!(listening());
+}
+
+#[test]
 fn every_channel_is_tuned_as_the_vendor_driver_tunes_it() {
     for (ch, low, high, band) in VENDOR_CHANNELS {
         let _s = sim::session();

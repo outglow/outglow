@@ -196,7 +196,7 @@ pub fn init() {
     set8(DMA_CHANNEL_ENABLE, DMA_CHANNEL_RF_TX);
     set8(0x430, 0x02);
 
-    set_state(STATE_RX);
+    set_state(IDLE.get());
     write8(reg::IRQ_ENABLE, 1);
 }
 
