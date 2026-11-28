@@ -15,7 +15,7 @@ const BTT: usize = 80;
 const BTT: usize = 9;
 
 #[cfg(feature = "sleepy")]
-const AWAKE: usize = 32;
+const AWAKE: usize = 36;
 #[cfg(not(feature = "sleepy"))]
 const AWAKE: usize = 0;
 

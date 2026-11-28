@@ -1,7 +1,7 @@
 use super::app::endpoints;
 use super::basic;
 use super::{diag, frag, identify};
-use super::{Application, Attr, AttrInfo, Core, Cx, Endpoint, ZclCommand};
+use super::{Application, Attr, AttrInfo, Core, Cx, Endpoint, Request, ZclCommand};
 use crate::hal::Hal;
 use crate::util::{elapsed, le, pack, Buf, Buffer, Long, Reader};
 
@@ -16,10 +16,12 @@ pub(crate) const DIAGNOSTICS: u16 = 0x0B05;
 pub(crate) const TOUCHLINK: u16 = 0x1000;
 
 pub(crate) use super::zcl_codes::status::{
-    FAILURE, INSUFFICIENT_SPACE, INVALID_DATA_TYPE, INVALID_FIELD, INVALID_VALUE, MALFORMED_COMMAND, NOT_FOUND, READ_ONLY, SUCCESS, UNREPORTABLE_ATTRIBUTE, UNSUPPORTED_ATTRIBUTE, UNSUPPORTED_CLUSTER, UNSUP_COMMAND,
+    FAILURE, INSUFFICIENT_SPACE, INVALID_DATA_TYPE, INVALID_FIELD, INVALID_VALUE, MALFORMED_COMMAND, NOT_AUTHORIZED, NOT_FOUND, READ_ONLY, SUCCESS, UNREPORTABLE_ATTRIBUTE, UNSUPPORTED_ATTRIBUTE, UNSUPPORTED_CLUSTER, UNSUP_COMMAND,
 };
 
 const T_U16: u8 = 0x21;
+#[cfg(feature = "eui64")]
+const T_EUI64: u8 = 0xF0;
 
 const READ_ATTRIBUTES: u8 = 0x00;
 const READ_ATTRIBUTES_RSP: u8 = 0x01;
@@ -85,6 +87,8 @@ fn value_len(ty: u8, r: &Reader) -> Option<usize> {
         0x09 | 0x19 | 0x21 | 0x29 | 0x31 => Some(2),
         0x0A | 0x1A | 0x22 | 0x2A => Some(3),
         0x0B | 0x1B | 0x23 | 0x2B | 0x39 => Some(4),
+        #[cfg(feature = "eui64")]
+        T_EUI64 => Some(8),
         0x41 | 0x42 => {
             let mut peek = *r;
             let n = peek.u8()?;
@@ -193,6 +197,8 @@ impl<H: Hal> Core<H> {
             Some(UNSUP_COMMAND)
         } else if !if to_client { to.out_clusters } else { to.in_clusters }.contains(&cluster) {
             Some(UNSUPPORTED_CLUSTER)
+        } else if !to_client && !self.accepted(app, ep, cluster, if fc & 3 == 0 { Request::Global(cmd) } else { Request::Command(cmd) }, src, src_ep) {
+            Some(NOT_AUTHORIZED)
         } else if fc & 3 == 0 {
             self.zcl_global(app, Ctx { ep, mfr: manufacturer }, cluster, cmd, r, seq, &mut rsp)
         } else if diag_mfr {

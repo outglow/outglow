@@ -199,6 +199,7 @@ impl<H: Hal> Core<H> {
 
     fn zcl_deliver(&mut self, app: &mut impl Application, src: u16, to: Option<u8>, src_ep: u8, cluster: u16, profile: u16, payload: &[u8], unicast: bool) {
         let fits = |e: &Endpoint| profile == e.profile || profile == PROFILE_WILDCARD;
+        self.sender_is(Some((src, src_ep)));
         let mut served = false;
         for index in 0..usize::MAX {
             let Some(e) = app.endpoint(index) else {
@@ -220,6 +221,7 @@ impl<H: Hal> Core<H> {
                 self.on_zcl(app, src, src_ep, e, cluster, payload, unicast);
             }
         }
+        self.sender_is(None);
     }
 
     fn on_aps_ack(&mut self, h: &nwk::Header, p: &[u8]) -> Option<()> {

@@ -22,6 +22,22 @@ impl Status {
     pub const UNREPORTABLE_ATTRIBUTE: Status = Status(zcl::UNREPORTABLE_ATTRIBUTE);
     pub const INVALID_DATA_TYPE: Status = Status(zcl::INVALID_DATA_TYPE);
     pub const UNSUPPORTED_CLUSTER: Status = Status(zcl::UNSUPPORTED_CLUSTER);
+    pub const NOT_AUTHORIZED: Status = Status(zcl::NOT_AUTHORIZED);
+}
+#[doc = include_str!("../../docs/peer.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Peer {
+    pub short: u16,
+    pub ep: u8,
+    pub ext: Option<u64>,
+}
+#[doc = include_str!("../../docs/request.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    Global(u8),
+    Command(u8),
+    Bind,
+    Unbind,
 }
 #[doc = include_str!("../../docs/endpoint.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,6 +205,10 @@ pub trait Application {
     }
     #[doc = include_str!("../../docs/app-reset-to-defaults.md")]
     fn reset_to_defaults<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {}
+    #[doc = include_str!("../../docs/app-accepts.md")]
+    fn accepts(&self, _ep: u8, _cluster: u16, _request: Request, _from: Peer) -> bool {
+        true
+    }
     #[doc = include_str!("../../docs/app-woke.md")]
     fn woke<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _why: Wake) {}
 
@@ -245,6 +265,26 @@ impl<'a, H: Hal> Cx<'a, H> {
 
     pub fn set_poll(&mut self, rate: PollRate) {
         self.core.awake.set_rate(rate);
+    }
+    #[doc = include_str!("../../docs/cx-poll-at-most.md")]
+    pub fn poll_at_most(&mut self, ms: Option<u32>) {
+        self.core.awake.poll_at_most(ms);
+    }
+    #[doc = include_str!("../../docs/cx-sender.md")]
+    pub fn sender(&self) -> Option<Peer> {
+        self.core.sender()
+    }
+    #[doc = include_str!("../../docs/cx-short-of.md")]
+    pub fn short_of(&self, ext: u64) -> Option<u16> {
+        self.core.resolve(ext)
+    }
+    #[doc = include_str!("../../docs/cx-ext-of.md")]
+    pub fn ext_of(&self, short: u16) -> Option<u64> {
+        self.core.ext_known(short)
+    }
+    #[doc = include_str!("../../docs/cx-ask-address.md")]
+    pub fn ask_address(&mut self, ext: u64) {
+        self.core.zdo_nwk_addr_request(ext);
     }
 
     pub fn has_binding(&self, ep: u8, cluster: u16) -> bool {

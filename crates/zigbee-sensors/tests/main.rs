@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod humidity;
+#[cfg(all(feature = "ias-zone", feature = "sleepy"))]
+mod ias_zone;
 mod illuminance;
 mod occupancy;
 mod temperature;

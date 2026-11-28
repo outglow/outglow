@@ -19,6 +19,16 @@ temperature = []
 humidity = []
 illuminance = []
 occupancy = []
+# IAS Zone 0x0500 (ZCL8 8.2): enrollment by trip-to-pair, auto-enroll-response
+# and auto-enroll-request, Zone Status Change Notification. Not a default: it
+# turns on the stack's eui64, sender-check and zcl-client, which feature
+# unification would carry into every crate's tests of `cargo test
+# --workspace`.
+ias-zone = ["zigbee/eui64", "zigbee/sender-check", "zigbee/zcl-client"]
+# The stack's polling of the parent, for the tests of a sleepy zone
+# (`cargo test -p zigbee-sensors --all-features`); a product names it
+# through its own dependency on zigbee, for the same reason.
+sleepy = ["zigbee/sleepy"]
 
 [dependencies]
 zigbee = { path = "../zigbee", default-features = false }

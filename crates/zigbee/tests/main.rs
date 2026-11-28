@@ -48,6 +48,7 @@ mod steering;
 #[cfg(feature = "router")]
 mod traces;
 mod util;
+mod zcl;
 mod zdo_end_device;
 
 #[test]

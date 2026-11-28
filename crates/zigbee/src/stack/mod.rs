@@ -39,7 +39,7 @@ mod zcl;
 mod zdo;
 
 
-pub use app::{Application, Attr, AttrInfo, Cx, DiagCounter, Endpoint, ReportDefault, Status, ZclCommand};
+pub use app::{Application, Attr, AttrInfo, Cx, DiagCounter, Endpoint, Peer, ReportDefault, Request, Status, ZclCommand};
 #[doc = include_str!("../../docs/ble-ev.md")]
 pub mod ble_ev {
     pub const CONNECT: u8 = 15;
@@ -482,6 +482,7 @@ pub struct Core<H: Hal> {
     pub(crate) client: client::Client,
     pub(crate) identify: [identify::Identifying; identify::SLOTS],
     pub(crate) fb: finding_binding::FindBind,
+    pub(crate) sender: sender::Sender,
 }
 
 #[doc = include_str!("../../docs/stack-type.md")]
@@ -627,6 +628,7 @@ impl<H: Hal> Core<H> {
             client: client::Client::new(),
             identify: [identify::Identifying::NONE; identify::SLOTS],
             fb: finding_binding::FindBind::new(),
+            sender: sender::Sender::new(),
         }
     }
 
@@ -886,6 +888,7 @@ impl<H: Hal, A: Application> Stack<H, A> {
 
 mod awake;
 mod window;
+mod sender;
 #[doc = include_str!("../../docs/client.md")]
 pub mod client;
 #[doc = include_str!("../../docs/basic.md")]
