@@ -2098,7 +2098,7 @@ pub const MUTATIONS: &[Mutation] = &[
         name: "OTA: an image told to wait for a command is dropped",
         file: "stack/ota.rs",
         old: "                    self.ota.state = OtaState::Held;\n                    self.ota.at = now.wrapping_add(HELD_PERIOD_MS);",
-        new: "                    self.ota_idle(now);",
+        new: "                    self.ota_idle(now, &policy);",
     },
     Mutation {
         name: "OTA: an image that waits takes no command",
