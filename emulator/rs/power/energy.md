@@ -173,6 +173,15 @@ From the measured times, largest first:
 5. **The Check-in's wait.** An unanswered Check-in costs 15 fast polls (7.68 s at 0.5 s). With the
    hourly poll these are 15 of the 16 polls an hour.
 
+The receiver during the early wake. A wake from deep sleep comes `RETENTION.early_us` (1.1 ms)
+before its deadline, less the part of a millisecond at which the sleep began, and the sensor waits
+the rest in `Tc32Hal::wait_until`. `radio::init` now leaves the receiver as the stack left it
+before the sleep: off, since the stack sleeps deep only with the receiver off. Until then it
+switched the receiver on and `Stack::woke` switched it off, so each timed wake cost between 0 and
+about 0.75 ms of RX, by a phase that any change of the code's timing moves. With the hourly poll
+that was 52 ms of RX an hour at PWR-12, 102 ms after the merge of SEC-10/11 (8aaf171), with the
+same frames and wakes, and it is 41 ms with the fix. The day tables above predate the fix.
+
 ## The limits
 
 `sensor_day` holds each setting, per hour, to the measured figures plus about 10 %:
