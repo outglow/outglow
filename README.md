@@ -46,6 +46,7 @@ Written from scratch in Rust, with no vendor code: the chip start-up, the
 | `crates/zigbee-light` | the lamp on the stack: On/Off, Level, Color Control, Scenes, the light side of Identify and Groups, the lamp's attribute tables |
 | `crates/zigbee-sense` | the bulb's motion sensing on the stack, an application around the lamp |
 | `crates/zigbee-sim` | the simulated network the tests of the stack and its applications run on (not published) |
+| `crates/zigbee-examples` | devices other than the lamp on the core alone, the proof that it is generic: a mains-powered plug (not published) |
 | `crates/ble` | BLE link layer, ATT and the vendor mesh/OTA profile |
 | `crates/bulb-core` | the light: curves, colour, persistence, factory reset |
 | `crates/bulb-tc32` | the firmware for the chip: start-up, radio drivers, flash |
