@@ -43,6 +43,20 @@ fn a_nwk_frame_without_a_whole_header_or_auxiliary_header_is_dropped_as_invalid(
     assert_eq!(counter(&mut net, short, 0x011A), before + 2, "no whole auxiliary header");
 }
 
+#[cfg(all(feature = "diagnostics", feature = "router"))]
+#[test]
+fn a_green_power_frame_on_the_network_s_pan_is_taken_by_a_router_and_dropped_as_invalid_by_an_end_device() {
+    for (role, dropped) in [(zigbee::mac::Role::Router, 0), (zigbee::mac::Role::EndDevice { rx_on_when_idle: true }, 1)] {
+        let mut net = Net::new();
+        net.identity = zigbee::stack::NodeInfo { role, mains_powered: true, ..IDENTITY };
+        let n = net.join_node();
+        let short = net.nodes[n].short();
+        let before = counter(&mut net, short, 0x011A);
+        raw(&mut net, mac::BROADCAST, &[0x0C, 0x45, 0x23, 0x71, 0x01, 0x20]);
+        assert_eq!(counter(&mut net, short, 0x011A), before + dropped, "{role:?}: the NWK frame of protocol version 3 of a Green Power device, a Toggle; a router is a proxy and takes it as one, an end device is none and its NWK layer finds no header it reads");
+    }
+}
+
 #[test]
 fn a_link_status_sent_to_the_bulb_or_in_the_name_of_a_device_that_is_no_neighbour_is_no_trouble() {
     let mut net = Net::new();
