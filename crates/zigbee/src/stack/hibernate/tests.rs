@@ -1,6 +1,6 @@
 use super::super::deadline::tests::{quiet, Bulb};
 use super::super::upstream::Heard;
-use super::{Hibernation, ParentLink, HIBERNATE_MAX, REPORTS};
+use super::{ota, Hibernation, ParentLink, HIBERNATE_MAX, REPORTS};
 
 fn every(v: u32, b: u8, on: bool) -> Hibernation {
     let mut reports = [(0, 0, false, 0); REPORTS];
@@ -36,6 +36,7 @@ fn every(v: u32, b: u8, on: bool) -> Hibernation {
         polled_at: v ^ 14,
         rejoin: on.then_some(super::Rejoin { at: v ^ 15, interval: v ^ 16, scanned: b.is_multiple_of(2), found: b.is_multiple_of(5), trust_center: b.is_multiple_of(7), waiting: (!b.is_multiple_of(3)).then_some((v as u16 ^ 17, b ^ 18)) }),
         reports,
+        ota: core::array::from_fn(|i| b ^ v as u8 ^ i as u8),
     }
 }
 
@@ -71,13 +72,13 @@ fn a_record_with_any_octet_changed_is_none() {
 #[test]
 fn a_record_of_another_version_is_none_even_with_its_sum() {
     let e = every(7, 7, true).encode();
-    for version in [1, 2, 3, 4, super::VERSION + 1] {
+    for version in [1, 2, 3, 4, 5, super::VERSION + 1] {
         let mut b = [0u8; HIBERNATE_MAX];
         b.copy_from_slice(e.as_slice());
         b[0] = version;
         let sum = super::digest(&b[..HIBERNATE_MAX - 4]);
         b[HIBERNATE_MAX - 4..].copy_from_slice(&sum.to_le_bytes());
-        assert_eq!(Hibernation::decode(&b), None, "version {version}: the first without the keep-alive, the second without the waiting reports, the third without the last poll, the fourth without the rejoin");
+        assert_eq!(Hibernation::decode(&b), None, "version {version}: the first without the keep-alive, the second without the waiting reports, the third without the last poll, the fourth without the rejoin, the fifth without the OTA download");
     }
 }
 
@@ -103,7 +104,8 @@ fn what_a_stack_hibernates_another_takes_back_field_by_field() {
     for (v, b, on) in [(0x0102_0304, 0x11, true), (u32::MAX, u8::MAX, true), (0x0102_0304, 0x11, false)] {
         let polled_at = if cfg!(feature = "sleepy") { v ^ 14 } else { 0 };
         let ota_at = if cfg!(feature = "ota-client") { v ^ 9 } else { 0 };
-        let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), polled_at, ota_at, ..every(v, b, on) };
+        let kept: [u8; ota::KEPT] = quiet(1_000).core.ota_kept();
+        let h = Hibernation { parent: Some(ParentLink { short: 0x4A2C, ..every(v, b, true).parent.unwrap() }), polled_at, ota_at, ota: kept, ..every(v, b, on) };
         let thawed = stack_of(&h, 0x4A2C);
         assert_eq!(thawed.core.hibernation(), h, "every field set by thaw and read by hibernation");
         assert_eq!(thawed.core.heard_routers(), 1, "the routers heard stay");

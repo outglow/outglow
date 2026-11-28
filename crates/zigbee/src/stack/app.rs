@@ -159,6 +159,10 @@ pub trait Application {
     fn commissioned<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _status: CommissioningStatus) {}
     #[doc = include_str!("../../docs/app-event.md")]
     fn event<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _event: Event<'_>) {}
+    #[doc = include_str!("../../docs/app-ota-allowed.md")]
+    fn ota_allowed(&self, _stage: super::OtaStage) -> bool {
+        true
+    }
     #[doc = include_str!("../../docs/app-basic.md")]
     fn basic(&self, _node: &NodeInfo) -> Option<BasicInfo> {
         None

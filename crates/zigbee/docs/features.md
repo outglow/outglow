@@ -174,7 +174,10 @@ association with the receiver on.** On this branch the role changes:
   time of 6.4 s since the last block ends, a block going out until it is
   acknowledged or given up (with a first poll 100 ms after each block), a
   frame sent with an APS acknowledgement until it comes or the last retry
-  ends (SEC-10) and an OTA download (BDB 6.8: fast while
+  ends (SEC-10) and an OTA request until its answer: the search for the
+  server and the query, each Image Block Request and the Upgrade End
+  Request, not the gaps between blocks nor a WAIT_FOR_DATA (ZCL-10, ZCL8
+  11.8.2, 11.13.8.4; BDB 6.8: fast while
   waiting for a response, at least once every 3 s). The first poll for an
   answer comes 100 ms after its request, inside the 500 ms the device
   waits for an End Device Timeout Response. When the parent takes data
@@ -474,8 +477,10 @@ is the product's choice, so no profile of a sensor has the feature and
   `ota_activate` are never called, the state is always `Idle` (so the
   firmware's staging area is always free and `sense` never waits for a
   download), there is no deadline of the client, and the time of its next
-  query is 0 in a hibernation record;
-- the client's state is not in RAM (64 octets) and the record
+  query is 0 in a hibernation record, which has none of the client's 61
+  octets either;
+- the client's state is not in RAM (72 octets, and 28 more with `sleepy`
+  for a policy the product chose) and the record
   `NvItem::OtaProgress` keeps its number but is neither read nor written. A
   record left by an image with the feature stays until `nv_erase`; an
   image with it uses the progress again only for the same file (version
@@ -484,6 +489,55 @@ is the product's choice, so no profile of a sensor has the feature and
 On the sleepy sensor (`cargo xtask build --profile sensor`): flash
 78 076 -> 74 292 B, static RAM 4 564 -> 4 500 B, the stack's static
 2 064 -> 2 000 B (measured with the other two features of this page gone too).
+
+## The OTA client of a sleepy end device
+
+With `ota-client` and `sleepy` together (ZCL-10) a sleeping end device
+downloads through its parent at the pace of an
+[`OtaPolicy`](crate::stack::OtaPolicy): [`OtaPolicy::SLEEPY`](crate::stack::OtaPolicy::SLEEPY)
+unless [`Stack::set_ota_policy`](crate::stack::Stack::set_ota_policy)
+chose another. The lamp keeps [`OtaPolicy::MAINS`](crate::stack::OtaPolicy::MAINS),
+its download as it always was: blocks of 48 octets, the next asked for as
+the answer comes, Image Block Requests with field control 0x00.
+
+- Each request is a deadline: the next block is due the policy's gap or the
+  server's MinimumBlockPeriod after the request before it, whichever is
+  longer (ZCL8 11.13.6.2.8), and the device sleeps until then. It polls
+  fast only while a request waits for its answer, with the first poll
+  100 ms after the request; with a parent that holds the answer at once a
+  block costs one request and one poll (`tests/ota_sleepy.rs`).
+- A WAIT_FOR_DATA is waited for at least to its RequestTime (11.13.8.2.8);
+  its MinimumBlockPeriod field is the attribute's value for the rest of
+  the download, its absence 0 (11.13.8.2.9). Equal times and no period
+  ask again at once (11.13.8.4); the 1 s the client used to wait at least
+  is gone, for the lamp too.
+- After `burst_blocks` blocks the device rests `burst_rest_ms`, storing
+  its place in the file first if the rest is 10 s or longer. The
+  application is asked (`Application::ota_allowed`) before the download
+  and before each burst; refused on the way, the client stores its place,
+  sends no Upgrade End Request and asks the server again an hour later.
+- No block is asked for, and no block that comes is written, while
+  `Nv::nv_ready` is false (PWR-08: the sensor's `FlashSupply`); the
+  client asks again a minute later. The checkpoints of `NvItem::OtaProgress`
+  go through the same gate as every record (`nv_fits`, `nv_ready`).
+- A deep sleep that loses the memory of the stack keeps the download in the
+  hibernation record (61 octets of [`HIBERNATE_MAX`](crate::stack::HIBERNATE_MAX)), so it goes on at the block
+  it was at without a write to NV; a power cut resumes from the last
+  checkpoint, as before.
+- The client answers Read Attributes of the server for UpgradeServerID,
+  FileOffset, CurrentFileVersion, ImageUpgradeStatus, ClusterRevision (4),
+  and MinimumBlockPeriod with a policy that has the attribute (Table 11-10;
+  audit OT-O2), with the lamp too.
+
+Not done: the first query is not moved to a wake that happens anyway, the
+policy has no fast-poll limit of its own beyond the core's, and Image Page
+Request (11.13.7) is not used.
+
+The sensor of this repository (`crates/bulb-tc32`, profile `sensor`) is
+built without the client: the firmware's feature `sensor-ota` adds it (the
+output cluster 0x0019 and `zigbee/ota-client`), but the LILYGO T-Zigbee's
+flash layout has no staging area yet (`BARE_512K`), so such an image finds
+no room for a download until the board has a second image bank.
 
 ## Without `touchlink-target`
 

@@ -53,6 +53,7 @@ mod nwk_commands;
 mod objects;
 #[cfg(feature = "ota-client")]
 mod ota;
+mod ota_sleepy;
 #[cfg(feature = "parent")]
 mod parent;
 mod persistence;
