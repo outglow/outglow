@@ -483,11 +483,13 @@ struct OnOff {
     on: bool,
     tells: bool,
     reads: u32,
+    listed: bool,
 }
 
 impl Application for OnOff {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {
-        (index == 0).then_some(Endpoint { id: 1, in_clusters: &[OTHER_CLUSTER], out_clusters: &[], ..ENDPOINTS[0] })
+        let in_clusters: &'static [u16] = if self.listed { &[OTHER_CLUSTER] } else { &[] };
+        (index == 0).then_some(Endpoint { id: 1, in_clusters, out_clusters: &[], ..ENDPOINTS[0] })
     }
 
     fn attributes(&self, ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
@@ -545,7 +547,7 @@ fn an_application_without_deadlines_of_its_own_is_polled_only_for_those_of_the_c
 #[test]
 fn a_reported_value_the_application_does_not_announce_is_looked_at_once_a_second() {
     let reads = |tells: bool| {
-        let mut rig = Rig::joined(OnOff { on: true, tells, reads: 0 });
+        let mut rig = Rig::joined(OnOff { on: true, tells, reads: 0, listed: true });
         assert_eq!(rig.bind_to(1, OTHER_CLUSTER), 0x00);
         rig.run(2_000);
         let (before, asked) = (rig.stack.app().reads, polls_asked_for(&mut rig, 3_000));
@@ -554,6 +556,20 @@ fn a_reported_value_the_application_does_not_announce_is_looked_at_once_a_second
     };
     assert_eq!(reads(true), 0, "announced and unchanged, it is not read");
     assert_eq!(reads(false), 3, "otherwise read once a second");
+}
+
+#[test]
+fn a_default_report_of_a_cluster_its_endpoint_does_not_have_is_never_made() {
+    let reports = |listed: bool| {
+        let mut rig = Rig::joined(OnOff { on: false, tells: false, reads: 0, listed });
+        assert_eq!(rig.bind_to(1, OTHER_CLUSTER), 0x00, "a binding names any cluster of an endpoint there is");
+        rig.run(2_000);
+        rig.stack.app_mut().on = true;
+        rig.run(3_000);
+        rig.reports_of(OTHER_CLUSTER)
+    };
+    assert_eq!(reports(true), [(1, vec![0x00, 0x00, 0x10, 1])], "a cluster in the input clusters of its endpoint: the change is reported");
+    assert_eq!(reports(false), [], "one it does not have is not, though the application lists the attribute as reportable (ZCL 8 2.5.11: a device reports its attributes, those of the clusters its endpoint serves)");
 }
 
 struct Switch {
