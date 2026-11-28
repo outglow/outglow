@@ -69,6 +69,7 @@ mod traces;
 mod util;
 mod zcl;
 mod zdo;
+mod zdo_end_device;
 
 #[test]
 fn every_file_of_tests_is_a_module_of_this_binary() {

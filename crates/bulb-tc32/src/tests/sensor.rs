@@ -190,6 +190,20 @@ fn on_the_t_zigbee_the_battery_is_the_supply_read_from_pb6_one_li_ion_cell_behin
 }
 
 #[test]
+fn the_power_descriptor_is_the_board_s_battery_at_the_level_of_its_last_percentage() {
+    let _s = sim::session();
+    let code = Rc::new(Cell::new(2_876));
+    let mut stack = on_the_board(&code);
+    let node = NODE;
+    assert_eq!(stack.app().power_descriptor(&node).encode(), 0xC220, "R22 2.3.2.4: synchronized with the receiver, a rechargeable battery the only and current source, full");
+    code.set(2_702);
+    stack.with_app(|app, cx| app.restore(cx, false));
+    assert_eq!(stack.app().power_descriptor(&node).encode(), 0x4220, "33 % of the profile's range is the nearest step to a third, 0b0100");
+    let stand_in = Sensor::new(0, StandIn);
+    assert_eq!(stand_in.power_descriptor(&node), PowerDescriptor { mode: 0, sources: PowerDescriptor::DISPOSABLE, current: PowerDescriptor::DISPOSABLE, level: PowerDescriptor::FULL }, "nothing measured yet: full");
+}
+
+#[test]
 fn the_battery_reads_as_unknown_while_the_board_gives_no_reading_and_off_a_network_no_conversion_measures_it() {
     let _s = sim::session();
     let mv = Rc::new(Cell::new(None));

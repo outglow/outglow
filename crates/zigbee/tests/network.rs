@@ -669,6 +669,7 @@ fn a_search_that_finds_nothing_leaves_the_network_settings_alone() {
     assert_eq!(net.coord.last_zcl(short, ON_OFF, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x00, 0x00]);
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn energy_scan_reports_the_level_of_every_requested_channel() {
     let mut net = Net::new();

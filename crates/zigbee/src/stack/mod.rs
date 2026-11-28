@@ -51,6 +51,7 @@ pub use diag::{LoggedEvent, MacCounters, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_E
 pub use ota::OtaState;
 pub use timeout::EndDeviceTimeout;
 pub use zcl::LightSettings;
+pub use zdo::PowerDescriptor;
 
 use crate::aes::Aes128;
 use crate::hal::Hal;

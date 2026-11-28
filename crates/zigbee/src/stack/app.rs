@@ -1,5 +1,6 @@
 use super::basic::BasicInfo;
 use super::bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode};
+use super::zdo::PowerDescriptor;
 use super::{zcl, Core, Dest, Event, Handle, Holder, Link, NodeInfo, OtaState, PollRate, SendError, SendOptions, State};
 use crate::hal::{AppItem, Hal, TxStatus, Wake};
 use crate::util::Long;
@@ -161,6 +162,10 @@ pub trait Application {
     #[doc = include_str!("../../docs/app-basic.md")]
     fn basic(&self, _node: &NodeInfo) -> Option<BasicInfo> {
         None
+    }
+    #[doc = include_str!("../../docs/app-power-descriptor.md")]
+    fn power_descriptor(&self, node: &NodeInfo) -> PowerDescriptor {
+        PowerDescriptor::of(node)
     }
     #[doc = include_str!("../../docs/app-reset-to-defaults.md")]
     fn reset_to_defaults<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {}
