@@ -495,6 +495,7 @@ pub struct Stats {
 pub struct Core<H: Hal> {
     pub hal: H,
     pub(crate) node: NodeInfo,
+    pub(crate) install_key: Option<[u8; 16]>,
     pub(crate) ext: u64,
     pub(crate) state: State,
     pub(crate) timer: u32,
@@ -749,6 +750,7 @@ impl<H: Hal> Core<H> {
         Core {
             hal,
             node,
+            install_key: node.install_code.map(|code| crate::crypto::install_code_key(&code)),
             ext,
             state: State::Down,
             timer: now,
@@ -1240,7 +1242,8 @@ impl<H: Hal> Core<H> {
                 self.rejoin_next(now, secure);
             }
         }
-        if self.unknown_key_frames >= 5
+        if self.routes()
+            && self.unknown_key_frames >= 5
             && elapsed(now, self.heard_at) > KEY_MISSED_MS
             && self.rejoin_wait.is_none()
             && self.nib.tc_ext != NO_TRUST_CENTER

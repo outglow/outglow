@@ -1,6 +1,7 @@
 use crate::sim::*;
 use zigbee::nwk;
 
+#[cfg(feature = "router")]
 #[test]
 fn frames_under_an_unknown_key_make_the_bulb_rejoin_thirty_seconds_after_the_last_it_could_read() {
     let mut net = Net::new();

@@ -1215,13 +1215,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "APS: install-code key accepted after joining",
         file: "stack/aps.rs",
-        old: "                installed.filter(|_| self.state == State::WaitKey),",
-        new: "                installed,",
+        old: "                self.install_key.filter(|_| joining),",
+        new: "                self.install_key,",
     },
     Mutation {
         name: "APS: install-code key never tried",
         file: "stack/aps.rs",
-        old: "                installed.filter(|_| self.state == State::WaitKey),",
+        old: "                self.install_key.filter(|_| joining),",
         new: "                None,",
     },
     Mutation {
@@ -1251,8 +1251,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "rejoin: never asks the Trust Center when the key is gone",
         file: "stack/mod.rs",
-        old: "        if self.unknown_key_frames >= 5\n            && elapsed(now, self.heard_at) > KEY_MISSED_MS",
-        new: "        if false && self.unknown_key_frames >= 5\n            && elapsed(now, self.heard_at) > KEY_MISSED_MS",
+        old: "        if self.routes()\n            && self.unknown_key_frames >= 5\n            && elapsed(now, self.heard_at) > KEY_MISSED_MS",
+        new: "        if false\n            && self.unknown_key_frames >= 5\n            && elapsed(now, self.heard_at) > KEY_MISSED_MS",
     },
     Mutation {
         name: "touchlink: requests without the scan's transaction",
@@ -2295,8 +2295,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "window: none after an association",
         file: "stack/join.rs",
-        old: "        self.ask_for_timeout(now);\n        self.window_open(now);\n    }",
-        new: "        self.ask_for_timeout(now);\n    }",
+        old: "        self.ask_for_timeout(now);\n        self.window_open(now);\n        if !self.routes() && self.bdb.rejoining.is_some() {",
+        new: "        self.ask_for_timeout(now);\n        if !self.routes() && self.bdb.rejoining.is_some() {",
     },
     Mutation {
         name: "reporting: a default report switched off is forgotten",
@@ -3945,8 +3945,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: the rejoin after a lapse is unsecured",
         file: "stack/join.rs",
-        old: "        self.rejoin_next(now, true);\n    }\n\n    pub(crate) fn rejoin_at_start",
-        new: "        self.rejoin_next(now, false);\n    }\n\n    pub(crate) fn rejoin_at_start",
+        old: "        let secure = self.rejoins_secured();\n        self.log_event(super::diag::ev::REJOIN, secure as u16, 0);\n        self.rejoin_next(now, secure);",
+        new: "        let secure = self.rejoins_secured();\n        self.log_event(super::diag::ev::REJOIN, secure as u16, 0);\n        self.rejoin_next(now, false);",
     },
     Mutation {
         name: "ED: a frame that waits for a rejoin is sent anyway",
@@ -4960,8 +4960,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "BDB: the link key exchange is tried as often as by default whatever the application says",
         file: "stack/join.rs",
-        old: "                if self.tclk_tries >= self.bdb.config.tclk_attempts_max {",
-        new: "                if self.tclk_tries >= 3 {",
+        old: "        if self.tclk_tries >= self.bdb.config.tclk_attempts_max {",
+        new: "        if self.tclk_tries >= 3 {",
     },
     Mutation {
         name: "BDB: bdbNodeIsOnANetwork is true without a network",
@@ -5338,8 +5338,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: no fast polling while the core waits for an answer",
         file: "stack/poll.rs",
-        old: "let fast = self.awake.fast_until(now).is_some() || self.waits_for_an_answer();",
-        new: "let fast = self.awake.fast_until(now).is_some();",
+        old: "let waits = self.waits_for_an_answer();",
+        new: "let waits = false;",
     },
     Mutation {
         name: "ED: no fast polling while a fragmented message comes in",
@@ -5554,19 +5554,19 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "start: a found parent makes the device up before its Rejoin Response",
         file: "stack/join.rs",
-        old: "                    if self.bdb.rejoining.is_some() {\n",
-        new: "                    if false {\n",
+        old: "                    if let Some(r) = self.bdb.rejoining.filter(|_| !self.routes()) {\n",
+        new: "                    if let Some(r) = None::<bdb::Rejoining> {\n",
     },
     Mutation {
         name: "start: a failed session waits for nothing",
         file: "stack/join.rs",
-        old: "        self.timer = now.wrapping_add(self.bdb.rejoin_failed());\n",
-        new: "        self.bdb.rejoin_failed();\n        self.timer = now;\n",
+        old: "        self.timer = now.wrapping_add(self.bdb.rejoin_failed(self.nib.tclk_state != 2));\n",
+        new: "        self.bdb.rejoin_failed(self.nib.tclk_state != 2);\n        self.timer = now;\n",
     },
     Mutation {
         name: "start: the Rejoin Response leaves an end device rejoining",
         file: "stack/join.rs",
-        old: "        if self.state == State::Rejoin {\n            self.rejoined_at_start(now);\n        }\n",
+        old: "        if secure && self.state == State::Rejoin {\n            self.rejoined_at_start(now);\n        }\n",
         new: "",
     },
     Mutation {
@@ -5590,32 +5590,32 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "start: the wait does not grow",
         file: "stack/bdb.rs",
-        old: "        let next = wait.saturating_mul(2).min(self.config.max_rejoin_interval_ms);\n",
-        new: "        let next = wait.min(self.config.max_rejoin_interval_ms);\n",
+        old: "        let next = r.interval.saturating_mul(2).min(self.config.max_rejoin_interval_ms);\n",
+        new: "        let next = r.interval.min(self.config.max_rejoin_interval_ms);\n",
     },
     Mutation {
         name: "start: the wait grows past its maximum",
         file: "stack/bdb.rs",
-        old: "        let next = wait.saturating_mul(2).min(self.config.max_rejoin_interval_ms);\n",
-        new: "        let next = wait.saturating_mul(2);\n",
+        old: "        let next = r.interval.saturating_mul(2).min(self.config.max_rejoin_interval_ms);\n",
+        new: "        let next = r.interval.saturating_mul(2);\n",
     },
     Mutation {
         name: "start: the application is told the wait after the next session",
         file: "stack/bdb.rs",
-        old: "        self.news = Some(RejoinNews::Failed { retry_in_ms: wait });\n",
+        old: "        self.news = Some(RejoinNews::Failed { retry_in_ms: r.interval });\n",
         new: "        self.news = Some(RejoinNews::Failed { retry_in_ms: next });\n",
     },
     Mutation {
         name: "start: a rejoin starts with the longest wait",
         file: "stack/bdb.rs",
-        old: "        self.rejoining = Some(Rejoining { interval: self.config.rejoin_interval_ms, scanned: false });\n",
-        new: "        self.rejoining = Some(Rejoining { interval: self.config.max_rejoin_interval_ms, scanned: false });\n",
+        old: "        self.rejoining = Some(Rejoining::after(self.config.rejoin_interval_ms));\n",
+        new: "        self.rejoining = Some(Rejoining::after(self.config.max_rejoin_interval_ms));\n",
     },
     Mutation {
         name: "start: a successful rejoin keeps the session",
         file: "stack/bdb.rs",
-        old: "        self.rejoining = None;\n        self.news = Some(RejoinNews::Rejoined);\n",
-        new: "        self.news = Some(RejoinNews::Rejoined);\n",
+        old: "        self.rejoining = None;\n        self.refused = 0;\n        self.news = Some(RejoinNews::Rejoined);\n",
+        new: "        self.refused = 0;\n        self.news = Some(RejoinNews::Rejoined);\n",
     },
     Mutation {
         name: "start: a rejoining end device takes in every secured frame",
@@ -5668,14 +5668,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "hibernate: the wait for a Rejoin Response is not kept",
         file: "stack/hibernate.rs",
-        old: "        self.rejoin_wait = r.waiting.map(|(parent, depth)| (true, r.at, parent, depth));\n",
+        old: "        self.rejoin_wait = r.waiting.map(|(parent, depth)| (!r.trust_center, r.at, parent, depth));\n",
         new: "",
     },
     Mutation {
         name: "hibernate: whether the session scanned is not kept",
         file: "stack/hibernate.rs",
-        old: "scanned: keeping & SCANNED != 0, waiting",
-        new: "scanned: false, waiting",
+        old: "let (scanned, found, trust_center) = (keeping & SCANNED != 0,",
+        new: "let (scanned, found, trust_center) = (false,",
     },
     Mutation {
         name: "hibernate: a record of version 4 taken",
@@ -5770,8 +5770,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED-09: a lapsed parent is not asked first",
         file: "stack/lost.rs",
-        old: "            Seek::Lapsed => {}\n            Seek::Conflict",
-        new: "            Seek::Lapsed => self.rejoin_scan(now),\n            Seek::Conflict",
+        old: "            Seek::Lapsed | Seek::Stale => {}\n            Seek::Conflict",
+        new: "            Seek::Lapsed => self.rejoin_scan(now),\n            Seek::Stale => {}\n            Seek::Conflict",
     },
     Mutation {
         name: "ED-09: a lost parent keeps its parent information and keep-alive",
@@ -6166,14 +6166,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: an answered transaction stays open",
         file: "stack/client/table.rs",
-        old: "        self.client.open[i] = None;\n        self.client_closed();\n        let handle",
-        new: "        let handle",
+        old: "        self.client.open[i] = None;\n        self.client_closed();\n        self.forget_unanswered();\n        let handle",
+        new: "        self.forget_unanswered();\n        let handle",
     },
     Mutation {
         name: "ZCL-05: an answer keeps the node polling fast",
         file: "stack/client/table.rs",
-        old: "        self.client.open[i] = None;\n        self.client_closed();\n        let handle",
-        new: "        self.client.open[i] = None;\n        let handle",
+        old: "        self.client.open[i] = None;\n        self.client_closed();\n        self.forget_unanswered();\n        let handle",
+        new: "        self.client.open[i] = None;\n        self.forget_unanswered();\n        let handle",
     },
     Mutation {
         name: "ZCL-05: the end of a transaction cuts the wait for a NWK_addr_rsp",
@@ -7410,5 +7410,167 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/frag.rs",
         old: "    pub(crate) fn sending(&self) -> bool {\n        self.tx.active",
         new: "    pub(crate) fn sending(&self) -> bool {\n        self.rx.active",
+    },
+    Mutation {
+        name: "SEC-09: the key of the install code is never derived",
+        file: "stack/mod.rs",
+        old: "            install_key: node.install_code.map(|code| crate::crypto::install_code_key(&code)),\n",
+        new: "            install_key: None,\n",
+    },
+    Mutation {
+        name: "SEC-03: a stage of the link key exchange waits a step longer than its timeout",
+        file: "stack/join.rs",
+        old: "        self.tclk_step -= self.tclk_step.is_multiple_of(2) as u8;\n",
+        new: "        if self.tclk_step % 2 == 0 {\n            self.tclk_step -= 1;\n            return;\n        }\n",
+    },
+    Mutation {
+        name: "SEC-03: no poll at least every 3 s while an answer is awaited",
+        file: "stack/poll.rs",
+        old: "            true => self.awake.period(fast).min(ANSWER_POLL_MAX_MS),",
+        new: "            true => self.awake.period(fast),",
+    },
+    Mutation {
+        name: "SEC-03: a resumed link key exchange is never given up",
+        file: "stack/join.rs",
+        old: "(self.nib.tclk_state, self.bdb.link_key_sessions < bdb::LINK_KEY_SESSIONS_MAX)",
+        new: "(self.nib.tclk_state, true)",
+    },
+    Mutation {
+        name: "SEC-03: a failed resumed link key exchange is not counted",
+        file: "stack/join.rs",
+        old: "            self.bdb.link_key_sessions = self.bdb.link_key_sessions.saturating_add(1);\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-03: the application is not told that a resumed exchange failed",
+        file: "stack/join.rs",
+        old: "            self.bdb.news = Some(RejoinNews::LinkKey { ok: false });\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-03: the application is not told that a resumed exchange ended well",
+        file: "stack/join.rs",
+        old: "            _ => self.bdb.news = Some(RejoinNews::LinkKey { ok: true }),",
+        new: "            _ => {}",
+    },
+    Mutation {
+        name: "SEC-05: no Trust Center rejoin after the secured stage",
+        file: "stack/join.rs",
+        old: "                Some(r) if !r.trust_center && r.found && self.trust_center_rejoins() => self.rejoin_through_the_trust_center(now),\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-05: a Trust Center rejoin in a distributed network",
+        file: "stack/join.rs",
+        old: "        self.nib.tc_ext != super::NO_TRUST_CENTER && self.bdb.trust_center_rejoins()",
+        new: "        self.bdb.trust_center_rejoins()",
+    },
+    Mutation {
+        name: "SEC-05: a Trust Center rejoin though the scan found no network",
+        file: "stack/join.rs",
+        old: "!r.trust_center && r.found && self.trust_center_rejoins()",
+        new: "!r.trust_center && self.trust_center_rejoins()",
+    },
+    Mutation {
+        name: "SEC-05: the Trust Center stage over and over in one session",
+        file: "stack/join.rs",
+        old: "Some(r) if !r.trust_center && r.found",
+        new: "Some(r) if r.found",
+    },
+    Mutation {
+        name: "SEC-05: the parent kept is asked secured in the Trust Center stage",
+        file: "stack/join.rs",
+        old: "        let secure = self.rejoins_secured();\n",
+        new: "        let secure = true;\n",
+    },
+    Mutation {
+        name: "SEC-05: a Rejoin Response of the other form than the request is taken",
+        file: "stack/join.rs",
+        old: " || (h.security != secure && !self.routes())",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-05: a Trust Center that stays silent sends the end device back as if it had its key",
+        file: "stack/join.rs",
+        old: "            State::WaitKey if !self.routes() && self.bdb.rejoining.is_some() => self.rejoin_session_failed(now),\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-05: the unsecured Rejoin Response refused in a rejoin session",
+        file: "stack/net.rs",
+        old: "let trust_center_rejoin = !self.routes() && self.state == State::Rejoin && matches!(self.rejoin_wait, Some((false, ..)));",
+        new: "let trust_center_rejoin = false;",
+    },
+    Mutation {
+        name: "SEC-05: a network key after a Trust Center rejoin leaves the session open",
+        file: "stack/join.rs",
+        old: "            self.parent_regained();\n            self.bdb.rejoined();\n",
+        new: "            self.parent_regained();\n",
+    },
+    Mutation {
+        name: "SEC-05: the application is never told to commission again",
+        file: "stack/bdb.rs",
+        old: "            self.unpaired |= self.refused == TRUST_CENTER_REJOIN_SESSIONS_MAX;\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-05: refused Trust Center rejoins counted with a verified link key",
+        file: "stack/bdb.rs",
+        old: "        if r.trust_center && unverified {",
+        new: "        if r.trust_center {",
+    },
+    Mutation {
+        name: "SEC-05: Trust Center rejoins go on after the application was told to commission again",
+        file: "stack/bdb.rs",
+        old: "        self.refused < TRUST_CENTER_REJOIN_SESSIONS_MAX\n",
+        new: "        true\n",
+    },
+    Mutation {
+        name: "SEC-06: a key number older mod 256 counts as a newer key",
+        file: "stack/lost.rs",
+        old: "        let newer = seq.wrapping_sub(self.nib.key_seq) as i8 > 0;\n",
+        new: "        let newer = true;\n",
+    },
+    Mutation {
+        name: "SEC-06: frames under a newer key number start a session as often as they come",
+        file: "stack/bdb.rs",
+        old: "            (Some(at), Some(n)) => at.wrapping_add(period(n)),",
+        new: "            (Some(_), Some(_)) => now,",
+    },
+    Mutation {
+        name: "SEC-06: the period of the sessions of a newer key number does not double",
+        file: "stack/bdb.rs",
+        old: "saturating_mul(1 << n.min(16))",
+        new: "saturating_mul(1)",
+    },
+    Mutation {
+        name: "SEC-06: a new key keeps the period of the sessions of a newer key number long",
+        file: "stack/join.rs",
+        old: "            self.bdb.key_changed();\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-06: the previous key kept after two missed changes",
+        file: "stack/join.rs",
+        old: "            let next = seq == self.nib.key_seq.wrapping_add(1);\n",
+        new: "            let next = true;\n",
+    },
+    Mutation {
+        name: "SEC-06: transactions without an answer are no signal",
+        file: "stack/lost.rs",
+        old: "        let unanswered = (self.client_unanswered() >= UNANSWERED_MAX).then_some(now);\n",
+        new: "        let unanswered = None;\n",
+    },
+    Mutation {
+        name: "SEC-06: a transaction without an answer is not counted",
+        file: "stack/client/table.rs",
+        old: "                    self.client.unanswered = self.client.unanswered.saturating_add(acked as u8);\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-06: a stale key starts the session with a scan instead of the parent",
+        file: "stack/lost.rs",
+        old: "            Seek::Lapsed | Seek::Stale => {}\n",
+        new: "            Seek::Lapsed => {}\n            Seek::Stale => self.rejoin_scan(now),\n",
     },
 ];

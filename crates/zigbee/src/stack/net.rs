@@ -350,7 +350,7 @@ impl<H: Hal> Core<H> {
             } else if self.nib.alt_valid && aux.key_seq == self.nib.alt_seq {
                 nwk::unsecure(&Aes128::with_engine(&self.nib.alt_key, H::AES), &aux, &mut frame[..n], hl)
             } else {
-                self.unknown_key_frames = self.unknown_key_frames.saturating_add(1);
+                self.key_unknown(aux.key_seq, mac_src);
                 self.diag.add(k::NWK_DECRYPT_FAILURES);
                 self.trace_rx(trace::RX_UNKNOWN_KEY, &h, mac_src, 0);
                 return;
@@ -366,6 +366,7 @@ impl<H: Hal> Core<H> {
                 return;
             }
             self.unknown_key_frames = 0;
+            self.forget_unanswered();
             if aux.key_seq != self.nib.key_seq && !self.nib.alt_old {
                 self.switch_network_key();
             }
@@ -431,7 +432,8 @@ impl<H: Hal> Core<H> {
             }
             (hl + nwk::AUX_LEN, plen)
         } else {
-            if self.state == State::Up && h.frame_type == nwk::FRAME_CMD && h.dst == self.nib.short {
+            let trust_center_rejoin = !self.routes() && self.state == State::Rejoin && matches!(self.rejoin_wait, Some((false, ..)));
+            if (self.state == State::Up || trust_center_rejoin) && h.frame_type == nwk::FRAME_CMD && h.dst == self.nib.short {
                 match p.get(hl) {
                     Some(&id @ nwk::CMD_REJOIN_REQUEST) if self.heeds(id) && self.rejoin_request_sound(&h, mac_src, mac_unicast) => {
                         self.on_rejoin_request(&h, mac_src, &p[hl..], false)

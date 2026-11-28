@@ -14,7 +14,7 @@ The fields, since they carry no documentation of their own:
 | `image_type` | OTA image type of this device | OTA image queries; an offered image must match it |
 | `file_version` | OTA file version of the running firmware | OTA image queries; an offered image of the same version is not downloaded, one of any other version is |
 | `touchlink_master_key` | the touchlink master key, if the maker holds one | with `None` the touchlink target offers only the development and certification keys |
-| `install_code` | a 16-octet install code, without its CRC | the link key derived from it is accepted, next to the default keys, for the network key at joining |
+| `install_code` | a 16-octet install code, without its CRC | the link key derived from it (BDB 10.1.2), once when the stack is made, is accepted next to the default keys for the network key at joining and is then the node's key A until the link key exchange replaces it; after the join it is never tried again (BDB 10.2.3), and [`crypto::install_code_with_crc`](crate::crypto::install_code_with_crc) gives the code with its CRC for a label |
 | `role` | the device's [`Role`](crate::mac::Role) | capability information and node descriptor only; see there |
 | `mains_powered` | whether the device is mains powered | capability information |
 

@@ -1049,6 +1049,8 @@ pub struct Coord {
     pub ignore_rejoin: bool,
     pub legacy_update_device: bool,
     pub mute_key_exchange: bool,
+    pub mute_node_desc: bool,
+    pub mute_verify_key: bool,
     pub same_link_key: bool,
     pub update_copies: Vec<(u16, u64, u8, bool)>,
     pub statuses: Vec<(u16, u8, Vec<u8>)>,
@@ -1138,6 +1140,8 @@ impl Coord {
             ignore_rejoin: false,
             legacy_update_device: false,
             mute_key_exchange: false,
+            mute_node_desc: false,
+            mute_verify_key: false,
             same_link_key: false,
             update_copies: vec![],
             statuses: vec![],
@@ -1618,6 +1622,9 @@ impl Coord {
                     let s = short.to_le_bytes();
                     self.nwk_send(rh, &[nwk::CMD_REJOIN_RESPONSE, s[0], s[1], 0], Some(mac_src));
                     self.fc_in.remove(&ext);
+                    if self.refuse_tc_rejoins {
+                        return;
+                    }
                     let now = self.air.borrow().now;
                     self.key_due.push((now.wrapping_add(30), short, ext));
                 }
@@ -1867,6 +1874,7 @@ impl Coord {
         let (ext, link) = (d.ext, d.tclk);
         match b[0] {
             0x08 | 0x0F if self.mute_key_exchange => {}
+            0x0F if self.mute_verify_key => {}
             0x08 if secured && b[1] == 0x04 => {
                 let new_key = if self.same_link_key { link } else { crypto::hmac_mmo(&TCLK, &ext.to_le_bytes()) };
                 self.device_mut(src).unwrap().tclk_new = Some(new_key);
@@ -2076,6 +2084,7 @@ impl Coord {
                     d.announced = true;
                 }
             }
+            0x0002 if self.mute_node_desc => {}
             0x0002 => {
                 let mut rsp = vec![p[0], self.node_desc_status, 0x00, 0x00, 0x00, 0x40, 0x8F, 0x41, 0x11, 0x50, 0xA0, 0x00];
                 rsp.extend_from_slice(&(0x0001 | self.stack_revision << 9).to_le_bytes());

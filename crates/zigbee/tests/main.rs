@@ -23,6 +23,7 @@ mod deadlines;
 #[cfg(feature = "diagnostics")]
 mod diagnostics;
 mod end_device;
+mod end_device_keys;
 mod end_device_sleepy;
 mod factory_reset;
 #[cfg(feature = "fragmentation")]
