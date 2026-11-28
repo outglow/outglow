@@ -103,7 +103,23 @@ pub fn host_duty_table() -> Result<BTreeMap<u32, u32>, String> {
 }
 
 fn llvm_dir() -> String {
-    std::env::var("TC32_LLVM").unwrap_or_else(|_| format!("{}/oss/llvm-tc32/build/bin", std::env::var("HOME").unwrap_or_default()))
+    if let Ok(d) = std::env::var("TC32_LLVM") {
+        return d;
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    let built = format!("{home}/oss/llvm-tc32/build/bin");
+    if std::path::Path::new(&built).join("llvm-objdump").exists() {
+        return built;
+    }
+    let cache = std::env::var("XDG_CACHE_HOME").unwrap_or_else(|_| format!("{home}/.cache"));
+    std::fs::read_dir(format!("{cache}/outglow"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path().join("bin"))
+        .filter(|p| p.parent().and_then(|d| d.file_name()).is_some_and(|n| n.to_string_lossy().starts_with("llvm-tc32-")) && p.join("llvm-objdump").exists())
+        .max()
+        .map_or(built, |p| p.to_string_lossy().into_owned())
 }
 
 fn irq_path_calls(elf: &str, rstored: u32) -> Option<(usize, Vec<String>)> {
