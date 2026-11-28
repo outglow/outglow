@@ -2,7 +2,6 @@ use super::Core;
 #[cfg(feature = "sleepy")]
 use super::deadline::soonest;
 #[cfg(feature = "sleepy")]
-use super::ota::OtaState;
 #[cfg(feature = "sleepy")]
 use super::timeout::KEEPALIVE_POLL;
 #[cfg(feature = "sleepy")]
@@ -148,7 +147,7 @@ impl<H: Hal> Core<H> {
     }
 
     fn waits_for_an_answer(&self) -> bool {
-        let waits = [self.ed_timeout.wait.is_some(), self.rejoin_wait.is_some(), self.tclk_step != 0, self.frag.receiving(), self.frag.sending(), self.acked_waits(), self.ota_state() == OtaState::Downloading];
+        let waits = [self.ed_timeout.wait.is_some(), self.rejoin_wait.is_some(), self.tclk_step != 0, self.frag.receiving(), self.frag.sending(), self.acked_waits(), self.ota_awaits()];
         self.state == State::WaitKey || waits.contains(&true)
     }
 

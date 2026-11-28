@@ -345,7 +345,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "hibernate: the times of the stack are not taken back",
         file: "stack/hibernate.rs",
-        old: "        (self.booted, self.heard_at, self.report_at) = (h.booted, h.heard_at, h.report_at);\n        self.ota_thaw(h.ota_at);\n",
+        old: "        (self.booted, self.heard_at, self.report_at) = (h.booted, h.heard_at, h.report_at);\n        self.ota_thaw(h.ota_at, &h.ota);\n",
         new: "",
     },
     Mutation {
@@ -795,8 +795,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: no retry of a lost block",
         file: "stack/ota.rs",
-        old: "                    self.ota_request_block(now);\n                }\n            }\n            OtaState::Waiting",
-        new: "                    self.ota_idle(now);\n                }\n            }\n            OtaState::Waiting",
+        old: "                    self.ota_request_block(now, &policy);\n                }\n            }\n            OtaState::Waiting",
+        new: "                    self.ota_idle(now, &policy);\n                }\n            }\n            OtaState::Waiting",
     },
     Mutation {
         name: "OTA: elements other than the image written too",
@@ -1239,8 +1239,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: another file continues the interrupted one",
         file: "stack/ota.rs",
-        old: "            if r.u8()? != PROGRESS_VERSION || r.u32()? != version || r.u32()? != size {",
-        new: "            if r.u8()? != PROGRESS_VERSION || { r.u32()?; r.u32()?; false } {",
+        old: "        if r.u8()? != PROGRESS_VERSION || r.u32()? != version || r.u32()? != size {",
+        new: "        if r.u8()? != PROGRESS_VERSION || { r.u32()?; r.u32()?; false } {",
     },
     Mutation {
         name: "rejoin: a refusal is taken for an admission",
@@ -2457,8 +2457,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: only the coordinator is asked where the server is",
         file: "stack/ota.rs",
-        old: "                    self.ota_discover(nwk::BROADCAST_RX_ON);",
-        new: "                    self.ota_discover(0x0000);",
+        old: "                    self.ota_discover(now, nwk::BROADCAST_RX_ON);",
+        new: "                    self.ota_discover(now, 0x0000);",
     },
     Mutation {
         name: "OTA: the endpoint the server names is not used",
@@ -2475,14 +2475,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: a server that says wait is given up on",
         file: "stack/ota.rs",
-        old: "                        self.ota.tries = 0;\n                        self.ota.at = now.wrapping_add(request.saturating_sub(current)",
-        new: "                        self.ota.at = now.wrapping_add(request.saturating_sub(current)",
+        old: "                        self.ota.tries = 0;\n                        let wait_ms",
+        new: "                        let wait_ms",
     },
     Mutation {
         name: "OTA: a long wait is cut short",
         file: "stack/ota.rs",
-        old: ".clamp(1, MAX_WAIT_S) * 1000);",
-        new: ".clamp(1, 600) * 1000);",
+        old: "request.saturating_sub(current).min(MAX_WAIT_S) * 1000;",
+        new: "request.saturating_sub(current).min(600) * 1000;",
     },
     Mutation {
         name: "OTA: an image told to wait for a command is dropped",
@@ -2517,14 +2517,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: a server that said wait is not asked again",
         file: "stack/ota.rs",
-        old: "            OtaState::Held => {\n                self.ota.state = OtaState::Finishing;\n                self.ota.tries = 0;\n                self.ota_upgrade_end(STATUS_SUCCESS);\n                self.ota.at = now.wrapping_add(END_WAIT_MS);",
+        old: "            OtaState::Held => {\n                self.ota.state = OtaState::Finishing;\n                self.ota.tries = 0;\n                self.ota_upgrade_end(now, STATUS_SUCCESS);\n                self.ota.at = now.wrapping_add(END_WAIT_MS);",
         new: "            OtaState::Held => {\n                self.ota.at = now.wrapping_add(HELD_PERIOD_MS);",
     },
     Mutation {
         name: "OTA: a lost Upgrade End Response costs the image",
         file: "stack/ota.rs",
-        old: "                self.ota.tries += 1;\n                if self.ota.tries > END_RETRIES {\n                    self.ota.state = OtaState::Waiting;\n                } else {\n                    self.ota_upgrade_end(STATUS_SUCCESS);\n                    self.ota.at = now.wrapping_add(END_WAIT_MS);\n                }",
-        new: "                self.ota_idle(now);",
+        old: "                self.ota.tries += 1;\n                if self.ota.tries > END_RETRIES {\n                    self.ota.state = OtaState::Waiting;\n                } else {\n                    self.ota_upgrade_end(now, STATUS_SUCCESS);\n                    self.ota.at = now.wrapping_add(END_WAIT_MS);\n                }",
+        new: "                self.ota_idle(now, &policy);",
     },
     Mutation {
         name: "OTA: a silent server is asked for ever",
@@ -5684,10 +5684,10 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "let (scanned, found, trust_center) = (false,",
     },
     Mutation {
-        name: "hibernate: a record of version 4 taken",
+        name: "hibernate: a record of version 5 taken",
         file: "stack/hibernate.rs",
-        old: "const VERSION: u8 = 5;",
-        new: "const VERSION: u8 = 4;",
+        old: "const VERSION: u8 = 6;",
+        new: "const VERSION: u8 = 5;",
     },
     Mutation {
         name: "event: a rejoin is told as a failure",
@@ -6088,8 +6088,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: the OTA cluster of a server goes the way of the application's clients",
         file: "stack/zcl.rs",
-        old: "        if to_client && cluster == super::ota::OTA {\n            if fc & 0x07",
-        new: "        if false {\n            if fc & 0x07",
+        old: "        if to_client && cluster == super::ota::OTA {\n            match (fc & 0x07, cmd)",
+        new: "        if false {\n            match (fc & 0x07, cmd)",
     },
     Mutation {
         name: "ZCL-05: no answer of a server ends a transaction",
@@ -7578,5 +7578,149 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/lost.rs",
         old: "            Seek::Lapsed | Seek::Stale => {}\n",
         new: "            Seek::Lapsed => {}\n            Seek::Stale => self.rejoin_scan(now),\n",
+    },
+    Mutation {
+        name: "ZCL-10: a sleepy OTA client polls fast through the whole download, the gaps between blocks too",
+        file: "stack/ota.rs",
+        old: "            OtaState::Downloading => self.ota.awaiting,\n",
+        new: "            OtaState::Downloading => true,\n",
+    },
+    Mutation {
+        name: "ZCL-10: no early poll for the answer to an OTA request",
+        file: "stack/ota.rs",
+        old: "            self.aps_data(server, ep, OTA, profile, me, f.as_slice());\n            self.expect_answer(now);\n",
+        new: "            self.aps_data(server, ep, OTA, profile, me, f.as_slice());\n",
+    },
+    Mutation {
+        name: "ZCL-10: the block gap of the policy not kept",
+        file: "stack/ota.rs",
+        old: "        let spacing = policy.block_gap_ms.max(self.ota.period as u32);",
+        new: "        let spacing = self.ota.period as u32;",
+    },
+    Mutation {
+        name: "ZCL-10: the MinimumBlockPeriod of the server not kept",
+        file: "stack/ota.rs",
+        old: "        let spacing = policy.block_gap_ms.max(self.ota.period as u32);",
+        new: "        let spacing = policy.block_gap_ms;",
+    },
+    Mutation {
+        name: "ZCL-10: a WAIT_FOR_DATA without the field keeps the period of the one before",
+        file: "stack/ota.rs",
+        old: "                        self.ota.period = r.u16().unwrap_or(0);",
+        new: "                        if let Some(period) = r.u16() {\n                            self.ota.period = period;\n                        }",
+    },
+    Mutation {
+        name: "ZCL-10: an Image Block Request without the value of MinimumBlockPeriod",
+        file: "stack/ota.rs",
+        old: "        if policy.block_period {\n            p.u16(self.ota.period);\n        }\n",
+        new: "        if policy.block_period {\n            p.u16(0);\n        }\n",
+    },
+    Mutation {
+        name: "ZCL-10: no rest after a burst",
+        file: "stack/ota.rs",
+        old: "        if policy.burst_blocks != 0 && self.ota.burst >= policy.burst_blocks {",
+        new: "        if false {",
+    },
+    Mutation {
+        name: "ZCL-10: no checkpoint before a rest",
+        file: "stack/ota.rs",
+        old: "            if policy.burst_rest_ms >= REST_CHECKPOINT_MS {\n                self.ota_checkpoint();\n            }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-10: the application is not asked before a download",
+        file: "stack/ota.rs",
+        old: " || !app.ota_allowed(OtaStage::Start) {",
+        new: " {",
+    },
+    Mutation {
+        name: "ZCL-10: the application is not asked before a burst",
+        file: "stack/ota.rs",
+        old: "        if self.ota.burst == 0 && !app.ota_allowed(OtaStage::Continue) {",
+        new: "        if false {",
+    },
+    Mutation {
+        name: "ZCL-10: a download refused on the way stores no place",
+        file: "stack/ota.rs",
+        old: "        if self.ota.burst == 0 && !app.ota_allowed(OtaStage::Continue) {\n            self.ota_checkpoint();\n",
+        new: "        if self.ota.burst == 0 && !app.ota_allowed(OtaStage::Continue) {\n",
+    },
+    Mutation {
+        name: "ZCL-10: a download refused on the way is asked for again a day later",
+        file: "stack/ota.rs",
+        old: "            self.ota.at = now.wrapping_add(REFUSED_MS);",
+        new: "            self.ota.at = now.wrapping_add(OtaPolicy::MAINS.query_period_ms);",
+    },
+    Mutation {
+        name: "ZCL-10: the query period of the policy not used",
+        file: "stack/ota.rs",
+        old: "        self.ota.at = now.wrapping_add(policy.query_period_ms);",
+        new: "        self.ota.at = now.wrapping_add(OtaPolicy::MAINS.query_period_ms);",
+    },
+    Mutation {
+        name: "ZCL-10: a block asked for with the flash not ready",
+        file: "stack/ota.rs",
+        old: "        let ready = !H::NV_GATED || self.hal.nv_ready();",
+        new: "        let ready = true;",
+    },
+    Mutation {
+        name: "ZCL-10: the download thawed from a hibernation starts again",
+        file: "stack/ota.rs",
+        old: "        if self.ota_unkeep(kept).is_none() {",
+        new: "        if self.ota_unkeep(kept).is_some() {",
+    },
+    Mutation {
+        name: "ZCL-10: a hibernation forgets that the file header is still being read",
+        file: "stack/ota.rs",
+        old: "            self.ota.seen_file_header = progress[21] & 2 != 0;\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-10: a hibernation forgets that a block request waits for its answer",
+        file: "stack/ota.rs",
+        old: "        o.awaiting = flags & AWAITING != 0;",
+        new: "        o.awaiting = false;",
+    },
+    Mutation {
+        name: "ZCL-10: the attributes of the OTA client are not answered",
+        file: "stack/zcl.rs",
+        old: "                (0x00, READ_ATTRIBUTES) if unicast => self.ota_read(src, src_ep, to, seq, r),\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-10: ImageUpgradeStatus Normal through a download",
+        file: "stack/ota.rs",
+        old: "        OtaState::Downloading => 0x01,",
+        new: "        OtaState::Downloading => 0x00,",
+    },
+    Mutation {
+        name: "ZCL-10: FileOffset always 0",
+        file: "stack/ota.rs",
+        old: "                    f.u32(self.ota.offset);",
+        new: "                    f.u32(0);",
+    },
+    Mutation {
+        name: "ZCL-10: UpgradeServerID unknown with a server",
+        file: "stack/ota.rs",
+        old: "                    f.u64(ext.unwrap_or(NO_SERVER));",
+        new: "                    f.u64(NO_SERVER);",
+    },
+    Mutation {
+        name: "ZCL-10: the sleepy policy without MinimumBlockPeriod",
+        file: "stack/ota_policy.rs",
+        old: "    pub const SLEEPY: OtaPolicy = OtaPolicy { block_period: true, ..OtaPolicy::MAINS };",
+        new: "    pub const SLEEPY: OtaPolicy = OtaPolicy::MAINS;",
+    },
+    Mutation {
+        name: "ZCL-10: the policy chosen by the product ignored",
+        file: "stack/ota.rs",
+        old: "        self.ota.choice.get().unwrap_or(OtaPolicy::of(self.role()))",
+        new: "        OtaPolicy::of(self.role())",
+    },
+    Mutation {
+        name: "ZCL-10: a wait of WAIT_FOR_DATA not waited for",
+        file: "stack/ota.rs",
+        old: "                        self.ota_block_due(app, now, &policy, wait_ms);",
+        new: "                        self.ota_block_due(app, now, &policy, 0);",
     },
 ];

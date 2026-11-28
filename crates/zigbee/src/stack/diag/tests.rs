@@ -276,7 +276,7 @@ fn a_sleepy_end_device_stores_its_snapshot_before_an_ota_image_is_activated() {
         let mut s = as_role(role);
         (s.ota.state, s.ota.at) = (crate::stack::OtaState::Waiting, 1_000);
         let before = s.diag.n[k::PERSISTENT_WRITES];
-        s.core.ota_timers(1_000);
+        s.core.ota_timers(&s.app, 1_000);
         assert_eq!(s.diag.n[k::PERSISTENT_WRITES] - before, writes, "{role:?}: the device without an hourly snapshot stores it before the new image starts");
     }
 }

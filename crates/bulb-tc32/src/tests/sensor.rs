@@ -87,7 +87,7 @@ fn the_sensor_is_a_sleepy_end_device_with_basic_power_configuration_temperature_
     assert_eq!(stand_in().role(), NODE.role);
     let s = Sensor::new(0, StandIn);
     let ep = s.endpoint(0).unwrap();
-    assert_eq!((ep.id, ep.profile, ep.device_id, ep.in_clusters, ep.out_clusters), (EP, 0x0104, 0x0302, &[0x0000, 0x0001, 0x0402, 0x0020][..], &[][..]));
+    assert_eq!((ep.id, ep.profile, ep.device_id, ep.in_clusters, ep.out_clusters), (EP, 0x0104, 0x0302, &[0x0000, 0x0001, 0x0402, 0x0020][..], if cfg!(feature = "sensor-ota") { &[0x0019][..] } else { &[][..] }));
     assert!(s.endpoint(1).is_none());
     assert_eq!(listed(&s, EP, TEMPERATURE, None), [(MEASURED, 0x29, true, false), (MIN_MEASURED, 0x29, false, false), (MAX_MEASURED, 0x29, false, false), (0xFFFD, 0x21, false, false)]);
     assert!(listed(&s, EP, TEMPERATURE, Some(0x1141)).is_empty() && listed(&s, 2, TEMPERATURE, None).is_empty() && listed(&s, EP, 0x0006, None).is_empty());

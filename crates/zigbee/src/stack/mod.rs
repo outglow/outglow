@@ -19,6 +19,7 @@ mod net;
 mod nv;
 mod objects;
 #[cfg_attr(not(feature = "ota-client"), path = "ota_off.rs")] mod ota;
+mod ota_policy;
 #[cfg(feature = "parent")]
 mod parent;
 #[cfg(not(feature = "parent"))]
@@ -49,6 +50,7 @@ pub use net::NeighborCounts;
 #[cfg(feature = "diagnostics")]
 pub use diag::{LoggedEvent, MacCounters, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::OtaState;
+pub use ota_policy::{OtaPolicy, OtaStage};
 pub use timeout::EndDeviceTimeout;
 pub use zcl::LightSettings;
 pub use zdo::PowerDescriptor;
@@ -1270,7 +1272,7 @@ impl<H: Hal> Core<H> {
         }
         self.frag_timers(now);
         self.gp_timers(now);
-        self.ota_timers(now);
+        self.ota_timers(app, now);
         self.tclk_timers(now);
         self.timeout_timers(now);
         self.report_timers(app, now);

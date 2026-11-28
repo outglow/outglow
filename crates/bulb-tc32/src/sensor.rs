@@ -43,7 +43,9 @@ static DEFAULTS: [ReportDefault; 3] = [
     ReportDefault::new(ALARM_STATE_AT, 0, 0, 0),
 ];
 
-const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 0, in_clusters: &[BASIC, POWER, TEMPERATURE, POLL], out_clusters: &[] }];
+pub const OTA: u16 = 0x0019;
+pub const OUT_CLUSTERS: &[u16] = if cfg!(feature = "sensor-ota") { &[OTA] } else { &[] };
+const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 0, in_clusters: &[BASIC, POWER, TEMPERATURE, POLL], out_clusters: OUT_CLUSTERS }];
 
 const TEMPERATURE_ATTRIBUTES: [(u16, AttrInfo); 4] = [
     (MEASURED, AttrInfo { ty: S16, writable: false, reportable: true }),

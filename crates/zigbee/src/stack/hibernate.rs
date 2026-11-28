@@ -3,11 +3,11 @@ use super::reporting::REPORTS;
 use super::timeout::EndDeviceTimeout;
 use super::bdb::Rejoining;
 use super::upstream::ParentLink;
-use super::{Core, State};
+use super::{ota, Core, State};
 use crate::hal::{Hal, NvItem, ResetCause};
 use crate::util::{Buffer, Reader};
 
-const VERSION: u8 = 5;
+const VERSION: u8 = 6;
 const PARENT_LEN: usize = 1 + 2 + 8 + 1 + 4 + 1;
 const TIMES: usize = 13;
 const REJOIN_PARENT: usize = 2 + 1;
@@ -19,8 +19,8 @@ const FOUND: u8 = 1 << 6;
 const NOT_AGREED: u8 = 0xFF;
 const REPORT_KEPT: usize = 4 + 4 + 1 + 1;
 #[doc = include_str!("../../docs/hibernate-max.md")]
-pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REJOIN_PARENT + REPORTS * REPORT_KEPT + 4;
-const _: () = assert!(HIBERNATE_MAX == 242, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the rejoin, the reports and the digest");
+pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REJOIN_PARENT + REPORTS * REPORT_KEPT + ota::KEPT + 4;
+const _: () = assert!(HIBERNATE_MAX == 242 + ota::KEPT, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the rejoin, the reports, the OTA download and the digest");
 
 const NO_PARENT: ParentLink = ParentLink { short: 0, ext: 0, lqi: 0, fc_next: 0, fc_seq: 0 };
 
@@ -64,6 +64,7 @@ pub(crate) struct Hibernation {
     pub polled_at: u32,
     pub rejoin: Option<Rejoin>,
     pub reports: [(u32, u32, bool, u8); REPORTS],
+    pub ota: [u8; ota::KEPT],
 }
 
 impl Hibernation {
@@ -99,6 +100,7 @@ impl Hibernation {
             b.u32(sent);
             b.bytes(&[pending as u8, owed]);
         }
+        b.bytes(&self.ota);
         b.u32(digest(b.as_slice()));
         b
     }
@@ -153,6 +155,7 @@ impl Hibernation {
             polled_at: 0,
             rejoin: None,
             reports: [(0, 0, false, 0); REPORTS],
+            ota: [0; ota::KEPT],
         };
         let (keepalive_at, kept_until) = (r.u32()?, r.u32()?);
         h.polled_at = r.u32()?;
@@ -165,6 +168,7 @@ impl Hibernation {
         for slot in h.reports.iter_mut() {
             *slot = (r.u32()?, r.u32()?, r.u8()? == 1, r.u8()?);
         }
+        h.ota.copy_from_slice(r.take(ota::KEPT)?);
         Some(h)
     }
 }
@@ -212,6 +216,7 @@ impl<H: Hal> Core<H> {
                 waiting: self.rejoin_wait.map(|w| (w.2, w.3)),
             }),
             reports,
+            ota: self.ota_kept(),
         }
     }
 
@@ -265,7 +270,7 @@ impl<H: Hal> Core<H> {
         (self.mac_seq, self.nwk_seq, self.aps_counter, self.zdo_seq, self.zcl_seq) = (h.mac_seq, h.nwk_seq, h.aps_counter, h.zdo_seq, h.zcl_seq);
         (self.tclk_step, self.tclk_tries, self.tclk_at, self.announce_at) = (h.tclk_step, h.tclk_tries, h.tclk_at, h.announce_at);
         (self.booted, self.heard_at, self.report_at) = (h.booted, h.heard_at, h.report_at);
-        self.ota_thaw(h.ota_at);
+        self.ota_thaw(h.ota_at, &h.ota);
         (self.diag.started, self.diag.snapshot_at) = (h.started, h.snapshot_at);
         (self.nib.parent_info, self.ed_timeout.agreed) = (h.parent_info, h.timeout_agreed);
         (self.ed_timeout.keepalive_at, self.ed_timeout.kept_until) = (h.keepalive_at, h.kept_until);

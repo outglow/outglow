@@ -45,7 +45,8 @@ fn a_frame_its_parent_acknowledges_counts_the_failures_from_zero() {
 fn the_step_that_takes_the_parent_for_lost_does_nothing_else() {
     let mut s = end_device(1_000);
     s.core.ed_timeout.failures = PARENT_RETRIES;
-    s.core.ota_thaw(1_000);
+    let kept = s.core.ota_kept();
+    s.core.ota_thaw(1_000, &kept);
     let ota = s.core.ota_state();
     s.poll();
     assert_eq!(s.core.state, State::Scan, "lost, a scan for a parent first");

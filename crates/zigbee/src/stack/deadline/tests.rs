@@ -39,7 +39,8 @@ pub(crate) fn quiet_as(now: u32, identity: Identity, black_box: bool) -> Bulb {
     s.state = State::Up;
     s.timer = now;
     s.report_at = far;
-    s.ota_thaw(far);
+    let kept = s.ota_kept();
+    s.ota_thaw(far, &kept);
     super::super::routing::tests::link_status_at(&mut s, far);
     super::super::routing::tests::age_at(&mut s, far);
     s.reports[LEVEL].last = s.app.light.level as u32;

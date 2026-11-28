@@ -1111,6 +1111,9 @@ pub struct Coord {
     pub match_requests: u32,
     pub match_profiles: Vec<u16>,
     pub ota_wait: (u32, u32),
+    pub ota_wait_period: Option<u16>,
+    pub ota_requests: Vec<(u32, u8, Vec<u8>)>,
+    rx_mac_seq: u8,
     pub ota_upgrade_time: Option<u32>,
     pub aps_acks: u32,
     pub aps_encrypted_rx: u32,
@@ -1202,6 +1205,9 @@ impl Coord {
             match_requests: 0,
             match_profiles: vec![],
             ota_wait: (0, 0),
+            ota_wait_period: None,
+            ota_requests: vec![],
+            rx_mac_seq: 0,
             ota_upgrade_time: Some(0),
             aps_acks: 0,
             aps_encrypted_rx: 0,
@@ -1573,6 +1579,7 @@ impl Coord {
         let Some((h, off)) = mac::Header::parse(mpdu) else {
             return;
         };
+        self.rx_mac_seq = h.seq;
         let payload = &mpdu[off..];
         match (h.frame_type, payload.first()) {
             (mac::FRAME_CMD, Some(&mac::CMD_BEACON_REQ)) => {
@@ -1832,7 +1839,7 @@ impl Coord {
                 if profile == 0 {
                     self.on_zdo(src, cluster, &payload);
                     self.zdo_rx.push((src, cluster, payload));
-                } else if cluster == 0x0019 {
+                } else if cluster == 0x0019 && payload.first().is_some_and(|fc| fc & 0x03 == 0x01) {
                     self.ota_asked_on = Some(p[1]);
                     self.ota_asked_from = Some((p[6], profile));
                     self.on_ota(src, &payload);
@@ -1972,6 +1979,8 @@ impl Coord {
             }
             0x03 => {
                 self.ota_block_requests += 1;
+                let now = self.air.borrow().now;
+                self.ota_requests.push((now, self.rx_mac_seq, b.to_vec()));
                 if self.ota_drop_blocks > 0 {
                     self.ota_drop_blocks -= 1;
                     return;
@@ -1985,6 +1994,9 @@ impl Coord {
                     rsp.push(0x97);
                     rsp.extend_from_slice(&1000u32.to_le_bytes());
                     rsp.extend_from_slice(&(1000 + self.ota_wait.1).to_le_bytes());
+                    if let Some(period) = self.ota_wait_period {
+                        rsp.extend_from_slice(&period.to_le_bytes());
+                    }
                     let aps = self.aps_frame(0x00, 1, 0x0019, 0x0104, 1, &rsp);
                     self.nwk_data(src, &aps);
                     return;

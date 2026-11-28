@@ -369,8 +369,12 @@ impl<H: Hal> Core<H> {
         }
         let to_client = fc & TO_CLIENT != 0;
         if to_client && cluster == super::ota::OTA {
-            if fc & 0x07 == 0x01 {
-                let _ = self.on_ota(src, src_ep, unicast, cmd, r);
+            match (fc & 0x07, cmd) {
+                (0x01, _) => {
+                    let _ = self.on_ota(&*app, src, src_ep, unicast, cmd, r);
+                }
+                (0x00, READ_ATTRIBUTES) if unicast => self.ota_read(src, src_ep, to, seq, r),
+                _ => {}
             }
             return;
         }
