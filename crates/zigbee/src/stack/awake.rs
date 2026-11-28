@@ -47,6 +47,7 @@ pub(crate) struct Awake {
     held: u8,
     until: [u32; Holder::ALL.len()],
     rate: PollRate,
+    most_ms: u32,
 }
 
 #[cfg(not(feature = "sleepy"))]
@@ -56,7 +57,7 @@ pub(crate) struct Awake;
 #[cfg(feature = "sleepy")]
 impl Awake {
     pub(crate) const fn new() -> Awake {
-        Awake { held: 0, until: [0; Holder::ALL.len()], rate: PollRate::DEFAULT }
+        Awake { held: 0, until: [0; Holder::ALL.len()], rate: PollRate::DEFAULT, most_ms: u32::MAX }
     }
 
     fn left(&self, who: Holder, now: u32) -> Option<u32> {
@@ -101,10 +102,11 @@ impl Awake {
     }
 
     pub(crate) fn interval(&self, now: u32) -> Option<u32> {
-        Some(match self.fast_until(now) {
+        let ms = match self.fast_until(now) {
             Some(_) => self.rate.short_ms,
             None => self.rate.long_ms,
-        })
+        };
+        Some(ms.min(self.most_ms))
     }
 
     pub(crate) fn period(&self, fast: bool) -> u32 {
@@ -112,7 +114,11 @@ impl Awake {
             true => self.rate.short_ms,
             false => self.rate.long_ms,
         };
-        ms.min(MAX_SLEEP_MS)
+        ms.min(self.most_ms).min(MAX_SLEEP_MS)
+    }
+
+    pub(crate) fn poll_at_most(&mut self, ms: Option<u32>) {
+        self.most_ms = ms.unwrap_or(u32::MAX);
     }
 }
 
@@ -129,6 +135,8 @@ impl Awake {
     pub(crate) fn release(&mut self, _who: Holder) {}
 
     pub(crate) fn set_rate(&mut self, _rate: PollRate) {}
+
+    pub(crate) fn poll_at_most(&mut self, _ms: Option<u32>) {}
 
     pub(crate) fn fast_until(&self, _now: u32) -> Option<u32> {
         None

@@ -136,6 +136,12 @@ impl<H: Hal> Core<H> {
         self.window_extend();
         let mut rsp = Buf::new();
         rsp.u8(seq);
+        #[cfg(feature = "sender-check")]
+        if matches!(cluster, BIND_REQ | UNBIND_REQ) && unicast && !self.bind_accepted(app, src, cluster, r) {
+            rsp.u8(NOT_AUTHORIZED);
+            self.aps_data(src, 0, pack(&[(cluster, 0), (RESPONSE, 0)]), PROFILE_ZDO, 0, rsp.as_slice());
+            return;
+        }
         let before = matches!(cluster, BIND_REQ | UNBIND_REQ).then_some(self.bindings);
         if self.zdo_request(app, mac_src, cluster, r, unicast, &mut rsp).is_some() {
             self.aps_data(src, 0, pack(&[(cluster, 0), (RESPONSE, 0)]), PROFILE_ZDO, 0, rsp.as_slice());
@@ -145,6 +151,15 @@ impl<H: Hal> Core<H> {
             let b = if b.used { b } else { was };
             app.event(&mut Cx::new(self), Event::Bound { ep: b.src_ep, cluster: b.cluster });
         }
+    }
+
+    #[cfg(feature = "sender-check")]
+    fn bind_accepted(&self, app: &impl Application, src: u16, cluster: u16, mut r: Reader) -> bool {
+        let (Some(_), Some(ep), Some(subject)) = (r.u64(), r.u8(), r.u16()) else {
+            return true;
+        };
+        let request = if cluster == BIND_REQ { super::Request::Bind } else { super::Request::Unbind };
+        self.accepted(app, ep, subject, request, src, 0)
     }
 
     fn zdo_request(&mut self, app: &mut impl Application, mac_src: u16, cluster: u16, mut r: Reader, unicast: bool, rsp: &mut Buf) -> Option<()> {

@@ -4,6 +4,8 @@
 
 #[cfg(feature = "humidity")]
 pub mod humidity;
+#[cfg(feature = "ias-zone")]
+pub mod ias_zone;
 #[cfg(feature = "illuminance")]
 pub mod illuminance;
 #[cfg(feature = "occupancy")]
@@ -13,6 +15,8 @@ pub mod temperature;
 
 #[cfg(feature = "humidity")]
 pub use humidity::Humidity;
+#[cfg(feature = "ias-zone")]
+pub use ias_zone::IasZone;
 #[cfg(feature = "illuminance")]
 pub use illuminance::Illuminance;
 #[cfg(feature = "occupancy")]

@@ -10,6 +10,7 @@ blocks (`power_config::Battery`, `poll_control::PollControl`) are used.
 | `humidity` | `Humidity` | Relative Humidity 0x0405 (4.7), or Leaf Wetness 0x0407 and Soil Moisture 0x0408 with the same attributes | 2 |
 | `illuminance` | `Illuminance` | Illuminance Measurement 0x0400 (4.2) | 2 |
 | `occupancy` | `Occupancy` | Occupancy Sensing 0x0406 (4.8) | 2 |
+| `ias-zone` | `IasZone` | IAS Zone 0x0500 (8.2), not a default | 2 |
 
 Every block has the same shape:
 
@@ -47,3 +48,11 @@ OccupiedToUnoccupiedDelay of its first sensor (PIR, 0x0010, or ultrasonic,
 reading went to unoccupied; the application passes its `tick` and
 `next_deadline` on, and the end of the delay is the only deadline the block
 asks for.
+
+`IasZone` (feature `ias-zone`) is a block of another kind: a server with
+commands, an enrollment and a record in NV. Besides `new`, `attributes` and
+`read` it takes `check`, `write`, `command`, `event`, `tick`,
+`next_deadline`, `restore`, `reset` and `accepts` from the application's
+methods of those names, and `set_status(cx, bits)` and `trip(cx)` from the
+sensor; see the module. Its tests need the feature `sleepy` as well
+(`cargo test -p zigbee-sensors --all-features`).
