@@ -262,3 +262,30 @@ fn the_snapshot_and_the_noise_measurement_of_the_diagnostics_are_deadlines_and_a
     s.diag.noise_at = 2_000;
     assert_eq!(s.diag_deadline(2_500), Some(2_500));
 }
+
+fn as_role(role: crate::mac::Role) -> super::super::deadline::tests::Bulb {
+    super::super::deadline::tests::quiet_as(1_000, crate::stack::Identity { role, mains_powered: false, ..IDENTITY }, false)
+}
+
+const SLEEPY: crate::mac::Role = crate::mac::Role::EndDevice { rx_on_when_idle: false };
+
+#[cfg(feature = "ota-client")]
+#[test]
+fn a_sleepy_end_device_stores_its_snapshot_before_an_ota_image_is_activated() {
+    for (role, writes) in [(SLEEPY, 1)].into_iter().chain(crate::mac::Role::ROUTER.map(|r| (r, 0))) {
+        let mut s = as_role(role);
+        (s.ota.state, s.ota.at) = (crate::stack::OtaState::Waiting, 1_000);
+        let before = s.diag.n[k::PERSISTENT_WRITES];
+        s.core.ota_timers(1_000);
+        assert_eq!(s.diag.n[k::PERSISTENT_WRITES] - before, writes, "{role:?}: the device without an hourly snapshot stores it before the new image starts");
+    }
+}
+
+#[test]
+fn a_sleepy_end_device_has_no_deadline_for_an_hourly_snapshot() {
+    for (role, woken) in [(SLEEPY, false), (crate::mac::Role::EndDevice { rx_on_when_idle: true }, true)] {
+        let mut s = as_role(role);
+        s.diag.snapshot_at = 2_000;
+        assert_eq!(s.diag_deadline(1_000) == Some(2_000), woken, "{role:?}");
+    }
+}

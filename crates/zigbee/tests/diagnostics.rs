@@ -1497,3 +1497,26 @@ fn a_read_of_every_standard_counter_is_answered_in_one_frame_as_far_as_numbers_f
     assert_eq!(rsp[1], seq);
     assert_eq!(records(&rsp[3..]).len(), all.len(), "{} bytes", rsp.len());
 }
+
+#[test]
+fn a_snapshot_the_nv_refuses_is_stored_once_it_takes_writes_again() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    let id = net.nodes[n].id;
+    net.run(3_000);
+    let snapshot = zigbee::hal::NvItem::Diagnostics as u8;
+    let written = |net: &Net| net.air.borrow().ports[id].nv_written.iter().filter(|&&i| i == snapshot).count();
+    {
+        let mut air = net.air.borrow_mut();
+        air.ports[id].nv_log = NvCounters::battery(4096);
+        air.ports[id].nv_log.ready = false;
+    }
+    let before = written(&net);
+    net.coord.zcl_mfr(short, DIAG, 0x01, MFR, 0x00, &[]);
+    net.run(100);
+    assert_eq!(written(&net), before, "the snapshot of the cleared counters refused while the supply is too low");
+    net.air.borrow_mut().ports[id].nv_log.supply_back();
+    net.run(10);
+    assert_eq!(written(&net), before + 1, "owed, and stored once the NV takes writes");
+}

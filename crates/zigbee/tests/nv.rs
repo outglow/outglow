@@ -251,3 +251,28 @@ fn a_router_neither_writes_nor_reads_the_record_of_an_end_device() {
     let s = &net.nodes[n].stack;
     assert_eq!((s.state(), s.parent_information(), s.heard_routers()), (State::Up, 0, 0), "nor taken from NV");
 }
+
+#[cfg(feature = "router")]
+#[test]
+fn a_network_record_the_nv_refuses_is_stored_once_it_takes_writes_again() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    net.run(1_000);
+    let port = net.nodes[n].id;
+    let network = NvItem::Network as u8;
+    let written = |net: &Net| net.air.borrow().ports[port].nv_written.iter().filter(|&&i| i == network).count();
+    {
+        let mut air = net.air.borrow_mut();
+        air.ports[port].nv_log = NvCounters::battery(4096);
+        air.ports[port].nv_log.ready = false;
+    }
+    let (before, old) = (written(&net), net.nodes[n].short());
+    let o = old.to_le_bytes();
+    net.coord.nwk_command(0xFFFD, 30, &[0x03, 0x0D, o[0], o[1]]);
+    net.run(1_000);
+    assert_ne!(net.nodes[n].short(), old, "a new address after the conflict");
+    assert_eq!(written(&net), before, "not stored while the supply is too low");
+    net.air.borrow_mut().ports[port].nv_log.supply_back();
+    net.run(10);
+    assert_eq!(written(&net), before + 1, "owed, and stored once the NV takes writes");
+}

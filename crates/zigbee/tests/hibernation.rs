@@ -285,6 +285,32 @@ fn a_record_whose_counters_reach_the_reservation_in_nv_is_a_reset() {
     }
 }
 
+#[test]
+fn a_reservation_in_nv_cut_short_or_missing_is_a_reset() {
+    let id = NvItem::Counters.id().get();
+    for cut in [Some(7), Some(4), Some(0), None] {
+        let mut rig = Rig::joined();
+        sleep_deep(&mut rig);
+        {
+            let mut air = rig.net.air.borrow_mut();
+            let nv = &mut air.ports[rig.port].nv;
+            match cut {
+                Some(n) => {
+                    let counters = nv.get_mut(&id).unwrap();
+                    counters[4..].copy_from_slice(&u32::MAX.to_le_bytes());
+                    counters.truncate(n);
+                }
+                None => {
+                    nv.remove(&id);
+                }
+            }
+        }
+        let writes = port(&rig, |p| p.nv_writes);
+        restart(&mut rig, ResetCause::Wake);
+        assert_ne!(port(&rig, |p| p.nv_writes), writes, "a record of {cut:?} octets for the reservation is none: the wake is a start that writes a new one");
+    }
+}
+
 fn rejoin_requests(rig: &Rig, since: u32) -> usize {
     let frames = rig.net.nwk_sent_by(rig.port, since);
     frames.iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.first() == Some(&nwk::CMD_REJOIN_REQUEST)).count()

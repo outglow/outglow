@@ -213,3 +213,14 @@ fn a_log_three_quarters_full_is_compacted_before_a_deep_sleep_and_not_inside_a_s
     }
     assert_eq!(port(&rig, |p| p.nv_log.erases), 1, "none again");
 }
+
+#[test]
+fn a_start_whose_new_bound_the_nv_refuses_sends_no_secured_frame_until_it_is_stored() {
+    let mut rig = Rig::joined();
+    on_battery(&rig);
+    set_ready(&rig, false);
+    rig.net.air.borrow_mut().ports[rig.port].reset_cause = zigbee::hal::ResetCause::PowerOn;
+    let hal = crate::sim::SimHal { air: rig.net.air.clone(), id: rig.port, bx: Box::new(zigbee::BlackBox::EMPTY) };
+    rig.stack = zigbee::stack::Stack::with(hal, node(), |now| crate::sleep_loop::Sensor::new(now, false));
+    assert!(rig.stack.counters_held(), "the reservation of the start is not in NV, so nothing goes out under it");
+}
