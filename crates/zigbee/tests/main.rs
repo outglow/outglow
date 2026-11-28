@@ -25,6 +25,9 @@ mod diagnostics;
 mod end_device;
 mod end_device_sleepy;
 mod factory_reset;
+#[cfg(feature = "finding-binding")]
+#[cfg_attr(not(all(feature = "router", feature = "sleepy", feature = "groups", feature = "zcl-client")), allow(unused))]
+mod finding_binding;
 #[cfg(feature = "fragmentation")]
 mod fragments;
 mod frame_counters;

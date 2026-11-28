@@ -46,6 +46,10 @@ poll-control = ["sleepy", "zcl-client"]
 # Commands of the application in the client role (Cx::send) and the
 # transactions that wait for their answers.
 zcl-client = []
+# Finding & binding as an initiator (BDB 3.0.1 8.5): Identify Query,
+# Simple_Desc_req and IEEE_addr_req, bindings to the respondents; with
+# groups also group bindings and the Add Group to the respondent.
+finding-binding = []
 
 # The firmware log for the website's emulator (src/fwlog.rs): the events of
 # the stack written through Platform::trace by the macro fwlog!, which

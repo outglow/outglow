@@ -385,6 +385,9 @@ impl<H: Hal> Core<H> {
         if to_client && fc & 0x03 != 0x01 && !answered {
             return;
         }
+        if to_client && !answered && (cluster, cmd, manufacturer) == (IDENTIFY, identify::CMD_IDENTIFY_QUERY_RESPONSE, None) && self.fb_respondent(ep, seq, src, src_ep) {
+            return;
+        }
         let mut rsp = Long::new();
         let mut held = false;
         let diag_mfr = !to_client && manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);

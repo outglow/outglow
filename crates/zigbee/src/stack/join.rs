@@ -683,6 +683,10 @@ impl<H: Hal> Core<H> {
                     false => {}
                 }
             }
+            #[cfg(feature = "finding-binding")]
+            Mode::FindingBinding { ep } => self.fb_start(ep, None),
+            #[cfg(all(feature = "finding-binding", feature = "groups"))]
+            Mode::FindingBindingGroup { ep, group } => self.fb_start(ep, Some(group)),
         }
     }
 
@@ -751,6 +755,7 @@ impl<H: Hal> Core<H> {
         self.groups = [0; super::GROUPS];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];
         self.gp.reset();
+        self.fb.reset();
         self.parent.reset();
         self.hal.indirect_pending(&[], &[]);
         self.addr_map = [(0, 0xFFFF); super::ADDR_MAP];

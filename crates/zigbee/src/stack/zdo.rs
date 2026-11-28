@@ -113,6 +113,8 @@ impl<H: Hal> Core<H> {
             return;
         };
         if cluster & RESPONSE != 0 {
+            #[cfg(feature = "finding-binding")]
+            let _ = self.fb_zdo_response(src, cluster, seq, r);
             let _ = self.on_zdo_response(src, cluster, r);
             return;
         }
@@ -295,25 +297,20 @@ impl<H: Hal> Core<H> {
                     NOT_SUPPORTED
                 } else if !endpoints(app).any(|e| e.id == src_ep) {
                     INVALID_EP
+                } else if cluster == BIND_REQ {
+                    match self.binding_add(app, entry) {
+                        Some(_) => SUCCESS,
+                        None => TABLE_FULL,
+                    }
                 } else {
-                    let found = self.bindings.iter().position(|b| *b == entry);
-                    let free = self.bindings.iter().position(|b| !b.used);
-                    match (cluster == BIND_REQ, found, free) {
-                        (true, Some(_), _) => SUCCESS,
-                        (true, None, Some(i)) => {
-                            self.bindings[i] = entry;
-                            self.tables_dirty = true;
-                            self.reports_rebound(app, i);
-                            SUCCESS
-                        }
-                        (true, None, None) => TABLE_FULL,
-                        (false, Some(i), _) => {
+                    match self.bindings.iter().position(|b| *b == entry) {
+                        Some(i) => {
                             self.bindings[i].used = false;
                             self.tables_dirty = true;
                             self.reports_rebound(app, i);
                             SUCCESS
                         }
-                        (false, None, _) => NO_ENTRY,
+                        None => NO_ENTRY,
                     }
                 };
                 rsp.u8(status);
@@ -584,7 +581,18 @@ impl<H: Hal> Core<H> {
         self.aps_data(nwk::BROADCAST_RX_ON, 0, NWK_ADDR_REQ, PROFILE_ZDO, 0, p.as_slice());
     }
 
-    fn learn_address(&mut self, ext: u64, short: u16) {
+    pub(crate) fn binding_add(&mut self, app: &mut impl Application, entry: Binding) -> Option<bool> {
+        if self.bindings.contains(&entry) {
+            return Some(false);
+        }
+        let i = self.bindings.iter().position(|b| !b.used)?;
+        self.bindings[i] = entry;
+        self.tables_dirty = true;
+        self.reports_rebound(app, i);
+        Some(true)
+    }
+
+    pub(crate) fn learn_address(&mut self, ext: u64, short: u16) {
         if let Some(e) = self.addr_map.iter_mut().find(|e| e.0 == ext) {
             e.1 = short;
             return;
