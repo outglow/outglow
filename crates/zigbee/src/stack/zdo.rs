@@ -6,9 +6,9 @@ use crate::mac;
 use crate::nwk;
 use crate::util::{pack, Buf, Reader};
 
-fn node_endpoints(app: &impl Application) -> impl Iterator<Item = Endpoint> + '_ {
+fn node_endpoints(app: &impl Application, proxy: bool) -> impl Iterator<Item = Endpoint> + '_ {
     let after_the_last = |index: usize| index.checked_sub(1).is_none_or(|last| app.endpoint(last).is_some());
-    (0..).map_while(move |index| app.endpoint(index).or_else(|| super::gp::GP_DESCRIPTOR.filter(|_| after_the_last(index))))
+    (0..).map_while(move |index| app.endpoint(index).or_else(|| super::gp::GP_DESCRIPTOR.filter(|_| proxy && after_the_last(index))))
 }
 
 pub(crate) const SUCCESS: u8 = 0x00;
@@ -149,6 +149,7 @@ impl<H: Hal> Core<H> {
 
     fn zdo_request(&mut self, app: &mut impl Application, mac_src: u16, cluster: u16, mut r: Reader, unicast: bool, rsp: &mut Buf) -> Option<()> {
         let me = self.nib.short;
+        let proxy = self.routes();
         match cluster {
             NWK_ADDR_REQ | IEEE_ADDR_REQ => {
                 let by_ext = cluster == NWK_ADDR_REQ;
@@ -223,14 +224,14 @@ impl<H: Hal> Core<H> {
                     ACTIVE_EP_REQ => {
                         rsp.u8(SUCCESS);
                         rsp.u16(me);
-                        rsp.u8(node_endpoints(app).count() as u8);
-                        for e in node_endpoints(app) {
+                        rsp.u8(node_endpoints(app, proxy).count() as u8);
+                        for e in node_endpoints(app, proxy) {
                             rsp.u8(e.id);
                         }
                     }
                     _ => {
                         let endpoint = r.u8()?;
-                        let Some(e) = node_endpoints(app).find(|e| e.id == endpoint) else {
+                        let Some(e) = node_endpoints(app, proxy).find(|e| e.id == endpoint) else {
                             if !unicast {
                                 return None;
                             }
@@ -267,14 +268,14 @@ impl<H: Hal> Core<H> {
                 let matches = |e: &Endpoint| {
                     ours && (profile == e.profile || profile == PROFILE_WILDCARD) && (any_of(asked, e.in_clusters) || any_of(asked_out, e.out_clusters))
                 };
-                let matched = node_endpoints(app).filter(matches).count();
+                let matched = node_endpoints(app, proxy).filter(matches).count();
                 if matched == 0 && !unicast {
                     return None;
                 }
                 rsp.u8(SUCCESS);
                 rsp.u16(me);
                 rsp.u8(matched as u8);
-                for e in node_endpoints(app).filter(matches) {
+                for e in node_endpoints(app, proxy).filter(matches) {
                     rsp.u8(e.id);
                 }
             }

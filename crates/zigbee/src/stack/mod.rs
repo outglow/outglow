@@ -55,7 +55,11 @@ pub use net::NeighborCounts;
 pub use diag::{LoggedEvent, MacCounters, DIAG_COUNTERS_MAX, EVENTS_LEN as DIAG_EVENTS_LEN};
 pub use ota::{OtaState, OUT_CLUSTERS as OTA_OUT_CLUSTERS};
 pub use ota_policy::{OtaPolicy, OtaStage};
-pub use timeout::EndDeviceTimeout;
+pub use timeout::{EndDeviceTimeout, KEEPALIVES_PER_TIMEOUT, KEEPALIVE_POLL as PARENT_INFO_KEEPALIVE_POLL, KEEPALIVE_TIMEOUT_REQUEST as PARENT_INFO_KEEPALIVE_TIMEOUT_REQUEST};
+#[cfg(feature = "sleepy")]
+pub use poll::ANSWER_POLL_MS;
+#[cfg(feature = "sleepy")]
+pub use window::WINDOW_MS as COMMISSIONING_WINDOW_MS;
 pub use touchlink::SERVED as TOUCHLINK_SERVED;
 pub use zdo::PowerDescriptor;
 
@@ -64,6 +68,7 @@ use crate::hal::Hal;
 use crate::nwk;
 use crate::util::{due, elapsed};
 use reporting::{Report, REPORTS};
+pub use reporting::DEFAULT_REPORTS_MAX;
 pub(crate) use routing::{Discovery, Held, Route};
 
 #[doc = include_str!("../../docs/limits.md")]
@@ -630,6 +635,7 @@ impl<H: Hal> Core<H> {
         self.client_endpoints(app);
         self.bdb.configure(app.commissioning());
         self.report_defaults = app.default_reports();
+        assert!(self.report_defaults.len() <= reporting::DEFAULT_REPORTS_MAX, "the application has more default reports than the reporting table has entries");
         self.reset_default_reports();
         let thawed = self.thaw_counters();
         let joined = self.load_network();

@@ -35,8 +35,9 @@ const POLL_UNSAVED: u8 = 2;
 pub const PERCENTAGE_AT: Attr = Attr { ep: EP, cluster: POWER, id: pc::BATTERY_PERCENTAGE_REMAINING, mfr: None };
 pub const ALARM_STATE_AT: Attr = Attr { ep: EP, cluster: POWER, id: pc::BATTERY_ALARM_STATE, mfr: None };
 
-pub static DEFAULT_REPORTS: [ReportDefault; 3] = [Temperature::report_default(EP), Humidity::report_default(EP), ReportDefault::new(ALARM_STATE_AT, 0, 0, 0)];
 pub const PERCENTAGE_REPORT: ReportDefault = ReportDefault::new(PERCENTAGE_AT, 3600, 43200, 2);
+pub static DEFAULT_REPORTS: [ReportDefault; 4] = [Temperature::report_default(EP), Humidity::report_default(EP), ReportDefault::new(ALARM_STATE_AT, 0, 0, 0), PERCENTAGE_REPORT];
+const _: () = assert!(DEFAULT_REPORTS.len() <= zigbee::stack::DEFAULT_REPORTS_MAX, "every default report has an entry in the core's table");
 
 const ENDPOINTS: [Endpoint; 1] =
     [Endpoint { id: EP, profile: PROFILE_HA, device_id: TEMPERATURE_SENSOR, device_version: 0, in_clusters: &IN_CLUSTERS, out_clusters: OTA_OUT_CLUSTERS }];

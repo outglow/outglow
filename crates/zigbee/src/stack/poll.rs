@@ -16,7 +16,8 @@ use crate::util::due;
 #[cfg(feature = "sleepy")]
 pub(crate) const WINDOW_MS: u32 = 50;
 #[cfg(feature = "sleepy")]
-pub(crate) const ANSWER_POLL_MS: u32 = 100;
+#[doc = include_str!("../../docs/answer-poll-ms.md")]
+pub const ANSWER_POLL_MS: u32 = 100;
 #[cfg(feature = "sleepy")]
 pub(crate) const ANSWER_POLL_MAX_MS: u32 = 3_000;
 #[cfg(feature = "sleepy")]

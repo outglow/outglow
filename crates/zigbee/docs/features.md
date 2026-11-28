@@ -61,10 +61,12 @@ association with the receiver on.** On this branch the role changes:
   and a router only: an end device takes no Green Power device frame off the
   air, so it tunnels nothing to a sink and answers no device. Built with
   the feature `green-power-proxy` (which `router` enables), an end device
-  still describes its endpoint 242 and takes the commands of a sink there
-  (entering commissioning mode, a response to send on, a pairing), and the
-  proxy's timers run to end what those start; built without it, the
-  endpoint, the commands and the timers are gone together (CFG-13, below);
+  does not describe its endpoint 242 either (`Active_EP_rsp`,
+  `Simple_Desc_rsp` and `Match_Desc_rsp` list the application's endpoints
+  only, as without the feature) and drops the commands of a sink there,
+  as a frame to an endpoint it does not have, so nothing starts the proxy's
+  timers; built without it, the endpoint, the commands and the timers are
+  gone from the code as well (CFG-13, below);
 - broadcasts (R22 3.6.5). An end device sends each broadcast of its own,
   the `Device_annce` and the `Mgmt_Permit_Joining_req` among them, once, as
   a MAC unicast to its parent, which sends it on, and queues no

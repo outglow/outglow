@@ -133,28 +133,27 @@ fn the_node_descriptor_of_an_end_device_is_no_router_s_and_it_has_no_routing_tab
 }
 
 #[test]
-fn an_end_device_has_endpoint_242_and_keeps_pairings_exactly_with_the_feature_and_takes_no_device_frame_either_way() {
-    let proxy = cfg!(feature = "green-power-proxy");
+fn an_end_device_has_no_endpoint_242_keeps_no_pairing_and_takes_no_device_frame_with_or_without_the_feature() {
     let mut net = Net::new();
     let n = end_device_of_the_coordinator(&mut net);
     let (ed, se) = (net.nodes[n].id, net.nodes[n].short());
     let a = se.to_le_bytes();
     let active = ask(&mut net, se, ACTIVE_EP_REQ, &a);
-    assert_eq!(active[3..].contains(&242), proxy, "Active_EP_rsp {active:02X?}");
+    assert!(!active[3..].contains(&242), "Active_EP_rsp {active:02X?}: BDB 3.0.1 6.10 asks a proxy of routers only");
     let simple = ask(&mut net, se, SIMPLE_DESC_REQ, &[a[0], a[1], 242]);
-    assert_eq!(simple[0], if proxy { SUCCESS } else { NOT_ACTIVE }, "Simple_Desc_rsp {simple:02X?}");
+    assert_eq!(simple[0], NOT_ACTIVE, "Simple_Desc_rsp {simple:02X?}");
     net.coord.gp_pairing(0x0171_2345, true, 2, 0x4321, 0, None, 0);
     net.run(500);
     let records = |net: &Net| {
         let gp: Vec<u8> = (0..5).map(|i| NvItem::proxy(i) as u8).chain([NvItem::GpKeys as u8]).collect();
         net.air.borrow().ports[ed].nv.keys().filter(|k| gp.contains(k)).count()
     };
-    assert_eq!(records(&net) > 0, proxy, "the records of the proxy");
+    assert_eq!(records(&net), 0, "no records of a proxy");
     net.coord.zcl_rx.clear();
     net.coord.gp_unicast(se, 0x19, 0x0B, &[0x08, 0]);
     net.run(300);
     let answered = net.coord.zcl_rx.iter().any(|(s, c, _)| *s == se && *c == 0x0021);
-    assert_eq!(answered, proxy, "a Proxy Table Request to endpoint 242");
+    assert!(!answered, "a Proxy Table Request to endpoint 242 is dropped");
     net.coord.gp_commissioning_mode(true, true);
     net.run(100);
     let t = net.now();

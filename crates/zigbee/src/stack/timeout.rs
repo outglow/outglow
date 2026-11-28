@@ -9,9 +9,10 @@ use crate::util::due;
 
 const SUCCESS: u8 = 0x00;
 const NO_CONFIGURATION: u8 = 0x00;
-pub(crate) const KEEPALIVE_POLL: u8 = 0x01;
-pub(crate) const KEEPALIVE_TIMEOUT_REQUEST: u8 = 0x02;
-const KEEPALIVES_PER_TIMEOUT: u32 = 3;
+pub const KEEPALIVE_POLL: u8 = 0x01;
+pub const KEEPALIVE_TIMEOUT_REQUEST: u8 = 0x02;
+#[doc = include_str!("../../docs/keepalives-per-timeout.md")]
+pub const KEEPALIVES_PER_TIMEOUT: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

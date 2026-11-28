@@ -1,15 +1,13 @@
 use zigbee::hal::Wake;
 use zigbee::stack::poll_control::{self as poll, Intervals, CHECK_IN_WAIT_MS};
 use zigbee::stack::power_config as pc;
-use zigbee::stack::{OtaPolicy, State, OTA_OUT_CLUSTERS};
+use zigbee::stack::{OtaPolicy, State, COMMISSIONING_WINDOW_MS, OTA_OUT_CLUSTERS};
 use zigbee_examples::thermometer::{ClimateSensor, DEFAULT_REPORTS, EP, HUMIDITY, IN_CLUSTERS, LOW_100MV, MEASURE_MS, PERCENTAGE_REPORT, POLL, POWER, PROFILE_HA, TEMPERATURE, TEMPERATURE_SENSOR};
 use zigbee_sim::sleeper::{data_request, Counts};
 
 use crate::home::*;
 
 const EXT: u64 = 0x00124B00_0000_C11A;
-const COMMISSIONING_WINDOW_MS: u32 = 180_000;
-const GP_ENDPOINT: u8 = 242;
 const CALM: (i16, u16, u16) = (2_150, 4_500, 2_900);
 const SET: Intervals = Intervals::DEFAULT;
 const LONG_MS: u32 = poll::ms(SET.long_qs);
@@ -17,19 +15,13 @@ const SHORT_MS: u32 = poll::ms(SET.short_qs as u32);
 const CHECK_IN_MS: u32 = poll::ms(SET.check_in_qs);
 
 const COMMISSIONING: Counts = Counts { wakes: 28, rx_ms: 10, frames: 31, data_requests: 18 };
-const WAKES_A_DAY: usize = 17_909;
+const WAKES_A_DAY: usize = 17_907;
 const RX_MS_A_DAY: u32 = 1;
 const RELAY_MS: u32 = 3;
-const REJOIN: Counts = Counts { wakes: 206, rx_ms: 142, frames: 207, data_requests: 201 };
+const REJOIN: Counts = Counts { wakes: 216, rx_ms: 142, frames: 217, data_requests: 211 };
 
 fn sensor(bulbs: usize) -> Home<ClimateSensor> {
     Home::joined(bulbs, EXT, "outglow-climate", ClimateSensor::new)
-}
-
-fn configure_percentage(home: &mut Home<ClimateSensor>) -> Vec<u8> {
-    let (min, max) = (PERCENTAGE_REPORT.min_s.to_le_bytes(), PERCENTAGE_REPORT.max_s.to_le_bytes());
-    let id = pc::BATTERY_PERCENTAGE_REMAINING.to_le_bytes();
-    home.zcl(EP, POWER, 0x00, 0x06, &[0x00, id[0], id[1], 0x20, min[0], min[1], max[0], max[1], PERCENTAGE_REPORT.change as u8])
 }
 
 fn commissioned_under(bulbs: usize) -> Home<ClimateSensor> {
@@ -37,7 +29,6 @@ fn commissioned_under(bulbs: usize) -> Home<ClimateSensor> {
     for cluster in [TEMPERATURE, HUMIDITY, POWER, POLL] {
         assert_eq!(home.bind_to_coordinator(EP, cluster), 0);
     }
-    assert_eq!(configure_percentage(&mut home)[2..], [0x07, 0x00]);
     let end = home.dev.now() + COMMISSIONING_WINDOW_MS;
     run_measuring(&mut home, end, |_| CALM);
     home
@@ -103,7 +94,7 @@ fn it_joins_is_interviewed_bound_and_configured_within_the_commissioning_window(
     let active = home.zdo(0x0005, &s);
     assert_eq!(active[1..4], [0x00, s[0], s[1]]);
     let endpoints = &active[5..5 + active[4] as usize];
-    assert!(endpoints == [EP] || endpoints == [EP, GP_ENDPOINT], "its endpoint, and the stack's Green Power endpoint when the stack has the proxy: {endpoints:?}");
+    assert_eq!(endpoints, [EP], "its endpoint only: an end device is no Green Power proxy (BDB 3.0.1 6.10), even when the stack has one");
     let simple = home.zdo(0x0004, &[s[0], s[1], EP]);
     let (head, clusters) = simple[5..].split_at(6);
     assert_eq!(head, [EP, 0x04, 0x01, TEMPERATURE_SENSOR as u8, (TEMPERATURE_SENSOR >> 8) as u8, 0], "HA profile {PROFILE_HA:#06x}, Temperature Sensor");
@@ -115,7 +106,9 @@ fn it_joins_is_interviewed_bound_and_configured_within_the_commissioning_window(
         assert_eq!(home.bind_to_coordinator(EP, cluster), 0x00, "Bind_rsp SUCCESS for {cluster:#06x}");
     }
     assert_eq!(home.zcl(EP, TEMPERATURE, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x29, 10, 0, 0x10, 0x0E, 10, 0])[2..], [0x07, 0x00]);
-    assert_eq!(configure_percentage(&mut home)[2..], [0x07, 0x00]);
+    let (id, min, max) = (pc::BATTERY_PERCENTAGE_REMAINING.to_le_bytes(), PERCENTAGE_REPORT.min_s.to_le_bytes(), PERCENTAGE_REPORT.max_s.to_le_bytes());
+    let percentage = [0x09, 0x00, 0x00, id[0], id[1], 0x20, min[0], min[1], max[0], max[1], PERCENTAGE_REPORT.change as u8];
+    assert_eq!(home.zcl(EP, POWER, 0x00, 0x08, &[0x00, id[0], id[1]])[2..], percentage, "BatteryPercentageRemaining reported by default, the fourth default report");
     let done = home.dev.now();
     assert!(done - joined_at < COMMISSIONING_WINDOW_MS / 10, "all answered while it polls fast after joining: {} ms", done - joined_at);
     assert_eq!(home.counts() - before, COMMISSIONING, "the interview, the bindings and the configuration");

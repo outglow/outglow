@@ -583,3 +583,40 @@ fn a_sampled_report_without_a_binding_is_not_read_at_the_ticks_of_one_that_has_o
     assert!(rig.stack.app().reads[0] >= reads[0] + 9, "the bound report sampled every second: {:?}", rig.stack.app().reads);
     assert_eq!(rig.stack.app().reads[1], reads[1], "the one without a binding is not");
 }
+
+const UNLISTED: [Attr; 3] = [Attr { id: 0x0010, ..MEASURED_VALUE }, Attr { id: 0x0011, ..MEASURED_VALUE }, Attr { id: 0x0012, ..MEASURED_VALUE }];
+static FOUR: [ReportDefault; 4] = [
+    ReportDefault::new(UNLISTED[0], 0, 0, 0),
+    ReportDefault::new(UNLISTED[1], 0, 0, 0),
+    ReportDefault::new(UNLISTED[2], 0, 0, 0),
+    ReportDefault::new(LOWEST_VALUE, 10, 3600, 50),
+];
+static AS_MANY_AS_FIT: [ReportDefault; zigbee::stack::DEFAULT_REPORTS_MAX] = [ReportDefault::new(MEASURED_VALUE, 10, 3600, 50); zigbee::stack::DEFAULT_REPORTS_MAX];
+static ONE_TOO_MANY: [ReportDefault; zigbee::stack::DEFAULT_REPORTS_MAX + 1] = [ReportDefault::new(MEASURED_VALUE, 10, 3600, 50); zigbee::stack::DEFAULT_REPORTS_MAX + 1];
+
+#[test]
+fn a_fourth_default_report_is_configured_from_the_start_stored_with_the_configured_ones_and_put_back_with_the_defaults() {
+    let mut rig = bound(Thermometer::new(&FOUR));
+    assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 10, 3600, 50), "made at the start, not dropped");
+    rig.run(2_000);
+    let stored = rig.net.air.borrow().ports[rig.port].nv.get(&(zigbee::hal::NvItem::Reports as u8)).cloned();
+    assert_eq!(stored.map(|r| r.len()), Some(1 + 14), "in the record of the configured reports, one entry");
+    assert_eq!(configure(&mut rig, LOWEST, 0, 0xFFFF, 0), [0x00]);
+    rig.run(2_000);
+    rig.restart(Thermometer::new(&FOUR));
+    rig.run(100);
+    assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 0xFFFF, 0xFFFF, 0), "switched off by the coordinator, still off after a restart");
+    let writes = rig.net.air.borrow().ports[rig.port].nv_writes;
+    rig.run(2_000);
+    assert_eq!(rig.net.air.borrow().ports[rig.port].nv_writes, writes, "the stored record is not written again at the start");
+    rig.stack.with_app(|_, cx| cx.reset_reporting());
+    assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 10, 3600, 50), "back with the defaults");
+}
+
+#[test]
+fn as_many_default_reports_as_the_table_has_entries_and_one_more_stops_the_stack() {
+    let _fits = Rig::new(Thermometer::new(&AS_MANY_AS_FIT));
+    let refused = std::panic::catch_unwind(|| Rig::new(Thermometer::new(&ONE_TOO_MANY)));
+    let message = refused.err().and_then(|e| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+    assert_eq!(message, "the application has more default reports than the reporting table has entries", "not one dropped in silence");
+}

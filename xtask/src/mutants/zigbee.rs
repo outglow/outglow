@@ -3669,8 +3669,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZDO: simple descriptor errors sent in answer to broadcasts",
         file: "stack/zdo.rs",
-        old: "                        let Some(e) = node_endpoints(app).find(|e| e.id == endpoint) else {\n                            if !unicast {\n                                return None;\n                            }\n",
-        new: "                        let Some(e) = node_endpoints(app).find(|e| e.id == endpoint) else {\n",
+        old: "                        let Some(e) = node_endpoints(app, proxy).find(|e| e.id == endpoint) else {\n                            if !unicast {\n                                return None;\n                            }\n",
+        new: "                        let Some(e) = node_endpoints(app, proxy).find(|e| e.id == endpoint) else {\n",
     },
     Mutation {
         name: "APS: Remove Device naming the router itself is ignored",
@@ -4552,8 +4552,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZDO: the Green Power endpoint is not among the node's endpoints",
         file: "stack/zdo.rs",
-        old: "app.endpoint(index).or_else(|| super::gp::GP_DESCRIPTOR.filter(|_| after_the_last(index)))",
-        new: "app.endpoint(index).or_else(|| None.filter(|_| after_the_last(index)))",
+        old: "app.endpoint(index).or_else(|| super::gp::GP_DESCRIPTOR.filter(|_| proxy && after_the_last(index)))",
+        new: "app.endpoint(index).or_else(|| None.filter(|_| proxy && after_the_last(index)))",
     },
     Mutation {
         name: "BDB: the secondary channels are scanned first",
@@ -7590,5 +7590,53 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/mod.rs",
         old: "            mains_powered: role.routes(),",
         new: "            mains_powered: false,",
+    },
+    Mutation {
+        name: "ZCL-13 ZDO: an end device describes the Green Power endpoint",
+        file: "stack/zdo.rs",
+        old: "filter(|_| proxy && after_the_last(index))",
+        new: "filter(|_| after_the_last(index))",
+    },
+    Mutation {
+        name: "ZCL-13 APS: an end device takes the commands of a sink on endpoint 242",
+        file: "stack/aps.rs",
+        old: "if cluster == CLUSTER_GP && self.routes() => {",
+        new: "if cluster == CLUSTER_GP => {",
+    },
+    Mutation {
+        name: "ZCL-13 reporting: one default report more than the slots taken in silence",
+        file: "stack/mod.rs",
+        old: "self.report_defaults.len() <= reporting::DEFAULT_REPORTS_MAX,",
+        new: "self.report_defaults.len() <= reporting::DEFAULT_REPORTS_MAX + 1,",
+    },
+    Mutation {
+        name: "ZCL-13 reporting: a fourth default report not made",
+        file: "stack/reporting.rs",
+        old: "        for d in self.report_defaults.iter().skip(DEFAULT_REPORTS) {",
+        new: "        for d in self.report_defaults.iter().skip(REPORTS) {",
+    },
+    Mutation {
+        name: "ZCL-13 reporting: a default report made twice when its attribute is configured",
+        file: "stack/reporting.rs",
+        old: ".position(|q| q.is(r.ep, r.cluster, r.attr, r.mfr)).or_else(",
+        new: ".position(|_| false).or_else(",
+    },
+    Mutation {
+        name: "ZCL-13 reporting: a fourth default report not stored",
+        file: "stack/reporting.rs",
+        old: "                *slot = Report { last: slot.last, last_sent: slot.last_sent, pending: true, ..r };\n                self.reports_dirty = true;",
+        new: "                *slot = Report { last: slot.last, last_sent: slot.last_sent, pending: true, ..r };",
+    },
+    Mutation {
+        name: "ZCL-13 reporting: a stored record of reports does not replace the defaults made before it",
+        file: "stack/reporting.rs",
+        old: "        self.reports[DEFAULT_REPORTS..].fill(Report::EMPTY);\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-13 reporting: the record of reports written again at every start",
+        file: "stack/reporting.rs",
+        old: "        self.reports_dirty = false;\n        self.reports[DEFAULT_REPORTS..]",
+        new: "        self.reports[DEFAULT_REPORTS..]",
     },
 ];

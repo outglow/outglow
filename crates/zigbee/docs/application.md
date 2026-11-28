@@ -32,7 +32,8 @@ The core does, for any application:
 - **ZDO.** `Active_EP_rsp`, `Simple_Desc_rsp`, `Match_Desc_rsp` and the check
   of `Bind_req` are built from [`endpoint`](Application::endpoint);
   the first three from the application's endpoints followed by the core's
-  Green Power endpoint 242 (with the feature `green-power-proxy`),
+  Green Power endpoint 242 (with the feature `green-power-proxy`, on a
+  router only),
   described the same way. `Match_Desc_req`
   matches an endpoint of its profile (or any, under the wildcard) when one
   of the input clusters it asks for is among the endpoint's input clusters
@@ -387,7 +388,7 @@ frame, and should be cheap to produce.
 asks for 0, 1, 2, … until the first `None`, so the indices must have no
 gaps; the endpoint ids need not be consecutive. They are the device's endpoints in `Active_EP_rsp`
 (followed by the Green Power endpoint 242, which the core adds with the
-feature `green-power-proxy`),
+feature `green-power-proxy` when the node is a router),
 `Simple_Desc_rsp` and `Match_Desc_rsp`; a frame to an endpoint id that is
 not among them is dropped, and a `Bind_req` for one is answered
 `INVALID_EP`. Within an endpoint, `in_clusters` decides which clusters

@@ -1,6 +1,6 @@
 use bulb_core::command::Command;
 use zigbee::hal::Wake;
-use zigbee::stack::{Outcome, State, Status, OTA_OUT_CLUSTERS};
+use zigbee::stack::{Outcome, State, Status, ANSWER_POLL_MS, COMMISSIONING_WINDOW_MS, KEEPALIVES_PER_TIMEOUT, OTA_OUT_CLUSTERS, PARENT_INFO_KEEPALIVE_POLL};
 use zigbee_examples::switch::{Switch, Told, EP, HOLD, LEVEL, MOVE_RATE, ON_OFF, PRESS, RELEASE};
 use zigbee_sim::sleep::input;
 use zigbee_sim::sleeper::data_request;
@@ -10,12 +10,8 @@ use crate::sim::Net;
 
 const EXT: u64 = 0x00124B00_0000_5717;
 const BULB_EP: u8 = 1;
-const COMMISSIONING_WINDOW_MS: u32 = 180_000;
 const GROUP: u16 = 0x4C1D;
 const NO_ON_OFF_EP: u8 = 2;
-const ANSWER_POLL_MS: u32 = 100;
-const KEEPALIVES_PER_TIMEOUT: u32 = 3;
-const KEEPALIVE_BY_POLL: u8 = 0x01;
 const IDLE_WAKES_A_DAY: usize = 20;
 
 fn commissioned(home: &mut Home<Switch>) {
@@ -133,7 +129,7 @@ fn an_idle_day_costs_nothing_but_what_the_parent_needs_to_keep_the_child() {
     let polls = sent.iter().filter(|(_, m)| data_request(m)).count() as u32;
     let timeout = home.dev.stack.end_device_timeout().expect("a timeout agreed with the parent");
     let keepalive = timeout.ms() / KEEPALIVES_PER_TIMEOUT;
-    assert_eq!(home.dev.stack.parent_information() & KEEPALIVE_BY_POLL, KEEPALIVE_BY_POLL, "the lamp keeps a child that polls (R22 3.4.11.3.2)");
+    assert_eq!(home.dev.stack.parent_information() & PARENT_INFO_KEEPALIVE_POLL, PARENT_INFO_KEEPALIVE_POLL, "the lamp keeps a child that polls (R22 3.4.11.3.2)");
     let (queries, after_query) = match OTA_OUT_CLUSTERS.is_empty() {
         true => (0, 0),
         false => (1, ANSWER_POLL_MS),

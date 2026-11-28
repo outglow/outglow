@@ -4,7 +4,8 @@ use crate::hal::Hal;
 use {super::Holder, crate::util::elapsed};
 
 #[cfg(feature = "sleepy")]
-const WINDOW_MS: u32 = 180_000;
+#[doc = include_str!("../../docs/commissioning-window-ms.md")]
+pub const WINDOW_MS: u32 = 180_000;
 #[cfg(feature = "sleepy")]
 const WINDOW_EXTEND_MS: u32 = 15_000;
 #[cfg(feature = "sleepy")]

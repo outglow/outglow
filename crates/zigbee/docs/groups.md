@@ -21,7 +21,7 @@ feature `groups` has a table of size 0, and the lamp drops the cluster from
 its endpoint then).
 
 A device with data tied to groups learns of every removal through the hook
-of [`command`]: the lamp forgets the scenes of a removed group there
+of [`command`](crate::stack::groups::command): the lamp forgets the scenes of a removed group there
 (ZCL8 3.6.2.3.5: when a group is removed, the scenes associated with it
 should be removed).
 
@@ -30,6 +30,6 @@ should be removed).
 | Id | Attribute | Type | Value |
 |---|---|---|---|
 | 0x0000 | NameSupport | map8 | 0: no group names (3.6.2.2.1) |
-| 0xFFFD | ClusterRevision | uint16 | [`REVISION`], 3 |
+| 0xFFFD | ClusterRevision | uint16 | [`REVISION`](crate::stack::groups::REVISION), 3 |
 
-Both are read-only and not reportable ([`ATTRIBUTES`]).
+Both are read-only and not reportable ([`ATTRIBUTES`](crate::stack::groups::ATTRIBUTES)).

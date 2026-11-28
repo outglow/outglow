@@ -291,3 +291,19 @@ fn an_unknown_request_gets_not_supported_only_when_unicast() {
         assert_eq!(rig.ask(0xFFFD, cluster, &[0, 0]), None);
     }
 }
+
+#[test]
+fn an_end_device_describes_only_its_own_endpoints_and_no_green_power_proxy() {
+    for role in [SLEEPY, AWAKE] {
+        let mut rig = Rig::joined(role, false);
+        let me = rig.short().to_le_bytes();
+        let short = rig.short();
+        assert_eq!(rig.ask(short, 0x0005, &me), Some(vec![0x00, me[0], me[1], 1, 1]), "Active_EP_rsp of {role:?}: endpoint 1, not 242 (BDB 3.0.1 6.10 asks a proxy of routers only)");
+        assert_eq!(rig.ask(short, 0x0004, &[me[0], me[1], 242]), Some(vec![0x83, me[0], me[1], 0]), "Simple_Desc_req for 242: NOT_ACTIVE");
+        let gp = [me[0], me[1], 0xE0, 0xA1, 0, 1, 0x21, 0x00];
+        assert_eq!(rig.ask(short, 0x0006, &gp), Some(vec![0x00, me[0], me[1], 0]), "Match_Desc_req for the Green Power cluster finds nothing");
+        rig.net.coord.gp_unicast(short, 0x19, 0x0B, &[0x00, 0x78, 0x56, 0x34, 0x12]);
+        rig.run(3_000);
+        assert_eq!(rig.net.coord.last_zcl(short, 0x0021, 0x0B), None, "a Proxy Table Request to endpoint 242 is dropped, as to an endpoint it does not have");
+    }
+}

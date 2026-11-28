@@ -190,7 +190,7 @@ impl<H: Hal> Core<H> {
     pub(crate) fn aps_deliver(&mut self, app: &mut impl Application, src: u16, mac_src: u16, to: Option<u8>, src_ep: u8, cluster: u16, profile: u16, payload: &[u8], unicast: bool) {
         match (to, profile) {
             (Some(0), PROFILE_ZDO) => self.on_zdo(app, src, mac_src, cluster, payload, unicast),
-            (Some(GP_ENDPOINT), PROFILE_GP) if cluster == CLUSTER_GP => {
+            (Some(GP_ENDPOINT), PROFILE_GP) if cluster == CLUSTER_GP && self.routes() => {
                 let _ = self.on_gp(src, src_ep, payload, unicast);
             }
             _ => self.zcl_deliver(app, src, to, src_ep, cluster, profile, payload, unicast),

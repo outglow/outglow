@@ -7,6 +7,8 @@ use crate::util::{due, elapsed, fresh, le, Long, Reader};
 pub(crate) const DEFAULT_REPORTS: usize = 3;
 pub(crate) const CONFIGURED_REPORTS: usize = 11;
 pub(crate) const REPORTS: usize = DEFAULT_REPORTS + CONFIGURED_REPORTS;
+#[doc = include_str!("../../docs/default-reports-max.md")]
+pub const DEFAULT_REPORTS_MAX: usize = REPORTS;
 const REPORTS_VERSION: u8 = 1;
 const REPORT_LEN: usize = 14;
 const REPORTS_LEN: usize = 155;
@@ -173,6 +175,14 @@ impl<H: Hal> Core<H> {
         for (i, r) in self.reports[..DEFAULT_REPORTS].iter_mut().enumerate() {
             let d = self.report_defaults.get(i).map_or(Report::EMPTY, Report::of);
             *r = Report { last: r.last, last_sent: r.last_sent, pending: true, ..d };
+        }
+        for d in self.report_defaults.iter().skip(DEFAULT_REPORTS) {
+            let r = Report::of(d);
+            let at = self.reports[DEFAULT_REPORTS..].iter().position(|q| q.is(r.ep, r.cluster, r.attr, r.mfr)).or_else(|| self.reports[DEFAULT_REPORTS..].iter().position(|q| q.ep == 0));
+            if let Some(slot) = at.map(|i| &mut self.reports[DEFAULT_REPORTS + i]) {
+                *slot = Report { last: slot.last, last_sent: slot.last_sent, pending: true, ..r };
+                self.reports_dirty = true;
+            }
         }
     }
 
@@ -357,6 +367,8 @@ impl<H: Hal> Core<H> {
         if r.u8() != Some(REPORTS_VERSION) {
             return;
         }
+        self.reports_dirty = false;
+        self.reports[DEFAULT_REPORTS..].fill(Report::EMPTY);
         for slot in self.reports[DEFAULT_REPORTS..].iter_mut() {
             let (Some(ep), Some(flags), Some(cluster), Some(attr), Some(min_s), Some(max_s), Some(change)) =
                 (r.u8(), r.u8(), r.u16(), r.u16(), r.u16(), r.u16(), r.u32())
