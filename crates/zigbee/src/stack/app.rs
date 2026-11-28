@@ -112,8 +112,6 @@ pub trait Application {
 
     fn factory_reset<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {}
 
-    fn identify<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _seconds: u16) {}
-
     fn settled(&self) -> bool {
         true
     }
@@ -250,6 +248,19 @@ impl<'a, H: Hal> Cx<'a, H> {
 
     pub fn node(&self) -> &NodeInfo {
         &self.core.node
+    }
+
+    #[doc = include_str!("../../docs/cx-identify.md")]
+    pub fn identify(&mut self, ep: u8, seconds: u16) {
+        let _ = self.core.identify_start(ep, seconds);
+    }
+
+    pub fn identify_time(&mut self, ep: u8) -> u16 {
+        self.core.identify_time(ep)
+    }
+
+    pub fn identifying(&mut self, ep: u8) -> bool {
+        self.core.identify_left(ep).is_some()
     }
 
     pub fn commission(&mut self, mode: Mode) {

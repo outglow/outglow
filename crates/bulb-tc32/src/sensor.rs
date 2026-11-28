@@ -1,6 +1,7 @@
 use zigbee::hal::{AppItem, Hal, Wake};
 use zigbee::mac::Role;
 use zigbee::stack::basic::{self, BasicInfo, PowerSource};
+use zigbee::stack::identify;
 use zigbee::stack::poll_control::{self as poll, PollControl, PollLimits};
 use zigbee::stack::power_config::{self as pc, size, Battery, BatteryProfile};
 use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, NodeInfo, PowerDescriptor, ReportDefault, Status, ZclCommand};
@@ -14,6 +15,7 @@ pub const EP: u8 = 1;
 pub const BASIC: u16 = basic::CLUSTER;
 pub const POWER: u16 = pc::CLUSTER;
 pub const POLL: u16 = poll::CLUSTER;
+pub const IDENTIFY: u16 = identify::CLUSTER;
 pub const TEMPERATURE: u16 = 0x0402;
 pub const MEASURED: u16 = 0x0000;
 pub const MIN_MEASURED: u16 = 0x0001;
@@ -45,7 +47,7 @@ static DEFAULTS: [ReportDefault; 3] = [
 
 pub const OTA: u16 = 0x0019;
 pub const OUT_CLUSTERS: &[u16] = if cfg!(feature = "sensor-ota") { &[OTA] } else { &[] };
-const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 0, in_clusters: &[BASIC, POWER, TEMPERATURE, POLL], out_clusters: OUT_CLUSTERS }];
+const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 0, in_clusters: &[BASIC, IDENTIFY, POWER, TEMPERATURE, POLL], out_clusters: OUT_CLUSTERS }];
 
 const TEMPERATURE_ATTRIBUTES: [(u16, AttrInfo); 4] = [
     (MEASURED, AttrInfo { ty: S16, writable: false, reportable: true }),
@@ -87,6 +89,11 @@ pub trait BatteryVoltage {
     fn millivolts(&mut self) -> Option<u16>;
 }
 
+#[doc = include_str!("../docs/sensor-indicator.md")]
+pub trait Indicator {
+    fn indicate(&mut self, _on: bool) {}
+}
+
 pub const LI_ION_BEHIND_LDO: BatteryProfile = BatteryProfile { size: size::OTHER, quantity: 1, rated_100mv: 37, empty_mv: 3_000, full_mv: 3_300 };
 pub const TWO_AA: BatteryProfile = BatteryProfile { size: size::AA, quantity: 2, rated_100mv: 30, empty_mv: 2_000, full_mv: 3_000 };
 
@@ -96,6 +103,13 @@ pub struct TZigbee;
 impl TZigbee {
     pub const SENSE: Sense = Sense::new(Pin { port: 1, bit: 6 });
     pub const BOARD: &'static str = "LILYGO_T_ZigBee-1.00";
+    pub const GREEN_LED: Pin = Pin { port: 0, bit: 0 };
+}
+
+impl Indicator for TZigbee {
+    fn indicate(&mut self, on: bool) {
+        crate::sleep::held_output(Self::GREEN_LED, on);
+    }
 }
 
 impl BatteryVoltage for TZigbee {
@@ -141,7 +155,7 @@ pub fn hal() -> crate::zb::Tc32Hal {
     hal
 }
 
-pub struct Sensor<B: BatteryVoltage> {
+pub struct Sensor<B: BatteryVoltage + Indicator> {
     pub value: i16,
     pub sample_at: u32,
     pub ready_at: Option<u32>,
@@ -154,7 +168,7 @@ pub struct Sensor<B: BatteryVoltage> {
 pub const BATTERY_UNSAVED: u8 = 1;
 pub const POLL_UNSAVED: u8 = 2;
 
-impl<B: BatteryVoltage> Sensor<B> {
+impl<B: BatteryVoltage + Indicator> Sensor<B> {
     pub fn new(now: u32, board: B) -> Sensor<B> {
         Sensor { value: FIRST, sample_at: now.wrapping_add(SAMPLE_MS), ready_at: None, battery: Battery::new(EP, B::PROFILE), poll: POLL_SERVER, board, unsaved: 0 }
     }
@@ -190,7 +204,7 @@ impl<B: BatteryVoltage> Sensor<B> {
     }
 }
 
-impl<B: BatteryVoltage> Application for Sensor<B> {
+impl<B: BatteryVoltage + Indicator> Application for Sensor<B> {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {
         ENDPOINTS.get(index).copied()
     }
@@ -309,10 +323,16 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
     }
 
     fn event<H: Hal>(&mut self, cx: &mut Cx<'_, H>, event: Event<'_>) {
+        if let Event::Identify { seconds, .. } = event {
+            self.board.indicate(seconds != 0);
+        }
         self.poll.event(cx, &event);
     }
 
     fn woke<H: Hal>(&mut self, cx: &mut Cx<'_, H>, why: Wake) {
+        if cx.identifying(EP) {
+            self.board.indicate(true);
+        }
         if let Wake::Input(_) = why {
             self.set(cx, self.value.wrapping_add(PRESS_STEP));
         }

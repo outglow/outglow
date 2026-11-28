@@ -56,6 +56,7 @@ impl Application for Remote {
             Event::Sent { .. } | Event::DefaultResponse { .. } | Event::Response { .. } | Event::Unanswered { .. } => panic!("this application sends nothing: {event:?}"),
             Event::Rejoined | Event::RejoinFailed { .. } | Event::NeedsCommissioning => panic!("a router does not rejoin at its start: {event:?}"),
             Event::LinkKeyExchange { .. } => {}
+            Event::Identify { .. } | Event::IdentifyEffect { .. } => panic!("this application serves no Identify: {event:?}"),
             Event::AddressChanged { short } => {
                 assert_eq!(short, cx.short(), "the address told is the one the core has");
                 self.addresses.push(short);

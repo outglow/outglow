@@ -19,7 +19,11 @@ impl BatteryVoltage for StandIn {
     }
 }
 
+impl Indicator for StandIn {}
+
 struct Probe(Rc<Cell<Option<u16>>>);
+
+impl Indicator for Probe {}
 
 impl BatteryVoltage for Probe {
     const PROFILE: BatteryProfile = BatteryProfile { size: size::OTHER, quantity: 1, rated_100mv: 30, empty_mv: 2_200, full_mv: 3_000 };
@@ -29,7 +33,7 @@ impl BatteryVoltage for Probe {
     }
 }
 
-fn read<B: BatteryVoltage>(stack: &mut Stack<Tc32Hal, Sensor<B>>, cluster: u16, id: u16) -> Vec<u8> {
+fn read<B: BatteryVoltage + Indicator>(stack: &mut Stack<Tc32Hal, Sensor<B>>, cluster: u16, id: u16) -> Vec<u8> {
     stack.with_app(|app, cx| {
         let mut out = Long::new();
         app.read(cx, Attr { ep: EP, cluster, id, mfr: None }, &mut out);
@@ -37,7 +41,7 @@ fn read<B: BatteryVoltage>(stack: &mut Stack<Tc32Hal, Sensor<B>>, cluster: u16, 
     })
 }
 
-fn listed<B: BatteryVoltage>(s: &Sensor<B>, ep: u8, cluster: u16, mfr: Option<u16>) -> Vec<(u16, u8, bool, bool)> {
+fn listed<B: BatteryVoltage + Indicator>(s: &Sensor<B>, ep: u8, cluster: u16, mfr: Option<u16>) -> Vec<(u16, u8, bool, bool)> {
     let mut seen = vec![];
     s.attributes(ep, cluster, mfr, &mut |id, info| seen.push((id, info.ty, info.reportable, info.writable)));
     seen
@@ -80,14 +84,14 @@ fn a_press_raises_the_value_a_timer_wake_does_not_and_off_a_network_nothing_is_s
 }
 
 #[test]
-fn the_sensor_is_a_sleepy_end_device_with_basic_power_configuration_temperature_and_poll_control_on_one_endpoint() {
+fn the_sensor_is_a_sleepy_end_device_with_basic_identify_power_configuration_temperature_and_poll_control_on_one_endpoint() {
     assert_eq!((NODE.role, NODE.mains_powered, NODE.model), (Role::EndDevice { rx_on_when_idle: false }, false, "outglow-sensor"));
     assert_eq!(<Tc32Hal as zigbee::hal::Platform>::ROLE, Some(NODE.role));
     let _s = sim::session();
     assert_eq!(stand_in().role(), NODE.role);
     let s = Sensor::new(0, StandIn);
     let ep = s.endpoint(0).unwrap();
-    assert_eq!((ep.id, ep.profile, ep.device_id, ep.in_clusters, ep.out_clusters), (EP, 0x0104, 0x0302, &[0x0000, 0x0001, 0x0402, 0x0020][..], if cfg!(feature = "sensor-ota") { &[0x0019][..] } else { &[][..] }));
+    assert_eq!((ep.id, ep.profile, ep.device_id, ep.in_clusters, ep.out_clusters), (EP, 0x0104, 0x0302, &[0x0000, 0x0003, 0x0001, 0x0402, 0x0020][..], if cfg!(feature = "sensor-ota") { &[0x0019][..] } else { &[][..] }));
     assert!(s.endpoint(1).is_none());
     assert_eq!(listed(&s, EP, TEMPERATURE, None), [(MEASURED, 0x29, true, false), (MIN_MEASURED, 0x29, false, false), (MAX_MEASURED, 0x29, false, false), (0xFFFD, 0x21, false, false)]);
     assert!(listed(&s, EP, TEMPERATURE, Some(0x1141)).is_empty() && listed(&s, 2, TEMPERATURE, None).is_empty() && listed(&s, EP, 0x0006, None).is_empty());
@@ -269,7 +273,7 @@ fn on_the_board(code: &Rc<Cell<u16>>) -> Stack<Tc32Hal, Sensor<TZigbee>> {
     Stack::with(hal(), NODE, |now| Sensor::new(now, TZigbee))
 }
 
-fn record<B: BatteryVoltage>(stack: &mut Stack<Tc32Hal, Sensor<B>>, item: AppItem) -> Option<Vec<u8>> {
+fn record<B: BatteryVoltage + Indicator>(stack: &mut Stack<Tc32Hal, Sensor<B>>, item: AppItem) -> Option<Vec<u8>> {
     stack.with_app(|_, cx| {
         let mut buf = [0u8; 160];
         cx.nv_load(item, &mut buf).map(|n| buf[..n].to_vec())
@@ -333,4 +337,37 @@ fn the_sensor_s_log_is_formatted_at_the_start_and_compacted_only_by_its_housekee
     let erases = crate::flash::ERASES.get();
     stack.hal.nv_housekeep();
     assert_eq!(crate::flash::ERASES.get(), erases, "nothing to do the next time");
+}
+
+const PA: usize = 0x580;
+const GREEN: u8 = 0x01;
+const PA0_PULL: u8 = 0x0e;
+
+fn green_led() -> (bool, bool, bool, u8) {
+    sim::with(|c| (c.peek8(PA + 6) & GREEN != 0, c.peek8(PA + 2) & GREEN == 0, c.peek8(PA + 3) & GREEN != 0, c.analog(PA0_PULL) & 0b11))
+}
+
+#[test]
+fn on_the_t_zigbee_identifying_lights_the_green_led_held_through_sleep_by_its_pull_up_and_its_end_puts_it_out() {
+    let _s = sim::session();
+    let code = Rc::new(Cell::new(SUPPLY_3V3));
+    let mut stack = on_the_board(&code);
+    sim::with(|c| c.set_analog(PA0_PULL, 0b1000));
+    stack.with_app(|app, cx| app.event(cx, Event::Identify { ep: EP, seconds: 5 }));
+    assert_eq!(green_led(), (true, true, true, 0b11), "PA0 a GPIO output, high, with the 10 k pull-up that deep retention keeps");
+    assert_eq!(sim::with(|c| c.analog(PA0_PULL)) & !0b11, 0b1000, "the pull of PA1, the input beside it, untouched");
+    sim::with(|c| c.poke8(PA + 3, 0));
+    stack.with_app(|app, cx| {
+        cx.identify(EP, 5);
+        app.woke(cx, Wake::Timer);
+    });
+    assert!(green_led().2, "driven again at a wake while identifying");
+    stack.with_app(|app, cx| app.event(cx, Event::Identify { ep: EP, seconds: 0 }));
+    assert_eq!(green_led(), (true, true, false, 0b00), "off: low, no pull");
+    sim::with(|c| c.poke8(PA + 3, GREEN));
+    stack.with_app(|app, cx| {
+        cx.identify(EP, 0);
+        app.woke(cx, Wake::Timer);
+    });
+    assert!(green_led().2, "not touched at a wake while not identifying");
 }

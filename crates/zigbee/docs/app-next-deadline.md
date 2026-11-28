@@ -13,4 +13,5 @@ application that times something from an event keeps the reading it got
 then.
 
 The lamp returns the end of a level or colour transition in any state and,
-on a network, its 100 ms on/off timer and the end of identify.
+on a network, its 100 ms on/off timer. The end of an identification is
+the core's deadline, in every state.

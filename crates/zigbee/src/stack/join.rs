@@ -306,6 +306,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn timers(&mut self, app: &mut impl Application, now: u32) {
+        self.identify_timers(app, now);
         self.state_timers(app, now);
         self.poll_timers(now);
         if let Some(status) = self.bdb.finished.take() { crate::fwlog!(self.hal, commissioning(status));
@@ -722,6 +723,10 @@ impl<H: Hal> Core<H> {
                     false => {}
                 }
             }
+            #[cfg(feature = "finding-binding")]
+            Mode::FindingBinding { ep } => self.fb_start(ep, None),
+            #[cfg(all(feature = "finding-binding", feature = "groups"))]
+            Mode::FindingBindingGroup { ep, group } => self.fb_start(ep, Some(group)),
         }
     }
 
@@ -793,6 +798,7 @@ impl<H: Hal> Core<H> {
         self.groups = [0; super::GROUP_TABLE];
         self.bindings = [super::Binding::EMPTY; super::BINDINGS];
         self.gp.reset();
+        self.fb.reset();
         self.parent.reset();
         self.hal.indirect_pending(&[], &[]);
         self.addr_map = [(0, 0xFFFF); super::ADDR_MAP];

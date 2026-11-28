@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use zigbee::hal::{AppItem, Hal, NvItem};
 #[cfg(any(feature = "router", feature = "touchlink-target"))]
 use zigbee::mac::{self, Addr};
-use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, ReportDefault, Stack, State, Status, ZclCommand};
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, ReportDefault, Stack, State, Status, ZclCommand};
 #[cfg(any(feature = "router", feature = "touchlink-target"))]
 use zigbee::util::Buf;
 use zigbee::util::{Long, Reader};
@@ -89,7 +89,7 @@ struct Recorder {
     ticks: Vec<(u32, u32, bool)>,
     restored: Vec<bool>,
     resets: u32,
-    identified: Vec<u16>,
+    identified: Vec<(u8, u16)>,
     busy: bool,
     full: bool,
     bytes: [u8; 3],
@@ -158,8 +158,10 @@ impl Application for Recorder {
         self.resets += 1;
     }
 
-    fn identify<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, seconds: u16) {
-        self.identified.push(seconds);
+    fn event<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, event: Event<'_>) {
+        if let Event::Identify { ep, seconds } = event {
+            self.identified.push((ep, seconds));
+        }
     }
 
     fn settled(&self) -> bool {
@@ -537,7 +539,7 @@ fn the_application_is_told_of_ticks_a_restart_a_touchlink_identify_and_a_leave()
     rig.restart(Recorder::default());
     assert_eq!(rig.stack.app().loaded, [[Some(0xA1), None, None]], "a record of an older firmware has fewer");
     rig.touchlink_identify(4);
-    assert_eq!(rig.stack.app().identified, if cfg!(feature = "touchlink-target") { &[4][..] } else { &[] }, "the Identify Request of touchlink, with its feature");
+    assert_eq!(rig.stack.app().identified, if cfg!(feature = "touchlink-target") { &[(EP, 4)][..] } else { &[] }, "the Identify Request of touchlink, with its feature, told on the first endpoint");
     assert_eq!(rig.stack.app().resets, 0);
     rig.stack.leave();
     rig.run(100);

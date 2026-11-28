@@ -1,4 +1,4 @@
-use super::{Application, Core, Cx, Endpoint, State};
+use super::{Application, Core, Cx, Endpoint, Event, State};
 use crate::aes::Aes128;
 use crate::hal::Hal;
 use crate::mac::{self, Addr};
@@ -168,7 +168,7 @@ impl<H: Hal> Core<H> {
                     0xFFFF => DEFAULT_IDENTIFY_S,
                     s => s,
                 };
-                app.identify(&mut Cx::new(self), seconds);
+                app.event(&mut Cx::new(self), Event::Identify { ep: sub_device(app).id, seconds });
             }
             RESET_TO_FACTORY_NEW_REQUEST => {
                 self.touchlink = None;

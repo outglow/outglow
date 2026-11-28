@@ -52,5 +52,6 @@ pub const FEATURES: &[&str] = &[
     "power-config",
     "poll-control",
     "zcl-client",
+    "finding-binding",
     "fwlog",
 ];

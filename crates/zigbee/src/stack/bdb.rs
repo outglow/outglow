@@ -26,6 +26,10 @@ pub enum Start {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Steering,
+    #[cfg(feature = "finding-binding")]
+    FindingBinding { ep: u8 },
+    #[cfg(all(feature = "finding-binding", feature = "groups"))]
+    FindingBindingGroup { ep: u8, group: u16 },
 }
 #[doc = include_str!("../../docs/bdb-status.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

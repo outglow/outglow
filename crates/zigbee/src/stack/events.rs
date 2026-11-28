@@ -50,6 +50,8 @@ pub enum Event<'a> {
     NeedsCommissioning,
     LinkKeyExchange { ok: bool },
     AddressChanged { short: u16 },
+    Identify { ep: u8, seconds: u16 },
+    IdentifyEffect { ep: u8, effect: u8, variant: u8 },
 }
 #[doc = include_str!("../../docs/dest.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -61,8 +61,10 @@ what it needs itself.
 response), configure reporting, read reporting configuration, attribute
 reports, discover attributes (also extended), discover commands, default
 response; these are the core's, for any application. Clusters, all as
-server: Basic, Identify, Groups, Scenes, On/Off, Level Control and Color
-Control in the lamp application (`LightApp`), the crate's only
+server: Identify, served by the core on any endpoint that lists it (what
+the device shows is the application's); Basic, Groups, Scenes, On/Off,
+Level Control and Color Control in the lamp application (`LightApp`), the
+crate's only
 implementation of the `Application` trait; Power Configuration (battery
 voltage and percentage, the voltage thresholds and BatteryAlarmState) for
 an application to serve, with the feature `power-config`; Poll Control

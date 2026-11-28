@@ -744,5 +744,6 @@ fn a_frame_in_the_direction_of_the_send_is_no_answer_even_for_a_cluster_on_both_
     from(&mut rig, 0x0000, false, IDENTIFY, &[0x01, handle.seq(), IDENTIFY_QUERY]);
     rig.run(100);
     assert!(!rig.stack.app().heard.iter().any(|h| matches!(h, Heard::Response(..) | Heard::DefaultResponse(..))), "an Identify Query to its own Identify server, with the number of its query, answers nothing");
-    assert_eq!(rig.stack.app().commands, [(IDENTIFY, IDENTIFY_QUERY, false, vec![])], "a command of the client side, to the server");
+    assert!(rig.stack.app().commands.is_empty(), "a command of the client side, to the server, which the core serves (ZCL-09)");
+    assert_eq!(rig.net.coord.last_zcl(rig.short(), IDENTIFY, 0x0B).map(|f| f[3..].to_vec()), Some(vec![IDENTIFY_QUERY, 0x00]), "answered by the Default Response of a server not identifying");
 }

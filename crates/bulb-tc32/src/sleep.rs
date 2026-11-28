@@ -33,6 +33,8 @@ pub const INPUTS: [Pin; 2] = [Pin { port: 3, bit: 7 }, Pin { port: 0, bit: 1 }];
 const PULL_UP_10K: u8 = 0b11;
 const GPIO_IE: usize = 1;
 const GPIO_OEN: usize = 2;
+#[cfg(feature = "sensor")]
+const GPIO_OUT: usize = 3;
 const GPIO_FUNC: usize = 6;
 const PAD_POLARITY: u8 = 0x21;
 const PAD_ENABLE: u8 = 0x27;
@@ -143,6 +145,21 @@ pub fn pins() {
         reg::set8(gpio + GPIO_OEN, p.mask());
         analog_modify(p.pull(), !(0b11 << p.pull_shift()), PULL_UP_10K << p.pull_shift());
     }
+}
+
+#[cfg(feature = "sensor")]
+#[doc = include_str!("../docs/held-output.md")]
+pub fn held_output(p: Pin, high: bool) {
+    let gpio = reg::gpio(p.port);
+    reg::set8(gpio + GPIO_FUNC, p.mask());
+    reg::clear8(gpio + GPIO_IE, p.mask());
+    match high {
+        true => reg::set8(gpio + GPIO_OUT, p.mask()),
+        false => reg::clear8(gpio + GPIO_OUT, p.mask()),
+    }
+    reg::clear8(gpio + GPIO_OEN, p.mask());
+    let pull = if high { PULL_UP_10K } else { 0 };
+    analog_modify(p.pull(), !(0b11 << p.pull_shift()), pull << p.pull_shift());
 }
 
 fn pressed() -> u8 {

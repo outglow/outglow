@@ -11,7 +11,7 @@ It serves, through the [`Application`] trait like any other application:
 
 - **endpoint 1**, a Dimmable Light, a Color Temperature Light
   (`color_temperature`) or an Extended Color Light (`color`), with Basic,
-  Identify, Groups, Scenes, On/Off, Level Control, Color Control (with
+  Identify (served by the core; the lamp blinks on its events), Groups, Scenes, On/Off, Level Control, Color Control (with
   `color_temperature`), Diagnostics (served by the core), the touchlink
   commissioning cluster, the product's BLE settings cluster 0xFC5F (with
   `ble`); OTA Upgrade as its output cluster

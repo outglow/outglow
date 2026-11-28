@@ -61,9 +61,26 @@ The core does, for any application:
   The OTA Upgrade client (with the feature `ota-client`), touchlink (with
   `touchlink-target`) and the Green Power proxy (endpoint 242, with the
   feature `green-power-proxy`) are the core's as well.
+- **Identify** (0x0003, ZCL8 3.5) is the core's on every endpoint whose
+  input clusters list it: IdentifyTime and ClusterRevision (2) in the
+  global commands, written as the Identify command does it; Identify,
+  Identify Query (answered, also to a broadcast, only while identifying)
+  and Trigger Effect; their discovery. The time is kept per endpoint (one
+  endpoint identifies at a time, `identify::SLOTS`: one that starts ends
+  the other, told 0) and counted from the clock, so IdentifyTime is not
+  ticked down every second; its end is a deadline of the stack, the one
+  wake a sleeping device makes for it. What the device shows is the
+  application's: it is told [`Event::Identify`](crate::stack::Event)
+  at every start and stop and once at the end, and `IdentifyEffect` for
+  Trigger Effect. Reset to Factory Defaults ends the identification
+  before the application's own [`reset_to_defaults`](Application::reset_to_defaults).
+  [`Cx::identify`](crate::stack::Cx::identify), `identify_time` and
+  `identifying` give the application the same state (Add Group If
+  Identifying, finding and binding). Under a manufacturer code, Identify
+  is the application's.
 
 The application does everything that is specific to the device: the
-clusters it lists, including Basic, Identify, Groups and every
+clusters it lists, including Basic, Groups and every
 cluster-specific command. There is no Basic cluster unless the application
 serves one; the [`basic`](crate::stack::basic) module has its attributes
 and values for the application to hand it to, from the
@@ -524,8 +541,6 @@ All have defaults that do nothing.
   Basic cluster as a [`BasicInfo`](crate::stack::basic::BasicInfo), the one
   source of its power source for the core too
   ([`Stack::basic`](crate::stack::Stack::basic)).
-- **[`identify(cx, seconds)`](Application::identify)**: a touchlink
-  initiator asks the device to identify itself for `seconds`.
 - **[`settled()`](Application::settled)** (default `true`): whether a held
   Default Response may go out now. Asked at the start of every step.
 - **[`ready()`](Application::ready)** (default `true`): whether the
