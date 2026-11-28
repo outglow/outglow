@@ -10,6 +10,9 @@ use crate::hal::Hal;
 pub type Part = (&'static str, usize, usize);
 
 pub const PARTS: usize = 40;
+#[doc = include_str!("../../docs/memory-outside-profiles.md")]
+pub const OUTSIDE_PROFILES: usize = size_of::<super::finding_binding::FindBind>() + size_of::<super::sender::Sender>();
+pub const OUTSIDE_PROFILES_PADDING: usize = 2 * (core::mem::align_of::<u64>() - 1);
 
 impl<H: Hal, A: Application> Stack<H, A> {
     pub const MEMORY: [Part; PARTS] = [

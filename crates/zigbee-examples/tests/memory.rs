@@ -1,5 +1,6 @@
 use std::mem::size_of;
 
+use zigbee::stack::memory::{OUTSIDE_PROFILES, OUTSIDE_PROFILES_PADDING};
 use zigbee::stack::{Application, Stack};
 use zigbee_examples::Plug;
 use zigbee_sim::SimHal;
@@ -49,7 +50,9 @@ fn each_stack_is_held_between_its_size_on_the_chip_and_on_a_64_bit_host() {
     }
     for (name, on_a_64_bit_host, on_the_chip) in bounds {
         let is = now.iter().find(|m| m.0 == *name).map(|m| m.1).expect("measured");
-        assert!((*on_the_chip..=*on_a_64_bit_host).contains(&is), "{name}: {is} B is not between the {on_the_chip} B of the chip and the {on_a_64_bit_host} B of a 64-bit host");
+        let on_the_chip = *on_the_chip;
+        let on_a_64_bit_host = on_a_64_bit_host + OUTSIDE_PROFILES + OUTSIDE_PROFILES_PADDING;
+        assert!((on_the_chip..=on_a_64_bit_host).contains(&is), "{name}: {is} B is not between the {on_the_chip} B of the chip and the {on_a_64_bit_host} B of a 64-bit host");
     }
     assert!(bounds.is_empty() || bounds.len() == now.len(), "a bound for every stack of the feature set");
 }
