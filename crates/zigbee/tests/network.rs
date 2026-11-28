@@ -190,7 +190,7 @@ fn interview_descriptors() {
     net.run(50);
     assert_eq!(
         net.coord.last_zdo(short, 0x8004).unwrap(),
-        without_absent_diagnostics(
+        without_absent_clusters(
             vec![
                 seq, 0x00, s[0], s[1], 26, 1, 0x04, 0x01, 0x01, 0x01, 1, 8, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00,
                 0x06, 0x00, 0x08, 0x00, 0x05, 0x0B, 0x00, 0x10, 1, 0x19, 0x00
@@ -269,6 +269,7 @@ fn reports_bound_attributes_on_change_and_periodically() {
     assert_eq!(net.coord.last_zcl(short, ON_OFF, 0x07).unwrap(), vec![0x18, seq, 0x07, 0x8C, 0x00, 0x03, 0x40]);
 }
 
+#[cfg(feature = "groups")]
 #[test]
 fn groups_receive_group_casts() {
     let mut net = Net::new();

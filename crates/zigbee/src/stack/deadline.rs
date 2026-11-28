@@ -4,7 +4,6 @@ use super::join::STEERING_OPEN_DUE;
 use super::{Application, Core, Stack, State, KEY_MISSED_MS, NO_TRUST_CENTER, SILENCE_MS};
 use crate::hal::Hal;
 use crate::util::fresh;
-use super::ota::MAX_WAIT_MS as OTA_WAIT_MS;
 use super::reporting::TICK_MS;
 
 const UNKNOWN_KEY_FRAMES: u8 = 5;
@@ -31,7 +30,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn touchlink_deadline(&self, now: u32) -> Option<u32> {
-        soonest(now, self.touchlink.map(|t| t.until))
+        soonest(now, self.touchlink.map(|t| t.until()))
     }
 
     pub(crate) fn join_deadline(&self, now: u32) -> Option<u32> {
@@ -78,7 +77,7 @@ impl<H: Hal> Core<H> {
         self.diag_fresh(now);
         self.box_fresh(now);
         self.report_at = fresh(now, self.report_at, TICK_MS);
-        self.ota.at = fresh(now, self.ota.at, OTA_WAIT_MS);
+        self.ota_fresh(now);
         self.poll_fresh(now);
     }
 

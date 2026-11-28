@@ -43,7 +43,7 @@ fn with_no_channel_in_either_set_the_defaults_are_scanned() {
 fn the_constants_are_those_of_bdb_table_1_and_the_defaults_those_of_table_3() {
     assert_eq!((MAX_SAME_NETWORK_RETRY_ATTEMPTS, MIN_COMMISSIONING_TIME_S, REC_SAME_NETWORK_RETRY_ATTEMPTS), (10, 180, 3));
     assert_eq!((TC_LINK_KEY_EXCHANGE_TIMEOUT_MS, TC_LINK_KEY_EXCHANGE_ATTEMPTS_MAX), (5_000, 3));
-    assert_eq!(NODE_COMMISSIONING_CAPABILITY, 0b0000_1001, "steering and touchlink (Table 5)");
+    assert_eq!(NODE_COMMISSIONING_CAPABILITY, 0b0000_0001 | (cfg!(feature = "touchlink-target") as u8) << 3, "steering, and touchlink with its feature (Table 5)");
     assert_eq!(Bdb::new().status, CommissioningStatus::Success);
     assert_eq!(Commissioning::ON_REQUEST.scan_rounds.map(|n| n.get()), Some(3));
     assert_eq!((Commissioning::ON_REQUEST.start, Commissioning::AUTO.start, Commissioning::AUTO.scan_rounds), (Start::OnRequest, Start::Auto, None));

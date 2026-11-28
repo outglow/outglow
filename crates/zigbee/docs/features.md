@@ -266,29 +266,31 @@ Declared in the crate's `Cargo.toml`. `default` is empty, on purpose: other
 crates of a build may depend on this one too, and with a non-empty default
 their dependency would switch code on in a device that did not ask for it.
 
-**Most of these features gate no code yet.** They were declared ahead of the
-code so that consumers can name what they use. `router` holds routing
+**Every feature but `touchlink-initiator` gates code now.** They were
+declared ahead of the code so that consumers can name what they use.
+`router` holds routing
 (below) and sizes the tables, `parent` holds the role of a parent of end
 devices (below), `green-power-proxy` holds the Green Power proxy (below),
 `blackbox` holds the frame recorder (below), `fragmentation` the APS
 fragmentation (below), `diagnostics` the counters, the event log and their
-records (below), `sleepy` holds
+records (below), `ota-client` the OTA client, `touchlink-target` the
+touchlink target and `groups` the group table (below), `sleepy` holds
 the configuration window and the fast polling, `power-config` adds the
 module [`power_config`](crate::stack::power_config) and `poll-control` the
-module [`poll_control`](crate::stack::poll_control); for the rest a build
-with the feature and one without contain the same stack. The column "will
-gate" is the plan.
+module [`poll_control`](crate::stack::poll_control); `touchlink-initiator`
+is a reserved name, and a build with it and one without contain the same
+stack.
 
-| Feature | Enables | Will gate |
+| Feature | Enables | Gates |
 |---|---|---|
 | `router` | `green-power-proxy` | gates (CFG-16): `Role::Router`, mesh routing, route discovery, frames held for a route, Link Status and the ageing of neighbours, rebroadcasting with passive acknowledgements, `Mgmt_Rtg` |
 | `parent` | `router` | gates (CFG-15): end-device and router children, indirect (held) frames, their association, rejoin, timeout and ageing, `Parent_annce`, the children's NV records |
 | `green-power-proxy` | | gates (CFG-13): the Green Power proxy (basic), endpoint 242, its timers and its six NV records |
-| `touchlink-target` | | the touchlink target (inter-PAN commissioning) |
+| `touchlink-target` | | gates (CFG-09): the touchlink target (inter-PAN commissioning, BDB 3.0.1 clause 8.7), its transaction, the Touchlink Commissioning cluster 0x1000 of the lamp and bit 3 of `NODE_COMMISSIONING_CAPABILITY` |
 | `touchlink-initiator` | | nothing: a reserved name, the stack has no touchlink initiator |
-| `ota-client` | | the client of the OTA Upgrade cluster 0x0019 |
+| `ota-client` | | gates (CFG-08): the client of the OTA Upgrade cluster 0x0019, its state, its timers and its record `OtaProgress`, and the output cluster 0x0019 of the lamp |
 | `fragmentation` | | gates (CFG-11): APS fragmentation in both directions, its three buffers of 250 octets, and with it the size of the largest ASDU (250 octets, one frame of 80 without) |
-| `groups` | | the group table, the APS group filter, the Groups cluster |
+| `groups` | | gates (CFG-12): the group table in RAM, so the frames to a group the APS filter delivers, and the Groups cluster 0x0004 of the lamp |
 | `diagnostics` | | gates (CFG-14): the 46 counters, the event log, the copy in RAM for a restart, the records `Diagnostics` and `Boot`, the Diagnostics cluster 0x0B05 and the public readers of the counters |
 | `blackbox` | `diagnostics` | gates (CFG-10): the frame recorder, its seven calls from the core and the manufacturer-specific attributes of its pages in the Diagnostics cluster |
 | `sleepy` | | polling the parent and sleeping |
@@ -454,6 +456,82 @@ A coordinator that read the node descriptor of an image with the feature
 and then meets one without it may still send fragments that are never
 answered; changing the feature in a product needs a new interview, as a
 new model does.
+
+## Without `ota-client`
+
+ZCL rev. 8 chapter 11 makes the OTA Upgrade cluster optional and BDB 3.0.1
+asks it of no role; a device without it cannot be updated over Zigbee, which
+is the product's choice, so no profile of a sensor has the feature and
+`profile-router-light` has it. `ota_off.rs` takes the place of `ota.rs`:
+
+- the lamp's endpoint lists no output cluster, so its `Simple_Desc_rsp`
+  announces no client of 0x0019 (R22 2.3.2.5); an application that lists
+  0x0019 among its output clusters itself gets no client of the core either;
+- an Image Notify and every other frame of a server of the OTA cluster is
+  dropped without an answer, a Default Response included, as with the
+  feature outside a transaction; a `Match_Desc_rsp` finds no server;
+- nothing is queried, downloaded or activated: `Hal::ota_begin` and
+  `ota_activate` are never called, the state is always `Idle` (so the
+  firmware's staging area is always free and `sense` never waits for a
+  download), there is no deadline of the client, and the time of its next
+  query is 0 in a hibernation record;
+- the client's state is not in RAM (64 octets) and the record
+  `NvItem::OtaProgress` keeps its number but is neither read nor written. A
+  record left by an image with the feature stays until `nv_erase`; an
+  image with it uses the progress again only for the same file (version
+  and size), so going back is safe.
+
+On the sleepy sensor (`cargo xtask build --profile sensor`): flash
+78 076 -> 74 292 B, static RAM 4 564 -> 4 500 B, the stack's static
+2 064 -> 2 000 B (measured with the other two features of this page gone too).
+
+## Without `touchlink-target`
+
+BDB 3.0.1 clause 6.5 makes touchlink optional (a node that has it is an
+initiator, a target or both); `profile-router-light` has the target, no
+other profile has it. `touchlink_off.rs` takes the place of
+`touchlink.rs`:
+
+- a frame of the inter-PAN kind is still told apart in `net.rs` and then
+  dropped: no Scan Response, Device Information, Identify, Reset to Factory
+  New, Network Start or Join is answered, in any state, so nothing can give
+  the device a network through touchlink and the scan of a join never waits
+  for a transaction (`Transaction` is uninhabited, `Option<Transaction>`
+  has no size: 32 octets of RAM less);
+- the lamp's endpoint lists no Touchlink Commissioning cluster (0x1000), so
+  neither its ClusterRevision nor the utility commands 0x41 and 0x42 are
+  served, and bit 3 of `NODE_COMMISSIONING_CAPABILITY` (BDB 3.0.1 Table 5)
+  is 0;
+- `NodeInfo::touchlink_master_key` stays, so that firmware builds either
+  way, and is not read; the key index 4 of the build
+  (`TOUCHLINK_MASTER_KEY`) does nothing without the feature.
+
+On the sleepy sensor: flash 78 444 -> 74 292 B, static RAM 4 532 -> 4 500 B
+(the network-key decryption and the frames of the target).
+
+## Without `groups`
+
+BDB 3.0.1 clause 6.6 asks group addressing of every node that can be the
+target of an application transaction and is not a sleepy end device, so
+every profile but `profile-sleepy-sensor` has the feature. Without it the
+group table has no entry in RAM (`limits::GROUP_TABLE` is 0, `GROUPS` stays
+8):
+
+- a frame addressed to a group is not delivered to any endpoint (R22
+  2.2.8.3: only members of the group get it);
+- the lamp's endpoint lists no Groups cluster (0x0004), so Add Group and
+  the other commands are answered `UNSUPPORTED_CLUSTER`; scenes are kept for
+  group 0 only;
+- [`Cx`](crate::stack::Cx)'s group methods see an empty table: no group,
+  none free, `group_add` answers `INSUFFICIENT_SPACE`;
+- the record `Tables` keeps its layout of 135 octets: 8 empty groups are
+  written, and the groups read are skipped. A record of an image with the
+  feature read by one without it loses its groups at the next write of
+  the tables; an image with the feature reads a record written without it
+  as one without groups.
+
+On the sleepy sensor the gain is small: flash 74 380 -> 74 292 B, static
+RAM 4 516 -> 4 500 B.
 
 ## Without `blackbox`
 

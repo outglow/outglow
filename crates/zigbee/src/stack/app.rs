@@ -325,7 +325,7 @@ impl<'a, H: Hal> Cx<'a, H> {
     }
 
     pub fn groups_clear(&mut self) {
-        self.core.groups = [0; super::GROUPS];
+        self.core.groups = [0; super::GROUP_TABLE];
         self.core.tables_dirty = true;
     }
 

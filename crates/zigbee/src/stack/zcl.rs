@@ -3,7 +3,7 @@ use bulb_core::command::{Command, HueDirection, PowerOnBehavior};
 use super::aps::{ENDPOINT, PROFILE_HA};
 use super::app::endpoints;
 use super::basic::{self, BasicInfo, PowerSource};
-use super::{diag, frag, objects};
+use super::{diag, frag, objects, touchlink};
 use super::{
     Application, Attr, AttrInfo, BleMode, Core, Cx, Endpoint, LightApp, LightConfig, NodeInfo, ReportDefault, Scene, Status, ZclCommand, BLE_WINDOW_DEFAULT_MIN,
     BLE_WINDOW_MAX_MIN,
@@ -27,7 +27,7 @@ const fn served<const N: usize>(all: [u16; N]) -> ([u16; N], usize) {
     let mut out = [0u16; N];
     let (mut i, mut n) = (0, 0);
     while i < N {
-        if all[i] != DIAGNOSTICS || diag::SERVED {
+        if (all[i] != DIAGNOSTICS || diag::SERVED) && (all[i] != TOUCHLINK || touchlink::SERVED) && (all[i] != GROUPS_CLUSTER || super::GROUP_TABLE != 0) {
             out[n] = all[i];
             n += 1;
         }
@@ -285,7 +285,7 @@ pub(crate) fn profile_of(app: &impl Application, ep: u8) -> Option<u16> {
     endpoints(app).find(|e| e.id == ep).map(|e| e.profile)
 }
 
-const OUT_CLUSTERS: [u16; 1] = [super::ota::OTA];
+const OUT_CLUSTERS: &[u16] = super::ota::OUT_CLUSTERS;
 
 pub(crate) const fn in_clusters(color_temperature: bool, ble: bool) -> &'static [u16] {
     match (color_temperature, ble) {
@@ -870,7 +870,7 @@ impl Application for LightApp {
                 device_id: device_id(&self.config),
                 device_version: 1,
                 in_clusters: in_clusters(self.config.color_temperature, self.config.ble),
-                out_clusters: &OUT_CLUSTERS,
+                out_clusters: OUT_CLUSTERS,
             }),
             Some(i) => objects::OBJECTS.get(i).map(object),
         }
@@ -1349,7 +1349,7 @@ impl LightApp {
                 self.scenes_remove(|s| s.group != 0);
                 SUCCESS
             }
-            (TOUCHLINK, 0x41 | 0x42) => {
+            (TOUCHLINK, 0x41 | 0x42) if touchlink::SERVED => {
                 let start = r.u8()?;
                 header(rsp, cmd);
                 rsp.bytes(&[0, start, 0]);
