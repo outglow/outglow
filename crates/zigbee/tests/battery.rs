@@ -446,3 +446,16 @@ fn the_record_brings_the_battery_back() {
         assert_eq!(b, Battery::new(EP, PROFILE));
     }
 }
+
+#[test]
+fn the_battery_announces_its_own_three_attributes_and_no_other() {
+    let b = Battery::new(EP, PROFILE);
+    let at = |ep: u8, cluster: u16, id: u16, mfr: Option<u16>| Attr { ep, cluster, id, mfr };
+    for id in [pc::BATTERY_VOLTAGE, pc::BATTERY_PERCENTAGE_REMAINING, pc::BATTERY_ALARM_STATE] {
+        assert!(b.announces(at(EP, POWER, id, None)), "{id:04X}");
+        assert!(!b.announces(at(EP + 1, POWER, id, None)), "{id:04X} of another endpoint");
+        assert!(!b.announces(at(EP, BASIC, id, None)), "{id:04X} of another cluster");
+        assert!(!b.announces(at(EP, POWER, id, Some(0x1234))), "{id:04X} of a manufacturer");
+    }
+    assert!(!b.announces(at(EP, POWER, pc::BATTERY_SIZE, None)), "the battery size is not measured");
+}

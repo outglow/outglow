@@ -169,9 +169,6 @@ impl Battery {
     }
 
     fn alarms(&self) -> u32 {
-        if self.millivolts.is_none() {
-            return 0;
-        }
         let v = self.voltage();
         let levels = [self.min_threshold, self.thresholds[0], self.thresholds[1], self.thresholds[2]];
         let mut state = 0;
