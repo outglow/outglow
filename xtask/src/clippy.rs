@@ -44,6 +44,7 @@ const UNITS: &[Unit] = &[
     Unit { name: "ble", manifest: HOST, runs: &[&["-p", "ble"]], env: &[] },
     Unit { name: "sense", manifest: HOST, runs: &[&["-p", "sense"]], env: &[] },
     Unit { name: "zigbee-sense", manifest: HOST, runs: &[&["-p", "zigbee-sense"]], env: &[] },
+    Unit { name: "zigbee-sensors", manifest: HOST, runs: &[&["-p", "zigbee-sensors"], &["-p", "zigbee-sensors", "--all-features"]], env: &[] },
     Unit { name: "outglow-image", manifest: HOST, runs: &[&["-p", "outglow-image"]], env: &[] },
     Unit { name: "outglow", manifest: HOST, runs: &[&["-p", "outglow"]], env: &[] },
     Unit { name: "xtask", manifest: HOST, runs: &[&["-p", "xtask"]], env: &[] },
@@ -149,6 +150,8 @@ mod tests {
                 host("ble"),
                 host("sense"),
                 host("zigbee-sense"),
+                host("zigbee-sensors"),
+                host("zigbee-sensors --all-features"),
                 host("outglow-image"),
                 host("outglow"),
                 host("xtask"),
@@ -218,7 +221,7 @@ mod tests {
         let members: Vec<&str> = members.split(", ").map(|m| m.trim_matches('"').rsplit('/').next().unwrap()).collect();
         let host: Vec<&Unit> = UNITS.iter().filter(|u| u.manifest == HOST).collect();
         assert_eq!(host.iter().map(|u| u.name).collect::<Vec<_>>(), members);
-        assert!(host.iter().filter(|u| !matches!(u.name, "zigbee" | "zigbee-light")).all(|u| u.runs.len() == 1 && u.runs[0] == ["-p", u.name] && u.env.is_empty()));
+        assert!(host.iter().filter(|u| !matches!(u.name, "zigbee" | "zigbee-light" | "zigbee-sensors")).all(|u| u.runs.len() == 1 && u.runs[0] == ["-p", u.name] && u.env.is_empty()));
         let other: Vec<(&str, &str)> = UNITS.iter().filter(|u| u.manifest != HOST).map(|u| (u.name, u.manifest)).collect();
         assert_eq!(other, [("bulb-tc32", TC32), ("sensor", TC32), ("emulator", "emulator/rs/Cargo.toml"), ("webemu", "emulator/rs/web/Cargo.toml")]);
         assert!(UNITS.iter().all(|u| root.join(u.manifest).is_file() && !u.runs.is_empty()));

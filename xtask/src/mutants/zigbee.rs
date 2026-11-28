@@ -5158,8 +5158,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: the interval of polling is taken without the bound of the clock",
         file: "stack/awake.rs",
-        old: "        ms.min(MAX_SLEEP_MS)",
-        new: "        ms",
+        old: "        ms.min(self.most_ms).min(MAX_SLEEP_MS)",
+        new: "        ms.min(self.most_ms)",
     },
     Mutation {
         name: "ED: the next poll is not a deadline of the stack",
@@ -7512,5 +7512,65 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/ota.rs",
         old: "                        self.ota_block_due(app, now, &policy, wait_ms);",
         new: "                        self.ota_block_due(app, now, &policy, 0);",
+    },
+    Mutation {
+        name: "ZCL-12: an EUI64 value read with seven octets",
+        file: "stack/zcl.rs",
+        old: "        T_EUI64 => Some(8),\n",
+        new: "        T_EUI64 => Some(7),\n",
+    },
+    Mutation {
+        name: "ZCL-12: a command the application refuses carried out",
+        file: "stack/zcl.rs",
+        old: "        } else if !to_client && !self.accepted(app, ep, cluster, if fc & 3 == 0 { Request::Global(cmd) } else { Request::Command(cmd) }, src, src_ep) {\n            Some(NOT_AUTHORIZED)\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-12: a global command asked about as a cluster command",
+        file: "stack/zcl.rs",
+        old: "if fc & 3 == 0 { Request::Global(cmd) } else { Request::Command(cmd) }",
+        new: "Request::Command(cmd)",
+    },
+    Mutation {
+        name: "ZCL-12: a Bind_req the application refuses carried out",
+        file: "stack/zdo.rs",
+        old: "unicast && !self.bind_accepted(app, src, cluster, r) {",
+        new: "unicast && false {",
+    },
+    Mutation {
+        name: "ZCL-12: an Unbind_req asked about as a Bind_req",
+        file: "stack/zdo.rs",
+        old: "if cluster == BIND_REQ { super::Request::Bind } else { super::Request::Unbind }",
+        new: "super::Request::Bind",
+    },
+    Mutation {
+        name: "ZCL-12: the sender of a frame not told to the application",
+        file: "stack/sender.rs",
+        old: "self.sender.0 = from.map(|(short, ep)| self.peer(short, ep));",
+        new: "self.sender.0 = None;",
+    },
+    Mutation {
+        name: "ZCL-12: the sender of a frame kept after it",
+        file: "stack/aps.rs",
+        old: "        self.sender_is(None);\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-12: the Trust Center not known by its short address",
+        file: "stack/sender.rs",
+        old: "let tc = (short == 0x0000 && self.nib.tc_ext != 0).then_some(self.nib.tc_ext);",
+        new: "let tc = None;",
+    },
+    Mutation {
+        name: "ZCL-12: the polling period not bounded by the application",
+        file: "stack/awake.rs",
+        old: "        ms.min(self.most_ms).min(MAX_SLEEP_MS)",
+        new: "        ms.min(MAX_SLEEP_MS)",
+    },
+    Mutation {
+        name: "ZCL-12: the polling interval told without the application's bound",
+        file: "stack/awake.rs",
+        old: "        Some(ms.min(self.most_ms))",
+        new: "        Some(ms)",
     },
 ];

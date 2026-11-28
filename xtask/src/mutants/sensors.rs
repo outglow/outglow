@@ -1,0 +1,130 @@
+use super::Mutation;
+
+pub const MUTATIONS: &[Mutation] = &[
+    Mutation {
+        name: "ZCL-12: a zone enrolled by a refusing code",
+        file: "ias_zone.rs",
+        old: "        if code != 0 {\n",
+        new: "        if code > 3 {\n",
+    },
+    Mutation {
+        name: "ZCL-12: the Zone ID of the response not kept",
+        file: "ias_zone.rs",
+        old: "        self.zone_id = zone_id;\n        self.told",
+        new: "        self.told",
+    },
+    Mutation {
+        name: "ZCL-12: the enrollment not stored",
+        file: "ias_zone.rs",
+        old: "        self.told = Some(Told::Enrolled { zone_id });\n        self.store(cx);\n",
+        new: "        self.told = Some(Told::Enrolled { zone_id });\n",
+    },
+    Mutation {
+        name: "ZCL-12: an auto-enroll-request zone does not ask when its CIE is written",
+        file: "ias_zone.rs",
+        old: "        self.store(cx);\n        if self.method == Enroll::AutoRequest {",
+        new: "        self.store(cx);\n        if false {",
+    },
+    Mutation {
+        name: "ZCL-12: a CIE address written over an enrolled zone",
+        file: "ias_zone.rs",
+        old: "(IAS_CIE_ADDRESS, true) => Status::NOT_AUTHORIZED,",
+        new: "(IAS_CIE_ADDRESS, true) => Status::SUCCESS,",
+    },
+    Mutation {
+        name: "ZCL-12: a cluster command taken from anyone",
+        file: "ias_zone.rs",
+        old: "            Request::Command(_) => from_cie,",
+        new: "            Request::Command(_) => true,",
+    },
+    Mutation {
+        name: "ZCL-12: a write or a binding taken from anyone once the CIE is known",
+        file: "ias_zone.rs",
+        old: "Request::Global(_) | Request::Bind | Request::Unbind => self.cie.is_none() || from_cie,",
+        new: "Request::Global(_) | Request::Bind | Request::Unbind => true,",
+    },
+    Mutation {
+        name: "ZCL-12: a read refused to a stranger",
+        file: "ias_zone.rs",
+        old: "            Request::Global(id) if READS.contains(&id) => true,\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-12: the Delay of a notification always zero",
+        file: "ias_zone.rs",
+        old: "        payload[4..].copy_from_slice(&delay.to_le_bytes());\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-12: a change notified before the zone is enrolled",
+        file: "ias_zone.rs",
+        old: "        if self.enrolled {\n            self.notify(cx);\n        }",
+        new: "        self.notify(cx);",
+    },
+    Mutation {
+        name: "ZCL-12: no other try after a notification that did not leave",
+        file: "ias_zone.rs",
+        old: "                    _ => self.notify_later(cx),",
+        new: "                    _ => {}",
+    },
+    Mutation {
+        name: "ZCL-12: a notification owed not sent after a rejoin",
+        file: "ias_zone.rs",
+        old: "        if self.notify_owed {\n            self.notify(cx);\n        }\n        if self.method",
+        new: "        if self.method",
+    },
+    Mutation {
+        name: "ZCL-12: an unenrolled zone polls at its long period",
+        file: "ias_zone.rs",
+        old: "        cx.poll_at_most(Some(UNENROLLED_POLL_MS));\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-12: an unenrolled zone does not poll fast after the join",
+        file: "ias_zone.rs",
+        old: "        cx.stay_awake(Holder::Commissioning, FAST_AFTER_JOIN_MS);\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-12: the long period not given back at the enrollment",
+        file: "ias_zone.rs",
+        old: "        self.store(cx);\n        cx.poll_at_most(None);\n",
+        new: "        self.store(cx);\n",
+    },
+    Mutation {
+        name: "ZCL-12: the zone's record not read back",
+        file: "ias_zone.rs",
+        old: "            self.thaw(&record);\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-12: a reset keeps the CIE",
+        file: "ias_zone.rs",
+        old: "        *self = IasZone { status: self.status, changed_at: self.changed_at, ..IasZone::new(",
+        new: "        *self = IasZone { status: self.status, changed_at: self.changed_at, cie: self.cie, ..IasZone::new(",
+    },
+    Mutation {
+        name: "ZCL-12: the Zone Enroll Request without the manufacturer code",
+        file: "ias_zone.rs",
+        old: "        payload[2..].copy_from_slice(&cx.node().manufacturer_code.to_le_bytes());\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-12: the fixed bits of ZoneStatus lost on a change",
+        file: "ias_zone.rs",
+        old: " & !(SUPERVISION_NOTIFY | RESTORE_NOTIFY) | self.fixed;",
+        new: " & !(SUPERVISION_NOTIFY | RESTORE_NOTIFY);",
+    },
+    Mutation {
+        name: "ZCL-12: an unchanged ZoneStatus notified again",
+        file: "ias_zone.rs",
+        old: "        if status == self.status {\n            return;\n        }\n",
+        new: "",
+    },
+    Mutation {
+        name: "ZCL-12: the answer of a Zone Enroll Request not taken",
+        file: "ias_zone.rs",
+        old: "                if let (ZONE_ENROLL_RESPONSE, &[code, zone_id, ..]) = (frame.id, frame.payload) {\n                    self.enroll_response(cx, code, zone_id);\n                }\n",
+        new: "",
+    },
+];
