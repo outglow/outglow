@@ -44,6 +44,8 @@ const UNITS: &[Unit] = &[
     Unit { name: "ble", manifest: HOST, runs: &[&["-p", "ble"]], env: &[] },
     Unit { name: "sense", manifest: HOST, runs: &[&["-p", "sense"]], env: &[] },
     Unit { name: "zigbee-sense", manifest: HOST, runs: &[&["-p", "zigbee-sense"]], env: &[] },
+    Unit { name: "zigbee-examples", manifest: HOST, runs: &[&["-p", "zigbee-examples"]], env: &[] },
+    Unit { name: "zigbee-sensors", manifest: HOST, runs: &[&["-p", "zigbee-sensors"]], env: &[] },
     Unit { name: "outglow-image", manifest: HOST, runs: &[&["-p", "outglow-image"]], env: &[] },
     Unit { name: "outglow", manifest: HOST, runs: &[&["-p", "outglow"]], env: &[] },
     Unit { name: "xtask", manifest: HOST, runs: &[&["-p", "xtask"]], env: &[] },
@@ -123,7 +125,7 @@ mod tests {
     #[test]
     fn every_unit_that_does_not_wait_is_run_with_warnings_as_errors() {
         let (r, log) = clippy(&[], UNITS, NOT_YET, &[]);
-        assert_eq!(r.unwrap(), "clippy: 17 clean under -D warnings");
+        assert_eq!(r.unwrap(), "clippy: 19 clean under -D warnings");
         let host = |p: &str| format!("cargo clippy --manifest-path /r/Cargo.toml -p {p} --all-targets --no-deps -- -D warnings");
         let tc32 = |f: &str| format!("cargo clippy --manifest-path /r/crates/bulb-tc32/Cargo.toml {f}--all-targets --no-deps -- -D warnings");
         assert_eq!(
@@ -149,6 +151,8 @@ mod tests {
                 host("ble"),
                 host("sense"),
                 host("zigbee-sense"),
+                host("zigbee-examples"),
+                host("zigbee-sensors"),
                 host("outglow-image"),
                 host("outglow"),
                 host("xtask"),

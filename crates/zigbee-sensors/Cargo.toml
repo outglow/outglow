@@ -1,0 +1,35 @@
+[package]
+name = "zigbee-sensors"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Measurement and sensing clusters for applications on the Zigbee stack (no_std, no allocation): Temperature Measurement, Relative Humidity, Illuminance Measurement and Occupancy Sensing, each a small value with its attributes, its readings and its default report"
+autotests = false
+
+[lints]
+workspace = true
+
+# One feature per cluster (ZCL8 chapter 4), each compiling its module only.
+# The default is every cluster, for the host tests of `cargo test
+# --workspace`; a product names the clusters it serves with
+# `default-features = false` (the sensor's image takes temperature only).
+[features]
+default = ["temperature", "humidity", "illuminance", "occupancy"]
+temperature = []
+humidity = []
+illuminance = []
+occupancy = []
+
+[dependencies]
+zigbee = { path = "../zigbee", default-features = false }
+
+# The tests run a sensor with every cluster on the simulated network of
+# crates/zigbee-sim, on its plain node's model.
+[dev-dependencies]
+zigbee-sim = { path = "../zigbee-sim" }
+
+# One test binary, as for the stack: tests/main.rs declares every file of tests/.
+[[test]]
+name = "sensors"
+path = "tests/main.rs"
+required-features = ["temperature", "humidity", "illuminance", "occupancy"]
