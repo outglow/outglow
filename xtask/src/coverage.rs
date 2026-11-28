@@ -40,9 +40,12 @@ struct Workspace {
 const HOST: Workspace = Workspace {
     name: "host",
     manifest: "Cargo.toml",
-    keeps: |n| !n.starts_with("emulator/") && n != "bulb-tc32",
+    keeps: |n| !n.starts_with("emulator/") && n != "bulb-tc32" && n != "zigbee-examples",
     runs: &[&["--workspace"]],
 };
+
+const EXAMPLES: Workspace =
+    Workspace { name: "zigbee-examples", manifest: "Cargo.toml", keeps: |n| n == "zigbee-examples", runs: &[&["-p", "zigbee-examples", "--all-features"]] };
 
 const TC32: Workspace = Workspace { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", keeps: |n| n == "bulb-tc32", runs: &[&[]] };
 
@@ -140,7 +143,7 @@ pub fn run(a: Args) -> Result<()> {
 pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
     let root = c.root.clone();
     let out = target_dir(c.env, &root).join("coverage");
-    let mut spaces = vec![&HOST, &TC32];
+    let mut spaces = vec![&HOST, &EXAMPLES, &TC32];
     if a.emulator {
         spaces.push(&EMULATOR);
     }
@@ -539,6 +542,10 @@ mod tests {
                 "CARGO_INCREMENTAL=1 cargo llvm-cov --manifest-path ROOT/Cargo.toml --no-report --workspace".into(),
                 format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --json --output-path ROOT/target/coverage/host/summary.json --ignore-filename-regex {skip}"),
                 format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --html --output-dir ROOT/target/coverage/host --ignore-filename-regex {skip}"),
+                "cargo llvm-cov clean --manifest-path ROOT/Cargo.toml --workspace".into(),
+                "CARGO_INCREMENTAL=1 cargo llvm-cov --manifest-path ROOT/Cargo.toml --no-report -p zigbee-examples --all-features".into(),
+                format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --json --output-path ROOT/target/coverage/zigbee-examples/summary.json --ignore-filename-regex {skip}"),
+                format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --html --output-dir ROOT/target/coverage/zigbee-examples --ignore-filename-regex {skip}"),
                 "cargo llvm-cov clean --manifest-path ROOT/crates/bulb-tc32/Cargo.toml --workspace".into(),
                 "CARGO_INCREMENTAL=1 cargo llvm-cov --manifest-path ROOT/crates/bulb-tc32/Cargo.toml --no-report".into(),
                 format!("cargo llvm-cov report --manifest-path ROOT/crates/bulb-tc32/Cargo.toml --json --output-path ROOT/target/coverage/bulb-tc32/summary.json --ignore-filename-regex {skip}"),
@@ -556,9 +563,9 @@ mod tests {
         let vars = [("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()), ("CARGO", "/bin/cargo"), ("CARGO_TARGET_DIR", target.to_str().unwrap())];
         let (r, log) = cover(&t, &vars, &["--emulator", "--no-run"], "");
         r.unwrap();
-        assert_eq!(log.len(), 6);
+        assert_eq!(log.len(), 8);
         assert!(log.iter().all(|l| l.starts_with("/bin/cargo llvm-cov report ")));
-        assert!(log[4].contains("--output-path ROOT/tgt/coverage/emulator/summary.json"));
+        assert!(log[6].contains("--output-path ROOT/tgt/coverage/emulator/summary.json"));
         let text = std::fs::read_to_string(&summary).unwrap();
         assert!(text.contains("| zigbee | 90/100 | 90.00 | new |"), "{text}");
         assert!(text.contains("| bulb-tc32 | 5/10 | 50.00 | new |"), "{text}");

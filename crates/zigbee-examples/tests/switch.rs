@@ -1,7 +1,7 @@
 use bulb_core::command::Command;
 use zigbee::hal::Wake;
 use zigbee::stack::{Outcome, State, Status, ANSWER_POLL_MS, COMMISSIONING_WINDOW_MS, KEEPALIVES_PER_TIMEOUT, OTA_OUT_CLUSTERS, PARENT_INFO_KEEPALIVE_POLL};
-use zigbee_examples::switch::{Switch, Told, EP, HOLD, LEVEL, MOVE_RATE, ON_OFF, PRESS, RELEASE};
+use zigbee_examples::switch::{Switch, Told, EP, HOLD, IMAGE_TYPE, LEVEL, MOVE_RATE, ON_OFF, PRESS, RELEASE};
 use zigbee_sim::sleep::input;
 use zigbee_sim::sleeper::data_request;
 
@@ -20,7 +20,7 @@ fn commissioned(home: &mut Home<Switch>) {
 }
 
 fn switch_under(bulbs: usize, app: Switch) -> Home<Switch> {
-    let mut home = Home::joined(bulbs, EXT, "outglow-switch", move |_| app);
+    let mut home = Home::joined(bulbs, EXT, node("outglow-switch", IMAGE_TYPE), move |_| app);
     let bulb = home.bulb_ext(0);
     assert_eq!(home.bind(EP, ON_OFF, bulb, BULB_EP), 0);
     assert_eq!(home.bind(EP, LEVEL, bulb, BULB_EP), 0);
@@ -77,7 +77,7 @@ fn a_press_toggles_the_bound_bulb_and_the_switch_sleeps_again() {
 
 #[test]
 fn a_press_with_a_group_binding_toggles_every_bulb_of_the_group() {
-    let mut home = Home::joined_after(2, |net| (0..2).for_each(|n| add_group(net, n)), EXT, "outglow-switch", |_| Switch::new());
+    let mut home = Home::joined_after(2, |net| (0..2).for_each(|n| add_group(net, n)), EXT, node("outglow-switch", IMAGE_TYPE), |_| Switch::new());
     assert_eq!(home.bind_group(EP, ON_OFF, GROUP), 0);
     commissioned(&mut home);
     assert!(home.net().nodes.iter().all(|b| b.on));
@@ -142,7 +142,7 @@ fn an_idle_day_costs_nothing_but_what_the_parent_needs_to_keep_the_child() {
 
 #[test]
 fn a_bulb_refusing_the_command_is_reported_when_the_application_asked_to_wait() {
-    let mut home = Home::joined(1, EXT, "outglow-switch", |_| Switch::waiting(2_000));
+    let mut home = Home::joined(1, EXT, node("outglow-switch", IMAGE_TYPE), |_| Switch::waiting(2_000));
     let bulb = home.bulb_ext(0);
     assert_eq!(home.bind(EP, ON_OFF, bulb, NO_ON_OFF_EP), 0);
     commissioned(&mut home);

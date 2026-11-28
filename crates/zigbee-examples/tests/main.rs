@@ -11,6 +11,7 @@ mod control;
 #[cfg(any(feature = "thermometer", feature = "switch"))]
 mod home;
 mod join;
+mod memory;
 mod nv;
 mod ota;
 mod reset;

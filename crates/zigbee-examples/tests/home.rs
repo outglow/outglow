@@ -18,8 +18,8 @@ pub fn long<T>(run: impl FnOnce() -> T) -> T {
 
 pub type Device<A> = Sleeper<Lamp<LightApp>, A>;
 
-pub fn node(model: &'static str) -> NodeInfo {
-    NodeInfo { model, role: SLEEPY, mains_powered: false, ..sim::IDENTITY.node() }
+pub fn node(model: &'static str, image_type: u16) -> NodeInfo {
+    NodeInfo { model, image_type, role: SLEEPY, mains_powered: false, ..sim::IDENTITY.node() }
 }
 
 pub struct Home<A: Application> {
@@ -28,25 +28,25 @@ pub struct Home<A: Application> {
 }
 
 impl<A: Application> Home<A> {
-    pub fn after(bulbs: usize, setup: impl FnOnce(&mut Net), ext: u64, model: &'static str, app: impl FnOnce(u32) -> A) -> Home<A> {
+    pub fn after(bulbs: usize, setup: impl FnOnce(&mut Net), ext: u64, node: NodeInfo, app: impl FnOnce(u32) -> A) -> Home<A> {
         let mut net = Net::new();
         for _ in 0..bulbs {
             net.join_node();
         }
         setup(&mut net);
-        let dev = Sleeper::new(net, ext, node(model), app);
+        let dev = Sleeper::new(net, ext, node, app);
         let mut home = Home { dev, ext };
         let (port, coord) = (home.dev.port, home.net().coord.id);
         home.dev.net_mut().link(port, coord, 0);
         home
     }
 
-    pub fn joined(bulbs: usize, ext: u64, model: &'static str, app: impl FnOnce(u32) -> A) -> Home<A> {
-        Home::joined_after(bulbs, |_| {}, ext, model, app)
+    pub fn joined(bulbs: usize, ext: u64, node: NodeInfo, app: impl FnOnce(u32) -> A) -> Home<A> {
+        Home::joined_after(bulbs, |_| {}, ext, node, app)
     }
 
-    pub fn joined_after(bulbs: usize, setup: impl FnOnce(&mut Net), ext: u64, model: &'static str, app: impl FnOnce(u32) -> A) -> Home<A> {
-        let mut home = Home::after(bulbs, setup, ext, model, app);
+    pub fn joined_after(bulbs: usize, setup: impl FnOnce(&mut Net), ext: u64, node: NodeInfo, app: impl FnOnce(u32) -> A) -> Home<A> {
+        let mut home = Home::after(bulbs, setup, ext, node, app);
         home.dev.turn_until(5_000, "joined through the lamp, announced and its link key verified", |dev| {
             dev.stack.state() == State::Up && dev.net().coord.devices.iter().any(|d| d.ext == ext && d.announced && d.verified)
         });

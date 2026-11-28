@@ -11,6 +11,7 @@ use zigbee_sensors::{humidity, temperature, Humidity, Temperature};
 pub const EP: u8 = 1;
 pub const PROFILE_HA: u16 = 0x0104;
 pub const TEMPERATURE_SENSOR: u16 = 0x0302;
+pub const IMAGE_TYPE: u16 = 0x0402;
 pub const BASIC: u16 = basic::CLUSTER;
 pub const IDENTIFY: u16 = identify::CLUSTER;
 pub const POWER: u16 = pc::CLUSTER;
