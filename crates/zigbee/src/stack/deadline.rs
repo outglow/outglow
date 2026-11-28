@@ -16,7 +16,7 @@ pub(crate) fn soonest(now: u32, at: impl IntoIterator<Item = u32>) -> Option<u32
 
 impl<H: Hal> Core<H> {
     pub(crate) fn key_missed_deadline(&self, now: u32) -> Option<u32> {
-        let waits = self.unknown_key_frames >= UNKNOWN_KEY_FRAMES && self.rejoin_wait.is_none() && self.nib.tc_ext != NO_TRUST_CENTER;
+        let waits = self.routes() && self.unknown_key_frames >= UNKNOWN_KEY_FRAMES && self.rejoin_wait.is_none() && self.nib.tc_ext != NO_TRUST_CENTER;
         soonest(now, waits.then_some(self.heard_at.wrapping_add(KEY_MISSED_MS + 1)))
     }
 
@@ -123,6 +123,7 @@ impl<H: Hal> Core<H> {
         let Core {
             hal,
             node: _,
+            install_key: _,
             ext,
             state,
             timer,

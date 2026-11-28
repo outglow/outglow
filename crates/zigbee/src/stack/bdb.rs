@@ -10,6 +10,8 @@ pub const SECONDARY_CHANNEL_SET: u32 = CHANNEL_PAGE_0 ^ PRIMARY_CHANNEL_SET;
 pub const NODE_COMMISSIONING_CAPABILITY: u8 = CAPABILITY_NETWORK_STEERING | CAPABILITY_TOUCHLINK;
 pub const REJOIN_INTERVAL_MS: u32 = 30_000;
 pub const MAX_REJOIN_INTERVAL_MS: u32 = 900_000;
+pub const LINK_KEY_SESSIONS_MAX: u8 = 3;
+pub const TRUST_CENTER_REJOIN_SESSIONS_MAX: u8 = 3;
 
 const CHANNEL_PAGE_0: u32 = 0x07FF_F800;
 const CAPABILITY_NETWORK_STEERING: u8 = 1 << 0;
@@ -94,12 +96,21 @@ const NETWORKS: usize = 4;
 pub(crate) struct Rejoining {
     pub interval: u32,
     pub scanned: bool,
+    pub found: bool,
+    pub trust_center: bool,
+}
+
+impl Rejoining {
+    const fn after(interval: u32) -> Rejoining {
+        Rejoining { interval, scanned: false, found: false, trust_center: false }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RejoinNews {
     Rejoined,
     Failed { retry_in_ms: u32 },
+    LinkKey { ok: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,11 +149,31 @@ pub(crate) struct Bdb {
     tries: Tries,
     pub rejoining: Option<Rejoining>,
     pub news: Option<RejoinNews>,
+    pub unpaired: bool,
+    pub link_key_sessions: u8,
+    refused: u8,
+    key_session_at: Option<u32>,
+    key_sessions: u8,
 }
 
 impl Bdb {
     pub(crate) const fn new() -> Bdb {
-        Bdb { config: Commissioning::AUTO, status: CommissioningStatus::Success, join_key: None, rounds: None, finished: None, counts: (4, 16), tries: Tries::NONE, rejoining: None, news: None }
+        Bdb {
+            config: Commissioning::AUTO,
+            status: CommissioningStatus::Success,
+            join_key: None,
+            rounds: None,
+            finished: None,
+            counts: (4, 16),
+            tries: Tries::NONE,
+            rejoining: None,
+            news: None,
+            unpaired: false,
+            link_key_sessions: 0,
+            refused: 0,
+            key_session_at: None,
+            key_sessions: 0,
+        }
     }
 
     #[inline(always)]
@@ -178,6 +209,7 @@ impl Bdb {
     }
 
     pub(crate) fn begin(&mut self) {
+        self.link_key_sessions = 0;
         self.rounds = Some(0);
         self.status = CommissioningStatus::InProgress;
         self.tries = Tries::NONE;
@@ -204,6 +236,7 @@ impl Bdb {
     pub(crate) fn forget(&mut self) {
         self.rounds = None;
         self.rejoining = None;
+        self.refused = 0;
     }
 
     pub(crate) fn finish(&mut self, status: CommissioningStatus) {
@@ -222,20 +255,46 @@ impl Bdb {
     }
 
     pub(crate) fn rejoin_begins(&mut self) {
-        self.rejoining = Some(Rejoining { interval: self.config.rejoin_interval_ms, scanned: false });
+        self.rejoining = Some(Rejoining::after(self.config.rejoin_interval_ms));
     }
 
-    pub(crate) fn rejoin_failed(&mut self) -> u32 {
-        let wait = self.rejoining.map_or(self.config.rejoin_interval_ms, |r| r.interval);
-        let next = wait.saturating_mul(2).min(self.config.max_rejoin_interval_ms);
-        self.rejoining = Some(Rejoining { interval: next, scanned: false });
-        self.news = Some(RejoinNews::Failed { retry_in_ms: wait });
-        wait
+    pub(crate) fn rejoin_failed(&mut self, unverified: bool) -> u32 {
+        let r = self.rejoining.unwrap_or(Rejoining::after(self.config.rejoin_interval_ms));
+        if r.trust_center && unverified {
+            self.refused = self.refused.saturating_add(1);
+            self.unpaired |= self.refused == TRUST_CENTER_REJOIN_SESSIONS_MAX;
+        }
+        let next = r.interval.saturating_mul(2).min(self.config.max_rejoin_interval_ms);
+        self.rejoining = Some(Rejoining::after(next));
+        self.news = Some(RejoinNews::Failed { retry_in_ms: r.interval });
+        r.interval
     }
 
     pub(crate) fn rejoined(&mut self) {
         self.rejoining = None;
+        self.refused = 0;
         self.news = Some(RejoinNews::Rejoined);
+    }
+
+    pub(crate) fn trust_center_rejoins(&self) -> bool {
+        self.refused < TRUST_CENTER_REJOIN_SESSIONS_MAX
+    }
+
+    pub(crate) fn key_session_due(&self, now: u32) -> u32 {
+        let period = |n: u8| self.config.rejoin_interval_ms.saturating_mul(1 << n.min(16)).min(self.config.max_rejoin_interval_ms);
+        match (self.key_session_at, self.key_sessions.checked_sub(1)) {
+            (Some(at), Some(n)) => at.wrapping_add(period(n)),
+            _ => now,
+        }
+    }
+
+    pub(crate) fn key_session_begins(&mut self, now: u32) {
+        self.key_session_at = Some(now);
+        self.key_sessions = self.key_sessions.saturating_add(1);
+    }
+
+    pub(crate) fn key_changed(&mut self) {
+        self.key_sessions = 0;
     }
 
     pub(crate) fn admits(&self, joining: bool, key: Option<JoinLinkKey>) -> bool {

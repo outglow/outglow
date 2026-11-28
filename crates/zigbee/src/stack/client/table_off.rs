@@ -25,6 +25,14 @@ impl<H: Hal> Core<H> {
     }
 
     #[inline(always)]
+    pub(crate) fn client_unanswered(&self) -> u8 {
+        0
+    }
+
+    #[inline(always)]
+    pub(crate) fn forget_unanswered(&mut self) {}
+
+    #[inline(always)]
     pub(crate) fn client_deadline(&self, _now: u32) -> Option<u32> {
         None
     }

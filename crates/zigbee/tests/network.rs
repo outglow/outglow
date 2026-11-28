@@ -2756,7 +2756,8 @@ fn a_rejoin_response_has_to_be_for_this_device() {
         net.run(50);
     };
     respond(&mut net, 0x00124B00_DEAD0007);
-    assert_eq!(net.nodes[n].stack.state(), State::Up);
+    let rejoining = if cfg!(feature = "router") { State::Up } else { State::Rejoin };
+    assert_eq!(net.nodes[n].stack.state(), rejoining, "a router waits Up, an end device in its rejoin session (SEC-05)");
     respond(&mut net, ext);
     assert_eq!(net.nodes[n].stack.state(), State::WaitKey);
 }

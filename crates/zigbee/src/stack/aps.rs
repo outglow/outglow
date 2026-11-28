@@ -322,12 +322,11 @@ impl<H: Hal> Core<H> {
                 self.diag.add(k::APS_UNAUTHORIZED_KEY);
                 return None;
             }
-            let installed = self.node.install_code.map(|code| crypto::install_code_key(&code));
             let links = [
                 Some(self.nib.tclk),
                 joining.then_some(super::DISTRIBUTED_LINK_KEY),
                 (self.nib.tclk_state == 1).then_some(self.nib.tclk_new),
-                installed.filter(|_| self.state == State::WaitKey),
+                self.install_key.filter(|_| joining),
             ];
             let mut plain = None;
             let mut unconfirmed = false;
@@ -392,8 +391,7 @@ impl<H: Hal> Core<H> {
                             if self.nib.tc_ext != 0 && src != self.nib.tc_ext {
                                 return None;
                             }
-                            self.nib.key = key;
-                            self.nib.key_seq = seq; crate::fwlog!(self.hal, key(0, seq));
+                            self.take_network_key(key, seq); crate::fwlog!(self.hal, key(0, seq));
                             self.nib.tc_ext = src;
                             self.bdb.join_key = joined_with.or(self.bdb.join_key);
                             let now = self.hal.now_ms();

@@ -284,6 +284,10 @@ fn frames_under_an_unknown_key_wait_for_five_of_them_no_rejoin_under_way_and_a_t
         change(&mut s);
         s.key_missed_deadline(1_000)
     };
+    if !quiet(1_000).routes() {
+        assert_eq!(waiting(|_| {}), None, "an end device has a rule of its own for a newer key (SEC-06), not this one of a router");
+        return;
+    }
     assert_eq!(waiting(|_| {}), Some(31_001));
     assert_eq!(waiting(|s| s.unknown_key_frames = 4), None);
     assert_eq!(waiting(|s| s.unknown_key_frames = 6), Some(31_001));
