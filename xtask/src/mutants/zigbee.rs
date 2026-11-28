@@ -1198,7 +1198,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "APS: encrypted data replayed",
         file: "stack/aps.rs",
-        old: "        if counter < self.tc_fc_next {\n            self.stats.replays = self.stats.replays.wrapping_add(1);\n            self.diag.add(k::APS_FC_FAILURE);\n            return None;\n        }\n        let sc_calc = pack(&[(sc & !7, 0), (5, 0)]);",
+        old: "        if counter < self.tc_fc_next || counter == u32::MAX {\n            self.stats.replays = self.stats.replays.wrapping_add(1);\n            self.diag.add(k::APS_FC_FAILURE);\n            return None;\n        }\n        let sc_calc = pack(&[(sc & !7, 0), (5, 0)]);",
         new: "        let sc_calc = pack(&[(sc & !7, 0), (5, 0)]);",
     },
     Mutation {
@@ -1294,8 +1294,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "NWK: replayed frames accepted",
         file: "stack/net.rs",
-        old: "            if moved_on || aux.counter < floor {",
-        new: "            if moved_on {",
+        old: "            if moved_on || aux.counter < floor || aux.counter == u32::MAX {",
+        new: "            if moved_on || aux.counter == u32::MAX {",
     },
     Mutation {
         name: "NWK: broadcasts not passed on",
@@ -1546,7 +1546,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "APS: commands under the link key replayed",
         file: "stack/aps.rs",
-        old: "                if counter < self.tc_fc_next {\n                    self.stats.replays = self.stats.replays.wrapping_add(1);\n                    self.diag.add(k::APS_FC_FAILURE);\n                    return None;\n                }\n",
+        old: "                if counter < self.tc_fc_next || counter == u32::MAX {\n                    self.stats.replays = self.stats.replays.wrapping_add(1);\n                    self.diag.add(k::APS_FC_FAILURE);\n                    return None;\n                }\n",
         new: "",
     },
     Mutation {
@@ -4264,8 +4264,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "APS: a node waiting for its key takes a key transport recorded earlier",
         file: "stack/aps.rs",
-        old: "                if counter < self.tc_fc_next {\n                    self.stats.replays = self.stats.replays.wrapping_add(1);\n                    self.diag.add(k::APS_FC_FAILURE);\n                    return None;\n                }\n                self.tc_fc_next = counter.wrapping_add(1);\n            }",
-        new: "                if self.state == State::Up && counter < self.tc_fc_next {\n                    self.stats.replays = self.stats.replays.wrapping_add(1);\n                    self.diag.add(k::APS_FC_FAILURE);\n                    return None;\n                }\n                self.tc_fc_next = counter.wrapping_add(1);\n            }",
+        old: "                if counter < self.tc_fc_next || counter == u32::MAX {\n                    self.stats.replays = self.stats.replays.wrapping_add(1);\n                    self.diag.add(k::APS_FC_FAILURE);\n                    return None;\n                }\n                self.tc_fc_next = counter.wrapping_add(1);\n            }",
+        new: "                if self.state == State::Up && (counter < self.tc_fc_next || counter == u32::MAX) {\n                    self.stats.replays = self.stats.replays.wrapping_add(1);\n                    self.diag.add(k::APS_FC_FAILURE);\n                    return None;\n                }\n                self.tc_fc_next = counter.wrapping_add(1);\n            }",
     },
     Mutation {
         name: "APS: Tunnel taken on a network without a Trust Center",
@@ -5339,8 +5339,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ED: the next poll is not a deadline of the stack",
         file: "stack/deadline.rs",
-        old: "by_state, self.poll_deadline(now), self.awake.deadline(now), self.client_deadline(now)];",
-        new: "by_state, self.awake.deadline(now), self.client_deadline(now)];",
+        old: "by_state, self.poll_deadline(now), self.awake.deadline(now), self.client_deadline(now), soonest(now, reset)];",
+        new: "by_state, self.awake.deadline(now), self.client_deadline(now), soonest(now, reset)];",
     },
     Mutation {
         name: "ED: a frame heard is not looked at for the receive window and the pending bit",
@@ -5873,8 +5873,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-04: a send of the client is never told, so its deadline is no deadline of the stack",
         file: "stack/deadline.rs",
-        old: "self.awake.deadline(now), self.client_deadline(now)];",
-        new: "self.awake.deadline(now)];",
+        old: "self.awake.deadline(now), self.client_deadline(now), soonest(now, reset)];",
+        new: "self.awake.deadline(now), soonest(now, reset)];",
     },
     Mutation {
         name: "ZCL-04: a send off the network goes out",
@@ -6797,8 +6797,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "PWR-08: secured frames sent with the bound not stored",
         file: "stack/net.rs",
-        old: "        if H::NV_GATED && h.security && !self.counters_free() {",
-        new: "        if false {",
+        old: "        if h.security && (self.fc_out == u32::MAX || H::NV_GATED && !self.counters_free()) {",
+        new: "        if h.security && self.fc_out == u32::MAX {",
     },
     Mutation {
         name: "PWR-08: the last counter of the bound taken as beyond it",
@@ -7153,5 +7153,101 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/awake.rs",
         old: ".filter(|who| self.held & 1 << who.index() != 0).map(|who| self.until[who.index()])",
         new: ".filter(|who| self.held & 1 << who.index() != 0 && self.left(*who, now).is_none()).map(|who| self.until[who.index()])",
+    },
+    Mutation {
+        name: "SEC-07: a NWK frame counter of 2^32 - 1 is taken",
+        file: "stack/net.rs",
+        old: "            if moved_on || aux.counter < floor || aux.counter == u32::MAX {",
+        new: "            if moved_on || aux.counter < floor {",
+    },
+    Mutation {
+        name: "SEC-07: an APS frame counter of 2^32 - 1 of the Trust Center is taken in data",
+        file: "stack/aps.rs",
+        old: "        if counter < self.tc_fc_next || counter == u32::MAX {\n            self.stats",
+        new: "        if counter < self.tc_fc_next {\n            self.stats",
+    },
+    Mutation {
+        name: "SEC-07: an APS frame counter of 2^32 - 1 of the Trust Center is taken in a command",
+        file: "stack/aps.rs",
+        old: "                if counter < self.tc_fc_next || counter == u32::MAX {\n                    self.stats",
+        new: "                if counter < self.tc_fc_next {\n                    self.stats",
+    },
+    Mutation {
+        name: "SEC-07: the NWK frame counter 2^32 - 1 is sent",
+        file: "stack/net.rs",
+        old: "        if h.security && (self.fc_out == u32::MAX || H::NV_GATED && !self.counters_free()) {",
+        new: "        if h.security && H::NV_GATED && !self.counters_free() {",
+    },
+    Mutation {
+        name: "SEC-07: the APS frame counter wraps past 2^32 - 1",
+        file: "stack/mod.rs",
+        old: "        self.aps_fc_out = v.checked_add(1)?;",
+        new: "        self.aps_fc_out = v.wrapping_add(1);",
+    },
+    Mutation {
+        name: "SEC-07: the bound reserved at a start wraps to a small number",
+        file: "stack/nv.rs",
+        old: "let (nwk, aps) = (self.fc_out.saturating_add(step), self.aps_fc_out.saturating_add(step));",
+        new: "let (nwk, aps) = (self.fc_out.wrapping_add(step), self.aps_fc_out.wrapping_add(step));",
+    },
+    Mutation {
+        name: "SEC-07: spent counters are not told as held",
+        file: "stack/nv.rs",
+        old: "        self.fc_out == u32::MAX || self.aps_fc_out == u32::MAX || self.bound_reached()",
+        new: "        self.bound_reached()",
+    },
+    Mutation {
+        name: "SEC-07: an APS acknowledgement without a counter is sent cut short",
+        file: "stack/aps.rs",
+        old: "            if ack.ok() {\n                self.nwk_data(h.src, ack.as_slice());\n            }",
+        new: "            self.nwk_data(h.src, ack.as_slice());",
+    },
+    Mutation {
+        name: "SEC-08: a factory reset off a network is never done",
+        file: "stack/join.rs",
+        old: "        if self.state != State::Up && !self.leave_rejoin && self.leave_at.is_some_and(|at| due(now, at)) {",
+        new: "        if false {",
+    },
+    Mutation {
+        name: "SEC-08: a factory reset off a network is no deadline",
+        file: "stack/deadline.rs",
+        old: "        let reset = self.leave_at.filter(|_| self.state != State::Up && !self.leave_rejoin);",
+        new: "        let reset = None::<u32>;",
+    },
+    Mutation {
+        name: "SEC-08: a factory reset leaves the steering in progress",
+        file: "stack/mod.rs",
+        old: "        self.bdb.forget();\n        self.steering = 0;",
+        new: "        self.steering = 0;",
+    },
+    Mutation {
+        name: "SEC-12: an end device answers Mgmt_Rtg_req from a routing table",
+        file: "stack/zdo.rs",
+        old: "            MGMT_RTG_REQ if self.routes() => {",
+        new: "            MGMT_RTG_REQ => {",
+    },
+    Mutation {
+        name: "SEC-12: an end device takes Mgmt_Permit_Joining_req as a router",
+        file: "stack/zdo.rs",
+        old: "            MGMT_PERMIT_JOINING_REQ if !self.routes() => {",
+        new: "            MGMT_PERMIT_JOINING_REQ if false => {",
+    },
+    Mutation {
+        name: "SEC-12: an end device scans the energy of channels",
+        file: "stack/zdo.rs",
+        old: "                        if !self.routes() {\n                            rsp.u8(NOT_SUPPORTED);",
+        new: "                        if false {\n                            rsp.u8(NOT_SUPPORTED);",
+    },
+    Mutation {
+        name: "SEC-12: the power descriptor is the constant 0xC110 again",
+        file: "stack/zdo.rs",
+        old: "                        rsp.u16(app.power_descriptor(&self.node).encode());",
+        new: "                        rsp.u16(0xC110);",
+    },
+    Mutation {
+        name: "SEC-12: a battery at 16.5 % is critical",
+        file: "stack/zdo.rs",
+        old: "[(33, PowerDescriptor::CRITICAL)",
+        new: "[(34, PowerDescriptor::CRITICAL)",
     },
 ];

@@ -1,6 +1,6 @@
 use super::aps::{PROFILE_WILDCARD, PROFILE_ZDO};
 use super::app::endpoints;
-use super::{Application, Binding, Core, Cx, Endpoint, Event};
+use super::{Application, Binding, Core, Cx, Endpoint, Event, NodeInfo};
 use crate::hal::Hal;
 use crate::mac;
 use crate::nwk;
@@ -47,6 +47,58 @@ const PARENT_ANNCE_RSP_CHILDREN: usize = (super::aps::SINGLE_MAX - 3) / 8;
 const STACK_REVISION: u16 = 22;
 const MAX_FRAME: u16 = 82;
 
+#[doc = include_str!("../../docs/power-descriptor.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PowerDescriptor {
+    pub mode: u8,
+    pub sources: u8,
+    pub current: u8,
+    pub level: u8,
+}
+
+impl PowerDescriptor {
+    pub const SYNCHRONIZED: u8 = 0b0000;
+    pub const PERIODIC: u8 = 0b0001;
+    pub const STIMULATED: u8 = 0b0010;
+    pub const MAINS: u8 = 0b0001;
+    pub const RECHARGEABLE: u8 = 0b0010;
+    pub const DISPOSABLE: u8 = 0b0100;
+    pub const CRITICAL: u8 = 0b0000;
+    pub const THIRD: u8 = 0b0100;
+    pub const TWO_THIRDS: u8 = 0b1000;
+    pub const FULL: u8 = 0b1100;
+    pub const UNKNOWN_PERCENTAGE: u8 = 0xFF;
+    pub const LEVELS: [(u8, u8); 3] = [(33, PowerDescriptor::CRITICAL), (100, PowerDescriptor::THIRD), (166, PowerDescriptor::TWO_THIRDS)];
+    pub const MAINS_POWERED: PowerDescriptor =
+        PowerDescriptor { mode: PowerDescriptor::SYNCHRONIZED, sources: PowerDescriptor::MAINS, current: PowerDescriptor::MAINS, level: PowerDescriptor::FULL };
+    #[doc = include_str!("../../docs/power-descriptor-level.md")]
+    pub const fn level(percentage_x2: u8) -> u8 {
+        let mut i = 0;
+        while i < PowerDescriptor::LEVELS.len() {
+            if percentage_x2 < PowerDescriptor::LEVELS[i].0 {
+                return PowerDescriptor::LEVELS[i].1;
+            }
+            i += 1;
+        }
+        PowerDescriptor::FULL
+    }
+    #[doc = include_str!("../../docs/power-descriptor-battery.md")]
+    pub const fn battery(source: u8, percentage_x2: u8) -> PowerDescriptor {
+        PowerDescriptor { mode: PowerDescriptor::SYNCHRONIZED, sources: source, current: source, level: PowerDescriptor::level(percentage_x2) }
+    }
+    #[doc = include_str!("../../docs/power-descriptor-of.md")]
+    pub const fn of(node: &NodeInfo) -> PowerDescriptor {
+        match node.mains_powered {
+            true => PowerDescriptor::MAINS_POWERED,
+            false => PowerDescriptor::battery(PowerDescriptor::DISPOSABLE, PowerDescriptor::UNKNOWN_PERCENTAGE),
+        }
+    }
+
+    pub const fn encode(self) -> u16 {
+        (self.mode & 0x0F) as u16 | ((self.sources & 0x0F) as u16) << 4 | ((self.current & 0x0F) as u16) << 8 | ((self.level & 0x0F) as u16) << 12
+    }
+}
+
 fn logical_type(role: mac::Role) -> u8 {
     match role.routes() {
         true => 0x01,
@@ -74,7 +126,9 @@ impl<H: Hal> Core<H> {
             return;
         }
         if cluster == PARENT_ANNCE {
-            let _ = self.on_parent_announce(src, seq, r);
+            if self.routes() {
+                let _ = self.on_parent_announce(src, seq, r);
+            }
             return;
         }
         self.window_extend();
@@ -162,7 +216,7 @@ impl<H: Hal> Core<H> {
                     POWER_DESC_REQ => {
                         rsp.u8(SUCCESS);
                         rsp.u16(me);
-                        rsp.u16(0xC110);
+                        rsp.u16(app.power_descriptor(&self.node).encode());
                     }
                     ACTIVE_EP_REQ => {
                         rsp.u8(SUCCESS);
@@ -300,7 +354,7 @@ impl<H: Hal> Core<H> {
                 }
                 rsp.set(count_at, count);
             }
-            MGMT_RTG_REQ => {
+            MGMT_RTG_REQ if self.routes() => {
                 let start = r.u8()? as usize;
                 self.mgmt_rtg(start, rsp);
             }
@@ -350,6 +404,12 @@ impl<H: Hal> Core<H> {
                     rsp.u8(UNKNOWN_DEVICE);
                 }
             }
+            MGMT_PERMIT_JOINING_REQ if !self.routes() => {
+                if !unicast {
+                    return None;
+                }
+                rsp.u8(INVALID_REQUEST);
+            }
             MGMT_PERMIT_JOINING_REQ => {
                 let seconds = r.u8()?.min(0xFE);
                 let now = self.hal.now_ms();
@@ -384,6 +444,10 @@ impl<H: Hal> Core<H> {
                     _ => {
                         if !unicast {
                             return None;
+                        }
+                        if !self.routes() {
+                            rsp.u8(NOT_SUPPORTED);
+                            return Some(());
                         }
                         let (status, mask) = if duration <= 5 { (SUCCESS, 0x07FF_F800) } else { (INVALID_REQUEST, 0) };
                         let channels = channels & mask;

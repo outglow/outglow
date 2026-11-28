@@ -86,7 +86,7 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn nwk_frame(&mut self, mac_dst: u16, h: &Header, payload: &[u8]) -> Buf {
         let mut f = Buf::new();
-        if H::NV_GATED && h.security && !self.counters_free() {
+        if h.security && (self.fc_out == u32::MAX || H::NV_GATED && !self.counters_free()) {
             f.spoil();
             return f;
         }
@@ -336,7 +336,7 @@ impl<H: Hal> Core<H> {
             let previous = self.nib.alt_valid && self.nib.alt_old && aux.key_seq == self.nib.alt_seq;
             let moved_on = previous && fc_seq == self.nib.key_seq && fc_next != 0;
             let floor = if aux.key_seq == fc_seq { fc_next } else { 0 };
-            if moved_on || aux.counter < floor {
+            if moved_on || aux.counter < floor || aux.counter == u32::MAX {
                 self.stats.replays = self.stats.replays.wrapping_add(1);
                 self.diag.add(k::NWK_FC_FAILURE);
                 if !nwk::is_broadcast(h.dst) && h.dst != self.nib.short {

@@ -3,7 +3,7 @@ use zigbee::mac::Role;
 use zigbee::stack::basic::{self, BasicInfo, PowerSource};
 use zigbee::stack::poll_control::{self as poll, PollControl, PollLimits};
 use zigbee::stack::power_config::{self as pc, size, Battery, BatteryProfile};
-use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, NodeInfo, ReportDefault, Status, ZclCommand};
+use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, NodeInfo, PowerDescriptor, ReportDefault, Status, ZclCommand};
 use zigbee::util::{due, Long};
 
 use crate::adc::{self, Sense};
@@ -80,6 +80,7 @@ const fn basic_info(node: &NodeInfo) -> BasicInfo {
 
 pub trait BatteryVoltage {
     const PROFILE: BatteryProfile;
+    const SOURCE: u8 = PowerDescriptor::DISPOSABLE;
 
     fn millivolts(&mut self) -> Option<u16>;
 }
@@ -97,6 +98,7 @@ impl TZigbee {
 
 impl BatteryVoltage for TZigbee {
     const PROFILE: BatteryProfile = LI_ION_BEHIND_LDO;
+    const SOURCE: u8 = PowerDescriptor::RECHARGEABLE;
 
     fn millivolts(&mut self) -> Option<u16> {
         adc::millivolts(Self::SENSE)
@@ -324,6 +326,10 @@ impl<B: BatteryVoltage> Application for Sensor<B> {
 
     fn basic(&self, node: &NodeInfo) -> Option<BasicInfo> {
         Some(basic_info(node))
+    }
+
+    fn power_descriptor(&self, _node: &NodeInfo) -> PowerDescriptor {
+        PowerDescriptor::battery(B::SOURCE, self.battery.percentage_x2())
     }
 }
 

@@ -110,7 +110,9 @@ impl<H: Hal> Core<H> {
             if secured {
                 self.aps_secure(&mut ack, &[]);
             }
-            self.nwk_data(h.src, ack.as_slice());
+            if ack.ok() {
+                self.nwk_data(h.src, ack.as_slice());
+            }
         }
         if unicast && self.aps_duplicate(h.src, counter) {
             return None;
@@ -135,7 +137,7 @@ impl<H: Hal> Core<H> {
         if (sc >> 3) & 3 != 0 {
             return None;
         }
-        if counter < self.tc_fc_next {
+        if counter < self.tc_fc_next || counter == u32::MAX {
             self.stats.replays = self.stats.replays.wrapping_add(1);
             self.diag.add(k::APS_FC_FAILURE);
             return None;
@@ -158,7 +160,10 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn aps_secure(&mut self, f: &mut Buf, payload: &[u8]) {
-        let counter = self.next_aps_fc();
+        let Some(counter) = self.next_aps_fc() else {
+            f.spoil();
+            return;
+        };
         let aux_at = f.len();
         f.u8(0x25);
         f.u32(counter);
@@ -348,7 +353,7 @@ impl<H: Hal> Core<H> {
                 return None;
             };
             if !unconfirmed {
-                if counter < self.tc_fc_next {
+                if counter < self.tc_fc_next || counter == u32::MAX {
                     self.stats.replays = self.stats.replays.wrapping_add(1);
                     self.diag.add(k::APS_FC_FAILURE);
                     return None;
@@ -485,7 +490,9 @@ impl<H: Hal> Core<H> {
             f.u8(self.aps_counter);
             f.bytes(payload);
         }
-        self.nwk_data(0x0000, f.as_slice());
+        if f.ok() {
+            self.nwk_data(0x0000, f.as_slice());
+        }
     }
 
     pub(crate) fn aps_request_key(&mut self) {

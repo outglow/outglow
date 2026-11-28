@@ -12,5 +12,14 @@ bound again; frames without security (a MAC Data Request among them) go out
 as before. This is `true` while it lasts, so that an application can tell a
 user its battery is too weak to send.
 
-On a device whose HAL never refuses a write (the bulb's), it is never
-`true`.
+It is also `true`, for good, once an outgoing counter has reached
+2^32 − 1: Zigbee R22 4.3.1.1 step 1 fails the security procedure of a frame
+whose counter would be that value, so the NWK counter stops there and every
+frame that needs NWK security is dropped (`TX_COUNTER_HELD`), and the APS
+counter stops there and every frame that needs APS security is dropped. The
+counters never wrap; only leaving every network and a new device identity
+would give the node a fresh range, which the stack does not do (R22 4.3.4
+keeps the counter through a factory reset).
+
+On a device whose HAL never refuses a write (the bulb's), it is `true` only
+in that last case.

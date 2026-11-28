@@ -140,15 +140,19 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn counters_free(&mut self) -> bool {
-        if !self.counters_held() {
+        if !self.bound_reached() {
             return true;
         }
         let step = self.counter_step();
-        self.reserve(self.fc_out.wrapping_add(step), self.aps_fc_out.wrapping_add(step))
+        self.reserve(self.fc_out.saturating_add(step), self.aps_fc_out.saturating_add(step))
+    }
+
+    fn bound_reached(&self) -> bool {
+        H::NV_GATED && (self.fc_out >= self.fc_stored || self.aps_fc_out > self.aps_fc_stored)
     }
     #[doc = include_str!("../../docs/counters-held.md")]
     pub fn counters_held(&self) -> bool {
-        H::NV_GATED && (self.fc_out >= self.fc_stored || self.aps_fc_out > self.aps_fc_stored)
+        self.fc_out == u32::MAX || self.aps_fc_out == u32::MAX || self.bound_reached()
     }
 
     pub(crate) fn store_network(&mut self) {
@@ -237,7 +241,7 @@ impl<H: Hal> Core<H> {
             self.aps_fc_out = r.u32().unwrap_or(0);
         }
         let step = self.counter_step();
-        let (nwk, aps) = (self.fc_out.wrapping_add(step), self.aps_fc_out.wrapping_add(step)); crate::fwlog!(self.hal, counters(self.fc_out));
+        let (nwk, aps) = (self.fc_out.saturating_add(step), self.aps_fc_out.saturating_add(step)); crate::fwlog!(self.hal, counters(self.fc_out));
         let mut b = Blob::new();
         b.u32(nwk);
         b.u32(aps);

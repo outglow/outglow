@@ -52,3 +52,15 @@ hysteresis (`Battery::measured`: 20 mV of jitter ignored, a rise taken from
 100 mV) smooths the readings. One reading keeps the chip awake 0.29 ms
 in the emulator (the `sleepy_sensor` scenario measures it), against the 30 s
 between samples.
+
+## The power descriptor
+
+Power_Desc_req is answered from the same battery
+([`Application::power_descriptor`](zigbee::stack::Application::power_descriptor),
+Zigbee R22 2.3.2.4): the only source and the current one is the board's
+[`BatteryVoltage::SOURCE`](crate::sensor::BatteryVoltage::SOURCE), a
+rechargeable battery for the T-Zigbee's Li-ion cell (disposable by default,
+as for two AA), at the level of the last BatteryPercentageRemaining reduced
+to R22's four steps, and the receiver synchronized with the node
+descriptor's receiver-on-when-idle bit, which is clear for the sleepy
+sensor.

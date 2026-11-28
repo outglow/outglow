@@ -11,6 +11,7 @@ const BIND_REQ: u16 = 0x0021;
 const UNBIND_REQ: u16 = 0x0022;
 const MGMT_BIND_REQ: u16 = 0x0033;
 const MGMT_LEAVE_REQ: u16 = 0x0034;
+#[cfg(feature = "router")]
 const MGMT_NWK_UPDATE_REQ: u16 = 0x0038;
 const ON_OFF: u16 = 0x0006;
 const LEVEL: u16 = 0x0008;
@@ -310,6 +311,7 @@ fn mgmt_leave_for_a_device_that_is_not_a_child_is_unknown_device() {
     assert_eq!(net.nodes[0].stack.state(), zigbee::stack::State::Up, "a broadcast leave request is ignored");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_energy_scan_is_answered_only_when_unicast_and_other_durations_are_invalid() {
     let (mut net, _, short) = bulb();

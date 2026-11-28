@@ -22,8 +22,10 @@ mod deadlines;
 mod diagnostics;
 mod end_device;
 mod end_device_sleepy;
+mod factory_reset;
 #[cfg(feature = "fragmentation")]
 mod fragments;
+mod frame_counters;
 mod fuzz;
 mod frames;
 #[cfg(feature = "green-power-proxy")]
@@ -67,6 +69,7 @@ mod traces;
 mod util;
 mod zcl;
 mod zdo;
+mod zdo_end_device;
 
 #[test]
 fn every_file_of_tests_is_a_module_of_this_binary() {

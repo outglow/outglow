@@ -120,7 +120,7 @@ fn a_unicast_for_another_address_is_dropped() {
 }
 
 #[test]
-fn the_node_descriptor_of_an_end_device_is_no_router_s_and_its_routing_table_is_answered_by_the_feature() {
+fn the_node_descriptor_of_an_end_device_is_no_router_s_and_it_has_no_routing_table_with_or_without_the_feature() {
     let mut net = Net::new();
     let n = end_device_of_the_coordinator(&mut net);
     let se = net.nodes[n].short();
@@ -129,11 +129,7 @@ fn the_node_descriptor_of_an_end_device_is_no_router_s_and_its_routing_table_is_
     assert_eq!((desc[0], desc[3] & 0x07, desc[5] & mac::CAP_FFD), (SUCCESS, 0x02, 0), "logical type end device, no FFD bit");
     let transfer = if cfg!(feature = "fragmentation") { 250 } else { 80 };
     assert_eq!((u16::from_le_bytes([desc[9], desc[10]]), u16::from_le_bytes([desc[13], desc[14]])), (transfer, transfer), "the largest ASDU in and out");
-    let rtg = ask(&mut net, se, MGMT_RTG_REQ, &[0]);
-    match cfg!(feature = "router") {
-        true => assert_eq!(rtg, [SUCCESS, 0, 0, 0]),
-        false => assert_eq!(rtg, [NOT_SUPPORTED]),
-    }
+    assert_eq!(ask(&mut net, se, MGMT_RTG_REQ, &[0]), [NOT_SUPPORTED], "SEC-12: the role, not the feature, decides");
 }
 
 #[test]
