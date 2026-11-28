@@ -171,6 +171,35 @@ pub const WITHOUT_FEATURES: &[Mutation] = &[
         file: "stack/limits.rs",
         old: "    pub const ADDR_MAP: usize = 2;\n",
         new: "    pub const ADDR_MAP: usize = 1;\n",
+    },    Mutation {
+        name: "OTA off: the state of a client that is not there is a download",
+        file: "stack/ota_off.rs",
+        old: "        OtaState::Idle\n",
+        new: "        OtaState::Downloading\n",
+    },
+    Mutation {
+        name: "OTA off: the endpoint of the lamp announces the client of the OTA cluster without it",
+        file: "stack/ota_off.rs",
+        old: "pub(crate) const OUT_CLUSTERS: &[u16] = &[];",
+        new: "pub(crate) const OUT_CLUSTERS: &[u16] = &[OTA];",
+    },
+    Mutation {
+        name: "touchlink off: the Touchlink cluster and the commissioning capability announced without the target",
+        file: "stack/touchlink_off.rs",
+        old: "pub(crate) const SERVED: bool = false;",
+        new: "pub(crate) const SERVED: bool = true;",
+    },
+    Mutation {
+        name: "groups off: a group table in RAM without the feature",
+        file: "stack/limits.rs",
+        old: "pub const GROUP_TABLE: usize = 0;",
+        new: "pub const GROUP_TABLE: usize = 8;",
+    },
+    Mutation {
+        name: "groups off: the record Tables without the eight empty groups",
+        file: "stack/nv.rs",
+        old: "(GROUP_TABLE..GROUPS).for_each(|_| b.u16(0));",
+        new: "(GROUP_TABLE..GROUPS).for_each(|_| ());",
     },
 ];
 
@@ -316,7 +345,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "hibernate: the times of the stack are not taken back",
         file: "stack/hibernate.rs",
-        old: "        (self.booted, self.heard_at, self.ota.at, self.report_at) = (h.booted, h.heard_at, h.ota_at, h.report_at);\n",
+        old: "        (self.booted, self.heard_at, self.report_at) = (h.booted, h.heard_at, h.report_at);\n        self.ota_thaw(h.ota_at);\n",
         new: "",
     },
     Mutation {
@@ -532,7 +561,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "time: the OTA query is not brought back into range",
         file: "stack/deadline.rs",
-        old: "        self.ota.at = fresh(now, self.ota.at, OTA_WAIT_MS);\n",
+        old: "        self.ota_fresh(now);\n",
         new: "",
     },
     Mutation {
@@ -1180,7 +1209,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "touchlink: the search for a network runs on during a transaction",
         file: "stack/join.rs",
-        old: "            State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until),\n",
+        old: "            State::Down | State::Scan if touchlink.is_some() => self.timer = touchlink.map_or(self.timer, |t| t.until()),\n",
         new: "",
     },
     Mutation {
@@ -1276,8 +1305,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: touchlink lists not answered",
         file: "stack/zcl.rs",
-        old: "            (TOUCHLINK, 0x41 | 0x42) => {",
-        new: "            (TOUCHLINK, 0x7D) => {",
+        old: "            (TOUCHLINK, 0x41 | 0x42) if touchlink::SERVED => {",
+        new: "            (TOUCHLINK, 0x7D) if touchlink::SERVED => {",
     },
     Mutation {
         name: "GP: link byte from a constant",
