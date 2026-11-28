@@ -47,7 +47,7 @@ mod nv_snapshot;
 mod nwk_commands;
 mod objects;
 mod ota;
-#[cfg(feature = "parent")]
+#[cfg(all(feature = "parent", feature = "sleepy"))]
 mod pairs;
 #[cfg(feature = "parent")]
 mod parent;
@@ -57,6 +57,7 @@ mod receive;
 mod relay;
 mod reporting;
 mod settings;
+#[cfg(feature = "sleepy")]
 mod sim_activity;
 mod sim_radio;
 mod sleep_loop;

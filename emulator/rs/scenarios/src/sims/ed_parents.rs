@@ -37,7 +37,6 @@ struct Pair {
     net: Net,
     sensor: NodeId,
     parents: Vec<(NodeId, String)>,
-    fw: &'static str,
 }
 
 fn parent_image(cx: &SimCtx) -> Image {
@@ -81,7 +80,7 @@ fn the_pair(cx: &mut SimCtx, parents: usize) -> R<Option<Pair>> {
         return Ok(None);
     }
     net.s.w.coord.permit_joining(&mut net.s.w.air, 254);
-    Ok(Some(Pair { net, sensor: sid, parents: ids, fw }))
+    Ok(Some(Pair { net, sensor: sid, parents: ids }))
 }
 
 impl Pair {

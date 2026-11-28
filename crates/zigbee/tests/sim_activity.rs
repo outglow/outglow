@@ -45,7 +45,6 @@ fn the_constants_of_the_air_time_are_those_of_the_radio_driver() {
     assert_eq!(airtime::frame_us(DATA_REQUEST_PSDU - airtime::FCS), 18 * 32, "12 octets of PSDU and 6 of PHY header, 32 us each");
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_poll_without_data_costs_the_air_time_of_its_data_request_and_one_wake() {
     let mut rig = Rig::joined();
@@ -68,7 +67,6 @@ fn a_poll_without_data_costs_the_air_time_of_its_data_request_and_one_wake() {
     panic!("no wake with a poll alone");
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_poll_that_brings_a_frame_keeps_the_receiver_on_until_it_is_received() {
     let mut rig = Rig::joined();
@@ -95,7 +93,6 @@ fn a_poll_that_brings_a_frame_keeps_the_receiver_on_until_it_is_received() {
     assert!(air.ports[rig.port].listening(air.now).switched_on > 0);
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_broadcast_sent_while_the_node_sleeps_is_missed_not_received() {
     let mut rig = Rig::joined();
@@ -112,7 +109,6 @@ fn activity_of(air: &crate::sim::Air, port: usize) -> Activity {
     air.ports[port].activity(air.now)
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_day_of_a_sensor_is_fewer_than_fifty_thousand_steps_and_no_wake_without_a_reason() {
     let mut rig = Rig::joined();

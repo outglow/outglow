@@ -1589,7 +1589,8 @@ fn fuzz_a_child(seed: u64, frames: u64) {
     while injected < frames {
         let listening = c.net.air.borrow().ports[c.port].rx_on;
         if listening || rng.chance(10) {
-            let f = a_frame_for_the_child(&mut rng, &c, &heard);
+            let mut f = a_frame_for_the_child(&mut rng, &c, &heard);
+            f.truncate(127);
             let lqi = rng.byte();
             c.net.air.borrow_mut().ports[c.port].queue.push_back((f, lqi));
             injected += 1;

@@ -326,7 +326,6 @@ fn listened_ms(net: &Net, n: usize) -> u64 {
     net.listening(n).ms as u64
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_sleepy_end_device_joins_and_is_reported_to_the_trust_center() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -343,7 +342,6 @@ fn a_sleepy_end_device_joins_and_is_reported_to_the_trust_center() {
     assert!(listened_ms(&net, n) - heard <= polls * RX_PER_POLL_MS, "the receiver on only around its polls: {} ms for {polls} polls", listened_ms(&net, n) - heard);
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn frames_for_a_sleeping_child_wait_for_its_poll() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -366,7 +364,6 @@ fn frames_for_a_sleeping_child_wait_for_its_poll() {
     assert!(polls.iter().all(|p| pending_acked(&net, p.0) == Some(false)), "{:?}", polls.iter().map(|p| pending_acked(&net, p.0)).collect::<Vec<_>>());
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_childs_frames_are_routed_and_route_requests_for_it_are_answered() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -380,7 +377,6 @@ fn a_childs_frames_are_routed_and_route_requests_for_it_are_answered() {
     assert!(nwk_commands_by(&net, n, 0, nwk::CMD_ROUTE_REPLY).is_empty() && nwk_commands_by(&net, n, 0, nwk::CMD_ROUTE_REQUEST).is_empty(), "the child neither asks nor answers");
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn broadcasts_to_all_devices_are_kept_for_sleeping_children() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -393,7 +389,6 @@ fn broadcasts_to_all_devices_are_kept_for_sleeping_children() {
     assert_eq!(toggles(&net, a), 2, "the router took both");
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_broadcast_for_sleeping_children_is_held_once_and_reaches_each_of_them_once() {
     let (mut net, a) = open_network();
@@ -408,7 +403,6 @@ fn a_broadcast_for_sleeping_children_is_held_once_and_reaches_each_of_them_once(
     assert!(net.air.borrow().ports[net.nodes[a].id].pending.0.is_empty(), "nothing waits any more");
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_broadcast_waits_for_a_sleeping_child_only_for_the_persistence_time() {
     let (mut net, a) = open_network();
@@ -425,7 +419,6 @@ fn a_broadcast_waits_for_a_sleeping_child_only_for_the_persistence_time() {
     both_ends_agree(&mut net, a, slow);
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn the_child_table_shows_in_the_neighbor_list_and_survives_a_power_cycle() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -440,7 +433,6 @@ fn the_child_table_shows_in_the_neighbor_list_and_survives_a_power_cycle() {
     both_ends_agree(&mut net, a, n);
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_child_that_stops_polling_is_forgotten_and_told_to_rejoin_when_it_polls_again() {
     let (mut net, a) = open_network();
@@ -564,7 +556,6 @@ fn a_child_that_listens_when_idle_gets_its_frames_at_once() {
     both_ends_agree(&mut net, a, n);
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_child_whose_address_another_device_claims_is_given_a_new_one() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -588,7 +579,6 @@ fn a_child_whose_address_another_device_claims_is_given_a_new_one() {
     both_ends_agree(&mut net, a, n);
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn after_a_restart_children_that_moved_are_given_up() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -613,7 +603,6 @@ fn after_a_restart_children_that_moved_are_given_up() {
     both_ends_agree(&mut net, b, n);
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn after_a_power_cut_for_everyone_no_router_gives_up_a_child_it_has_not_heard_yet() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -652,7 +641,6 @@ fn a_child_that_announces_itself_through_another_router_is_given_up() {
     both_ends_agree(&mut net, b, n);
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn address_requests_are_answered_for_end_device_children() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -668,7 +656,6 @@ fn address_requests_are_answered_for_end_device_children() {
     assert!(!net.coord.zdo_rx.iter().any(|(s, c, _)| *s == se && (*c == 0x8000 || *c == 0x8001)), "and the child, which the broadcast to listeners does not reach, does not");
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_childs_frames_to_a_concentrator_are_preceded_by_a_route_record() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -700,7 +687,6 @@ fn a_child_the_trust_center_removes_is_told_to_leave() {
     assert!(nwk_commands_by(&net, n, t, nwk::CMD_REJOIN_REQUEST).is_empty(), "and does not rejoin");
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn mgmt_leave_req_about_a_child_sends_the_child_a_leave() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -718,7 +704,6 @@ fn mgmt_leave_req_about_a_child_sends_the_child_a_leave() {
     both_ends_agree(&mut net, a, n);
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn of_two_frames_waiting_for_a_child_the_first_goes_with_frame_pending_and_the_second_without() {
     let (mut net, a, n) = our_child(SLEEPY);
@@ -916,9 +901,6 @@ fn our_end_device_under_every_kind_of_parent_the_scripted_one_can_be() {
     let mut failed = vec![];
     for case in PARENTS {
         for (role, kind) in roles {
-            if role == SLEEPY && !cfg!(feature = "sleepy") {
-                continue;
-            }
             let wall = std::time::Instant::now();
             let outcome = leap::under(leap::Polling::Leaping, || under_a_parent(case, role)).0;
             eprintln!("{} x {kind}: {outcome:?} in {:?}", case.name, wall.elapsed());
@@ -995,10 +977,10 @@ fn mesh_invariants(m: &mut Mesh, budgets: &[(u64, u64, u64)]) -> Vec<String> {
         let routers = m.routers.clone();
         let parents: Vec<usize> = routers.into_iter().filter(|&r| children_listed(&mut m.net, r).iter().any(|c| c.0 == ext)).collect();
         let parent = shorts.iter().find(|(_, short)| *short == under).map(|(r, _)| *r);
-        if state != State::Up || parent.is_none() {
-            broken.push(format!("end device {n}: {state:?} under {under:#06x}"));
-        } else if parents != [parent.unwrap()] {
-            broken.push(format!("end device {n}: its parent {under:#06x}, kept as a child by {parents:?}"));
+        match parent {
+            Some(r) if state == State::Up && parents == [r] => {}
+            Some(_) if state == State::Up => broken.push(format!("end device {n}: its parent {under:#06x}, kept as a child by {parents:?}")),
+            _ => broken.push(format!("end device {n}: {state:?} under {under:#06x}")),
         }
     }
     for (&n, &(polls, rejoins, heard)) in m.end_devices.iter().zip(budgets) {
@@ -1091,7 +1073,6 @@ fn a_day_of_a_mesh(hours: u32) {
     assert!(moves.iter().all(|m| *m >= 1), "every end device found another parent while its own was off: {moves:?}");
 }
 
-#[cfg(feature = "sleepy")]
 #[test]
 fn a_day_of_a_mesh_with_lossy_links_and_each_router_off_once_leaves_every_end_device_with_one_parent() {
     a_day_of_a_mesh(LONG_RUN_HOURS);
