@@ -9,7 +9,7 @@ use crate::profiles::{Profile, CHECKED_LIMITS, FEATURES, NONE, PROFILES};
 use crate::sh;
 
 #[derive(clap::Args)]
-#[command(about = "The host tests of the Zigbee stack once per profile of xtask/src/profiles.rs and once without features, each in its own target directory (target/profiles/<name>)")]
+#[command(about = "The host tests of the Zigbee stack and of the lamp on it (zigbee, zigbee-light) once per profile of xtask/src/profiles.rs and once without features, each in its own target directory (target/profiles/<name>)")]
 pub struct TestArgs {
     #[arg(long = "profile", value_name = "NAME", help = "Only this profile (repeatable; `none` is the stack without features)")]
     profiles: Vec<String>,
@@ -136,9 +136,11 @@ fn cargo(c: &Ctx) -> String {
     sh::var(c.env, "CARGO").unwrap_or_else(|| "cargo".into())
 }
 
+const STACK_CRATES: [&str; 2] = ["zigbee", "zigbee-light"];
+
 fn zigbee(cargo: &str, verb: &str, root: &Path, target: &Path) -> Command {
     let mut cmd = Command::new(cargo);
-    cmd.arg(verb).arg("--manifest-path").arg(root.join("Cargo.toml")).args(["-p", "zigbee"]).env("CARGO_TARGET_DIR", target);
+    cmd.arg(verb).arg("--manifest-path").arg(root.join("Cargo.toml")).args(STACK_CRATES.iter().flat_map(|c| ["-p", c])).env("CARGO_TARGET_DIR", target);
     cmd
 }
 

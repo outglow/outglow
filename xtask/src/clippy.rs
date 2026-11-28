@@ -24,6 +24,14 @@ const STACK: &[&[&str]] = &[
     &["-p", "zigbee", "--features", "profile-end-device"],
     &["-p", "zigbee", "--features", "profile-sleepy-sensor"],
 ];
+const LIGHT: &[&[&str]] = &[
+    &["-p", "zigbee-light"],
+    &["-p", "zigbee-light", "--all-features"],
+    &["-p", "zigbee-light", "--features", "profile-router-light"],
+    &["-p", "zigbee-light", "--features", "profile-router"],
+    &["-p", "zigbee-light", "--features", "profile-end-device"],
+    &["-p", "zigbee-light", "--features", "profile-sleepy-sensor"],
+];
 
 const UNITS: &[Unit] = &[
     Unit { name: "memcap", manifest: HOST, runs: &[&["-p", "memcap"]], env: &[] },
@@ -31,6 +39,8 @@ const UNITS: &[Unit] = &[
     Unit { name: "bulb-sim", manifest: HOST, runs: &[&["-p", "bulb-sim"]], env: &[] },
     Unit { name: "zb-crypto", manifest: HOST, runs: &[&["-p", "zb-crypto"]], env: &[] },
     Unit { name: "zigbee", manifest: HOST, runs: STACK, env: &[] },
+    Unit { name: "zigbee-light", manifest: HOST, runs: LIGHT, env: &[] },
+    Unit { name: "zigbee-sim", manifest: HOST, runs: &[&["-p", "zigbee-sim"]], env: &[] },
     Unit { name: "ble", manifest: HOST, runs: &[&["-p", "ble"]], env: &[] },
     Unit { name: "sense", manifest: HOST, runs: &[&["-p", "sense"]], env: &[] },
     Unit { name: "zigbee-sense", manifest: HOST, runs: &[&["-p", "zigbee-sense"]], env: &[] },
@@ -113,7 +123,7 @@ mod tests {
     #[test]
     fn every_unit_that_does_not_wait_is_run_with_warnings_as_errors() {
         let (r, log) = clippy(&[], UNITS, NOT_YET, &[]);
-        assert_eq!(r.unwrap(), "clippy: 15 clean under -D warnings");
+        assert_eq!(r.unwrap(), "clippy: 17 clean under -D warnings");
         let host = |p: &str| format!("cargo clippy --manifest-path /r/Cargo.toml -p {p} --all-targets --no-deps -- -D warnings");
         let tc32 = |f: &str| format!("cargo clippy --manifest-path /r/crates/bulb-tc32/Cargo.toml {f}--all-targets --no-deps -- -D warnings");
         assert_eq!(
@@ -129,6 +139,13 @@ mod tests {
                 host("zigbee --features profile-router"),
                 host("zigbee --features profile-end-device"),
                 host("zigbee --features profile-sleepy-sensor"),
+                host("zigbee-light"),
+                host("zigbee-light --all-features"),
+                host("zigbee-light --features profile-router-light"),
+                host("zigbee-light --features profile-router"),
+                host("zigbee-light --features profile-end-device"),
+                host("zigbee-light --features profile-sleepy-sensor"),
+                host("zigbee-sim"),
                 host("ble"),
                 host("sense"),
                 host("zigbee-sense"),
@@ -201,7 +218,7 @@ mod tests {
         let members: Vec<&str> = members.split(", ").map(|m| m.trim_matches('"').rsplit('/').next().unwrap()).collect();
         let host: Vec<&Unit> = UNITS.iter().filter(|u| u.manifest == HOST).collect();
         assert_eq!(host.iter().map(|u| u.name).collect::<Vec<_>>(), members);
-        assert!(host.iter().filter(|u| u.name != "zigbee").all(|u| u.runs.len() == 1 && u.runs[0] == ["-p", u.name] && u.env.is_empty()));
+        assert!(host.iter().filter(|u| !matches!(u.name, "zigbee" | "zigbee-light")).all(|u| u.runs.len() == 1 && u.runs[0] == ["-p", u.name] && u.env.is_empty()));
         let other: Vec<(&str, &str)> = UNITS.iter().filter(|u| u.manifest != HOST).map(|u| (u.name, u.manifest)).collect();
         assert_eq!(other, [("bulb-tc32", TC32), ("sensor", TC32), ("emulator", "emulator/rs/Cargo.toml"), ("webemu", "emulator/rs/web/Cargo.toml")]);
         assert!(UNITS.iter().all(|u| root.join(u.manifest).is_file() && !u.runs.is_empty()));
@@ -209,13 +226,15 @@ mod tests {
     }
 
     #[test]
-    fn the_stack_is_checked_bare_with_every_feature_and_with_each_profile() {
-        let mut want: Vec<Vec<String>> = vec![vec!["-p".into(), "zigbee".into()], vec!["-p".into(), "zigbee".into(), "--all-features".into()]];
-        want.extend(crate::profiles::PROFILES.iter().map(|p| ["-p", "zigbee", "--features", &p.zigbee.join(",")].map(String::from).to_vec()));
-        let zigbee = UNITS.iter().find(|u| u.name == "zigbee").unwrap();
-        let have: Vec<Vec<String>> = zigbee.runs.iter().map(|r| r.iter().map(|a| a.to_string()).collect()).collect();
-        assert_eq!(have, want);
-        assert!(zigbee.env.is_empty());
+    fn the_stack_and_the_lamp_are_checked_bare_with_every_feature_and_with_each_profile() {
+        for name in ["zigbee", "zigbee-light"] {
+            let mut want: Vec<Vec<String>> = vec![vec!["-p".into(), name.into()], vec!["-p".into(), name.into(), "--all-features".into()]];
+            want.extend(crate::profiles::PROFILES.iter().map(|p| ["-p", name, "--features", &p.zigbee.join(",")].map(String::from).to_vec()));
+            let unit = UNITS.iter().find(|u| u.name == name).unwrap();
+            let have: Vec<Vec<String>> = unit.runs.iter().map(|r| r.iter().map(|a| a.to_string()).collect()).collect();
+            assert_eq!(have, want, "{name}");
+            assert!(unit.env.is_empty());
+        }
     }
 
     #[test]

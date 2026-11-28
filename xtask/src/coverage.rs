@@ -26,7 +26,7 @@ pub struct Args {
 
 const TOLERANCE: f64 = 0.05;
 
-const TEST_ONLY: &str = "crates/zigbee/src/stack/link_eval(\\.rs$|/)|crates/memcap/|crates/bulb-tc32/src/(sim\\.rs$|tests/)";
+const TEST_ONLY: &str = "crates/zigbee/src/stack/link_eval(\\.rs$|/)|crates/memcap/|crates/zigbee-sim/|crates/bulb-tc32/src/(sim\\.rs$|tests/)";
 
 const GLUE: &str = "crates/outglow/src/(flash/bt|diag/mqtt)\\.rs$";
 
@@ -418,7 +418,8 @@ mod tests {
         assert_eq!(crate_of("crates/zigbee/src/stack/net.rs").as_deref(), Some("zigbee"));
         assert_eq!(crate_of("xtask/src/main.rs").as_deref(), Some("xtask"));
         assert_eq!(crate_of("emulator/rs/tc32emu/src/cpu.rs").as_deref(), Some("emulator/tc32emu"));
-        assert_eq!(crate_of("crates/zigbee/tests/sim/mod.rs"), None);
+        assert_eq!(crate_of("crates/zigbee-light/tests/sim.rs"), None);
+        assert_eq!(crate_of("crates/zigbee-light/src/zcl.rs").as_deref(), Some("zigbee-light"));
         assert!((TC32.keeps)("bulb-tc32") && !(TC32.keeps)("zigbee"));
         assert!(!(HOST.keeps)("bulb-tc32") && (HOST.keeps)("zigbee") && !(HOST.keeps)("emulator/ble"));
         assert!((EMULATOR.keeps)("emulator/ble") && !(EMULATOR.keeps)("ble"));

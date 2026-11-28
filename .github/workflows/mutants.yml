@@ -81,9 +81,9 @@ jobs:
             ${{ runner.temp }}/mutants/*/mutants.out/diff
           if-no-files-found: ignore
 
-  # the host workspace in 14 parts (round-robin: every part gets mutants of
-  # every crate, so the parts take about the same time), bulb-core with
-  # bulb-sim's tests in 2, bulb-tc32 (its own workspace) in 4: in one part
+  # the host workspace in 6 parts (round-robin: every part gets mutants of
+  # every crate, so the parts take about the same time), the stack with the
+  # lamp's tests in 8, bulb-core with bulb-sim's tests in 2, bulb-tc32 (its own workspace) in 4: in one part
   # the runner was lost or killed after 75-100 minutes, twice (2026-11-18)
   shard:
     name: Mutants (${{ matrix.part.name }})
@@ -94,20 +94,20 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: "part 1 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 0/14 --sharding round-robin" }
-          - { name: "part 2 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 1/14 --sharding round-robin" }
-          - { name: "part 3 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 2/14 --sharding round-robin" }
-          - { name: "part 4 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 3/14 --sharding round-robin" }
-          - { name: "part 5 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 4/14 --sharding round-robin" }
-          - { name: "part 6 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 5/14 --sharding round-robin" }
-          - { name: "part 7 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 6/14 --sharding round-robin" }
-          - { name: "part 8 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 7/14 --sharding round-robin" }
-          - { name: "part 9 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 8/14 --sharding round-robin" }
-          - { name: "part 10 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 9/14 --sharding round-robin" }
-          - { name: "part 11 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 10/14 --sharding round-robin" }
-          - { name: "part 12 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 11/14 --sharding round-robin" }
-          - { name: "part 13 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 12/14 --sharding round-robin" }
-          - { name: "part 14 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 13/14 --sharding round-robin" }
+          - { name: "part 1 of 6", args: "--workspace --exclude crates/bulb-core/** --exclude crates/zigbee/** --shard 0/6 --sharding round-robin" }
+          - { name: "part 2 of 6", args: "--workspace --exclude crates/bulb-core/** --exclude crates/zigbee/** --shard 1/6 --sharding round-robin" }
+          - { name: "part 3 of 6", args: "--workspace --exclude crates/bulb-core/** --exclude crates/zigbee/** --shard 2/6 --sharding round-robin" }
+          - { name: "part 4 of 6", args: "--workspace --exclude crates/bulb-core/** --exclude crates/zigbee/** --shard 3/6 --sharding round-robin" }
+          - { name: "part 5 of 6", args: "--workspace --exclude crates/bulb-core/** --exclude crates/zigbee/** --shard 4/6 --sharding round-robin" }
+          - { name: "part 6 of 6", args: "--workspace --exclude crates/bulb-core/** --exclude crates/zigbee/** --shard 5/6 --sharding round-robin" }
+          - { name: "zigbee 1 of 8", args: "-p zigbee --test-package zigbee,zigbee-light --shard 0/8 --sharding round-robin" }
+          - { name: "zigbee 2 of 8", args: "-p zigbee --test-package zigbee,zigbee-light --shard 1/8 --sharding round-robin" }
+          - { name: "zigbee 3 of 8", args: "-p zigbee --test-package zigbee,zigbee-light --shard 2/8 --sharding round-robin" }
+          - { name: "zigbee 4 of 8", args: "-p zigbee --test-package zigbee,zigbee-light --shard 3/8 --sharding round-robin" }
+          - { name: "zigbee 5 of 8", args: "-p zigbee --test-package zigbee,zigbee-light --shard 4/8 --sharding round-robin" }
+          - { name: "zigbee 6 of 8", args: "-p zigbee --test-package zigbee,zigbee-light --shard 5/8 --sharding round-robin" }
+          - { name: "zigbee 7 of 8", args: "-p zigbee --test-package zigbee,zigbee-light --shard 6/8 --sharding round-robin" }
+          - { name: "zigbee 8 of 8", args: "-p zigbee --test-package zigbee,zigbee-light --shard 7/8 --sharding round-robin" }
           - { name: "bulb-core 1 of 2", args: "-p bulb-core --test-package bulb-core,bulb-sim --timeout 120 --shard 0/2 --sharding round-robin" }
           - { name: "bulb-core 2 of 2", args: "-p bulb-core --test-package bulb-core,bulb-sim --timeout 120 --shard 1/2 --sharding round-robin" }
           - { name: "bulb-tc32 1 of 4", args: "--manifest-path crates/bulb-tc32/Cargo.toml --shard 0/4 --sharding round-robin" }

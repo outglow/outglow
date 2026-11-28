@@ -1,5 +1,6 @@
 mod ble;
 mod crypto;
+mod light;
 mod zigbee;
 
 use anyhow::{bail, Context, Result};
@@ -107,20 +108,24 @@ impl Args {
     }
 }
 
-const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/ble"];
+const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-sim", "crates/ble"];
 
 pub struct List {
     krate: &'static str,
+    tests: &'static [&'static str],
     features: Features<'static>,
     mutations: &'static [Mutation],
 }
 
+const STACK: &[&str] = &["zigbee", "zigbee-light"];
+
 const LISTS: &[List] = &[
-    List { krate: "zb-crypto", features: Features::All, mutations: crypto::MUTATIONS },
-    List { krate: "zigbee", features: Features::All, mutations: zigbee::MUTATIONS },
-    List { krate: "zigbee", features: Features::NONE, mutations: zigbee::WITHOUT_FEATURES },
-    List { krate: "zigbee", features: Features::Named { defaults: false, list: "profile-end-device" }, mutations: zigbee::END_DEVICE },
-    List { krate: "ble", features: Features::All, mutations: ble::MUTATIONS },
+    List { krate: "zb-crypto", tests: &["zb-crypto"], features: Features::All, mutations: crypto::MUTATIONS },
+    List { krate: "zigbee", tests: STACK, features: Features::All, mutations: zigbee::MUTATIONS },
+    List { krate: "zigbee", tests: STACK, features: Features::NONE, mutations: zigbee::WITHOUT_FEATURES },
+    List { krate: "zigbee", tests: STACK, features: Features::Named { defaults: false, list: "profile-end-device" }, mutations: zigbee::END_DEVICE },
+    List { krate: "zigbee-light", tests: &["zigbee-light"], features: Features::All, mutations: light::MUTATIONS },
+    List { krate: "ble", tests: &["ble"], features: Features::All, mutations: ble::MUTATIONS },
 ];
 
 pub fn run(a: Args) -> Result<()> {
@@ -139,7 +144,7 @@ pub struct Space {
 fn chosen(suite: Suite, krate: &str) -> bool {
     match suite {
         Suite::All => true,
-        Suite::Zigbee => matches!(krate, "zb-crypto" | "zigbee"),
+        Suite::Zigbee => matches!(krate, "zb-crypto" | "zigbee" | "zigbee-light"),
         Suite::Ble => krate == "ble",
     }
 }
@@ -160,7 +165,7 @@ pub fn run_in(sp: &Space, a: &Args, only: Option<OsString>) -> Result<()> {
         for (l, ms) in &lists {
             let features = forced.unwrap_or(l.features);
             for m in ms {
-                println!("{:<7}{:<22}{}", l.krate, m.file, m.name);
+                println!("{:<13}{:<22}{}", l.krate, m.file, m.name);
             }
             println!("{} with {}: {} of {} mutations", l.krate, features.label(), ms.len(), l.mutations.len());
         }
@@ -174,7 +179,7 @@ pub fn run_in(sp: &Space, a: &Args, only: Option<OsString>) -> Result<()> {
     for (l, ms) in lists.iter().filter(|(_, ms)| !ms.is_empty()) {
         let started = Instant::now();
         let features = forced.unwrap_or(l.features);
-        let r = run_list(sp, &Pass { krate: l.krate, features }, ms, &scratch, jobs, a.fail_fast, timeout)?;
+        let r = run_list(sp, &Pass { krate: l.krate, tests: l.tests, features }, ms, &scratch, jobs, a.fail_fast, timeout)?;
         println!("{} ({:.0} s)", r.summary(&format!("{} with {}", l.krate, features.label())), started.elapsed().as_secs_f64());
         for (kind, names) in [("missed:  ", &r.missed), ("unviable:", &r.unviable), ("stale:   ", &r.stale)] {
             for name in names {
@@ -194,6 +199,7 @@ pub fn run_in(sp: &Space, a: &Args, only: Option<OsString>) -> Result<()> {
 
 pub struct Pass<'a> {
     krate: &'a str,
+    tests: &'a [&'a str],
     features: Features<'a>,
 }
 
@@ -436,7 +442,8 @@ fn scratch_manifest(root: &str, members: &[String]) -> Result<String> {
 fn cargo_test(cargo: &OsStr, pass: &Pass, ws: &Path, dir: &Path, timeout: Option<Duration>) -> Result<(String, bool, bool)> {
     let (out_path, err_path) = (dir.join("stdout.txt"), dir.join("stderr.txt"));
     let mut child = Command::new(cargo)
-        .args(["test", "-p", pass.krate])
+        .arg("test")
+        .args(pass.tests.iter().flat_map(|t| ["-p", t]))
         .args(pass.features.args())
         .current_dir(ws)
         .env("CARGO_TARGET_DIR", dir.join("target"))

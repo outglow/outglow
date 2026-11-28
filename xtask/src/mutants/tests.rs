@@ -21,13 +21,13 @@ static STUB: &[Mutation] = &[Mutation { name: "stub: caught without features onl
 static RESTORE: &[Mutation] = &[Mutation { name: "locks the sources", file: "lib.rs", old: "fn one", new: "fn LOCK_one" }];
 
 static LISTS_T: &[List] = &[
-    List { krate: "demo", features: Features::All, mutations: DEMO },
-    List { krate: "zigbee", features: Features::All, mutations: CAUGHT },
-    List { krate: "zigbee", features: Features::NONE, mutations: STUB },
-    List { krate: "ble", features: Features::All, mutations: SLOW },
+    List { krate: "demo", tests: &["demo"], features: Features::All, mutations: DEMO },
+    List { krate: "zigbee", tests: &["zigbee"], features: Features::All, mutations: CAUGHT },
+    List { krate: "zigbee", tests: &["zigbee"], features: Features::NONE, mutations: STUB },
+    List { krate: "ble", tests: &["ble"], features: Features::All, mutations: SLOW },
 ];
 
-const ALL: Pass = Pass { krate: "demo", features: Features::All };
+const ALL: Pass = Pass { krate: "demo", tests: &["demo"], features: Features::All };
 
 const SOURCE: &str = "pub fn one() -> u8 { 1 }\npub fn two() -> u8 { 2 }\n";
 

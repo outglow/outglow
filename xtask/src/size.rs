@@ -197,6 +197,7 @@ pub fn shown_modules(symbol: &str) -> Vec<&str> {
 pub fn bucket(modules: &[&str]) -> String {
     match modules {
         ["zigbee", "stack", ..] => modules.iter().take(3).copied().collect::<Vec<_>>().join("::"),
+        ["zigbee_light", ..] => modules.iter().take(2).copied().collect::<Vec<_>>().join("::"),
         [krate, ..] => krate.to_string(),
         [] => OTHER.to_string(),
     }

@@ -80,11 +80,11 @@ fn every_profile_is_tested_in_a_target_directory_of_its_own() {
          none   -                                      ok\n"
     );
     let u = unset();
-    let run = |dir: &str, rest: &str| format!("CARGO_TARGET_DIR=/r/target/profiles/{dir} {u}cargo test --manifest-path /r/Cargo.toml -p zigbee --no-default-features{rest}");
+    let run = |dir: &str, rest: &str| format!("CARGO_TARGET_DIR=/r/target/profiles/{dir} {u}cargo test --manifest-path /r/Cargo.toml -p zigbee -p zigbee-light --no-default-features{rest}");
     let small = run("small", " --features profile-small").replace("-u ZIGBEE_BTT ", "ZIGBEE_BTT=9 ");
     assert_eq!(log, [run("big", " --features profile-big,extra"), small, run("none", "")]);
     let (_, log) = go(&[("CARGO", "/bin/cargo"), ("CARGO_TARGET_DIR", "/t")], &[], |c| test_in(c, &test_sets(&DEMO[..1])));
-    assert_eq!(log[0], format!("CARGO_TARGET_DIR=/t/profiles/big {u}/bin/cargo test --manifest-path /r/Cargo.toml -p zigbee --no-default-features --features profile-big,extra"));
+    assert_eq!(log[0], format!("CARGO_TARGET_DIR=/t/profiles/big {u}/bin/cargo test --manifest-path /r/Cargo.toml -p zigbee -p zigbee-light --no-default-features --features profile-big,extra"));
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn the_check_is_for_the_chip_with_the_environment_of_the_build() {
     let u = unset();
     let check = |rest: &str| {
         format!(
-            "CARGO_TARGET_DIR=/r/target/check-profiles RUSTC_BOOTSTRAP=1 {u}__CARGO_TESTS_ONLY_SRC_ROOT=/src cargo check --manifest-path /r/Cargo.toml -p zigbee \
+            "CARGO_TARGET_DIR=/r/target/check-profiles RUSTC_BOOTSTRAP=1 {u}__CARGO_TESTS_ONLY_SRC_ROOT=/src cargo check --manifest-path /r/Cargo.toml -p zigbee -p zigbee-light \
              --target thumbv4t-none-eabi --no-default-features{rest} -Zbuild-std=core -Zbuild-std-features=compiler-builtins-mem"
         )
     };

@@ -159,6 +159,8 @@ fn the_modules_of_a_demangled_name_and_the_buckets() {
         (&["zigbee", "stack"], "zigbee::stack"),
         (&["zigbee", "mac"], "zigbee"),
         (&["zigbee"], "zigbee"),
+        (&["zigbee_light", "zcl", "color"], "zigbee_light::zcl"),
+        (&["zigbee_light"], "zigbee_light"),
         (&["ble", "stack", "net"], "ble"),
         (&["zigbee", "aps", "stack"], "zigbee"),
         (&["core"], "core"),
@@ -383,7 +385,7 @@ fn the_committed_budget_holds_the_default_image() {
     let budget = parse_budget(&text).unwrap();
     assert_eq!(format_budget(&budget), text);
     let dimm = &budget[&(DIMM.to_string(), "bulb".to_string())];
-    for name in ["zigbee::stack::net", "zigbee::stack::parent", "zigbee::stack::gp", "zigbee::stack::zcl", "zigbee::stack::diag", "zigbee::stack::ota", "zigbee::stack::touchlink", "zigbee::stack::frag", "zigbee::stack::objects", "ble", "bulb_core", "core"] {
+    for name in ["zigbee::stack::net", "zigbee::stack::parent", "zigbee::stack::gp", "zigbee::stack::zcl", "zigbee::stack::diag", "zigbee::stack::ota", "zigbee::stack::touchlink", "zigbee::stack::frag", "ble", "bulb_core", "core"] {
         assert!(dimm[name].flash > 0, "{name}");
     }
     assert!(total(dimm).flash <= ota::IMAGE_LIMIT as i64);

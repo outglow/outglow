@@ -245,3 +245,18 @@ fn the_limits_xtask_sets_are_those_the_stack_s_build_script_reads() {
     let images: Vec<_> = PROFILES.iter().map(|p| (p.name, p.image_limits)).filter(|(_, l)| !l.is_empty()).collect();
     assert_eq!(images, [("router-light", &[("HEARD", 0)][..])], "only the bulb's images drop a table, one no NV record holds");
 }
+
+#[test]
+fn the_lamp_has_the_features_of_the_stack_under_the_same_names_each_turning_on_its_namesake() {
+    let stack = declared();
+    let lamp = parse(&read("crates/zigbee-light/Cargo.toml"));
+    assert_eq!(lamp.keys().collect::<Vec<_>>(), stack.keys().collect::<Vec<_>>());
+    for (name, list) in &stack {
+        let own = format!("zigbee/{name}");
+        let want: Vec<String> = match name.starts_with("profile-") || name == "default" {
+            true => list.clone(),
+            false => std::iter::once(own).chain(list.iter().cloned()).collect(),
+        };
+        assert_eq!(lamp[name], want, "{name}");
+    }
+}

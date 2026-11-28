@@ -3,7 +3,9 @@
 #   .github/mutants-diff.sh <diff> <output dir> [jobs]
 # bulb-core apart: its behaviour is tested in bulb-sim (the simulated bulb),
 # so its mutants run bulb-sim's tests too, with a timeout of their own (the
-# test timeout cargo-mutants sets comes from bulb-core's tests alone).
+# test timeout cargo-mutants sets comes from bulb-core's tests alone). zigbee
+# apart too: the lamp's tests (zigbee-light) run the stack as well, so its
+# mutants run both packages' tests.
 # crates/bulb-tc32 is a workspace of its own (config crates/bulb-tc32/.cargo/
 # mutants.toml): its part of the diff, with paths relative to it, goes to a
 # third pass. More than LIMIT mutants in a pass (a sweeping change) and an
@@ -22,8 +24,9 @@ awk '/^diff --git /{keep = index($0, " a/crates/bulb-tc32/") > 0} keep' "$diff" 
   | sed -E 's#^(---|\+\+\+) (a|b)/crates/bulb-tc32/#\1 \2/#; s#^diff --git a/crates/bulb-tc32/(.*) b/crates/bulb-tc32/#diff --git a/\1 b/#' > "$tc32_diff"
 
 passes=(
-  "rest|$diff|--exclude crates/bulb-core/**"
+  "rest|$diff|--exclude crates/bulb-core/** --exclude crates/zigbee/**"
   "bulb-core|$diff|-p bulb-core --test-package bulb-core,bulb-sim --timeout 120"
+  "zigbee|$diff|-p zigbee --test-package zigbee,zigbee-light"
   "bulb-tc32|$tc32_diff|--manifest-path crates/bulb-tc32/Cargo.toml"
 )
 
