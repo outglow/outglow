@@ -111,6 +111,8 @@ impl Args {
     }
 }
 
+const SOURCES_READ_ACROSS: &[&str] = &["crates/bulb-tc32/src/radio.rs"];
+
 const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-bulb", "crates/zigbee-sim", "crates/zigbee-examples", "crates/zigbee-sensors", "crates/ble"];
 
 pub struct List {
@@ -496,6 +498,9 @@ fn mirror_workspace(sp: &Space, crates: &[String], ws: &Path) -> Result<()> {
     }
     for c in crates {
         mirror_dir(&root.join(c), &ws.join(c))?;
+    }
+    for f in SOURCES_READ_ACROSS.iter().map(|f| root.join(f)).filter(|f| f.is_file()) {
+        put(&ws.join(f.strip_prefix(root)?), &fs::read(&f)?)?;
     }
     Ok(())
 }
