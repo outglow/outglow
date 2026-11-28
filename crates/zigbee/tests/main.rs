@@ -48,6 +48,8 @@ mod nwk_commands;
 mod objects;
 mod ota;
 #[cfg(feature = "parent")]
+mod pairs;
+#[cfg(feature = "parent")]
 mod parent;
 mod persistence;
 mod poll_control;

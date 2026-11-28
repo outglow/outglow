@@ -1483,3 +1483,159 @@ fn a_beacon_of_our_network_under_another_pan_without_a_newer_update_id_is_not_re
     assert_eq!(outsider_pan_then(true, 0), (State::Up, PAN, sc, true));
     assert_eq!(outsider_pan_then(true, 0x80), (State::Up, PAN, sc, true));
 }
+
+struct FuzzedChild {
+    net: Net,
+    p: usize,
+    n: usize,
+    port: usize,
+    parent_ext: u64,
+}
+
+const CHILD_POLLS: zigbee::stack::PollRate = zigbee::stack::PollRate { long_ms: 2_000, short_ms: 250 };
+
+fn a_child_under_the_scripted_parent(sleepy: bool) -> FuzzedChild {
+    let mut net = Net::new();
+    let p = net.add_parent(0x0000);
+    let n = net.add_end_device(zigbee::mac::Role::EndDevice { rx_on_when_idle: !sleepy });
+    net.nodes[n].stack.set_poll(CHILD_POLLS);
+    let (port, pid, parent_ext) = (net.nodes[n].id, net.parents[p].id, net.parents[p].ext);
+    net.link(port, pid, 255);
+    let ext = net.air.borrow().ports[port].ext;
+    net.run_until(60_000, "the end device joined the scripted parent", |net| net.nodes[n].stack.state() == State::Up && net.parents[p].child_by_ext(ext).is_some_and(|c| c.announced));
+    FuzzedChild { net, p, n, port, parent_ext }
+}
+
+fn the_parents_frames(c: &FuzzedChild) -> Vec<Vec<u8>> {
+    let pid = c.net.parents[c.p].id;
+    c.net.air.borrow().log.iter().filter(|e| e.1 == pid).map(|e| e.2.clone()).collect()
+}
+
+fn a_frame_for_the_child(rng: &mut Rng, c: &FuzzedChild, heard: &[Vec<u8>]) -> Vec<u8> {
+    let me = c.net.nodes[c.n].short();
+    let other = rng.next();
+    let from = rng.pick(&[Addr::Short(0x0000), Addr::Ext(c.parent_ext), Addr::Short(other as u16), Addr::None]);
+    match rng.below(10) {
+        0..=4 if !heard.is_empty() => {
+            let mut f = heard[rng.below(heard.len() as u64) as usize].clone();
+            mutate(rng, &mut f);
+            f
+        }
+        5 if !heard.is_empty() => heard[rng.below(heard.len() as u64) as usize].clone(),
+        6 => {
+            let cmd = rng.pick(&[mac::CMD_ASSOC_RSP, mac::CMD_REALIGNMENT, mac::CMD_DATA_REQ, mac::CMD_BEACON_REQ, mac::CMD_ORPHAN, 0x03, 0x09]);
+            let mut payload = vec![cmd];
+            payload.extend(rng.bytes(12));
+            let to = rng.pick(&[Addr::Short(me), Addr::Short(0xFFFF), Addr::Ext(other)]);
+            mac_frame(rng, to, from, mac::FRAME_CMD, &payload)
+        }
+        7 => {
+            let b = mac::Beacon {
+                pan: if rng.chance(50) { crate::sim::parent::PARENT_PAN } else { rng.next() as u16 },
+                short: 0x0000,
+                permit_join: rng.chance(50),
+                pan_coordinator: rng.chance(50),
+                stack_profile: rng.pick(&[2u8, 1, 0]),
+                protocol_version: 2,
+                router_capacity: rng.chance(70),
+                end_device_capacity: rng.chance(70),
+                depth: rng.below(16) as u8,
+                ext_pan: if rng.chance(50) { crate::sim::parent::PARENT_EXT_PAN } else { rng.next() },
+                update_id: rng.byte(),
+            };
+            let mut f = Buf::new();
+            b.write(rng.byte(), &mut f);
+            f.as_slice().to_vec()
+        }
+        8 => {
+            let mut payload = rng.bytes(40);
+            if payload.len() >= 2 && rng.chance(50) {
+                payload[0] = 0x08 | rng.pick(&[0x00u8, 0x01, 0x03]);
+            }
+            let to = rng.pick(&[Addr::Short(me), Addr::Short(0xFFFF)]);
+            mac_frame(rng, to, from, mac::FRAME_DATA, &payload)
+        }
+        _ => rng.bytes(127),
+    }
+}
+
+fn sent_by_the_child_only_to_its_parent(c: &FuzzedChild, since: usize) -> Result<(), String> {
+    let air = c.net.air.borrow();
+    for (i, (at, _, f)) in air.log.iter().enumerate().skip(since).filter(|(_, e)| e.1 == c.port) {
+        let Some((h, off)) = mac::Header::parse(f) else {
+            return Err(format!("frame {i} at {at}: no MAC header {f:02x?}"));
+        };
+        let beacon_request = h.frame_type == mac::FRAME_CMD && f.get(off) == Some(&mac::CMD_BEACON_REQ);
+        let ok = match h.dst {
+            Addr::Short(0xFFFF) => beacon_request,
+            Addr::Short(0x0000) => true,
+            Addr::Ext(e) => e == c.parent_ext,
+            _ => false,
+        };
+        if !ok {
+            return Err(format!("frame {i} at {at} to {:?}: {f:02x?}", h.dst));
+        }
+    }
+    Ok(())
+}
+
+fn fuzz_a_child(seed: u64, frames: u64) {
+    let mut rng = Rng(seed);
+    let sleepy = cfg!(feature = "sleepy") && seed & 2 != 0;
+    let mut c = a_child_under_the_scripted_parent(sleepy);
+    let mut heard = the_parents_frames(&c);
+    let start = c.net.air.borrow().log.len();
+    let mut injected = 0;
+    while injected < frames {
+        let listening = c.net.air.borrow().ports[c.port].rx_on;
+        if listening || rng.chance(10) {
+            let f = a_frame_for_the_child(&mut rng, &c, &heard);
+            let lqi = rng.byte();
+            c.net.air.borrow_mut().ports[c.port].queue.push_back((f, lqi));
+            injected += 1;
+        }
+        c.net.run(1 + rng.below(3) as u32);
+        if injected % 5_000 == 4_999 {
+            heard = the_parents_frames(&c);
+            heard.truncate(400);
+            if rng.chance(20) {
+                let pp = &mut c.net.parents[c.p];
+                pp.child_timeout_ms = Some(0);
+                c.net.run(1);
+                c.net.parents[c.p].child_timeout_ms = None;
+            }
+            let quiet_from = c.net.listening(c.n).ms;
+            crate::sim::leap::under(crate::sim::leap::Polling::Leaping, || c.net.run(30_000));
+            let heard_ms = c.net.listening(c.n).ms - quiet_from;
+            if sleepy && c.net.nodes[c.n].stack.state() == State::Up {
+                assert!(heard_ms < 30_000 / 4, "seed {seed:#x} after {injected} frames: a sleepy child up on its network listens {heard_ms} ms of 30 s");
+            }
+        }
+    }
+    crate::sim::leap::under(crate::sim::leap::Polling::Leaping, || c.net.run(300_000));
+    if let Err(e) = sent_by_the_child_only_to_its_parent(&c, start) {
+        panic!("seed {seed:#x}: {e}");
+    }
+    let s = &c.net.nodes[c.n].stack;
+    assert_eq!((s.state(), s.parent_address()), (State::Up, 0x0000), "seed {seed:#x}: the child on its network under its parent after {frames} frames");
+    if sleepy {
+        assert!(!c.net.air.borrow().ports[c.port].rx_on || s.wants_poll(), "seed {seed:#x}: a sleepy child does not keep its receiver on");
+    }
+}
+
+#[test]
+fn odd_frames_in_every_state_of_an_end_device_neither_panic_nor_make_it_send_to_anyone_but_its_parent() {
+    for seed in 0..4u64 {
+        fuzz_a_child(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1 | (seed & 1) << 1, 25_000);
+    }
+}
+
+#[test]
+#[ignore]
+fn a_million_odd_frames_to_end_devices() {
+    let frames: u64 = std::env::var("FUZZ_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(1_000_000);
+    let arms = arms();
+    for seed in 0..arms {
+        fuzz_a_child(seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1 | (seed & 1) << 1, frames / arms);
+    }
+}

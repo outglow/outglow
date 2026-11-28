@@ -418,7 +418,8 @@ impl<H: Hal> Core<H> {
             }
             if h.end_device_initiator {
                 h.end_device_initiator = false;
-                if mac_src == h.src && !rejoining && self.end_device_child(h.src).is_none() {
+                let leaving = command == Some(&nwk::CMD_LEAVE);
+                if mac_src == h.src && !rejoining && !leaving && self.end_device_child(h.src).is_none() {
                     self.trace_rx(trace::RX_NOT_A_CHILD, &h, mac_src, 0);
                     self.tell_to_rejoin(h.src, false);
                     return;
