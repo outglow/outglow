@@ -285,6 +285,23 @@ fn beacons_are_taken_only_while_scanning_and_when_searching_only_those_of_the_ne
 }
 
 #[test]
+fn an_end_device_searching_for_its_network_passes_over_a_parent_without_room_for_end_devices() {
+    let end_device = crate::mac::Role::EndDevice { rx_on_when_idle: true };
+    for (role, room, taken) in [(end_device, false, false), (end_device, true, true)].into_iter().chain(crate::mac::Role::ROUTER.map(|r| (r, false, true))) {
+        let mut s = stack();
+        s.node.role = role;
+        (s.state, s.searching, s.nib.ext_pan, s.nib.pan) = (State::Scan, Some(0), 9, 0x1A62);
+        let mut c = candidate(1, 200, true, 1).beacon;
+        (c.ext_pan, c.end_device_capacity) = (9, room);
+        let mut f = crate::util::Buf::new();
+        c.write(7, &mut f);
+        let (h, off) = mac::Header::parse(f.as_slice()).unwrap();
+        s.on_beacon(&h, &f.as_slice()[off..], 200);
+        assert_eq!(order(&s).len() == 1, taken, "{role:?}, room for end devices: {room}");
+    }
+}
+
+#[test]
 fn an_association_request_that_is_not_sent_moves_on_to_the_next_candidate() {
     let mut s = stack();
     s.state = State::Scan;

@@ -258,6 +258,7 @@ fn every_holder_keeps_fast_polling_until_its_own_time_runs_out() {
             rig.run(2_999);
             let now = rig.net.now();
             assert_eq!((rig.stack.fast_poll_until(now), rig.stack.poll_interval(now)), (Some(start + 3_000), Some(500)), "{case}: 1 ms before the end");
+            assert_eq!(rig.stack.next_deadline(now), Some(start + 3_000), "{case}: the end of the hold is the next deadline");
             rig.run(1);
             let now = rig.net.now();
             assert_eq!((rig.stack.fast_poll_until(now), rig.stack.poll_interval(now)), (None, Some(5_000)), "{case}: at the end");

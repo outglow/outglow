@@ -88,6 +88,20 @@ impl Rig {
         answered(&self.net)
     }
 
+    #[cfg(feature = "sleepy")]
+    fn active_endpoints(&mut self) -> bool {
+        let short = self.stack.short_address();
+        let seq = self.net.coord.zdo(short, 0x0005, &short.to_le_bytes());
+        let answered = |net: &Net| net.coord.last_zdo(short, 0x8005).is_some_and(|f| f.first() == Some(&seq));
+        for _ in 0..ANSWER_WITHIN_MS {
+            if answered(&self.net) {
+                break;
+            }
+            self.run(1);
+        }
+        answered(&self.net)
+    }
+
     fn fast_until(&self) -> Option<u32> {
         self.stack.fast_poll_until(self.net.now()).map(|t| t.wrapping_sub(self.joined_at))
     }
@@ -138,6 +152,16 @@ fn every_command_in_the_window_extends_it_up_to_the_limit() {
         at += 10_000;
     }
     assert_eq!(rig.fast_until(), None);
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn a_zdo_request_in_the_window_extends_it_as_a_command_does() {
+    let mut rig = Rig::joined(Role::EndDevice { rx_on_when_idle: false });
+    rig.run_to(170_000);
+    assert!(rig.active_endpoints(), "Active_EP_rsp");
+    let want = 170_000 + EXTEND_MS;
+    assert!(rig.fast_until().is_some_and(|u| u.abs_diff(want) <= AT_THE_NEXT_POLL_MS), "{:?}, not {want}", rig.fast_until());
 }
 
 #[cfg(feature = "router")]

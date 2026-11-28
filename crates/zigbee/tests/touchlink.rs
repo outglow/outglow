@@ -755,3 +755,57 @@ fn a_scan_at_the_lowest_link_quality_taken_is_answered_and_one_just_below_is_not
         assert_eq!(!scan(&mut net, &mut i).is_empty(), answered, "{lqi}");
     }
 }
+
+#[cfg(feature = "router")]
+#[derive(Default)]
+struct Told {
+    addresses: Vec<u16>,
+}
+
+#[cfg(feature = "router")]
+const TOLD_ENDPOINTS: [zigbee::stack::Endpoint; 1] = [zigbee::stack::Endpoint { id: 1, profile: 0x0104, device_id: 0x0100, device_version: 1, in_clusters: &[0x0000, 0x0006], out_clusters: &[] }];
+
+#[cfg(feature = "router")]
+impl zigbee::stack::Application for Told {
+    fn endpoint(&self, index: usize) -> Option<zigbee::stack::Endpoint> {
+        TOLD_ENDPOINTS.get(index).copied()
+    }
+
+    fn attributes(&self, _ep: u8, _cluster: u16, _mfr: Option<u16>, _each: &mut dyn FnMut(u16, zigbee::stack::AttrInfo)) {}
+
+    fn read<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, _at: zigbee::stack::Attr, _out: &mut zigbee::util::Long) {}
+
+    fn write<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, _at: zigbee::stack::Attr, _value: &[u8]) {}
+
+    fn command<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, _c: &zigbee::stack::ZclCommand<'_>, _rsp: &mut zigbee::util::Long) -> Option<zigbee::stack::Status> {
+        Some(zigbee::stack::Status::UNSUP_COMMAND)
+    }
+
+    fn event<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, event: zigbee::stack::Event<'_>) {
+        if let zigbee::stack::Event::AddressChanged { short } = event {
+            self.addresses.push(short);
+        }
+    }
+}
+
+#[cfg(feature = "router")]
+#[test]
+fn a_touchlink_join_gives_the_node_its_address_and_tells_of_no_change_of_it() {
+    let mut rig = crate::application::Rig::new(Told::default());
+    rig.net.coord.permit_join = false;
+    rig.run(1_000);
+    let mut response_id = None;
+    for _ in 0..40 {
+        rig.interpan(None, 0x00, &[0x05, 0x12]);
+        if let Some((0x01, p)) = rig.touchlink_answers().first() {
+            response_id = Some(u32::from_le_bytes([p[9], p[10], p[11], p[12]]));
+            break;
+        }
+        rig.run(300);
+    }
+    let response_id = response_id.expect("a scan response");
+    rig.interpan(Some(crate::application::EXT), 0x12, &join_request(15, response_id)[4..]);
+    rig.run(1_000);
+    assert_eq!((rig.stack.state(), rig.stack.short_address()), (State::Up, 0x0042), "on the initiator's network");
+    assert_eq!(rig.stack.app().addresses, [], "an address given by a join, which changes none");
+}

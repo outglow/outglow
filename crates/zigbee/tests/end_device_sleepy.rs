@@ -183,6 +183,22 @@ fn a_promised_frame_that_never_comes_ends_the_window() {
 }
 
 #[test]
+fn no_poll_goes_out_while_the_receive_window_is_open_even_when_the_polls_come_faster() {
+    const QUICK_MS: u32 = 10;
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), PollRate { short_ms: QUICK_MS, ..RATE });
+    until_the_next_poll(&mut net, n);
+    net.run(1_000);
+    net.parents[p].release_delay_ms = 1_000;
+    net.parents[p].zcl(net.nodes[n].short(), ON_OFF, 0x01, ON, &[]);
+    net.nodes[n].stack.stay_awake(Holder::Transaction, 2_000);
+    let opened = until_the_next_poll(&mut net, n);
+    assert!(rx_on(&net, n), "the frame is promised: the window is open");
+    net.run(WINDOW_MS + QUICK_MS);
+    let after: Vec<u32> = polls(&net, n, opened + 1).into_iter().map(|p| p.0).collect();
+    assert!(!after.is_empty() && after.iter().all(|&at| at >= opened + WINDOW_MS), "the next poll {QUICK_MS} ms apart only once the window of {WINDOW_MS} ms has ended: {after:?} after {opened}");
+}
+
+#[test]
 fn waiting_for_an_answer_makes_the_polls_fast() {
     let mut net = Net::new();
     let p = net.add_parent(0x0000);

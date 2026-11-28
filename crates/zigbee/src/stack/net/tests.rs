@@ -1783,10 +1783,11 @@ fn an_end_device_ignores_the_commands_for_routers_and_takes_the_others() {
     let to_me = |src: u16| crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0x0042, src, 5, 9);
     let mut rejoin = to_me(0x1000);
     rejoin.src_ext = Some(SENDER);
-    let commands: [(&str, crate::nwk::Header, &[u8], bool); 6] = [
+    let commands: [(&str, crate::nwk::Header, &[u8], bool); 7] = [
         ("route request", crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0xFFFC, 0x2000, 5, 9), &[crate::nwk::CMD_ROUTE_REQUEST, 0, 7, 0x55, 0x55, 3], false),
         ("route reply", to_me(0x1000), &[crate::nwk::CMD_ROUTE_REPLY, 0, 7, 0x00, 0x30, 0x55, 0x55, 2], false),
         ("link status", crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0xFFFC, 0x1000, 1, 9), &[crate::nwk::CMD_LINK_STATUS, 0x60], false),
+        ("link status to every device", crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0xFFFF, 0x1000, 1, 9), &[crate::nwk::CMD_LINK_STATUS, 0x60], false),
         ("rejoin request", rejoin, &[crate::nwk::CMD_REJOIN_REQUEST, 0x80], false),
         ("timeout request", to_me(0x1000), &[crate::nwk::CMD_TIMEOUT_REQUEST, 15, 0], false),
         ("unknown command", to_me(0x1000), &[0x0D], true),
@@ -1846,6 +1847,66 @@ fn an_end_device_hands_its_broadcast_to_its_parent_once_and_keeps_a_record_of_it
     s.nwk_data(0xFFFD, &[0x08, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x01]);
     assert_eq!(mac_dsts(&s), [0xFFFF], "a router broadcasts it");
     assert!(s.routing.bcast.iter().any(|e| e.used) && s.seen.iter().any(|e| e.used));
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn an_end_device_keeps_a_record_of_the_broadcasts_it_hears_only_while_it_listens() {
+    for (role, recorded) in [(AWAKE, true), (SLEEPY, false)] {
+        let mut s = end_device_as(role);
+        let h = crate::nwk::Header::new(crate::nwk::FRAME_DATA, 0xFFFF, 0x3000, 5, 9);
+        let f = secured(h, SENDER, 1, 0, &[0; 16], &[0x08, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x01]);
+        s.core.on_nwk(&mut s.app, PARENT, true, &f, 200);
+        assert_eq!(s.seen.iter().any(|e| e.used && e.src == 0x3000 && e.seq == 9), recorded, "{role:?}: a sleepy end device hears a broadcast once, from its parent, and keeps no table of them");
+    }
+}
+
+#[test]
+fn an_unsolicited_rejoin_response_without_our_ieee_address_gives_no_new_address() {
+    for (dst_ext, taken) in [(None, false), (Some(0x00124B00_0000_0042), true)] {
+        let mut s = end_device();
+        let mut h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0x0042, PARENT, 1, 9);
+        (h.src_ext, h.dst_ext) = (Some(s.core.ext_of(PARENT).unwrap_or(0x00124B00_0000_1003)), dst_ext);
+        s.core.on_rejoin_response(&h, PARENT, &[crate::nwk::CMD_REJOIN_RESPONSE, 0x77, 0x07, 0x00]);
+        assert_eq!(s.nib.short == 0x0777, taken, "to {dst_ext:?}");
+    }
+}
+
+#[test]
+fn an_end_device_takes_two_ieee_addresses_at_another_short_address_for_no_conflict_of_its_own() {
+    let mut s = end_device();
+    s.addr_map[0] = (0x00124B00_0000_000A, 0x3333);
+    assert!(!s.core.address_seen(0x3333, 0x00124B00_0000_000B), "an end device reports only a conflict of its own address");
+    assert_ne!(s.conflict.0, 0x3333);
+    assert!(s.core.address_seen(0x0042, 0x00124B00_0000_000B), "which is one");
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn a_rejoin_response_to_another_ieee_address_is_no_conflict_of_a_rejoining_device() {
+    for (state, conflict) in [(State::Rejoin, false), (State::Up, true)] {
+        let mut s = end_device();
+        s.state = state;
+        s.rejoin_wait = Some((true, 5_000, PARENT, 0));
+        let mut h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0x0042, PARENT, 1, 9);
+        h.dst_ext = Some(0x00124B00_0000_9999);
+        let f = secured(h, SENDER, 1, 0, &[0; 16], &[crate::nwk::CMD_REJOIN_RESPONSE, 0x42, 0x00, 0x00]);
+        s.core.on_nwk(&mut s.app, PARENT, true, &f, 200);
+        assert_eq!(s.conflict.0 == 0x0042, conflict, "{state:?}: a frame for our short address and another IEEE address");
+    }
+}
+
+#[cfg(feature = "parent")]
+#[test]
+fn a_rejoining_device_takes_in_no_secured_frame_but_the_rejoin_response() {
+    for (state, taken) in [(State::Rejoin, false), (State::Up, true)] {
+        let mut s = end_device();
+        (s.state, s.unknown_key_frames, s.heard_at) = (state, 3, 0);
+        let h = crate::nwk::Header::new(crate::nwk::FRAME_DATA, 0x0042, 0x0000, 5, 9);
+        let f = secured(h, SENDER, 1, 0, &[0; 16], &[0x40, 0x01, 0x06, 0x00, 0x04, 0x01, 0x01, 0x01, 0x00]);
+        s.core.on_nwk(&mut s.app, PARENT, true, &f, 200);
+        assert_eq!((s.unknown_key_frames, s.heard_at), if taken { (0, 1_000) } else { (3, 0) }, "{state:?}: a data frame heard and taken");
+    }
 }
 
 #[test]

@@ -958,7 +958,7 @@ fn a_held_answer_and_a_report_go_out_under_the_profile_of_their_endpoint() {
 }
 
 impl<A: Application> Rig<A> {
-    fn touchlink_answers(&mut self) -> Vec<(u8, Vec<u8>)> {
+    pub(crate) fn touchlink_answers(&mut self) -> Vec<(u8, Vec<u8>)> {
         let from = 0x00AA_BBCC_DDEE_FF01;
         let port = (0..self.net.air.borrow().ports.len()).find(|p| self.net.air.borrow().ports[*p].ext == from).unwrap();
         let mut out = vec![];

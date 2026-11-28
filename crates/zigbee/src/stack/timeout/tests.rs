@@ -376,6 +376,19 @@ fn when_the_local_timeout_runs_out_the_parent_may_have_forgotten_it_and_the_next
 }
 
 #[test]
+fn a_frame_sent_after_the_local_timeout_while_the_network_is_searched_for_starts_no_rejoin() {
+    let mut s = agreed(0x01, EndDeviceTimeout::Seconds10);
+    s.ed_timeout.lapsed = true;
+    let now = s.hal.now;
+    s.start_rejoin(now, false);
+    assert_eq!((s.state, s.searching.is_some(), s.bdb.rejoining.is_some()), (State::Scan, true, false), "a search for the network under a key it does not know");
+    let timer = s.timer;
+    let h = s.new_header(nwk::FRAME_DATA, 0x0000, 30);
+    s.nwk_send(&h, &[0x00]);
+    assert_eq!((s.state, s.timer, s.bdb.rejoining.is_some()), (State::Scan, timer, false), "the frame is dropped and the search goes on, no rejoin begins over it");
+}
+
+#[test]
 fn a_data_poll_heard_after_the_local_timeout_keeps_the_place_again() {
     let mut s = agreed(0x01, EndDeviceTimeout::Seconds10);
     s.ed_timeout.lapsed = true;

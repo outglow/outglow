@@ -154,20 +154,26 @@ impl Rig {
     }
 
     fn bind(&mut self) {
+        self.bind_to(COORD_EXT);
+    }
+
+    fn bind_to(&mut self, dst: u64) {
         let mut p = EXT.to_le_bytes().to_vec();
         p.push(EP);
         p.extend_from_slice(&TEMPERATURE.to_le_bytes());
         p.push(3);
-        p.extend_from_slice(&COORD_EXT.to_le_bytes());
+        p.extend_from_slice(&dst.to_le_bytes());
         p.push(1);
         let short = self.stack.short_address();
-        self.net.coord.zdo(short, 0x0021, &p);
+        let seq = self.net.coord.zdo(short, 0x0021, &p);
+        let answered = |rig: &Rig| rig.net.coord.last_zdo(short, 0x8021).is_some_and(|r| r[0] == seq);
         for _ in 0..5_000 {
-            if self.net.coord.last_zdo(short, 0x8021).is_some() {
+            if answered(self) {
                 break;
             }
             self.run(1);
         }
+        assert!(answered(self), "answered");
         assert_eq!(self.net.coord.last_zdo(short, 0x8021).unwrap()[1], 0x00, "bound");
     }
 
@@ -316,4 +322,24 @@ fn a_sensor_that_joins_through_the_loop_listens_until_its_trust_center_link_key_
     let after = slept(rig.port);
     let in_a_window = |s: &Slept| cfg!(feature = "sleepy") && s.until.is_some_and(|u| u - s.at <= RECEIVE_WINDOW_MS);
     assert!(!after.is_empty() && after.iter().all(|s| !s.listening || in_a_window(s)), "the receiver off once the key is confirmed, but for the window after a poll: {after:?}");
+}
+
+#[test]
+fn a_report_to_a_binding_of_unknown_address_polls_fast_while_the_address_is_asked_for() {
+    let unknown = 0x00124B00_0000_00E1u64;
+    let mut rig = Rig::joined();
+    rig.stack.stay_awake(zigbee::stack::Holder::App, 2_000);
+    rig.bind_to(unknown);
+    while rig.stack.fast_poll_until(rig.now()).is_some() {
+        rig.run(1);
+    }
+    let (since, reports) = (rig.now(), rig.reports().len());
+    while rig.reports().len() == reports {
+        rig.turn();
+    }
+    let asked = rig.net.timed_nwk_sent_by(rig.port, since).into_iter().filter(|(_, _, h, p)| h.dst == 0xFFFD && p.get(9..17) == Some(&unknown.to_le_bytes()[..])).map(|(at, ..)| at).collect::<Vec<_>>();
+    assert_eq!(asked.len(), 1, "NWK_addr_req for the binding's IEEE address");
+    let until = rig.stack.fast_poll_until(asked[0]);
+    let fast = cfg!(feature = "sleepy").then_some(asked[0] + 10_000);
+    assert_eq!(until, fast, "polling fast for the answer the parent will hold, as long as the address is asked for");
 }

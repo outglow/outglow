@@ -31,6 +31,50 @@ fn an_acknowledgement_counts_the_failures_from_zero_and_a_busy_channel_is_none()
 }
 
 #[test]
+fn a_frame_its_parent_acknowledges_counts_the_failures_from_zero() {
+    let mut s = end_device(1_000);
+    s.core.nib.parent = 0x1003;
+    s.core.parent_failed();
+    s.core.parent_failed();
+    s.core.nwk_data(0x0000, &[0x40, 0x01, 0x06, 0x00, 0x04, 0x01, 0x01, 0x01, 0x00]);
+    assert_eq!(s.hal.sent.len(), 1, "sent to the parent with an acknowledgement asked for");
+    assert_eq!(s.core.parent_link_failures(), 0, "and acknowledged");
+}
+
+#[test]
+fn the_step_that_takes_the_parent_for_lost_does_nothing_else() {
+    let mut s = end_device(1_000);
+    s.core.ed_timeout.failures = PARENT_RETRIES;
+    s.core.ota.at = 1_000;
+    let ota = s.core.ota.state;
+    s.poll();
+    assert_eq!(s.core.state, State::Scan, "lost, a scan for a parent first");
+    assert_eq!((s.core.ota.state, s.core.ota.at), (ota, 1_000), "the OTA query due waits for the rejoin, not sent into it to be dropped");
+}
+
+#[test]
+fn only_an_end_device_takes_the_leave_of_its_parent_for_the_loss_of_it() {
+    for mut s in [end_device(1_000), quiet(1_000)] {
+        let lost = !s.core.routes();
+        s.core.nib.parent = 0x1234;
+        let h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0xFFFF, 0x1234, 1, 9);
+        s.core.parent_leaves(&h, 0x1234);
+        assert_eq!(s.core.state != State::Up, lost, "{:?}: off the network to look for a parent", s.core.role());
+    }
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn a_sleepy_end_device_that_must_take_a_new_address_polls_for_it_100_ms_later() {
+    let mut s = end_device(1_000);
+    s.core.node.role = Role::EndDevice { rx_on_when_idle: false };
+    let me = s.core.nib.short;
+    s.core.address_conflict_resolve(me);
+    assert_eq!(s.core.rejoin_wait.map(|w| w.0), Some(true), "waiting for the Rejoin Response its parent sends with the new address");
+    assert_eq!(s.core.poll_deadline(1_000), Some(1_100), "the first poll for it 100 ms on, not a short interval");
+}
+
+#[test]
 fn a_poll_is_counted_only_on_the_network() {
     let mut s = end_device(1_000);
     s.core.state = State::AssocPoll;
@@ -64,6 +108,7 @@ fn the_third_failure_is_due_at_once_and_a_rejoin_already_running_is_not() {
     assert!(!s.core.lost_timers(1_000));
     s.core.ed_timeout.failures = PARENT_RETRIES;
     assert_eq!(s.core.lost_deadline(1_000), Some(1_000));
+    assert_eq!(s.next_deadline(1_000), Some(1_000), "a deadline of the stack, due: a failure counted after the step's look at the parent brings another step at once");
     s.core.rejoin_wait = Some((true, 3_000, 0, 0));
     assert_eq!(s.core.lost_deadline(1_000), None);
     s.core.rejoin_wait = None;

@@ -74,6 +74,10 @@ fn a_router_heard_takes_the_front_and_the_one_heard_longest_ago_gives_its_place(
     s.upstream_heard(first, first_ext, 100, 50, 0);
     assert_eq!(heard_shorts(&s)[0], first, "heard again, first again");
     assert_eq!(s.heard_routers(), HEARD, "no entry twice");
+    let (mid, mid_ext) = router(HEARD as u16 - 1);
+    s.upstream_heard(mid, mid_ext, 100, 60, 0);
+    let order: Vec<u16> = [HEARD as u16 - 1, 0].into_iter().chain((1..HEARD as u16 - 1).rev()).map(|i| router(i).0).collect();
+    assert_eq!(heard_shorts(&s), order, "one heard again from the middle moves to the front, the others keep their places and none is lost");
     let (new, new_ext) = router(HEARD as u16);
     s.upstream_heard(new, new_ext, 100, 7, 1);
     assert_eq!(heard_shorts(&s).len(), HEARD);

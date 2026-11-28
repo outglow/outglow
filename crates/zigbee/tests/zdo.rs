@@ -286,6 +286,20 @@ fn a_failed_nwk_addr_response_teaches_nothing() {
     assert!(!net.nwk_sent_by(net.nodes[n].id, t).iter().any(|(_, h, p)| h.frame_type == nwk::FRAME_CMD && p.get(3..5) == Some(&[0x21, 0x43][..])));
 }
 
+#[cfg(feature = "router")]
+#[test]
+fn a_router_told_to_leave_by_mgmt_leave_req_leaves_half_a_second_later() {
+    let (mut net, n, short) = bulb();
+    let mut p = ext_of(&net, n).to_le_bytes().to_vec();
+    p.push(0);
+    let asked = net.now();
+    net.coord.zdo(short, MGMT_LEAVE_REQ, &p);
+    net.run_until(1_000, "the leave", |net| net.nodes[n].stack.state() != zigbee::stack::State::Up);
+    assert_eq!(net.coord.last_zdo(short, MGMT_LEAVE_REQ | 0x8000).map(|r| r[1]), Some(0x00), "answered first");
+    let left = net.now() - asked;
+    assert!((500..600).contains(&left), "a router leaves 500 ms after the request, its response out: {left} ms");
+}
+
 #[test]
 fn mgmt_leave_for_a_device_that_is_not_a_child_is_unknown_device() {
     let (mut net, _, short) = bulb();
