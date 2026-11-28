@@ -18,6 +18,8 @@ mod fragments;
 mod frame_counters;
 mod fuzz;
 mod frames;
+#[cfg(feature = "groups")]
+mod groups;
 #[cfg(feature = "green-power-proxy")]
 mod green_power;
 mod hibernation;

@@ -15,19 +15,9 @@ pub(crate) const DIAGNOSTICS: u16 = 0x0B05;
 #[cfg(feature = "finding-binding")]
 pub(crate) const TOUCHLINK: u16 = 0x1000;
 
-pub(crate) const SUCCESS: u8 = 0x00;
-pub(crate) const FAILURE: u8 = 0x01;
-pub(crate) const MALFORMED_COMMAND: u8 = 0x80;
-pub(crate) const UNSUP_COMMAND: u8 = 0x81;
-pub(crate) const UNSUPPORTED_ATTRIBUTE: u8 = 0x86;
-pub(crate) const INVALID_FIELD: u8 = 0x85;
-pub(crate) const INVALID_VALUE: u8 = 0x87;
-pub(crate) const READ_ONLY: u8 = 0x88;
-pub(crate) const INSUFFICIENT_SPACE: u8 = 0x89;
-pub(crate) const NOT_FOUND: u8 = 0x8B;
-pub(crate) const UNREPORTABLE_ATTRIBUTE: u8 = 0x8C;
-pub(crate) const INVALID_DATA_TYPE: u8 = 0x8D;
-pub(crate) const UNSUPPORTED_CLUSTER: u8 = 0xC3;
+pub(crate) use super::zcl_codes::status::{
+    FAILURE, INSUFFICIENT_SPACE, INVALID_DATA_TYPE, INVALID_FIELD, INVALID_VALUE, MALFORMED_COMMAND, NOT_FOUND, READ_ONLY, SUCCESS, UNREPORTABLE_ATTRIBUTE, UNSUPPORTED_ATTRIBUTE, UNSUPPORTED_CLUSTER, UNSUP_COMMAND,
+};
 
 const T_U16: u8 = 0x21;
 
@@ -53,7 +43,7 @@ const DISCOVER_ATTRIBUTES_EXTENDED_RSP: u8 = 0x16;
 const FC_GLOBAL_RSP: u8 = 0x18;
 const FC_GLOBAL_RSP_MFR: u8 = 0x1C;
 const TO_CLIENT: u8 = 0x08;
-pub(crate) const CLUSTER_REVISION: u16 = 0xFFFD;
+pub(crate) use super::zcl_codes::CLUSTER_REVISION;
 const DIAGNOSTICS_REVISION: u16 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

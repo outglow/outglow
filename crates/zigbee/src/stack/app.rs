@@ -1,7 +1,7 @@
 use super::basic::BasicInfo;
 use super::bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode};
 use super::zdo::PowerDescriptor;
-use super::{zcl, Core, Dest, Event, Handle, Holder, Link, NodeInfo, OtaState, PollRate, SendError, SendOptions, State};
+use super::{zcl, zcl_codes, Core, Dest, Event, Handle, Holder, Link, NodeInfo, OtaState, PollRate, SendError, SendOptions, State};
 use crate::hal::{AppItem, Hal, TxStatus, Wake};
 use crate::util::Long;
 #[doc = include_str!("../../docs/status.md")]
@@ -82,6 +82,22 @@ pub struct ZclCommand<'a> {
     pub global: bool,
     pub payload: &'a [u8],
 }
+
+impl ZclCommand<'_> {
+    #[doc = include_str!("../../docs/zcl-command-respond.md")]
+    pub fn respond(&self, rsp: &mut Long, id: u8) {
+        let toward = if self.to_client { 0 } else { zcl_codes::FC_TO_CLIENT };
+        let fc = zcl_codes::FC_CLUSTER | zcl_codes::FC_NO_DEFAULT_RESPONSE | toward;
+        match self.mfr {
+            Some(code) => {
+                rsp.u8(fc | zcl_codes::FC_MANUFACTURER);
+                rsp.u16(code);
+            }
+            None => rsp.u8(fc),
+        }
+        rsp.bytes(&[self.seq, id]);
+    }
+}
 #[doc = include_str!("../../docs/application.md")]
 pub trait Application {
     fn endpoint(&self, index: usize) -> Option<Endpoint>;
@@ -90,6 +106,7 @@ pub trait Application {
 
     fn read<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, out: &mut Long);
 
+    #[doc = include_str!("../../docs/app-check.md")]
     fn check(&self, _at: Attr, _value: &[u8]) -> Status {
         Status::SUCCESS
     }
@@ -110,6 +127,7 @@ pub trait Application {
 
     fn restore<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _joined: bool) {}
 
+    #[doc = include_str!("../../docs/app-factory-reset.md")]
     fn factory_reset<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {}
 
     fn settled(&self) -> bool {

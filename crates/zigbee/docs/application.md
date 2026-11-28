@@ -87,7 +87,9 @@ and values for the application to hand it to, from the
 [`BasicInfo`](crate::stack::basic::BasicInfo) that
 [`basic`](Application::basic) gives, and the core takes Reset to Factory
 Defaults on an endpoint with Basic itself (see the hooks below). Groups is served by the application too, over the group table
-of the core, which [`Cx`](crate::stack::Cx) exposes.
+of the core, which [`Cx`](crate::stack::Cx) exposes; the
+[`groups`](crate::stack::groups) module is the whole server for the
+application to hand the cluster to, with a hook for the removals.
 
 Everything the application is called with comes through the trait; there
 are no callbacks to register. Its methods that may change something get a
@@ -448,7 +450,9 @@ whether a write of `value` would be accepted, without writing it: return
 normally [`Status::INVALID_VALUE`](crate::stack::Status::INVALID_VALUE). The core has already checked that the
 attribute exists, that the type in the frame is its type and that it is
 writable. For Write Attributes Undivided the core checks every record
-before it writes any.
+before it writes any. It gets only `at` and `value` and `&self`, no
+[`Cx`]: a rule that needs the clock, the network or NV is kept in the
+application's own state.
 
 **[`write(cx, at, value)`](Application::write)** (required) stores the
 value. It is called only after the core's checks and `check` passed;
@@ -474,7 +478,10 @@ payload. What it returns decides the answer:
 
 `None` is meant for a payload that is too short, so that a `Reader` and
 `?` are enough to parse it. `rsp`, when used, is a complete ZCL frame:
-frame control, sequence number (`c.seq`), command id and payload. The
+frame control, sequence number (`c.seq`), command id and payload. [`c.respond(rsp, id)`](crate::stack::ZclCommand::respond)
+writes the header (0x19 for a server's answer, the manufacturer code
+included when the command had one); the numbers are in
+[`zcl_codes`](crate::stack::zcl_codes). The
 core sends it from `c.ep` back to `c.src` and `c.src_ep` under the profile
 of `c.ep`, with APS security if the request had it. It is sent
 whether or not the command was unicast: an application that must not
@@ -529,7 +536,9 @@ All have defaults that do nothing.
   [`stack`](crate::stack) module, "Leaving and factory reset"), and when a
   touchlink initiator gives it a new network. The core has erased NV
   ([`Nv::nv_erase`](crate::hal::Nv::nv_erase)) just before; the application
-  forgets its network-related state (scenes, for the lamp). The core clears
+  forgets its network-related state (scenes, for the lamp). A record of the
+  application that is to survive the reset is written again here from RAM
+  (the plug's StartUpOnOff). The core clears
   its own tables after the call.
 - **[`reset_to_defaults(cx)`](Application::reset_to_defaults)**: the
   Basic command Reset to Factory Defaults was received on an endpoint with

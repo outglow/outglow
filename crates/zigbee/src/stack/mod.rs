@@ -105,6 +105,26 @@ pub struct NodeInfo {
     pub role: crate::mac::Role,
     pub mains_powered: bool,
 }
+
+impl NodeInfo {
+    #[doc = include_str!("../../docs/node-info-new.md")]
+    pub const fn new(manufacturer: &'static str, model: &'static str, role: crate::mac::Role) -> NodeInfo {
+        NodeInfo {
+            manufacturer,
+            model,
+            sw_build: "",
+            manufacturer_code: 0,
+            app_version: 0,
+            hw_version: 0,
+            image_type: 0,
+            file_version: 0,
+            touchlink_master_key: None,
+            install_code: None,
+            role,
+            mains_powered: role.routes(),
+        }
+    }
+}
 #[doc = include_str!("../../docs/state.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -864,6 +884,10 @@ mod window;
 pub mod client;
 #[doc = include_str!("../../docs/basic.md")]
 pub mod basic;
+#[doc = include_str!("../../docs/groups.md")]
+pub mod groups;
+#[doc = include_str!("../../docs/zcl-codes.md")]
+pub mod zcl_codes;
 pub mod identify;
 #[doc = include_str!("../../docs/finding-binding.md")]
 #[cfg(feature = "finding-binding")]
