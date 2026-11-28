@@ -2,6 +2,8 @@ use zigbee::hal::{AppItem, Hal};
 use zigbee::stack::{AttrInfo, Cx, Dest, Event, Handle, Holder, Link, Outcome, Peer, Request, SendOptions, Status, ZclCommand};
 use zigbee::util::{due, elapsed, Long};
 
+pub use crate::CLUSTER_REVISION;
+
 pub const CLUSTER: u16 = 0x0500;
 pub const REVISION: u16 = 2;
 
@@ -10,7 +12,6 @@ pub const ZONE_TYPE: u16 = 0x0001;
 pub const ZONE_STATUS: u16 = 0x0002;
 pub const IAS_CIE_ADDRESS: u16 = 0x0010;
 pub const ZONE_ID: u16 = 0x0011;
-pub const CLUSTER_REVISION: u16 = 0xFFFD;
 
 pub const ZONE_ENROLL_RESPONSE: u8 = 0x00;
 pub const ZONE_STATUS_CHANGE_NOTIFICATION: u8 = 0x00;
@@ -65,20 +66,6 @@ pub const ATTRIBUTES: [(u16, AttrInfo); 6] = [
     (ZONE_ID, AttrInfo { ty: T_U8, writable: false, reportable: false }),
     (CLUSTER_REVISION, AttrInfo { ty: T_U16, writable: false, reportable: false }),
 ];
-
-#[inline]
-pub fn attributes(each: &mut dyn FnMut(u16, AttrInfo)) {
-    for (id, info) in ATTRIBUTES {
-        each(id, info);
-    }
-}
-
-pub fn commands(generated: bool) -> &'static [u8] {
-    match generated {
-        false => &[ZONE_ENROLL_RESPONSE],
-        true => &[ZONE_STATUS_CHANGE_NOTIFICATION, ZONE_ENROLL_REQUEST],
-    }
-}
 
 #[doc = include_str!("../docs/ias-zone-enroll.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +122,8 @@ pub struct IasZone {
 }
 
 impl IasZone {
+    pub const CLUSTER: u16 = CLUSTER;
+
     #[doc = include_str!("../docs/ias-zone-new.md")]
     pub const fn new(ep: u8, item: AppItem, zone_type: u16, method: Enroll, fixed: u16) -> IasZone {
         assert!(fixed & !(SUPERVISION_NOTIFY | RESTORE_NOTIFY) == 0, "ZCL8 8.2.2.1.1.3: only Supervision Notify and Restore Notify are properties of the zone");
@@ -186,6 +175,19 @@ impl IasZone {
 
     pub fn take_told(&mut self) -> Option<Told> {
         self.told.take()
+    }
+
+    pub fn attributes(&self, each: &mut dyn FnMut(u16, AttrInfo)) {
+        for (id, info) in ATTRIBUTES {
+            each(id, info);
+        }
+    }
+
+    pub fn commands(&self, generated: bool) -> &'static [u8] {
+        match generated {
+            false => &[ZONE_ENROLL_RESPONSE],
+            true => &[ZONE_STATUS_CHANGE_NOTIFICATION, ZONE_ENROLL_REQUEST],
+        }
     }
 
     pub fn read(&self, id: u16, out: &mut Long) -> Status {

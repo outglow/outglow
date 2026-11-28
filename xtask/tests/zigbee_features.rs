@@ -186,7 +186,7 @@ fn the_profiles_with_an_image_are_the_bulb_s_and_the_sensor_s() {
     let tc32 = parse(&read("crates/bulb-tc32/Cargo.toml"));
     let with: Vec<&str> = PROFILES.iter().filter(|p| p.tc32).map(|p| p.name).collect();
     assert_eq!(with, ["router-light", "sleepy-sensor"]);
-    assert_eq!(tc32["sensor"], Vec::<String>::new());
+    assert_eq!(tc32["sensor"], ["dep:zigbee-sensors"]);
     let bulb = &PROFILES[0];
     assert!(bulb.tc32, "the bulb's profile comes first: it has the most tests");
     let mut default = bulb.firmware.to_vec();

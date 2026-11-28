@@ -73,12 +73,12 @@ fn a_press_raises_the_value_a_timer_wake_does_not_and_off_a_network_nothing_is_s
     let mut stack = stand_in();
     stack.with_app(|app, cx| {
         app.woke(cx, Wake::Timer);
-        assert_eq!(app.value, FIRST);
+        assert_eq!(app.temperature.value(), Some(FIRST));
         app.woke(cx, Wake::Input(1));
-        assert_eq!(app.value, FIRST + PRESS_STEP);
+        assert_eq!(app.temperature.value(), Some(FIRST + PRESS_STEP));
         let at = app.sample_at;
         app.tick(cx, at);
-        assert_eq!((app.value, app.ready_at, app.sample_at), (FIRST + PRESS_STEP, None, at), "off a network nothing is sampled");
+        assert_eq!((app.temperature.value(), app.ready_at, app.sample_at), (Some(FIRST + PRESS_STEP), None, at), "off a network nothing is sampled");
     });
     assert_eq!(read(&mut stack, TEMPERATURE, MEASURED), (FIRST + PRESS_STEP).to_le_bytes());
 }
@@ -220,7 +220,7 @@ fn the_battery_reads_as_unknown_while_the_board_gives_no_reading_and_off_a_netwo
         app.tick(cx, at);
     });
     assert_eq!(stack.app().battery.millivolts(), None, "off a network the conversion is not taken");
-    assert_eq!(stack.app().value, FIRST);
+    assert_eq!(stack.app().temperature.value(), Some(FIRST));
 }
 
 #[test]

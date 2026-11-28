@@ -9,7 +9,7 @@ use zigbee_sim::rig::hal;
 use zigbee_sim::COORD_EXT;
 
 const EP: u8 = 1;
-const ZONE: u16 = zone::CLUSTER;
+const ZONE: u16 = IasZone::CLUSTER;
 const RECORD: AppItem = AppItem::new(30);
 const DEVICE_EXT: u64 = 0x00124B00_0000_1A50;
 const STRANGER: u16 = 0x7C7C;
@@ -43,7 +43,7 @@ impl Application for Sensor {
 
     fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
         if ours(ep, cluster) && mfr.is_none() {
-            zone::attributes(each);
+            self.zone.attributes(each);
         }
     }
 
@@ -61,7 +61,7 @@ impl Application for Sensor {
 
     fn commands(&self, ep: u8, cluster: u16, generated: bool) -> &[u8] {
         match ours(ep, cluster) {
-            true => zone::commands(generated),
+            true => self.zone.commands(generated),
             false => &[],
         }
     }

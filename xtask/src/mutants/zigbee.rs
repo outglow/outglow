@@ -7546,7 +7546,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-12: the sender of a frame not told to the application",
         file: "stack/sender.rs",
-        old: "self.sender.0 = from.map(|(short, ep)| self.peer(short, ep));",
+        old: "self.sender.0 = from;",
         new: "self.sender.0 = None;",
     },
     Mutation {

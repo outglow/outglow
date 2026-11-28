@@ -3,7 +3,7 @@ use crate::hal::Hal;
 
 #[cfg(feature = "sender-check")]
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Sender(Option<Peer>);
+pub(crate) struct Sender(Option<(u16, u8)>);
 
 #[cfg(not(feature = "sender-check"))]
 #[derive(Debug, Clone, Copy)]
@@ -39,11 +39,11 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn sender(&self) -> Option<Peer> {
-        self.sender.0
+        self.sender.0.map(|(short, ep)| self.peer(short, ep))
     }
 
     pub(crate) fn sender_is(&mut self, from: Option<(u16, u8)>) {
-        self.sender.0 = from.map(|(short, ep)| self.peer(short, ep));
+        self.sender.0 = from;
     }
 
     pub(crate) fn accepted(&self, app: &impl Application, ep: u8, cluster: u16, request: Request, src: u16, src_ep: u8) -> bool {
