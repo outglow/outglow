@@ -6,6 +6,7 @@ use zigbee::stack::poll_control::{self as poll, PollControl, PollLimits};
 use zigbee::stack::power_config::{self as pc, size, Battery, BatteryProfile};
 use zigbee::stack::{Application, Attr, AttrInfo, Cx, Endpoint, Event, NodeInfo, PowerDescriptor, ReportDefault, Status, ZclCommand};
 use zigbee::util::{due, Long};
+use zigbee_sensors::temperature::{self as temperature, Temperature};
 
 use crate::adc::{self, Sense};
 use crate::board::BOARD;
@@ -16,15 +17,14 @@ pub const BASIC: u16 = basic::CLUSTER;
 pub const POWER: u16 = pc::CLUSTER;
 pub const POLL: u16 = poll::CLUSTER;
 pub const IDENTIFY: u16 = identify::CLUSTER;
-pub const TEMPERATURE: u16 = 0x0402;
-pub const MEASURED: u16 = 0x0000;
-pub const MIN_MEASURED: u16 = 0x0001;
-pub const MAX_MEASURED: u16 = 0x0002;
-pub const TEMPERATURE_REVISION: u16 = 3;
-pub const CLUSTER_REVISION: u16 = 0xFFFD;
-pub const NO_LIMIT: i16 = i16::MIN;
-const S16: u8 = 0x29;
-const U16: u8 = 0x21;
+pub const TEMPERATURE: u16 = Temperature::CLUSTER;
+pub const MEASURED: u16 = temperature::MEASURED_VALUE;
+pub const MIN_MEASURED: u16 = temperature::MIN_MEASURED_VALUE;
+pub const MAX_MEASURED: u16 = temperature::MAX_MEASURED_VALUE;
+pub const TEMPERATURE_REVISION: u16 = temperature::REVISION;
+pub const CLUSTER_REVISION: u16 = temperature::CLUSTER_REVISION;
+pub const NO_LIMIT: i16 = temperature::UNKNOWN;
+const THERMOMETER: Temperature = Temperature::new(EP, NO_LIMIT, NO_LIMIT).with_value(Some(FIRST));
 const HA: u16 = 0x0104;
 pub const SAMPLE_MS: u32 = 30_000;
 pub const CONVERSION_MS: u32 = 20;
@@ -35,7 +35,7 @@ pub const POLL_RECORD: AppItem = AppItem::new(21);
 pub const POLL_LIMITS: PollLimits = PollLimits { check_in_min_qs: 240, long_poll_min_qs: 20, fast_poll_timeout_max_qs: 480 };
 const POLL_SERVER: PollControl = PollControl::new(EP, POLL_LIMITS);
 
-pub const MEASURED_AT: Attr = Attr { ep: EP, cluster: TEMPERATURE, id: MEASURED, mfr: None };
+pub const MEASURED_AT: Attr = Temperature::measured_at(EP);
 pub const PERCENTAGE_AT: Attr = Attr { ep: EP, cluster: POWER, id: pc::BATTERY_PERCENTAGE_REMAINING, mfr: None };
 pub const ALARM_STATE_AT: Attr = Attr { ep: EP, cluster: POWER, id: pc::BATTERY_ALARM_STATE, mfr: None };
 
@@ -48,13 +48,6 @@ static DEFAULTS: [ReportDefault; 3] = [
 pub const OTA: u16 = 0x0019;
 pub const OUT_CLUSTERS: &[u16] = if cfg!(feature = "sensor-ota") { &[OTA] } else { &[] };
 const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: HA, device_id: 0x0302, device_version: 0, in_clusters: &[BASIC, IDENTIFY, POWER, TEMPERATURE, POLL], out_clusters: OUT_CLUSTERS }];
-
-const TEMPERATURE_ATTRIBUTES: [(u16, AttrInfo); 4] = [
-    (MEASURED, AttrInfo { ty: S16, writable: false, reportable: true }),
-    (MIN_MEASURED, AttrInfo { ty: S16, writable: false, reportable: false }),
-    (MAX_MEASURED, AttrInfo { ty: S16, writable: false, reportable: false }),
-    (CLUSTER_REVISION, AttrInfo { ty: U16, writable: false, reportable: false }),
-];
 
 pub const NODE: NodeInfo = NodeInfo {
     manufacturer: "Outglow",
@@ -156,7 +149,7 @@ pub fn hal() -> crate::zb::Tc32Hal {
 }
 
 pub struct Sensor<B: BatteryVoltage + Indicator> {
-    pub value: i16,
+    pub temperature: Temperature,
     pub sample_at: u32,
     pub ready_at: Option<u32>,
     pub battery: Battery,
@@ -170,7 +163,7 @@ pub const POLL_UNSAVED: u8 = 2;
 
 impl<B: BatteryVoltage + Indicator> Sensor<B> {
     pub fn new(now: u32, board: B) -> Sensor<B> {
-        Sensor { value: FIRST, sample_at: now.wrapping_add(SAMPLE_MS), ready_at: None, battery: Battery::new(EP, B::PROFILE), poll: POLL_SERVER, board, unsaved: 0 }
+        Sensor { temperature: THERMOMETER, sample_at: now.wrapping_add(SAMPLE_MS), ready_at: None, battery: Battery::new(EP, B::PROFILE), poll: POLL_SERVER, board, unsaved: 0 }
     }
 
     fn measure<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
@@ -179,9 +172,9 @@ impl<B: BatteryVoltage + Indicator> Sensor<B> {
         }
     }
 
-    fn set<H: Hal>(&mut self, cx: &mut Cx<'_, H>, value: i16) {
-        self.value = value;
-        cx.changed(MEASURED_AT);
+    fn raise<H: Hal>(&mut self, cx: &mut Cx<'_, H>, step: i16) {
+        let value = self.temperature.value().unwrap_or(FIRST).wrapping_add(step);
+        self.temperature.set(cx, Some(value));
     }
 
     fn fresh_battery<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
@@ -214,7 +207,7 @@ impl<B: BatteryVoltage + Indicator> Application for Sensor<B> {
             (EP, BASIC, None) => basic::attributes(each),
             (EP, POWER, None) => pc::attributes(each),
             (EP, POLL, None) => poll::attributes(each),
-            (EP, TEMPERATURE, None) => TEMPERATURE_ATTRIBUTES.into_iter().for_each(|(id, info)| each(id, info)),
+            (EP, TEMPERATURE, None) => self.temperature.attributes(each),
             _ => {}
         }
     }
@@ -230,9 +223,9 @@ impl<B: BatteryVoltage + Indicator> Application for Sensor<B> {
             (POLL, id) => {
                 self.poll.read(id, out);
             }
-            (_, MEASURED) => out.u16(self.value as u16),
-            (_, MIN_MEASURED | MAX_MEASURED) => out.u16(NO_LIMIT as u16),
-            (_, CLUSTER_REVISION) => out.u16(TEMPERATURE_REVISION),
+            (TEMPERATURE, id) => {
+                self.temperature.read(id, out);
+            }
             _ => {}
         }
     }
@@ -281,7 +274,7 @@ impl<B: BatteryVoltage + Indicator> Application for Sensor<B> {
         }
         if self.ready_at.is_some_and(|at| due(now, at)) {
             self.ready_at = None;
-            self.set(cx, self.value.wrapping_add(1));
+            self.raise(cx, 1);
             self.measure(cx);
         }
         if due(now, self.sample_at) {
@@ -334,12 +327,12 @@ impl<B: BatteryVoltage + Indicator> Application for Sensor<B> {
             self.board.indicate(true);
         }
         if let Wake::Input(_) = why {
-            self.set(cx, self.value.wrapping_add(PRESS_STEP));
+            self.raise(cx, PRESS_STEP);
         }
     }
 
     fn announces(&self, at: Attr) -> bool {
-        at == MEASURED_AT || self.battery.announces(at)
+        self.temperature.announces(at) || self.battery.announces(at)
     }
 
     fn default_reports(&self) -> &'static [ReportDefault] {
