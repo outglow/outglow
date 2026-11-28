@@ -11,6 +11,7 @@ pub const NWK_KEY: Key = [0x01, 0x03, 0x05, 0x07, 0x09, 0x0b, 0x0d, 0x0f, 0x00, 
 const UPPER_RETRIES: u32 = 2;
 const APS_ACK_WAIT_MS: f64 = 1600.0;
 const PERSISTENCE_MS: f64 = 7500.0;
+const ASSOCIATION_PAN_AT_CAPACITY: u8 = 0x01;
 const APS_MAX_FRAME_RETRIES: u32 = 3;
 pub const POLL_CONTROL: u16 = 0x0020;
 const CHECK_IN: u8 = 0x00;
@@ -95,6 +96,8 @@ pub struct Coord {
     pub nwk_discover: u8,
     pub holds_for_sleepy: bool,
     pub answers_rejoin: bool,
+    pub timeout_rsp: Option<(u8, u8)>,
+    pub refuse_associations: u32,
     pub binds: Vec<(u8, u16)>,
     pub check_in_rsp: Option<(bool, u16)>,
     bound: HashSet<u64>,
@@ -171,6 +174,8 @@ impl Coord {
             nwk_discover: 0,
             holds_for_sleepy: false,
             answers_rejoin: false,
+            timeout_rsp: None,
+            refuse_associations: 0,
             binds: Vec::new(),
             check_in_rsp: None,
             bound: HashSet::new(),
@@ -387,14 +392,22 @@ impl Coord {
     }
 
     fn send_assoc_response(&mut self, air: &mut Air, ext: u64) {
-        let short = self.dev_mut(ext).map(|d| d.short).unwrap_or(0xFFFF);
+        let refused = self.refuse_associations > 0;
+        self.refuse_associations = self.refuse_associations.saturating_sub(1);
+        let (short, status) = match refused {
+            true => (0xFFFF, ASSOCIATION_PAN_AT_CAPACITY),
+            false => (self.dev_mut(ext).map(|d| d.short).unwrap_or(0xFFFF), 0x00),
+        };
         let mut payload = vec![0x02];
         payload.extend_from_slice(&short.to_le_bytes());
-        payload.push(0x00);
+        payload.push(status);
         let seq = nx(&mut self.st.mac_seq);
         let mpdu = mac_build(3, seq, &payload, self.st.pan, ext, 3, self.ext, 3, Some(self.st.pan), true, false);
         self.send_psdu(air, mpdu, 0.5, Some(3), None);
-        self.ev(air, "association-response", format!("short={short:#06x}"));
+        self.ev(air, "association-response", format!("short={short:#06x}, status={status:#04x}"));
+        if refused {
+            return;
+        }
         let t = air.now() + 30.0;
         air.at(t, self.cev(CoordEv::TransportKey { ext }));
     }
@@ -596,6 +609,12 @@ impl Coord {
                 self.ev(air, "rejoin-request", format!("src={src:#06x}, cap={:#04x}", p.get(1).copied().unwrap_or(0)));
                 let s = src.to_le_bytes();
                 self.nwk_send(air, src, &[0x07, s[0], s[1], 0x00], 1, true, 1, Some(src), true);
+            }
+            0x0B if self.timeout_rsp.is_some() && self.dev_by_short(src).is_some() => {
+                let (status, info) = self.timeout_rsp.unwrap();
+                let ext = self.dev_by_short(src).unwrap().ext;
+                self.ev(air, "end-device-timeout-request", format!("src={src:#06x}, data={}", hex(&p[1..])));
+                self.hold_nwk(air, crate::frames::NWK_CMD, src, &[0x0C, status, info], &Tx::new().radius(1).dst_ieee(ext));
             }
             0x05 => {
                 let n = p.get(1).copied().unwrap_or(0) as usize;
@@ -1228,6 +1247,20 @@ impl Coord {
         self.nwk_send(air, BCAST_ROUTERS, &body, 1, true, 1, Some(0xFFFF), true);
         let t = air.now() + self.ls_period_ms;
         air.at(t, self.cev(CoordEv::LinkStatusTick));
+    }
+
+    pub fn hold_nwk(&mut self, air: &mut Air, ftype: u8, dst: u16, payload: &[u8], o: &Tx) -> Sent {
+        let (frame, mac_dst, sent) = self.st.nwk_frame(ftype, dst, payload, o);
+        self.mac_data(air, mac_dst, frame, true);
+        sent
+    }
+
+    pub fn readdress(&mut self, ext: u64, short: u16) {
+        let Some(d) = self.dev_mut(ext) else { return };
+        let old = d.short;
+        d.short = short;
+        self.by_short.remove(&old);
+        self.by_short.insert(short, ext);
     }
 
     pub fn tx_nwk(&mut self, air: &mut Air, dst: u16, payload: &[u8], o: &Tx) -> Sent {
