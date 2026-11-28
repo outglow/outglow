@@ -1271,20 +1271,20 @@ impl<H: Hal> Core<H> {
         let v = self.fc_out;
         self.fc_out = v.wrapping_add(1);
         if self.fc_out >= self.fc_stored {
-            let ahead = self.fc_out.wrapping_add(self.counter_step());
+            let ahead = self.fc_out.saturating_add(self.counter_step());
             crate::fwlog!(self.hal, counters_ahead(ahead));
             self.reserve(ahead, self.aps_fc_stored);
         }
         v
     }
 
-    pub(crate) fn next_aps_fc(&mut self) -> u32 {
+    pub(crate) fn next_aps_fc(&mut self) -> Option<u32> {
         let v = self.aps_fc_out;
-        self.aps_fc_out = v.wrapping_add(1);
+        self.aps_fc_out = v.checked_add(1)?;
         if self.aps_fc_out >= self.aps_fc_stored {
-            self.reserve(self.fc_stored, self.aps_fc_out.wrapping_add(self.counter_step()));
+            self.reserve(self.fc_stored, self.aps_fc_out.saturating_add(self.counter_step()));
         }
-        v
+        Some(v)
     }
 
     pub(crate) fn next_mac_seq(&mut self) -> u8 {

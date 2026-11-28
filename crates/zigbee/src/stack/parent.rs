@@ -779,7 +779,9 @@ impl<H: Hal> Core<H> {
         body.u64(ext);
         body.u64(super::NO_TRUST_CENTER);
         let key = aps_key(&super::DISTRIBUTED_LINK_KEY, 2).unwrap_or([0; 16]);
-        let counter = self.next_aps_fc();
+        let Some(counter) = self.next_aps_fc() else {
+            return;
+        };
         self.aps_counter = self.aps_counter.wrapping_add(1);
         let mut f = Buf::new();
         f.u8(0x21);

@@ -1235,7 +1235,7 @@ impl Coord {
         h.write(&mut f);
         if h.security {
             let fc = self.fc;
-            self.fc += 1;
+            self.fc = self.fc.wrapping_add(1);
             nwk::secure(&Aes128::new(&self.key), self.key_seq, COORD_EXT, fc, &mut f, at, payload);
         } else {
             f.bytes(payload);
@@ -1419,7 +1419,7 @@ impl Coord {
         zcl.extend_from_slice(payload);
         let link = self.device(dst).map_or(self.join_key, |d| d.tclk);
         let counter = self.aps_fc;
-        self.aps_fc += 1;
+        self.aps_fc = self.aps_fc.wrapping_add(1);
         let mut f = vec![0x60, 1];
         f.extend_from_slice(&cluster.to_le_bytes());
         f.extend_from_slice(&0x0104u16.to_le_bytes());

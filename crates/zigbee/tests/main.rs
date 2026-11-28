@@ -24,6 +24,7 @@ mod end_device;
 mod end_device_sleepy;
 #[cfg(feature = "fragmentation")]
 mod fragments;
+mod frame_counters;
 mod fuzz;
 mod frames;
 #[cfg(feature = "green-power-proxy")]

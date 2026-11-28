@@ -261,7 +261,9 @@ impl<H: Hal> Core<H> {
         } else {
             f.bytes(&tx.buf[from..to]);
         }
-        self.nwk_data(peer, f.as_slice());
+        if f.ok() {
+            self.nwk_data(peer, f.as_slice());
+        }
     }
 
     pub(crate) fn on_fragment_ack(&mut self, src: u16, counter: u8, block: u8, bits: u8) {
