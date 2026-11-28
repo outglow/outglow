@@ -126,8 +126,10 @@ set must compile. cargo-mutants (`all_features` in `.cargo/mutants.toml`)
 tests with every feature. Each list of `cargo xtask mutants` names its own
 set: every feature, but none for the Zigbee stack's list `WITHOUT_FEATURES`
 (the stubs of `stack/*_off.rs` and the code under `cfg(not(feature))`, which
-a build with every feature leaves out); `--all-features`, `--features` and
-`--no-default-features` test every chosen list with another set.
+a build with every feature leaves out) and `profile-end-device` for its list
+`END_DEVICE` (what the feature sleepy covers in a build with every feature);
+`--all-features`, `--features` and `--no-default-features` test every chosen
+list with another set.
 
 `cargo xtask image-hash` prints the SHA-256 of an image built with a fixed
 file version and no touchlink key. `xtask/image.lock` holds it for the

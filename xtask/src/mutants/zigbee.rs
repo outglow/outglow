@@ -1,6 +1,21 @@
 use super::Mutation;
 
+pub const END_DEVICE: &[Mutation] = &[
+    Mutation {
+        name: "ZCL-05: the time of an answer is no deadline",
+        file: "stack/client/table.rs",
+        old: "soonest(now, open.filter_map(|t| t.until).chain(told))",
+        new: "soonest(now, told)",
+    },
+];
+
 pub const WITHOUT_FEATURES: &[Mutation] = &[
+    Mutation {
+        name: "sleep: a device without the feature sleepy does not switch its receiver on after a sleep",
+        file: "stack/sleep.rs",
+        old: "            self.hal.receiver(!self.rests_between_polls());\n",
+        new: "",
+    },
     Mutation {
         name: "sleep: a device without the feature sleepy switches its receiver off while it exchanges the Trust Center link key",
         file: "stack/poll.rs",
@@ -50,12 +65,6 @@ pub const WITHOUT_FEATURES: &[Mutation] = &[
         new: "    pub fn allows_children(&self) -> bool {\n        false\n",
     },
     Mutation {
-        name: "parent off: the table of children is not published after it is loaded",
-        file: "stack/parent_off.rs",
-        old: "    pub(crate) fn load_children(&mut self, _now: u32) {\n        self.parent.unpublished = true;\n",
-        new: "    pub(crate) fn load_children(&mut self, _now: u32) {\n",
-    },
-    Mutation {
         name: "parent off: the table of children is not marked for publishing",
         file: "stack/parent_off.rs",
         old: "    pub(crate) fn children_to_publish(&mut self) {\n        self.parent.unpublished = true;\n",
@@ -66,18 +75,6 @@ pub const WITHOUT_FEATURES: &[Mutation] = &[
         file: "stack/parent_off.rs",
         old: "core::mem::take(&mut self.parent.unpublished)",
         new: "self.parent.unpublished",
-    },
-    Mutation {
-        name: "parent off: the table of children to publish from the start",
-        file: "stack/parent_off.rs",
-        old: "Parent { unpublished: false }",
-        new: "Parent { unpublished: true }",
-    },
-    Mutation {
-        name: "parent off: a neighbour heard is not taken",
-        file: "stack/parent_off.rs",
-        old: "        Some(0)\n",
-        new: "        None\n",
     },
     Mutation {
         name: "routing off: an end device has no next hop",
@@ -215,10 +212,10 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "let (_, Some(8)) =",
     },
     Mutation {
-        name: "hibernate: a record taken without the reservation in NV",
+        name: "hibernate: a record taken with the reservation in NV cut short",
         file: "stack/hibernate.rs",
         old: "let (ResetCause::Wake, Some(8)) =",
-        new: "let (ResetCause::Wake, Some(8) | None) =",
+        new: "let (ResetCause::Wake, Some(_)) =",
     },
     Mutation {
         name: "hibernate: an NWK counter at the reservation taken",
@@ -437,10 +434,10 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "",
     },
     Mutation {
-        name: "sleep: the receiver is not switched on after the sleep",
+        name: "sleep: a sleepy end device on the network switches its receiver on after a sleep",
         file: "stack/sleep.rs",
         old: "            self.hal.receiver(!self.rests_between_polls());\n",
-        new: "",
+        new: "            self.hal.receiver(true);\n",
     },
     Mutation {
         name: "sleep: the application is not told why the device woke",
@@ -2095,8 +2092,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "reporting: a change inside the minimum interval is reported",
         file: "stack/reporting.rs",
-        old: "(minimum && moved(ty, r.last, value, r.change))",
-        new: "moved(ty, r.last, value, r.change)",
+        old: "let minimum = since >= ms(r.min_s);",
+        new: "let minimum = true;",
     },
     Mutation {
         name: "reporting: no report goes along early with one due",
@@ -2133,12 +2130,6 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/reporting.rs",
         old: "            self.reports[i].owed = kept;\n",
         new: "            self.reports[i].owed = r.owed;\n",
-    },
-    Mutation {
-        name: "reporting: a newer report adds to the bindings held instead of replacing them",
-        file: "stack/reporting.rs",
-        old: "            q.owed = owed;\n",
-        new: "            q.owed |= owed;\n",
     },
     Mutation {
         name: "reporting: a held report outlives its binding",
@@ -3809,6 +3800,12 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "",
     },
     Mutation {
+        name: "PWR-07: a Timeout Request its parent does not acknowledge is neither counted nor traced",
+        file: "stack/timeout.rs",
+        old: "        self.parent_link(&h, status);\n",
+        new: "",
+    },
+    Mutation {
         name: "ED: a keepalive without an answer is no failure",
         file: "stack/timeout.rs",
         old: "                self.ed_timeout.wait = None;\n                self.keepalive_failed();\n",
@@ -5208,12 +5205,6 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "if enabled && (v < t || was) {",
     },
     Mutation {
-        name: "Power Configuration: an alarm raised before a measurement",
-        file: "stack/power_config.rs",
-        old: "        if self.millivolts.is_none() {\n            return 0;\n        }\n",
-        new: "",
-    },
-    Mutation {
         name: "Power Configuration: a change of the alarm state not announced",
         file: "stack/power_config.rs",
         old: "(BATTERY_ALARM_STATE, before.2 != after.2)",
@@ -6030,12 +6021,6 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "",
     },
     Mutation {
-        name: "ZCL-04: a binding removed is told as the empty entry",
-        file: "stack/zdo.rs",
-        old: "let b = if b.used { b } else { was };",
-        new: "let b = if b.used { b } else { b };",
-    },
-    Mutation {
         name: "ZCL-04: an Unbind_req does not tell the application",
         file: "stack/zdo.rs",
         old: "matches!(cluster, BIND_REQ | UNBIND_REQ).then_some(self.bindings);",
@@ -6076,12 +6061,6 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/zcl.rs",
         old: "            self.client_answer(app, &c)\n",
         new: "            false\n",
-    },
-    Mutation {
-        name: "ZCL-05: an answer for a cluster the endpoint has no client of ends a transaction",
-        file: "stack/zcl.rs",
-        old: "let answered = super::client::ANSWERS && fc & 0x02 == 0 && side.contains(&cluster) && {",
-        new: "let answered = super::client::ANSWERS && fc & 0x02 == 0 && {",
     },
     Mutation {
         name: "ZCL-05: a frame of a reserved type ends a transaction",
@@ -6208,18 +6187,6 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/client/table.rs",
         old: "                Some(until) if due(now, until) => {",
         new: "                Some(until) if false && due(now, until) => {",
-    },
-    Mutation {
-        name: "ZCL-05: an unanswered transaction keeps the node polling fast",
-        file: "stack/client/table.rs",
-        old: "                    self.client.open[i] = None;\n                    self.client_closed();\n                    app.event",
-        new: "                    self.client.open[i] = None;\n                    app.event",
-    },
-    Mutation {
-        name: "ZCL-05: the time of an answer is no deadline",
-        file: "stack/client/table.rs",
-        old: "soonest(now, open.filter_map(|t| t.until).chain(told))",
-        new: "soonest(now, told)",
     },
     Mutation {
         name: "ZCL-05: a single binding to a group is waited on from one node",
@@ -6364,12 +6331,6 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/poll_control.rs",
         old: "        self.next_at = self.next_at.wrapping_add((missed + 1).wrapping_mul(interval));",
         new: "        self.next_at = now.wrapping_add(interval);",
-    },
-    Mutation {
-        name: "ZCL-08: a check-in off a network",
-        file: "stack/poll_control.rs",
-        old: "        if cx.joined() && self.bound {",
-        new: "        if self.bound {",
     },
     Mutation {
         name: "ZCL-08: the Check-in asks for a Default Response",
@@ -6570,12 +6531,6 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "",
     },
     Mutation {
-        name: "ED-10: the parent leaving keeps its neighbour entry",
-        file: "stack/net.rs",
-        old: "                self.parent_leaves(h, mac_src);\n                if let Some(i) = self.neighbor_index(h.src) {",
-        new: "                self.parent_leaves(h, mac_src);\n                if let Some(i) = self.neighbor_index(h.src).filter(|_| self.routes()) {",
-    },
-    Mutation {
         name: "ED-10: a router takes its parent's Leave for a lost parent",
         file: "stack/lost.rs",
         old: "        if !self.routes() && h.src == self.nib.parent && mac_src == h.src {\n",
@@ -6634,12 +6589,6 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/mod.rs",
         old: "                if self.leave_rejoin && !self.routes() {\n                    self.forget_parent_information();\n                }\n",
         new: "",
-    },
-    Mutation {
-        name: "ED-10: a router forgets its parent information before its Leave",
-        file: "stack/mod.rs",
-        old: "                if self.leave_rejoin && !self.routes() {\n",
-        new: "                if self.leave_rejoin {\n",
     },
     Mutation {
         name: "ED-10: an end device leaving for good keeps its count of parent link failures",

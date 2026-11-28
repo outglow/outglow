@@ -119,6 +119,7 @@ const LISTS: &[List] = &[
     List { krate: "zb-crypto", features: Features::All, mutations: crypto::MUTATIONS },
     List { krate: "zigbee", features: Features::All, mutations: zigbee::MUTATIONS },
     List { krate: "zigbee", features: Features::NONE, mutations: zigbee::WITHOUT_FEATURES },
+    List { krate: "zigbee", features: Features::Named { defaults: false, list: "profile-end-device" }, mutations: zigbee::END_DEVICE },
     List { krate: "ble", features: Features::All, mutations: ble::MUTATIONS },
 ];
 
