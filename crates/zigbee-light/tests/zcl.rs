@@ -11,7 +11,6 @@ const LEVEL: u16 = 0x0008;
 const COLOR: u16 = 0x0300;
 const DIAG: u16 = 0x0B05;
 const TOUCHLINK: u16 = 0x1000;
-const SETTINGS: u16 = 0xFC5F;
 const MFR: u16 = 0x1141;
 
 fn bulb_with(identity: Identity) -> (Net, usize, u16) {
@@ -84,8 +83,7 @@ fn missing(id: u16) -> (u16, u8, Vec<u8>) {
 #[cfg(feature = "fragmentation")]
 #[test]
 fn every_basic_attribute_has_its_type_and_value() {
-    let (mut net, n, short) = bulb_with(Identity { app_version: 7, hw_version: 3, sw_build: "1.2.3", ble: true, ..IDENTITY });
-    net.nodes[n].stack.set_ble_active(true);
+    let (mut net, _, short) = bulb_with(Identity { app_version: 7, hw_version: 3, sw_build: "1.2.3", ..IDENTITY });
     let ids = [0x0000, 0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x0007, 0x0008, 0x0009, 0x000A, 0x000B, 0x0012, 0x4000, 0xFFFD, 0x0010];
     assert_eq!(
         read(&mut net, short, BASIC, &ids),
@@ -112,8 +110,7 @@ fn every_basic_attribute_has_its_type_and_value() {
 
 #[test]
 fn every_attribute_of_the_light_clusters_has_its_type_and_value() {
-    let (mut net, n, short) = bulb_with(IDENTITY_BLE);
-    net.nodes[n].stack.set_ble_active(true);
+    let (mut net, _, short) = bulb_with(IDENTITY);
     assert_eq!(read(&mut net, short, IDENTIFY, &[0x0000, 0xFFFD, 0x0001]), vec![ok(0, &[0x21, 0, 0]), ok(0xFFFD, &[0x21, 2, 0]), missing(1)]);
     #[cfg(feature = "groups")]
     assert_eq!(read(&mut net, short, GROUPS, &[0x0000, 0xFFFD]), vec![ok(0, &[0x18, 0]), ok(0xFFFD, &[0x21, 3, 0])]);
@@ -156,8 +153,7 @@ fn every_attribute_of_the_light_clusters_has_its_type_and_value() {
 #[cfg(feature = "fragmentation")]
 #[test]
 fn the_colour_attributes_of_a_tunable_white_and_a_colour_light() {
-    let (mut net, n, short) = bulb_with(Identity { ble: true, ..IDENTITY_TW });
-    net.nodes[n].stack.set_ble_active(true);
+    let (mut net, _, short) = bulb_with(IDENTITY_TW);
     let ids = [0x0000, 0x0001, 0x0002, 0x0003, 0x0004, 0x0007, 0x0008, 0x000F, 0x0010, 0x4001, 0x400A, 0x400B, 0x400C, 0x400D, 0x4010, 0xFFFD];
     let tw = read(&mut net, short, COLOR, &ids);
     let ct_min = bulb_core::CT_MIN.to_le_bytes();
@@ -191,12 +187,6 @@ fn the_colour_attributes_of_a_tunable_white_and_a_colour_light() {
     assert_eq!(c[11], ok(0x400B, &[0x21, 153, 0]));
     assert_eq!(c[12], ok(0x400C, &[0x21, 0x72, 0x01]));
     assert_eq!(c[13], ok(0x400D, &[0x21, 153, 0]));
-}
-
-#[test]
-fn the_ble_settings_attributes_and_their_revision() {
-    let (mut net, _, short) = bulb_with(IDENTITY_BLE);
-    assert_eq!(read(&mut net, short, SETTINGS, &[0xFFFD, 0x0003])[..], [ok(0xFFFD, &[0x21, 1, 0]), missing(3)]);
 }
 
 fn discover_commands(net: &mut Net, short: u16, cluster: u16, generated: bool, start: u8, max: u8) -> Vec<u8> {
@@ -238,8 +228,8 @@ fn the_commands_each_cluster_receives_and_generates() {
 
 #[test]
 fn the_manufacturer_commands_are_the_diagnostics_clear_and_no_others() {
-    let (mut net, _, short) = bulb_with(IDENTITY_BLE);
-    for (cluster, received) in [(DIAG, vec![1, 0x00]), (SETTINGS, vec![1])].into_iter().filter(|a| a.0 != DIAG || cfg!(feature = "diagnostics")) {
+    let (mut net, _, short) = bulb_with(IDENTITY);
+    for (cluster, received) in [(DIAG, vec![1, 0x00])].into_iter().filter(|_| cfg!(feature = "diagnostics")) {
         let seq = net.coord.zcl_mfr(short, cluster, 0x00, MFR, 0x11, &[0, 0xFF]);
         net.run(100);
         let rsp = net.coord.last_zcl_mfr(short, cluster, 0x12).unwrap();
@@ -296,16 +286,6 @@ fn a_cluster_command_for_the_diagnostics_other_than_clear_and_one_for_an_object_
         let seq = net.coord.zcl_mfr(short, DIAG, 0x01, MFR, 0x01, &[]);
         net.run(100);
         assert_eq!(net.coord.last_zcl_mfr(short, DIAG, 0x0B).unwrap(), vec![0x1C, 0x41, 0x11, seq, 0x0B, 0x01, 0x81]);
-    }
-    for ep in [2u8, 7, 8] {
-        let cluster = match ep {
-            7 => 0x0010,
-            8 => 0x000D,
-            _ => 0x000C,
-        };
-        let seq = net.coord.zcl_ep(short, ep, cluster, 0x01, 0x00, &[]);
-        net.run(100);
-        assert_eq!(net.coord.last_zcl_ep(short, ep, cluster, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x00, 0x81], "endpoint {ep}");
     }
 }
 
@@ -556,8 +536,8 @@ fn light_clusters(net: &mut Net, short: u16) -> Vec<u16> {
 #[test]
 fn the_light_endpoint_serves_the_clusters_of_its_variant() {
     let base = [BASIC, IDENTIFY, GROUPS, SCENES, ON_OFF, LEVEL].into_iter().filter(|c| listed(*c));
-    for (tw, ble) in [(true, true), (true, false), (false, true)] {
-        let identity = Identity { color_temperature: tw, ble, ..IDENTITY };
+    for tw in [true, false] {
+        let identity = Identity { color_temperature: tw, ..IDENTITY };
         let (mut net, _, short) = bulb_with(identity);
         let mut want: Vec<u16> = base.clone().collect();
         if tw {
@@ -569,11 +549,8 @@ fn the_light_endpoint_serves_the_clusters_of_its_variant() {
         if listed(TOUCHLINK) {
             want.push(TOUCHLINK);
         }
-        if ble {
-            want.push(SETTINGS);
-        }
-        assert_eq!(light_clusters(&mut net, short), want, "tw {tw} ble {ble}");
-        assert_eq!(LightApp::clusters(&identity), want, "tw {tw} ble {ble}: the list of the descriptor is the lamp's const one");
+        assert_eq!(light_clusters(&mut net, short), want, "tw {tw}");
+        assert_eq!(LightApp::clusters(&identity), want, "tw {tw}: the list of the descriptor is the lamp's const one");
     }
 }
 
@@ -585,66 +562,13 @@ fn writing_the_identify_time_starts_identifying() {
     assert_eq!(read(&mut net, short, IDENTIFY, &[0x0000]), vec![ok(0, &[0x21, 5, 0])]);
 }
 
-fn discover(net: &mut Net, short: u16, ep: u8, cluster: u16, mfr: bool, start: u16, max: u8) -> Vec<u8> {
-    let p = [&start.to_le_bytes()[..], &[max]].concat();
-    net.coord.zcl_rx.clear();
-    net.coord.zcl_rx_ep.clear();
-    let seq = if mfr { net.coord.zcl_mfr(short, cluster, 0x00, MFR, 0x15, &p) } else { net.coord.zcl_ep(short, ep, cluster, 0x00, 0x15, &p) };
-    net.run(100);
-    let rsp = net.coord.zcl_rx.iter().rev().find(|(s, c, f)| *s == short && *c == cluster && f.contains(&seq)).unwrap().2.clone();
-    let at = if mfr { 5 } else { 3 };
-    assert_eq!(rsp[at - 1], 0x16);
-    rsp[at..].to_vec()
-}
-
+#[cfg(feature = "diagnostics")]
 #[test]
-fn the_attributes_of_an_object_can_be_discovered() {
+fn writes_to_the_diagnostics_answer_what_is_wrong() {
     let (mut net, _, short) = bulb_with(IDENTITY);
-    assert_eq!(
-        discover(&mut net, short, 7, 0x0010, false, 0, 20),
-        vec![1, 0x1C, 0x00, 0x42, 0x01, 0x51, 0x00, 0x10, 0x01, 0x55, 0x00, 0x10, 0x07, 0x6F, 0x00, 0x18, 0x05, 0xFD, 0xFF, 0x21, 0x01]
-    );
-    assert_eq!(discover(&mut net, short, 7, 0x0010, false, 0x52, 1), vec![0, 0x55, 0x00, 0x10, 0x07]);
-}
-
-#[test]
-fn writes_to_the_diagnostics_and_to_objects_answer_what_is_wrong() {
-    let (mut net, _, short) = bulb_with(IDENTITY);
-    #[cfg(feature = "diagnostics")]
     assert_eq!(global(&mut net, short, DIAG, 0x02, &[0x00, 0x00, 0x21, 1, 0]), Some(vec![0x04, 0x88, 0x00, 0x00]));
-    #[cfg(feature = "diagnostics")]
     assert_eq!(global(&mut net, short, DIAG, 0x02, &[0x00, 0x00, 0x20, 1]), Some(vec![0x04, 0x8D, 0x00, 0x00]));
-    #[cfg(feature = "diagnostics")]
     assert_eq!(global(&mut net, short, DIAG, 0x02, &[0x99, 0x00, 0x20, 1]), Some(vec![0x04, 0x86, 0x99, 0x00]));
-    let seq = net.coord.zcl_ep(short, 7, 0x0010, 0x00, 0x02, &[0x99, 0x00, 0x10, 1]);
-    net.run(100);
-    assert_eq!(net.coord.last_zcl_ep(short, 7, 0x0010, 0x04).unwrap(), vec![0x18, seq, 0x04, 0x86, 0x99, 0x00]);
-}
-
-#[test]
-fn the_object_reports_fill_a_table_of_eleven() {
-    let (mut net, _, short) = bulb_with(IDENTITY);
-    let mut statuses = vec![];
-    for ep in 2..=6u8 {
-        for attr in [0x0055u16, 0x006F] {
-            let a = attr.to_le_bytes();
-            let ty = if attr == 0x0055 { 0x39 } else { 0x18 };
-            let mut p = vec![0x00, a[0], a[1], ty, 1, 0, 0x10, 0x0E];
-            if ty == 0x39 {
-                p.extend_from_slice(&1.0f32.to_le_bytes());
-            }
-            let seq = net.coord.zcl_ep(short, ep, 0x000C, 0x00, 0x06, &p);
-            net.run(60);
-            statuses.push(net.coord.last_zcl_ep(short, ep, 0x000C, 0x07).unwrap()[1..].to_vec() == vec![seq, 0x07, 0x00]);
-        }
-    }
-    assert!(statuses.iter().all(|s| *s), "ten fit");
-    let seq = net.coord.zcl_ep(short, 7, 0x0010, 0x00, 0x06, &[0x00, 0x55, 0x00, 0x10, 1, 0, 0x10, 0x0E]);
-    net.run(60);
-    assert_eq!(net.coord.last_zcl_ep(short, 7, 0x0010, 0x07).unwrap(), vec![0x18, seq, 0x07, 0x00], "the eleventh");
-    let seq = net.coord.zcl_ep(short, 7, 0x0010, 0x00, 0x06, &[0x00, 0x6F, 0x00, 0x18, 1, 0, 0x10, 0x0E]);
-    net.run(60);
-    assert_eq!(net.coord.last_zcl_ep(short, 7, 0x0010, 0x07).unwrap(), vec![0x18, seq, 0x07, 0x89, 0x00, 0x6F, 0x00], "no room for a twelfth");
 }
 
 #[cfg(feature = "groups")]

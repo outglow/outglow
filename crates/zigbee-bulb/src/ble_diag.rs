@@ -1,4 +1,4 @@
-use super::LightApp;
+use super::ProductApp;
 use zigbee::hal::Hal;
 use zigbee::stack::{ble_ev, AttrInfo, Cx, DiagCounter};
 
@@ -32,7 +32,7 @@ pub(crate) fn attributes(each: &mut dyn FnMut(u16, AttrInfo)) {
     }
 }
 
-impl LightApp {
+impl<A> ProductApp<A> {
     pub(crate) fn ble_value(&self, id: u16) -> Option<u32> {
         ATTRIBUTES.iter().find(|a| a.0 == id).map(|a| a.1(&self.ble_counters))
     }

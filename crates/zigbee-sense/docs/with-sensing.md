@@ -8,7 +8,7 @@ use zigbee_light::LightApp;
 #     manufacturer: "", model: "", sw_build: "", manufacturer_code: 0x1141, app_version: 1,
 #     hw_version: 1, color_temperature: false, ct_min: 153, ct_max: 454, color: false,
 #     image_type: 0, file_version: 0, touchlink_master_key: None, install_code: None,
-#     role: zigbee::mac::Role::Router, mains_powered: true, ble: false,
+#     role: zigbee::mac::Role::Router, mains_powered: true,
 # };
 let lamp = LightApp::clusters(&identity);
 let all: [u16; 10] = zigbee_sense::with_sensing(lamp);

@@ -34,11 +34,11 @@ fn discover(net: &mut Net, short: u16, cluster: u16, start: u16, max: u8) -> Vec
 
 #[test]
 fn the_light_endpoint_serves_the_clusters_of_its_variant_and_those_of_the_sensing_last() {
-    for (tw, ble) in [(false, false), (true, false), (false, true), (true, true)] {
-        let identity = Identity { color_temperature: tw, ble, ..IDENTITY };
+    for tw in [false, true] {
+        let identity = Identity { color_temperature: tw, ..IDENTITY };
         let (mut net, short) = bulb_with(identity);
         let want = [LightApp::clusters(&identity), &CLUSTERS].concat();
-        assert_eq!(light_clusters(&mut net, short), want, "tw {tw} ble {ble}");
+        assert_eq!(light_clusters(&mut net, short), want, "tw {tw}");
         assert_eq!(want[want.len() - 2..], [OCCUPANCY, SENSE]);
     }
 }

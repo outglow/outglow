@@ -5,10 +5,9 @@ The lamp on the Zigbee stack of the crate `zigbee`: an application
 Control and Scenes (ZCL8 chapters 3.8, 3.10, 5.2 and 3.7), the light side of
 Identify and Groups (the stack serves the clusters; the lamp blinks and
 answers the commands of Groups), the lamp's attribute tables, its model of the
-transitions it has started, and the clusters of the Outglow product that live
-with the lamp today: the BLE settings (manufacturer cluster 0xFC5F), the
-diagnostic objects on endpoints 2 to 8 and the BLE counters of Diagnostics.
-`no_std`, no allocation. The device types are those of the Lighting &
+transitions it has started. Nothing of a product: the Outglow bulb's BLE
+settings, its diagnostic objects and its BLE counters are the crate
+`zigbee-bulb`'s, around the lamp. `no_std`, no allocation. The device types are those of the Lighting &
 Occupancy Device Specification (15-0014-05): a dimmable, a colour temperature
 or an extended colour light, as [`Identity`] says.
 
@@ -29,10 +28,10 @@ stack.set_light(&state)                                                   (Light
 [`NewLightStack`] builds the stack with the lamp from an [`Identity`], the
 node's fields with the lamp's. [`LightStackExt`] adds the lamp's methods to
 every stack whose application is a [`Light`] (the lamp itself, or an
-application around it such as `zigbee-sense`'s): `poll`, a `step` that then
-returns the oldest queued lamp command, `set_light`, which tells the lamp
-what the hardware really shows, the light settings and the BLE settings of
-the product. The rest of the stack's API is the stack's own.
+application around it such as `zigbee-sense`'s or `zigbee-bulb`'s): `poll`,
+a `step` that then returns the oldest queued lamp command, `set_light`,
+which tells the lamp what the hardware really shows, and the light
+settings. The rest of the stack's API is the stack's own.
 
 A complete loop of the lamp on a host, with a HAL that receives nothing (the
 HAL is the minimal one of the stack's `hal` guide, hidden here):
@@ -99,7 +98,6 @@ const IDENTITY: Identity = Identity {
     install_code: None,
     role: Role::Router,
     mains_powered: true,
-    ble: false,
 };
 
 struct Lamp {

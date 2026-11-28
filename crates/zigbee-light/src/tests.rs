@@ -27,7 +27,6 @@ pub(crate) const IDENTITY: Identity = Identity {
         None => Role::EndDevice { rx_on_when_idle: true },
     },
     mains_powered: true,
-    ble: false,
 };
 
 pub(crate) const COLOUR: Identity = Identity { color: true, color_temperature: true, ..IDENTITY };

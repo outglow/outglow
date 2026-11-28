@@ -6,11 +6,12 @@ use zigbee::hal::{NvId, NvItem, ResetCause};
 use zigbee::mac::{self, Addr};
 use zigbee::nwk;
 use zigbee::stack::{OtaState, State};
-use zigbee_light::{BleMode, Identity, LightApp};
+use zigbee_bulb::{BleMode, ProductStackExt};
+use zigbee_light::{Identity, LightApp};
 use zigbee::util::Buf;
 
 type Records = BTreeMap<u8, Vec<u8>>;
-pub(crate) type Net = crate::sim::NetOf<crate::Bulb>;
+pub(crate) type Net = crate::sim::NetOf<super::Bulb>;
 
 pub(crate) trait Product: SimApp {
     const RECORDS: &'static [(NvId, &'static str)] = &[];
@@ -19,13 +20,9 @@ pub(crate) trait Product: SimApp {
     fn populate(_net: &mut Net, _short: u16, _other: u16) {}
 }
 
-impl Product for LightApp {
-    const NV_LAST: u8 = LightApp::NV_LAST;
-}
-
 const ORIGIN: &str = "e807a0f";
 const SCENES_RECORD: NvId = LightApp::SCENES.id();
-const SETTINGS_RECORD: NvId = LightApp::SETTINGS.id();
+const SETTINGS_RECORD: NvId = zigbee_bulb::RECORD.id();
 
 const ITEMS: &[(NvId, &str)] = &[
     (NvItem::Network.id(), "Network"),
@@ -95,20 +92,12 @@ const OTA_BLOCKS_AT_THE_CUT: u32 = 125;
 const OTA_FILE_HEADERS: usize = 62;
 const OTA_STAGED_AT_THE_CUT: usize = OTA_BLOCKS_AT_THE_CUT as usize * OTA_BLOCK - OTA_FILE_HEADERS;
 
-fn product(identity: Identity) -> Identity {
-    Identity { ble: true, ..identity }
-}
-
 pub(crate) fn bulbs() -> [(&'static str, Identity); 3] {
-    [
-        ("dimm", product(IDENTITY)),
-        ("tw", product(IDENTITY_TW)),
-        ("colour", product(IDENTITY_COLOR)),
-    ]
+    [("dimm", IDENTITY), ("tw", IDENTITY_TW), ("colour", IDENTITY_COLOR)]
 }
 
 fn items() -> impl Iterator<Item = &'static (NvId, &'static str)> {
-    ITEMS.iter().chain(<crate::Bulb as Product>::RECORDS)
+    ITEMS.iter().chain(<super::Bulb as Product>::RECORDS)
 }
 
 fn name_of(id: u8) -> &'static str {
@@ -124,7 +113,7 @@ fn unhex(text: &str) -> Vec<u8> {
 }
 
 fn snapshot_path(bulb: &str) -> PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../zigbee-light/tests/nv_snapshot").join(format!("{bulb}.txt"))
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/nv_snapshot").join(format!("{bulb}.txt"))
 }
 
 fn render(bulb: &str, records: &Records) -> String {
@@ -528,7 +517,7 @@ fn populate(identity: Identity) -> (Net, usize) {
     net.run(2_000);
     restart(&mut net, n, ResetCause::PowerOn);
     net.run(20_000);
-    crate::Bulb::populate(&mut net, short, other);
+    super::Bulb::populate(&mut net, short, other);
     let zeds = children(&mut net, short);
     assert_eq!(net.nodes[n].stack.child_count(), zeds.len());
     download_until_the_cut(&mut net, n, &identity);
@@ -562,7 +551,7 @@ fn regenerate_the_snapshots() {
         let (again, k) = populate(identity);
         assert_eq!(stored(&again, k), records, "{bulb}: the same records from a second run");
         let ids: Vec<u8> = records.keys().copied().collect();
-        assert_eq!(ids, (1..=<crate::Bulb as Product>::NV_LAST).collect::<Vec<u8>>(), "{bulb}: every item is stored");
+        assert_eq!(ids, (1..=<super::Bulb as Product>::NV_LAST).collect::<Vec<u8>>(), "{bulb}: every item is stored");
         std::fs::create_dir_all(snapshot_path(bulb).parent().unwrap()).unwrap();
         std::fs::write(snapshot_path(bulb), render(bulb, &records)).unwrap();
     }
@@ -804,7 +793,7 @@ fn a_restart_steps_the_frame_counters_and_counts_itself_and_leaves_every_other_r
         let (resets, watchdog) = ((RESETS_STORED + 1).to_le_bytes(), WATCHDOG_RESETS_STORED.to_le_bytes());
         for (id, bytes) in &r.records {
             let item = items().find(|(item, _)| item.get() == *id).map(|(item, _)| *item);
-            assert!(item.is_some() || *id > <crate::Bulb as Product>::NV_LAST, "{bulb}: item {id} is a known item");
+            assert!(item.is_some() || *id > <super::Bulb as Product>::NV_LAST, "{bulb}: item {id} is a known item");
             let want = match item {
                 Some(item) if item == NvItem::Counters.id() => stepped.clone(),
                 Some(item) if item == NvItem::Boot.id() => vec![1, resets[0], resets[1], watchdog[0], watchdog[1]],

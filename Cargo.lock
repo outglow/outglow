@@ -1589,6 +1589,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zigbee-bulb"
+version = "0.1.0"
+dependencies = [
+ "bulb-core",
+ "memcap",
+ "zigbee",
+ "zigbee-light",
+ "zigbee-sense",
+ "zigbee-sim",
+]
+
+[[package]]
 name = "zigbee-examples"
 version = "0.1.0"
 dependencies = [

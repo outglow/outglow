@@ -2,7 +2,6 @@ use crate::sim::*;
 
 const ON_OFF: u16 = 0x0006;
 const LEVEL: u16 = 0x0008;
-const ANALOG_INPUT: u16 = 0x000C;
 
 fn bulb() -> (Net, usize, u16) {
     let mut net = Net::new();
@@ -26,15 +25,6 @@ fn the_broadcast_endpoint_reaches_every_endpoint_with_the_cluster_and_the_light_
     net.coord.zcl_rx_ep.clear();
     read_on_off(&mut net, short, 0x00, 0xFF);
     assert_eq!(net.coord.zcl_rx_ep, vec![1]);
-    net.coord.zcl_rx.clear();
-    net.coord.zcl_rx_ep.clear();
-    let aps = net.coord.aps_frame(0x00, 0xFF, ANALOG_INPUT, 0x0104, 1, &[0x00, 0x43, 0x00, 0x55, 0x00]);
-    net.coord.nwk_data(short, &aps);
-    net.run(300);
-    let mut eps = net.coord.zcl_rx_ep.clone();
-    eps.sort();
-    assert_eq!(eps, vec![2, 3, 4, 5, 6]);
-    assert!(net.coord.zcl_rx.iter().all(|(_, c, f)| *c == ANALOG_INPUT && f[..3] == [0x18, 0x43, 0x01]));
     net.coord.zcl_rx.clear();
     net.coord.zcl_rx_ep.clear();
     let aps = net.coord.aps_frame(0x00, 0xFF, 0x0B04, 0x0104, 1, &[0x00, 0x44, 0x00, 0x00, 0x00]);

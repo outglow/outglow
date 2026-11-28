@@ -12,7 +12,7 @@ const NO_LINE: u16 = 0xFFFF;
 
 impl Product for Bulb {
     const RECORDS: &'static [(NvId, &'static str)] = &[(SENSE_RECORD_ID, "Sense")];
-    const NV_LAST: u8 = zigbee_sense::NV_LAST;
+    const NV_LAST: u8 = if zigbee_sense::NV_LAST > zigbee_bulb::NV_LAST { zigbee_sense::NV_LAST } else { zigbee_bulb::NV_LAST };
 
     fn populate(net: &mut Net, short: u16, other: u16) {
         jitter(net);
@@ -45,7 +45,7 @@ fn the_motion_sensing_comes_back_with_its_line() {
         let snapshot = r.snapshot(SENSE_RECORD_ID);
         let lines: Vec<&[u8; SENSE_LINE]> = snapshot[SENSE_HEAD..].as_chunks::<SENSE_LINE>().0.iter().filter(|l| u16_at(&l[..], 0) != NO_LINE).collect();
         assert_eq!(lines.len(), 1, "{bulb}: the line to the other bulb");
-        assert!(r.net.nodes[r.n].stack.app().on(), "{bulb}");
+        assert!(r.net.nodes[r.n].stack.app().app().on(), "{bulb}");
         assert_eq!(read_mfr(&mut r.net, r.short, SENSE, 0x0000), vec![T_U8, snapshot[1]], "{bulb}");
         assert_eq!(read_mfr(&mut r.net, r.short, SENSE, 0x0001), vec![T_U8, ON_RATE], "{bulb}");
         assert_eq!(read(&mut r.net, r.short, 1, OCCUPANCY, 0x0010), [vec![T_U16], OCCUPIED_TO_UNOCCUPIED_S.to_le_bytes().to_vec()].concat(), "{bulb}");

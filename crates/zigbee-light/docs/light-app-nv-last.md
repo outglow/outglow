@@ -1,7 +1,8 @@
-The highest identifier among the lamp's records and the core's: 18
-([`SETTINGS`](LightApp::SETTINGS)); a product with records of its own
-beside the lamp's has a higher one (19 with the motion sensing of
-`zigbee-sense`, `zigbee_sense::NV_LAST`). A store
+The highest identifier among the lamp's records and the core's: 17, the
+core's `Reports` (the lamp's [`SCENES`](LightApp::SCENES) is 5); a product
+with records of its own beside the lamp's has a higher one (18 with the BLE
+settings of `zigbee-bulb`, `zigbee_bulb::NV_LAST`, 19 with the motion
+sensing of `zigbee-sense`, `zigbee_sense::NV_LAST`). A store
 that keeps the identifiers up to a bound (`bulb_core::nv::NvLog` of the
 bulb) is sized by it. The core's record of an end device, 22
 (`NvItem::EndDevice`, [`NvItem::MAX_ID`](zigbee::hal::NvItem::MAX_ID)), is

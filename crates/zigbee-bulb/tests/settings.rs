@@ -1,5 +1,6 @@
 use crate::sim::*;
-use zigbee_light::BleMode;
+use crate::Net;
+use zigbee_bulb::{BleMode, ProductStackExt};
 
 const SETTINGS: u16 = 0xFC5F;
 const CODE: u16 = 0x1141;
@@ -7,7 +8,6 @@ const FC_RSP_MFR: u8 = 0x1C;
 
 fn ble_bulb() -> (Net, usize, u16) {
     let mut net = Net::new();
-    net.identity = IDENTITY_BLE;
     let n = net.join_node();
     let short = net.nodes[n].short();
     (net, n, short)
@@ -41,21 +41,11 @@ fn the_cluster_is_on_the_endpoint_of_firmware_with_ble_only() {
     net.coord.zdo(short, 0x0004, &[s[0], s[1], 1]);
     net.run(50);
     let desc = net.coord.last_zdo(short, 0x8004).unwrap();
-    assert_eq!(desc[11] as usize, 6 + DIAGNOSTICS_LISTED + listed(0x0004) as usize + listed(0x1000) as usize);
-    let last = 12 + 2 * (desc[11] as usize - 1);
-    assert_eq!(&desc[last..last + 2], &[0x5F, 0xFC]);
-    assert_eq!(&desc[last + 2..], if listed(0x0019) { &[1, 0x19, 0x00][..] } else { &[0] });
-
-    let mut net = Net::new();
-    let n = net.join_node();
-    let short = net.nodes[n].short();
-    let seq = net.coord.zcl_mfr(short, SETTINGS, 0x00, CODE, 0x00, &[0, 0]);
-    net.run(50);
-    let rsp = net.coord.zcl_rx.iter().rev().find(|(s, c, _)| *s == short && *c == SETTINGS).unwrap().2.clone();
-    assert_eq!(rsp, vec![0x1C, 0x41, 0x11, seq, 0x0B, 0x00, 0x81]);
-    let seq = net.coord.zcl(short, SETTINGS, 0x00, 0x00, &[0, 0]);
-    net.run(50);
-    assert_eq!(net.coord.last_zcl(short, SETTINGS, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x00, 0xC3], "UNSUPPORTED_CLUSTER");
+    let sensing = zigbee_sense::CLUSTERS.len();
+    assert_eq!(desc[11] as usize, 6 + DIAGNOSTICS_LISTED + listed(0x0004) as usize + listed(0x1000) as usize + sensing);
+    let last = 12 + 2 * (desc[11] as usize - 1 - sensing);
+    assert_eq!(&desc[last..last + 2], &[0x5F, 0xFC], "the last of the product's, before those of the sensing");
+    assert_eq!(&desc[last + 2 + 2 * sensing..], if listed(0x0019) { &[1, 0x19, 0x00][..] } else { &[0] });
 }
 
 #[test]
@@ -141,7 +131,6 @@ fn leaving_the_network_brings_ble_back() {
     assert_eq!(net.nodes[n].stack.ble_mode(), BleMode::On, "and nothing of the setting is stored");
 }
 
-#[cfg(feature = "router")]
 #[test]
 fn reset_to_factory_defaults_brings_ble_back() {
     let (mut net, n, short) = ble_bulb();
@@ -162,7 +151,7 @@ fn a_damaged_settings_record_leaves_ble_on() {
     write(&mut net, short, 0x0000, 0x30, &[2]);
     let id = net.nodes[n].id;
     for bad in [vec![1, 7, 20, 0], vec![1, 2, 0, 0], vec![9, 2, 20, 0], vec![1, 2]] {
-        net.air.borrow_mut().ports[id].nv.insert(zigbee_light::LightApp::SETTINGS.get(), bad.clone());
+        net.air.borrow_mut().ports[id].nv.insert(zigbee_bulb::RECORD.get(), bad.clone());
         net.power_cycle(n);
         assert_eq!(net.nodes[n].stack.ble_mode(), BleMode::On, "record {bad:?}");
     }

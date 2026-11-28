@@ -241,8 +241,8 @@ fn every_identifier_is_the_cores_or_the_applications() {
     assert_eq!((0..=255).filter_map(NvItem::of).count(), 17, "the records of the core");
     assert_eq!(NvItem::of(NvItem::MAX_ID), Some(NvItem::EndDevice));
     assert!((NvItem::MAX_ID + 1..=255).all(|id| NvItem::of(id).is_none()), "the highest of the core");
-    assert_eq!([LightApp::SCENES.get(), LightApp::SETTINGS.get()], [5, 18], "the lamp's records keep their numbers");
-    assert_eq!(LightApp::NV_LAST, 18);
+    assert_eq!(LightApp::SCENES.get(), 5, "the lamp's record keeps its number");
+    assert_eq!(LightApp::NV_LAST, NvItem::Reports as u8, "the highest of the core's records of a router");
 }
 
 #[cfg(feature = "router")]

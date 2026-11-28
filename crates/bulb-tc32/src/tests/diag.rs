@@ -127,7 +127,7 @@ fn the_page_data_is_refreshed_once_a_second_and_what_changed_right_away() {
 #[test]
 fn the_stacks_events_take_the_c_firmwares_codes_where_they_mean_the_same() {
     use zigbee::stack::ev;
-use zigbee_light::ble_ev;
+use zigbee_bulb::ble_ev;
     assert_eq!(zigbee_event(ev::START, 1, 7, 11), (1, 1), "start, the reset cause");
     assert_eq!(zigbee_event(ev::UP, 0x1234, 0, 15), (5, 15), "joined, the channel");
     assert_eq!(zigbee_event(ev::LEFT, 0, 0, 15), (6, 0));

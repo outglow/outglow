@@ -1,0 +1,37 @@
+[package]
+name = "zigbee-bulb"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The Outglow bulb on the Zigbee stack (no_std, no allocation): the product's application around the lamp, with the BLE settings (manufacturer cluster 0xFC5F and their record), the diagnostic objects on endpoints 2 to 8 and the BLE counters of Diagnostics"
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bulb-core = { path = "../bulb-core" }
+zigbee = { path = "../zigbee", default-features = false }
+zigbee-light = { path = "../zigbee-light" }
+
+# The tests run the bulb as the firmware builds it (the stack's profile
+# profile-router-light, the lamp with its motion sensing) on the simulated
+# network of crates/zigbee-sim, with the lamp's model of
+# crates/zigbee-light/tests/sim.rs, as the tests of zigbee-sense do.
+[dev-dependencies]
+memcap = { path = "../memcap" }
+zigbee = { path = "../zigbee", default-features = false, features = ["profile-router-light"] }
+zigbee-light = { path = "../zigbee-light", features = ["profile-router-light"] }
+zigbee-sense = { path = "../zigbee-sense" }
+zigbee-sim = { path = "../zigbee-sim" }
+
+# One test binary, as for the stack: tests/main.rs declares every file of tests/.
+[[test]]
+name = "bulb"
+path = "tests/main.rs"
+
+# The same records as the bulb without the motion sensing stores them (the
+# image bulb-nosense): tests/nv_snapshot.rs once more, with ProductApp<LightApp>.
+[[test]]
+name = "nosense"
+path = "tests/nosense/main.rs"

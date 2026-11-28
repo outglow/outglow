@@ -4,10 +4,8 @@
 #[cfg(test)]
 extern crate std;
 
-mod ble_diag;
 mod dump;
 mod nv;
-mod objects;
 mod zcl;
 #[cfg(test)]
 mod tests;
@@ -20,8 +18,6 @@ use zigbee::hal::Hal;
 use zigbee::stack::memory::Part;
 use zigbee::stack::{Application, Cx, NodeInfo, Stack};
 
-pub use ble_diag::BleCounters;
-pub use zigbee::stack::ble_ev;
 pub use zcl::LightSettings;
 
 pub(crate) const CMDS: usize = 8;
@@ -48,7 +44,6 @@ pub struct Identity {
     pub install_code: Option<[u8; 16]>,
     pub role: zigbee::mac::Role,
     pub mains_powered: bool,
-    pub ble: bool,
 }
 
 impl Identity {
@@ -70,35 +65,6 @@ impl Identity {
         }
     }
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BleMode {
-    On,
-    Window,
-    Off,
-}
-
-impl BleMode {
-    pub(crate) fn from_u8(v: u8) -> Option<BleMode> {
-        match v {
-            0 => Some(BleMode::On),
-            1 => Some(BleMode::Window),
-            2 => Some(BleMode::Off),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn to_u8(self) -> u8 {
-        match self {
-            BleMode::On => 0,
-            BleMode::Window => 1,
-            BleMode::Off => 2,
-        }
-    }
-}
-
-pub const BLE_WINDOW_DEFAULT_MIN: u16 = 20;
-pub const BLE_WINDOW_MAX_MIN: u16 = 1440;
 
 pub(crate) const SCENES: usize = 8;
 
@@ -155,8 +121,6 @@ pub(crate) struct LightConfig {
     pub ct_min: u16,
     pub ct_max: u16,
     pub color: bool,
-    pub ble: bool,
-    pub manufacturer_code: u16,
 }
 #[doc = include_str!("../docs/light-app.md")]
 pub struct LightApp {
@@ -187,10 +151,6 @@ pub struct LightApp {
     pub(crate) scenes_dirty: bool,
     pub(crate) light: LightState,
     pub(crate) cmds: [Option<Command>; CMDS],
-    pub(crate) ble_mode: BleMode,
-    pub(crate) ble_window: u16,
-    pub(crate) ble_active: bool,
-    pub(crate) ble_counters: BleCounters,
     pub(crate) light_known: bool,
 }
 
@@ -240,16 +200,6 @@ impl Light for LightApp {
 
 #[doc = include_str!("../docs/light-stack-ext.md")]
 pub trait LightStackExt {
-    fn ble_mode(&self) -> BleMode;
-
-    fn ble_window_minutes(&self) -> u16;
-
-    fn set_ble_active(&mut self, active: bool);
-    #[doc = include_str!("../docs/set-ble-counters.md")]
-    fn set_ble_counters(&mut self, c: BleCounters);
-
-    fn ble_counters(&self) -> BleCounters;
-
     fn set_light(&mut self, s: &StateReport);
 
     fn poll(&mut self) -> Option<Command>;
@@ -262,26 +212,6 @@ pub trait LightStackExt {
 }
 
 impl<H: Hal, A: Light> LightStackExt for Stack<H, A> {
-    fn ble_mode(&self) -> BleMode {
-        self.app().lamp().ble_mode
-    }
-
-    fn ble_window_minutes(&self) -> u16 {
-        self.app().lamp().ble_window
-    }
-
-    fn set_ble_active(&mut self, active: bool) {
-        self.app_mut().lamp_mut().ble_active = active;
-    }
-
-    fn set_ble_counters(&mut self, c: BleCounters) {
-        self.with_cx(|app, cx| app.lamp_mut().ble_counted(cx, c));
-    }
-
-    fn ble_counters(&self) -> BleCounters {
-        self.app().lamp().ble_counters
-    }
-
     fn set_light(&mut self, s: &StateReport) {
         if self.with_cx(|app, cx| app.lamp_mut().set_light(cx, s)) {
             self.reports_take_values();
@@ -315,8 +245,6 @@ impl LightApp {
             ct_min: identity.ct_min,
             ct_max: identity.ct_max,
             color: identity.color,
-            ble: identity.ble,
-            manufacturer_code: identity.manufacturer_code,
         };
         LightApp {
             config,
@@ -358,10 +286,6 @@ impl LightApp {
                 y: 0,
             },
             cmds: [None; CMDS],
-            ble_mode: BleMode::On,
-            ble_window: BLE_WINDOW_DEFAULT_MIN,
-            ble_active: false,
-            ble_counters: BleCounters::default(),
             light_known: false,
         }
     }
@@ -544,8 +468,6 @@ impl LightApp {
     }
 
     pub(crate) fn forget(&mut self) {
-        self.ble_mode = BleMode::On;
-        self.ble_window = BLE_WINDOW_DEFAULT_MIN;
         self.scenes = [Scene::EMPTY; SCENES];
         self.scene_valid = false;
     }

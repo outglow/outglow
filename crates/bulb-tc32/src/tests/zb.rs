@@ -723,7 +723,7 @@ mod ble_switch {
 
     fn settings(mode: u8, minutes: u16) {
         let m = minutes.to_le_bytes();
-        nv::open().store(zigbee_light::LightApp::SETTINGS.get(), &[1, mode, m[0], m[1]]);
+        nv::open().store(zigbee_bulb::RECORD.get(), &[1, mode, m[0], m[1]]);
     }
 
     fn polls(link: &mut Link, n: usize, step_ms: u32) {

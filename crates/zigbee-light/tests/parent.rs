@@ -1676,9 +1676,7 @@ fn a_rejoining_child_keeps_its_address_unless_it_is_taken_or_reserved() {
 fn with_end_devices_not_allowed_a_new_one_cannot_rejoin_but_a_known_one_can() {
     let (mut net, a, mut zed) = with_sleepy_child();
     let sa = net.nodes[a].short();
-    let seq = net.coord.zcl_ep(sa, 7, 0x0010, 0x00, 0x02, &[0x55, 0x00, 0x10, 0]);
-    net.run(100);
-    assert_eq!(net.coord.last_zcl_ep(sa, 7, 0x0010, 0x04).unwrap(), vec![0x18, seq, 0x04, 0x00]);
+    net.nodes[a].stack.with_cx(|_, cx| cx.allow_children(false));
     let mine = zed.short;
     assert_eq!(secured_rejoin(&mut net, &mut zed, sa, mine), Some((mine, 0x00)), "a child it has");
     let mut stranger = Zed::new(&net.air, true);
@@ -1739,8 +1737,7 @@ fn a_childs_own_broadcast_is_not_held_for_it() {
 fn a_refused_rejoin_reaches_a_device_that_listens_at_once() {
     let (mut net, a, _zed) = with_sleepy_child();
     let sa = net.nodes[a].short();
-    net.coord.zcl_ep(sa, 7, 0x0010, 0x00, 0x02, &[0x55, 0x00, 0x10, 0]);
-    net.run(100);
+    net.nodes[a].stack.with_cx(|_, cx| cx.allow_children(false));
     let mut stranger = Zed::new(&net.air, false);
     net.link(0, stranger.id, 0);
     stranger.key = Some(NWK_KEY);

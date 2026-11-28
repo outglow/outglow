@@ -318,7 +318,7 @@ Leaving, whoever asked for it, does this:
   goes back to its defaults;
 - calls the application's
   [`factory_reset`](stack::Application::factory_reset) (the lamp forgets
-  its scenes and its BLE settings);
+  its scenes, the Outglow bulb its BLE settings);
 - goes to `Down` and, 3 to 5 s later, scans for a network to join.
 
 So leaving *is* the factory reset of the stack's own data. A device that has
@@ -347,7 +347,8 @@ and continues where it was:
   Green Power pairings, the progress of an OTA download, diagnostics
   counters, three octets of the application in `Tables`
   ([`tables_bytes`](stack::Application::tables_bytes)), and whatever the
-  application stores itself (the lamp: its settings and scenes), which it
+  application stores itself (the lamp: its scenes; the Outglow bulb: its
+  BLE settings), which it
   reads back in [`restore`](stack::Application::restore);
 - not kept: the neighbour table and the routes (rebuilt from Link Status and
   route discovery within seconds), incoming frame counters of neighbours,

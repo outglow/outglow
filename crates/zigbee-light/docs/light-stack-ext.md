@@ -14,6 +14,6 @@ stack, [`Stack::with_cx`](zigbee::Stack::with_cx).
   as reported ([`Stack::reports_take_values`](zigbee::Stack::reports_take_values)).
 - `light_settings`, `set_level_options`, `set_color_options`: the lamp's
   start-up and option attributes, for the product's own settings channel.
-- `ble_mode`, `ble_window_minutes`, `set_ble_active`, `set_ble_counters`,
-  `ble_counters`: the BLE settings and counters of the Outglow product, which
-  live with the lamp for now.
+
+A product's own methods are its own extension of the stack (the BLE
+settings and counters of the Outglow bulb: `zigbee_bulb::ProductStackExt`).

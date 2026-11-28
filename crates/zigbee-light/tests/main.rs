@@ -3,9 +3,6 @@ use memcap as _;
 
 mod sim;
 
-#[cfg(all(feature = "parent", feature = "diagnostics"))]
-type Bulb = zigbee_light::LightApp;
-
 mod application;
 #[cfg(feature = "zcl-client")]
 mod aps_acked;
@@ -29,15 +26,11 @@ mod memory;
 mod minimal;
 mod network;
 mod nv;
-#[cfg(all(feature = "parent", feature = "diagnostics"))]
-mod nv_snapshot;
-mod objects;
 #[cfg(all(feature = "parent", feature = "sleepy"))]
 mod pairs;
 #[cfg(feature = "parent")]
 mod parent;
 mod persistence;
-mod settings;
 mod sim_radio;
 #[cfg(feature = "touchlink-target")]
 mod touchlink;

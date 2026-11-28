@@ -155,7 +155,6 @@ const IDENTITY: Identity = Identity {
     install_code: None,
     role: zigbee::mac::Role::Router,
     mains_powered: true,
-    ble: false,
 };
 
 static ENDPOINT_1: [u16; LightApp::clusters(&IDENTITY).len() + 2] = with_sensing(LightApp::clusters(&IDENTITY));
@@ -275,5 +274,5 @@ fn every_field_of_the_sensing_is_in_the_dump() {
 
 #[test]
 fn the_record_bound_covers_the_lamp_s_records_and_the_sensing_s() {
-    assert_eq!((RECORD.get(), NV_LAST, LightApp::NV_LAST), (19, 19, 18));
+    assert_eq!((RECORD.get(), NV_LAST, LightApp::NV_LAST), (19, 19, 17));
 }

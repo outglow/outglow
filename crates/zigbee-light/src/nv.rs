@@ -1,36 +1,13 @@
-use zigbee::hal::{AppItem, Hal};
+use zigbee::hal::{AppItem, Hal, NvItem};
 use zigbee::stack::{Cx, NvBlob as Blob};
 use zigbee::util::{pack, Reader};
 
-use super::{BleMode, LightApp, Scene, SceneColour, BLE_WINDOW_MAX_MIN};
+use super::{LightApp, Scene, SceneColour};
 
 const SCENES_VERSION: u8 = 3;
-const SETTINGS_VERSION: u8 = 1;
 const ITEM_MAX: usize = zigbee::stack::NV_ITEM_MAX;
 
 impl LightApp {
-    pub(crate) fn store_settings<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
-        let mut b = Blob::new();
-        b.u8(SETTINGS_VERSION);
-        b.u8(self.ble_mode.to_u8());
-        b.u16(self.ble_window);
-        cx.nv_store_uncounted(LightApp::SETTINGS, b.slice());
-    }
-
-    pub(crate) fn load_settings<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
-        let mut raw = [0u8; 4];
-        if let Some(4) = cx.nv_load(LightApp::SETTINGS, &mut raw) {
-            let mut r = Reader::new(&raw);
-            let (Some(SETTINGS_VERSION), Some(mode), Some(window)) = (r.u8(), r.u8(), r.u16()) else {
-                return;
-            };
-            if let (Some(mode), true) = (BleMode::from_u8(mode), (1..=BLE_WINDOW_MAX_MIN).contains(&window)) {
-                self.ble_mode = mode;
-                self.ble_window = window;
-            }
-        }
-    }
-
     pub(crate) fn store_scenes<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         let mut b = Blob::new();
         b.u8(SCENES_VERSION);
@@ -82,8 +59,7 @@ impl LightApp {
 
 impl LightApp {
     pub const SCENES: AppItem = AppItem::new(5);
-    pub const SETTINGS: AppItem = AppItem::new(18);
     #[doc = include_str!("../docs/light-app-nv-last.md")]
-    pub const NV_LAST: u8 = LightApp::SETTINGS.get();
+    pub const NV_LAST: u8 = if LightApp::SCENES.get() > NvItem::Reports as u8 { LightApp::SCENES.get() } else { NvItem::Reports as u8 };
 }
 

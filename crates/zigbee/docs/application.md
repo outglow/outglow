@@ -57,8 +57,8 @@ The core does, for any application:
   with that code (in ascending order of identifier, none the core has),
   lists them among its own in Discover Attributes, reads them with
   [`read`](Application::read) and reports them when `reportable`; they are
-  never writable. The lamp puts the counters of the Outglow bulb's BLE
-  stack there, on endpoint 1 (`zigbee_light::BleCounters`).
+  never writable. The Outglow bulb puts the counters of its BLE stack
+  there, on endpoint 1 (`zigbee_bulb::BleCounters`).
   The OTA Upgrade client (with the feature `ota-client`), touchlink (with
   `touchlink-target`) and the Green Power proxy (endpoint 242, with the
   feature `green-power-proxy`) are the core's as well.

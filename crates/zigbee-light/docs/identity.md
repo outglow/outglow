@@ -13,10 +13,10 @@ lamp's fields:
 | `color_temperature` | the lamp has tunable white: adds the Color Control cluster and makes the device a Color Temperature Light instead of a Dimmable Light |
 | `ct_min`, `ct_max` | the range of colour temperatures, in mireds |
 | `color` | the lamp has full colour: an Extended Color Light |
-| `ble` | the product's BLE settings cluster is offered |
 
-The lamp takes its own manufacturer-specific frames (the BLE settings
-cluster) only with `manufacturer_code`.
+The lamp has no manufacturer-specific cluster; a product around it that has
+one takes its frames with `manufacturer_code` (the BLE settings of
+`zigbee_bulb`).
 
 A device with an application of its own fills in a `NodeInfo` instead and
 constructs the stack with [`Stack::with`](zigbee::stack::Stack::with) or

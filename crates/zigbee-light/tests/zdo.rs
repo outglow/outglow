@@ -141,7 +141,7 @@ fn a_broadcast_simple_descriptor_request_for_a_missing_endpoint_is_not_answered_
 }
 
 #[test]
-fn match_descriptor_lists_the_light_and_the_objects_serving_the_clusters() {
+fn match_descriptor_lists_the_light_serving_the_clusters() {
     let (mut net, _, short) = bulb();
     let s = short.to_le_bytes();
     let req = |about: [u8; 2], profile: u16, clusters: &[u16]| {
@@ -155,12 +155,8 @@ fn match_descriptor_lists_the_light_and_the_objects_serving_the_clusters() {
         p
     };
     assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0x0104, &[ON_OFF])), Some(vec![0x00, s[0], s[1], 1, 1]));
-    assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0x0104, &[0x000C])), Some(vec![0x00, s[0], s[1], 5, 2, 3, 4, 5, 6]));
-    assert_eq!(
-        ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0xFFFF, &[0x0010, LEVEL, 0x000D])),
-        Some(vec![0x00, s[0], s[1], 3, 1, 7, 8])
-    );
-    assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req([0xFD, 0xFF], 0x0104, &[0x000D])), Some(vec![0x00, s[0], s[1], 1, 8]));
+    assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0xFFFF, &[0x0010, LEVEL, 0x000D])), Some(vec![0x00, s[0], s[1], 1, 1]));
+    assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req([0xFD, 0xFF], 0x0104, &[LEVEL])), Some(vec![0x00, s[0], s[1], 1, 1]));
     assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0x0109, &[ON_OFF])), Some(vec![0x00, s[0], s[1], 0]));
     assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req([0x34, 0x12], 0x0104, &[ON_OFF])), Some(vec![0x00, s[0], s[1], 0]));
     assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0x0104, &[0x0B04])), Some(vec![0x00, s[0], s[1], 0]));
@@ -177,7 +173,7 @@ fn bind_requests_are_checked_against_the_spec_statuses() {
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, ON_OFF, &[2, 0x34, 0x12])), Some(vec![0x84]));
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me ^ 1, 1, ON_OFF, &coord)), Some(vec![0x84]));
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 9, ON_OFF, &coord)), Some(vec![0x82]));
-    assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 7, 0x0010, &coord)), Some(vec![0x00]));
+    assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, 0x0005, &coord)), Some(vec![0x00]));
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, ON_OFF, &coord)), Some(vec![0x00]));
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, ON_OFF, &coord)), Some(vec![0x00]), "already bound");
     assert_eq!(ask(&mut net, short, MGMT_BIND_REQ, &[0]).unwrap()[..3], [0x00, 2, 0]);

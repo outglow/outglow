@@ -2,24 +2,6 @@ use super::Mutation;
 
 pub const MUTATIONS: &[Mutation] = &[
     Mutation {
-        name: "objects: a BLE window out of range taken",
-        file: "objects.rs",
-        old: "    f >= o.min && f <= o.max && f == (f as u16) as f32\n",
-        new: "    f >= o.min\n",
-    },
-    Mutation {
-        name: "settings: the BLE setting not stored",
-        file: "nv.rs",
-        old: "        cx.nv_store_uncounted(LightApp::SETTINGS, b.slice());\n",
-        new: "",
-    },
-    Mutation {
-        name: "settings: endpoint 8 sets the window but not the mode",
-        file: "objects.rs",
-        old: "            self.ble_mode = super::BleMode::Window;\n            self.ble_window = minutes;\n",
-        new: "            self.ble_window = minutes;\n",
-    },
-    Mutation {
         name: "scenes: recall does nothing",
         file: "zcl.rs",
         old: "            (true, true) => self.push_command(cx, Command::MoveToLevel { level: s.level, transition_ms: ms }),",

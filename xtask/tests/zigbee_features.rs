@@ -147,6 +147,7 @@ fn the_crates_on_the_stack_name_its_features_and_none_takes_its_defaults() {
         ("crates/bulb-tc32/Cargo.toml", None),
         ("crates/bulb-sim/Cargo.toml", Some("\"profile-router-light\"")),
         ("crates/zigbee-sense/Cargo.toml", None),
+        ("crates/zigbee-bulb/Cargo.toml", None),
         ("crates/zigbee-sensors/Cargo.toml", None),
         ("crates/outglow/Cargo.toml", Some("\"blackbox\"")),
     ] {

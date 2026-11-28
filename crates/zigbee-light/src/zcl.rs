@@ -6,8 +6,7 @@ use zigbee::stack::{soonest, Application, Attr, AttrInfo, Cx, Endpoint, Event, N
 use zigbee::util::{due, le, Long, Reader};
 
 use super::dump::dump;
-use super::objects;
-use super::{BleMode, Identity, LightApp, LightConfig, LightState, Scene, SceneColour, BLE_WINDOW_DEFAULT_MIN, BLE_WINDOW_MAX_MIN, READ_ROOM_SLOT};
+use super::{Identity, LightApp, LightConfig, LightState, Scene, SceneColour, READ_ROOM_SLOT};
 
 pub(crate) const ENDPOINT: u8 = 1;
 pub(crate) const PROFILE_HA: u16 = 0x0104;
@@ -21,7 +20,6 @@ pub(crate) const COLOR: u16 = 0x0300;
 
 pub(crate) const DIAGNOSTICS: u16 = 0x0B05;
 pub(crate) const TOUCHLINK: u16 = 0x1000;
-pub(crate) const SETTINGS: u16 = 0xFC5F;
 
 const fn served<const N: usize>(all: [u16; N]) -> ([u16; N], usize) {
     let mut out = [0u16; N];
@@ -38,16 +36,10 @@ const fn served<const N: usize>(all: [u16; N]) -> ([u16; N], usize) {
 
 const LIST: ([u16; 8], usize) = served([BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, DIAGNOSTICS, TOUCHLINK]);
 const LIST_TW: ([u16; 9], usize) = served([BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, COLOR, DIAGNOSTICS, TOUCHLINK]);
-const LIST_BLE: ([u16; 9], usize) = served([BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, DIAGNOSTICS, TOUCHLINK, SETTINGS]);
-const LIST_TW_BLE: ([u16; 10], usize) = served([BASIC, IDENTIFY, GROUPS_CLUSTER, SCENES_CLUSTER, ON_OFF, LEVEL, COLOR, DIAGNOSTICS, TOUCHLINK, SETTINGS]);
 static CLUSTERS_ALL: [u16; 8] = LIST.0;
 static CLUSTERS_TW_ALL: [u16; 9] = LIST_TW.0;
-static CLUSTERS_BLE_ALL: [u16; 9] = LIST_BLE.0;
-static CLUSTERS_TW_BLE_ALL: [u16; 10] = LIST_TW_BLE.0;
 const CLUSTERS: &[u16] = CLUSTERS_ALL.split_at(LIST.1).0;
 const CLUSTERS_TW: &[u16] = CLUSTERS_TW_ALL.split_at(LIST_TW.1).0;
-const CLUSTERS_BLE: &[u16] = CLUSTERS_BLE_ALL.split_at(LIST_BLE.1).0;
-const CLUSTERS_TW_BLE: &[u16] = CLUSTERS_TW_BLE_ALL.split_at(LIST_TW_BLE.1).0;
 pub(crate) const COLOR_OPTIONS_DEFAULT: u8 = EXECUTE_IF_OFF;
 const COUPLE_COLOR_TEMP: u8 = 0x02;
 const LEVEL_OPTIONS_CT: u8 = 0x03;
@@ -79,7 +71,7 @@ pub(crate) const SCENE_NO_COLOR: u8 = 0x04;
 const SCENE_NO_STATE: u8 = 0x07;
 const DEFAULT_MOVE_RATE: u32 = 50;
 
-const ATTRIBUTES: [(u16, u16, u8); 43] = [
+const ATTRIBUTES: [(u16, u16, u8); 39] = [
     (GROUPS_CLUSTER, 0x0000, T_BITMAP8),
     (GROUPS_CLUSTER, CLUSTER_REVISION, T_U16),
     (SCENES_CLUSTER, 0x0000, T_U8),
@@ -119,10 +111,6 @@ const ATTRIBUTES: [(u16, u16, u8); 43] = [
     (COLOR, 0x4010, T_U16),
     (COLOR, CLUSTER_REVISION, T_U16),
     (TOUCHLINK, CLUSTER_REVISION, T_U16),
-    (SETTINGS, 0x0000, T_ENUM8),
-    (SETTINGS, 0x0001, T_U16),
-    (SETTINGS, 0x0002, T_BOOL),
-    (SETTINGS, CLUSTER_REVISION, T_U16),
 ];
 
 pub(crate) fn shown_sat(sat: u8) -> u8 {
@@ -143,7 +131,6 @@ fn writable(cluster: u16, id: u16) -> bool {
         (ON_OFF, 0x4001..=0x4003)
             | (LEVEL, 0x000F | 0x0011 | 0x4000)
             | (COLOR, 0x000F | 0x4010)
-            | (SETTINGS, 0x0000 | 0x0001)
     )
 }
 
@@ -171,12 +158,10 @@ fn light_reported(ep: u8, cluster: u16, id: u16) -> bool {
     LIGHT_REPORTS.iter().any(|d| (d.at.ep, d.at.cluster, d.at.id) == (ep, cluster, id))
 }
 
-pub(crate) const fn in_clusters(color_temperature: bool, ble: bool) -> &'static [u16] {
-    match (color_temperature, ble) {
-        (false, false) => CLUSTERS,
-        (true, false) => CLUSTERS_TW,
-        (false, true) => CLUSTERS_BLE,
-        (true, true) => CLUSTERS_TW_BLE,
+pub(crate) const fn in_clusters(color_temperature: bool) -> &'static [u16] {
+    match color_temperature {
+        false => CLUSTERS,
+        true => CLUSTERS_TW,
     }
 }
 
@@ -231,43 +216,17 @@ fn scene_group_status<H: Hal>(cx: &Cx<'_, H>, group: u16) -> u8 {
 
 impl Application for LightApp {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {
-        let object = |o: &'static objects::Object| Endpoint {
-            id: o.ep,
+        (index == 0).then(|| Endpoint {
+            id: ENDPOINT,
             profile: PROFILE_HA,
-            device_id: objects::device_id(o),
+            device_id: device_id(&self.config),
             device_version: 1,
-            in_clusters: core::slice::from_ref(&o.cluster),
-            out_clusters: &[],
-        };
-        match index.checked_sub(1) {
-            None => Some(Endpoint {
-                id: ENDPOINT,
-                profile: PROFILE_HA,
-                device_id: device_id(&self.config),
-                device_version: 1,
-                in_clusters: in_clusters(self.config.color_temperature, self.config.ble),
-                out_clusters: zigbee::stack::OTA_OUT_CLUSTERS,
-            }),
-            Some(i) => objects::OBJECTS.get(i).map(object),
-        }
+            in_clusters: in_clusters(self.config.color_temperature),
+            out_clusters: zigbee::stack::OTA_OUT_CLUSTERS,
+        })
     }
 
-    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
-        if cluster == DIAGNOSTICS {
-            if (ep, mfr) == (ENDPOINT, Some(self.config.manufacturer_code)) {
-                super::ble_diag::attributes(each);
-            }
-            return;
-        }
-        if let Some(o) = objects::object(ep) {
-            let mut a = [(0u16, 0u8); 10];
-            let n = objects::attributes(o, &mut a);
-            for x in a[..n].iter() {
-                let writable = o.cluster != objects::ANALOG_INPUT && x.0 == objects::A_PRESENT_VALUE;
-                each(x.0, AttrInfo { ty: x.1, writable, reportable: matches!(x.0, objects::A_PRESENT_VALUE | objects::A_STATUS_FLAGS) });
-            }
-            return;
-        }
+    fn attributes(&self, ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
         if cluster == BASIC {
             return basic::attributes(each);
         }
@@ -278,22 +237,11 @@ impl Application for LightApp {
     }
 
     fn read<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
-        if at.cluster == DIAGNOSTICS {
-            out.u32(self.ble_value(at.id).unwrap_or(0));
-            return;
-        }
-        match objects::object(at.ep) {
-            Some(o) => self.object_value(cx, o, at.id, out),
-            None => self.attribute_value(cx, at.cluster, at.id, out),
-        }
+        self.attribute_value(cx, at.cluster, at.id, out);
     }
 
     fn check(&self, at: Attr, value: &[u8]) -> Status {
-        let valid = match objects::object(at.ep) {
-            Some(o) => objects::value_ok(o, value),
-            None => self.value_ok(at.cluster, at.id, value),
-        };
-        if valid {
+        if self.value_ok(at.cluster, at.id, value) {
             Status::SUCCESS
         } else {
             Status::INVALID_VALUE
@@ -302,10 +250,7 @@ impl Application for LightApp {
 
     fn write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
         self.settle_counts(cx.now());
-        match objects::object(at.ep) {
-            Some(o) => self.object_write(cx, o, value),
-            None => self.attribute_write(cx, at.cluster, at.id, value),
-        }
+        self.attribute_write(cx, at.cluster, at.id, value);
     }
 
     fn commands(&self, ep: u8, cluster: u16, generated: bool) -> &[u8] {
@@ -336,10 +281,6 @@ impl Application for LightApp {
         Some(Status(status?.unwrap_or(SUCCESS)))
     }
 
-    fn manufacturer(&self, ep: u8, cluster: u16, code: u16) -> bool {
-        cluster == SETTINGS && self.config.ble && ep == ENDPOINT && code == self.config.manufacturer_code
-    }
-
     fn tick<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
         self.transition_timers(now);
         if !cx.joined() {
@@ -353,7 +294,6 @@ impl Application for LightApp {
     }
 
     fn restore<H: Hal>(&mut self, cx: &mut Cx<'_, H>, joined: bool) {
-        self.load_settings(cx);
         if joined {
             self.load_scenes(cx);
         }
@@ -372,11 +312,6 @@ impl Application for LightApp {
         self.on_time = 0;
         self.off_wait = 0;
         self.light.startup_color_temp = 0xFFFF;
-        if self.config.ble {
-            self.ble_mode = BleMode::On;
-            self.ble_window = BLE_WINDOW_DEFAULT_MIN;
-            self.store_settings(cx);
-        }
         self.push_command(cx, Command::SetPowerOnBehavior(PowerOnBehavior::Previous));
         self.push_command(cx, Command::SetStartupLevel(0xFF));
         if self.config.color_temperature {
@@ -464,7 +399,7 @@ impl LightApp {
 
     pub(crate) fn write_options<H: Hal>(&mut self, cx: &mut Cx<'_, H>, cluster: u16, options: u8) -> bool {
         let at = Attr { ep: ENDPOINT, cluster, id: 0x000F, mfr: None };
-        if !in_clusters(self.config.color_temperature, self.config.ble).contains(&cluster) || self.check(at, &[options]) != Status::SUCCESS {
+        if !in_clusters(self.config.color_temperature).contains(&cluster) || self.check(at, &[options]) != Status::SUCCESS {
             return false;
         }
         self.attribute_write(cx, cluster, 0x000F, &[options]);
@@ -487,35 +422,7 @@ impl LightApp {
             (LEVEL | COLOR, 0x000F) => v & !EXECUTE_IF_OFF as u16 == 0,
             (LEVEL, 0x0011) => v != 0,
             (COLOR, 0x4010) => v == 0xFFFF || (self.config.ct_min..=self.config.ct_max).contains(&v),
-            (SETTINGS, 0x0000) => BleMode::from_u8(v as u8).is_some(),
-            (SETTINGS, 0x0001) => (1..=BLE_WINDOW_MAX_MIN).contains(&v),
             _ => true,
-        }
-    }
-
-    fn object_value<H: Hal>(&mut self, cx: &mut Cx<'_, H>, o: &objects::Object, id: u16, out: &mut Long) {
-        let single = |out: &mut Long, v: f32| out.u32(v.to_bits());
-        match id {
-            objects::A_DESCRIPTION => {
-                out.u8(o.description.len() as u8);
-                out.bytes(o.description.as_bytes());
-            }
-            objects::A_MAX_PRESENT => single(out, o.max),
-            objects::A_MIN_PRESENT => single(out, o.min),
-            objects::A_RESOLUTION => single(out, o.resolution),
-            objects::A_OUT_OF_SERVICE => out.u8((o.value == objects::Value::BleWindow && self.ble_mode == BleMode::Off) as u8),
-            objects::A_STATUS_FLAGS => out.u8(0),
-            objects::A_PRESENT_VALUE => {
-                let v = self.object_present(cx, o);
-                if o.cluster == objects::BINARY_OUTPUT {
-                    out.u8(v as u8);
-                } else {
-                    out.u32(v);
-                }
-            }
-            objects::A_ENGINEERING_UNITS => out.u16(o.units.unwrap_or(0)),
-            objects::A_APPLICATION_TYPE => out.u32(o.app_type.unwrap_or(0)),
-            _ => out.u16(1),
         }
     }
 
@@ -545,13 +452,11 @@ impl LightApp {
                 basic::read(&light_basic(cx.node()), id, out);
             }
             (_, CLUSTER_REVISION) => out.u16(match cluster {
-                SETTINGS => 1,
                 ON_OFF | LEVEL => 2,
                 _ => 3,
             }),
             (LEVEL, 0x0002) => out.u8(1),
             (LEVEL, 0x0003) => out.u8(254),
-            (GROUPS_CLUSTER, 0x0000) => out.u8(0),
             (ON_OFF, 0x0000) => out.u8(self.light.on as u8),
             (ON_OFF, 0x4000) => out.u8(self.global_scene_control as u8),
             (ON_OFF, 0x4001 | 0x4002) => {
@@ -568,9 +473,7 @@ impl LightApp {
             (SCENES_CLUSTER, 0x0001) => out.u8(self.scene_current.1),
             (SCENES_CLUSTER, 0x0002) => out.u16(self.scene_current.0),
             (SCENES_CLUSTER, 0x0003) => out.u8(self.scene_valid as u8),
-            (SCENES_CLUSTER, 0x0004) => out.u8(0),
             (COLOR, 0x0002) => out.u16(remaining_tenths(cx.now(), self.color_until)),
-            (COLOR, 0x0010) => out.u8(0),
             (COLOR, 0x0007) => out.u16(self.light.color_temp),
             (COLOR, 0x0008 | 0x4001) => out.u8(self.light.color_mode),
             (COLOR, 0x0000) => {
@@ -586,9 +489,7 @@ impl LightApp {
             (COLOR, 0x400C) => out.u16(self.config.ct_max),
             (COLOR, 0x400D) => out.u16(self.config.ct_min),
             (COLOR, 0x4010) => out.u16(self.light.startup_color_temp),
-            (SETTINGS, 0x0000) => out.u8(self.ble_mode.to_u8()),
-            (SETTINGS, 0x0001) => out.u16(self.ble_window),
-            _ => out.u8(self.ble_active as u8),
+            _ => out.u8(0),
         }
     }
 
@@ -621,16 +522,8 @@ impl LightApp {
             (LEVEL, 0x4000) => {
                 self.push_command(cx, Command::SetStartupLevel(v as u8));
             }
-            (COLOR, 0x4010) => {
-                self.push_command(cx, Command::SetStartupColorTemperature(v));
-            }
-            (SETTINGS, 0x0000) => {
-                self.ble_mode = BleMode::from_u8(v as u8).unwrap_or(BleMode::On);
-                self.store_settings(cx);
-            }
             _ => {
-                self.ble_window = v;
-                self.store_settings(cx);
+                self.push_command(cx, Command::SetStartupColorTemperature(v));
             }
         }
     }
@@ -908,7 +801,8 @@ impl LightApp {
         }
     }
 
-    pub(crate) fn settle_counts(&mut self, now: u32) {
+    #[doc = include_str!("../docs/settle-counts.md")]
+    pub fn settle_counts(&mut self, now: u32) {
         let tenths = now.wrapping_sub(self.tenths_since) / 100;
         (self.on_time, self.off_wait) = self.counts_at(now);
         self.tenths_since = self.tenths_since.wrapping_add(tenths * 100);
@@ -1359,15 +1253,11 @@ impl LightApp {
             scenes_dirty,
             light,
             cmds,
-            ble_mode,
-            ble_window,
-            ble_active,
-            ble_counters,
             light_known,
         } = self;
         dump!(w: scenes scene_current scene_valid level_options color_options on_level global_scene_control on_time off_wait tenths_since level_until);
         dump!(w: level_off_until color_until level_from level_to stopped_level colour_target stopped_colour level_since ct_from sat_from color_since);
-        dump!(w: hue_move scenes_dirty light cmds ble_mode ble_window ble_active ble_counters light_known);
+        dump!(w: hue_move scenes_dirty light cmds light_known);
         Ok(())
     }
 }
@@ -1375,7 +1265,7 @@ impl LightApp {
 impl LightApp {
     #[doc = include_str!("../docs/light-app-clusters.md")]
     pub const fn clusters(identity: &Identity) -> &'static [u16] {
-        in_clusters(identity.color_temperature, identity.ble)
+        in_clusters(identity.color_temperature)
     }
 }
 

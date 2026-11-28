@@ -1,4 +1,5 @@
 mod ble;
+mod bulb;
 mod crypto;
 mod examples;
 mod light;
@@ -110,7 +111,7 @@ impl Args {
     }
 }
 
-const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-sim", "crates/zigbee-examples", "crates/zigbee-sensors", "crates/ble"];
+const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-bulb", "crates/zigbee-sim", "crates/zigbee-examples", "crates/zigbee-sensors", "crates/ble"];
 
 pub struct List {
     krate: &'static str,
@@ -120,13 +121,15 @@ pub struct List {
 }
 
 const STACK: &[&str] = &["zigbee", "zigbee-light"];
+const STACK_AND_BULB: &[&str] = &["zigbee", "zigbee-light", "zigbee-bulb"];
 
 const LISTS: &[List] = &[
     List { krate: "zb-crypto", tests: &["zb-crypto"], features: Features::All, mutations: crypto::MUTATIONS },
-    List { krate: "zigbee", tests: STACK, features: Features::All, mutations: zigbee::MUTATIONS },
+    List { krate: "zigbee", tests: STACK_AND_BULB, features: Features::All, mutations: zigbee::MUTATIONS },
     List { krate: "zigbee", tests: STACK, features: Features::NONE, mutations: zigbee::WITHOUT_FEATURES },
     List { krate: "zigbee", tests: STACK, features: Features::Named { defaults: false, list: "profile-end-device" }, mutations: zigbee::END_DEVICE },
     List { krate: "zigbee-light", tests: &["zigbee-light"], features: Features::All, mutations: light::MUTATIONS },
+    List { krate: "zigbee-bulb", tests: &["zigbee-bulb"], features: Features::All, mutations: bulb::MUTATIONS },
     List { krate: "zigbee-examples", tests: &["zigbee-examples"], features: Features::All, mutations: examples::MUTATIONS },
     List { krate: "zigbee-sensors", tests: &["zigbee-sensors"], features: Features::All, mutations: sensors::MUTATIONS },
     List { krate: "ble", tests: &["ble"], features: Features::All, mutations: ble::MUTATIONS },
@@ -148,7 +151,7 @@ pub struct Space {
 fn chosen(suite: Suite, krate: &str) -> bool {
     match suite {
         Suite::All => true,
-        Suite::Zigbee => matches!(krate, "zb-crypto" | "zigbee" | "zigbee-light" | "zigbee-examples" | "zigbee-sensors"),
+        Suite::Zigbee => matches!(krate, "zb-crypto" | "zigbee" | "zigbee-light" | "zigbee-bulb" | "zigbee-examples" | "zigbee-sensors"),
         Suite::Ble => krate == "ble",
     }
 }

@@ -1,4 +1,6 @@
 use crate::sim::*;
+use crate::Net;
+use zigbee_bulb::ProductStackExt;
 use zigbee::hal::NvItem;
 
 const COLOR: u16 = 0x0300;
@@ -26,7 +28,6 @@ fn present_value(net: &mut Net, short: u16, ep: u8) -> f32 {
     f32::from_le_bytes([rsp[7], rsp[8], rsp[9], rsp[10]])
 }
 
-#[cfg(feature = "parent")]
 #[test]
 fn the_end_device_children_object_counts_them() {
     let mut net = Net::new();
@@ -136,7 +137,6 @@ fn out_of_service(net: &mut Net, short: u16, ep: u8, cluster: u16) -> Vec<u8> {
 #[test]
 fn the_ble_window_object_is_out_of_service_while_ble_is_off() {
     let mut net = Net::new();
-    net.identity = IDENTITY_BLE;
     let n = net.join_node();
     let short = net.nodes[n].short();
     assert_eq!(out_of_service(&mut net, short, 8, 0x000D), vec![0x51, 0x00, 0x00, 0x10, 0]);
@@ -149,7 +149,6 @@ fn the_ble_window_object_is_out_of_service_while_ble_is_off() {
 #[test]
 fn every_analog_object_has_the_units_and_application_type_a_generic_controller_reads() {
     let mut net = Net::new();
-    net.identity = IDENTITY_BLE;
     let n = net.join_node();
     let short = net.nodes[n].short();
     let objects = [
@@ -264,7 +263,6 @@ fn after_a_restart_a_configured_colour_is_reported_only_when_it_changes() {
     assert_eq!(reports(&net, 0x00).last(), Some(&vec![0x00, 0x00, 0x20, 100]));
 }
 
-#[cfg(feature = "parent")]
 #[test]
 fn a_present_value_is_reported_only_for_a_change_of_at_least_the_reportable_change() {
     for (step, reported) in [(5.0f32, false), (0.5, true)] {
@@ -288,7 +286,6 @@ fn a_present_value_is_reported_only_for_a_change_of_at_least_the_reportable_chan
     }
 }
 
-#[cfg(feature = "parent")]
 #[test]
 fn end_devices_are_allowed_until_written_otherwise() {
     let mut net = Net::new();
@@ -307,6 +304,6 @@ fn the_share_of_radio_time_lent_to_ble_is_in_tenths_of_a_percent_of_the_uptime()
     let short = net.nodes[n].short();
     net.run(10_500);
     let up = net.nodes[n].stack.uptime_s();
-    net.nodes[n].stack.set_ble_counters(zigbee_light::BleCounters { ms: 300 * up, ..Default::default() });
+    net.nodes[n].stack.set_ble_counters(zigbee_bulb::BleCounters { ms: 300 * up, ..Default::default() });
     assert_eq!(present_value(&mut net, short, 4), 30.0);
 }

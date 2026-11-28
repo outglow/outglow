@@ -175,17 +175,7 @@ fn interview_descriptors() {
     let s = short.to_le_bytes();
     let seq = net.coord.zdo(short, 0x0005, &s);
     net.run(50);
-    assert_eq!(net.coord.last_zdo(short, 0x8005).unwrap(), vec![seq, 0x00, s[0], s[1], 9, 1, 2, 3, 4, 5, 6, 7, 8, 242]);
-    for (ep, device, cluster) in [(2u8, 0x000Cu16, 0x000Cu16), (7, 0x0005, 0x0010), (8, 0x0005, 0x000D)] {
-        let seq = net.coord.zdo(short, 0x0004, &[s[0], s[1], ep]);
-        net.run(50);
-        let d = device.to_le_bytes();
-        let c = cluster.to_le_bytes();
-        assert_eq!(
-            net.coord.last_zdo(short, 0x8004).unwrap(),
-            vec![seq, 0x00, s[0], s[1], 10, ep, 0x04, 0x01, d[0], d[1], 1, 1, c[0], c[1], 0]
-        );
-    }
+    assert_eq!(net.coord.last_zdo(short, 0x8005).unwrap(), vec![seq, 0x00, s[0], s[1], 2, 1, 242]);
     let seq = net.coord.zdo(short, 0x0004, &[s[0], s[1], 1]);
     net.run(50);
     assert_eq!(

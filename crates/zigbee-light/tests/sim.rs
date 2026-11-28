@@ -28,15 +28,12 @@ pub const IDENTITY: Identity = Identity {
         None => zigbee::mac::Role::EndDevice { rx_on_when_idle: true },
     },
     mains_powered: true,
-    ble: false,
 };
 
 pub const IDENTITY_TW: Identity = Identity { model: "ESMLFzm_w6_TW", color_temperature: true, ..IDENTITY };
 
 pub const IDENTITY_COLOR: Identity =
     Identity { model: "outglow-rgbtw", color_temperature: true, color: true, ct_min: 153, ct_max: 370, image_type: 0x0399, ..IDENTITY };
-
-pub const IDENTITY_BLE: Identity = Identity { ble: true, ..IDENTITY };
 
 pub trait SimApp: Light + Sized {
     fn build(now: u32, identity: &Identity) -> Self;

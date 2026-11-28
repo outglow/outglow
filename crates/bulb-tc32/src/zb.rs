@@ -4,9 +4,10 @@ use bulb_core::hal::Radio;
 use zigbee::hal::Clock as _;
 use zigbee::hal::{Entropy as _, HalCounters, NvId, NvItem, ResetCause};
 use zigbee::stack::OtaState;
-use zigbee_light::Identity;
+use zigbee_bulb::ProductApp;
 #[cfg(feature = "ble")]
-use zigbee_light::{BleCounters, BleMode};
+use zigbee_bulb::{BleCounters, BleMode, ProductStackExt};
+use zigbee_light::{Identity, LightApp};
 use zigbee::{RxMeta, Stack, TxStatus};
 
 use crate::board::BOARD;
@@ -18,8 +19,6 @@ use crate::radio;
 use crate::reg;
 use crate::staging::{self, Owner};
 use zigbee_light::LightStackExt;
-#[cfg(not(feature = "sense"))]
-use zigbee_light::NewLightStack;
 
 pub static LOOP_MAX_US: Shared<u32> = Shared::new(0);
 pub static BLE_NEXT: Shared<Option<u32>> = Shared::new(None);
@@ -52,30 +51,39 @@ pub(crate) const IDENTITY: Identity = Identity {
         None => zigbee::mac::Role::EndDevice { rx_on_when_idle: true },
     },
     mains_powered: true,
-    ble: cfg!(feature = "ble"),
 };
 
-#[cfg(feature = "sense")]
-pub(crate) type App = zigbee_sense::Sensing<zigbee_light::LightApp>;
-#[cfg(not(feature = "sense"))]
-pub(crate) type App = zigbee_light::LightApp;
-pub(crate) type Bulb = Stack<Tc32Hal, App>;
+const BLE: bool = cfg!(feature = "ble");
 
 #[cfg(feature = "sense")]
-static ENDPOINT_1: [u16; zigbee_light::LightApp::clusters(&IDENTITY).len() + zigbee_sense::CLUSTERS.len()] =
-    zigbee_sense::with_sensing(zigbee_light::LightApp::clusters(&IDENTITY));
+pub(crate) type Lamp = zigbee_sense::Sensing<LightApp>;
+#[cfg(not(feature = "sense"))]
+pub(crate) type Lamp = LightApp;
+pub(crate) type App = ProductApp<Lamp>;
+pub(crate) type Bulb = Stack<Tc32Hal, App>;
+
+const LAMP_CLUSTERS: &[u16] = LightApp::clusters(&IDENTITY);
+#[cfg(feature = "sense")]
+const SENSE_CLUSTERS: &[u16] = &zigbee_sense::CLUSTERS;
+#[cfg(not(feature = "sense"))]
+const SENSE_CLUSTERS: &[u16] = &[];
+static ENDPOINT_1: [u16; zigbee_bulb::endpoint_clusters_len(LAMP_CLUSTERS, BLE, SENSE_CLUSTERS)] = zigbee_bulb::endpoint_clusters(LAMP_CLUSTERS, BLE, SENSE_CLUSTERS);
 
 #[cfg(feature = "sense")]
 #[inline(always)]
-pub(crate) fn stack_in(slot: &mut Option<Bulb>, hal: Tc32Hal) -> &mut Bulb {
-    use zigbee_light::LightApp;
-    Stack::with_in(slot, hal, IDENTITY.node(), |now| zigbee_sense::Sensing::new(now, LightApp::new(now, &IDENTITY), IDENTITY.manufacturer_code, &ENDPOINT_1))
+fn lamp(now: u32) -> Lamp {
+    zigbee_sense::Sensing::new(now, LightApp::new(now, &IDENTITY), IDENTITY.manufacturer_code, &ENDPOINT_1)
 }
 
 #[cfg(not(feature = "sense"))]
 #[inline(always)]
+fn lamp(now: u32) -> Lamp {
+    LightApp::new(now, &IDENTITY)
+}
+
+#[inline(always)]
 pub(crate) fn stack_in(slot: &mut Option<Bulb>, hal: Tc32Hal) -> &mut Bulb {
-    Stack::new_in(slot, hal, IDENTITY)
+    Stack::with_in(slot, hal, IDENTITY.node(), |now| ProductApp::new(lamp(now), IDENTITY.manufacturer_code, BLE, &ENDPOINT_1))
 }
 
 const MASTER_KEY: Option<[u8; 16]> = match option_env!("TOUCHLINK_MASTER_KEY") {
@@ -643,7 +651,7 @@ impl Radio for Link {
             staging::release(Owner::Zigbee);
         }
         #[cfg(all(feature = "sense", feature = "ble"))]
-        stack.app_mut().pause(self.ble.as_ref().is_some_and(|b| b.ota_busy()));
+        stack.app_mut().app_mut().pause(self.ble.as_ref().is_some_and(|b| b.ota_busy()));
         let c = stack.poll();
         crate::link::publish_network(stack.state() as u8, stack.short_address(), stack.channel());
         c

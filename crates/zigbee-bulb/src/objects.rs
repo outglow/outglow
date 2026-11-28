@@ -1,6 +1,8 @@
-use super::LightApp;
+use super::{BleMode, ProductApp, PROFILE_HA};
 use zigbee::hal::Hal;
-use zigbee::stack::Cx;
+use zigbee::stack::zcl_codes::CLUSTER_REVISION;
+use zigbee::stack::{AttrInfo, Cx, Endpoint};
+use zigbee::util::Long;
 
 pub(crate) const ANALOG_INPUT: u16 = 0x000C;
 pub(crate) const ANALOG_OUTPUT: u16 = 0x000D;
@@ -81,7 +83,7 @@ pub(crate) fn object(ep: u8) -> Option<&'static Object> {
     OBJECTS.iter().find(|o| o.ep == ep)
 }
 
-pub(crate) fn device_id(o: &Object) -> u16 {
+fn device_id(o: &Object) -> u16 {
     if o.cluster == ANALOG_INPUT {
         DEVICE_SIMPLE_SENSOR
     } else {
@@ -89,7 +91,11 @@ pub(crate) fn device_id(o: &Object) -> u16 {
     }
 }
 
-pub(crate) fn attributes(o: &Object, out: &mut [(u16, u8); 10]) -> usize {
+pub(crate) fn endpoint(o: &'static Object) -> Endpoint {
+    Endpoint { id: o.ep, profile: PROFILE_HA, device_id: device_id(o), device_version: 1, in_clusters: core::slice::from_ref(&o.cluster), out_clusters: &[] }
+}
+
+fn attributes(o: &Object, out: &mut [(u16, u8); 10]) -> usize {
     let pv = if o.cluster == BINARY_OUTPUT { T_BOOL } else { T_SINGLE };
     let mut n = 0;
     let mut add = |id: u16, ty: u8| {
@@ -113,11 +119,20 @@ pub(crate) fn attributes(o: &Object, out: &mut [(u16, u8); 10]) -> usize {
     if o.app_type.is_some() {
         add(A_APPLICATION_TYPE, T_U32);
     }
-    add(super::zcl::CLUSTER_REVISION, 0x21);
+    add(CLUSTER_REVISION, 0x21);
     n
 }
 
-impl LightApp {
+pub(crate) fn each_attribute(o: &Object, each: &mut dyn FnMut(u16, AttrInfo)) {
+    let mut a = [(0u16, 0u8); 10];
+    let n = attributes(o, &mut a);
+    for x in a[..n].iter() {
+        let writable = o.cluster != ANALOG_INPUT && x.0 == A_PRESENT_VALUE;
+        each(x.0, AttrInfo { ty: x.1, writable, reportable: matches!(x.0, A_PRESENT_VALUE | A_STATUS_FLAGS) });
+    }
+}
+
+impl<A> ProductApp<A> {
     pub(crate) fn object_present<H: Hal>(&mut self, cx: &mut Cx<'_, H>, o: &Object) -> u32 {
         let v: f32 = match o.value {
             Value::RelaysLost => cx.relays_lost() as f32,
@@ -127,8 +142,8 @@ impl LightApp {
             Value::Children => cx.children() as f32,
             Value::AllowChildren => return cx.allows_children() as u32,
             Value::BleWindow => match self.ble_mode {
-                super::BleMode::Window => self.ble_window as f32,
-                super::BleMode::On | super::BleMode::Off => 0.0,
+                BleMode::Window => self.ble_window as f32,
+                BleMode::On | BleMode::Off => 0.0,
             },
         };
         v.to_bits()
@@ -143,12 +158,38 @@ impl LightApp {
         v.copy_from_slice(value.get(..4).unwrap_or(&[0; 4]));
         let minutes = (f32::from_le_bytes(v) + 0.5) as u16;
         if minutes == 0 {
-            self.ble_mode = super::BleMode::On;
+            self.ble_mode = BleMode::On;
         } else {
-            self.ble_mode = super::BleMode::Window;
+            self.ble_mode = BleMode::Window;
             self.ble_window = minutes;
         }
         self.store_settings(cx);
+    }
+
+    pub(crate) fn object_value<H: Hal>(&mut self, cx: &mut Cx<'_, H>, o: &Object, id: u16, out: &mut Long) {
+        let single = |out: &mut Long, v: f32| out.u32(v.to_bits());
+        match id {
+            A_DESCRIPTION => {
+                out.u8(o.description.len() as u8);
+                out.bytes(o.description.as_bytes());
+            }
+            A_MAX_PRESENT => single(out, o.max),
+            A_MIN_PRESENT => single(out, o.min),
+            A_RESOLUTION => single(out, o.resolution),
+            A_OUT_OF_SERVICE => out.u8((o.value == Value::BleWindow && self.ble_mode == BleMode::Off) as u8),
+            A_STATUS_FLAGS => out.u8(0),
+            A_PRESENT_VALUE => {
+                let v = self.object_present(cx, o);
+                if o.cluster == BINARY_OUTPUT {
+                    out.u8(v as u8);
+                } else {
+                    out.u32(v);
+                }
+            }
+            A_ENGINEERING_UNITS => out.u16(o.units.unwrap_or(0)),
+            A_APPLICATION_TYPE => out.u32(o.app_type.unwrap_or(0)),
+            _ => out.u16(1),
+        }
     }
 }
 

@@ -3,11 +3,7 @@ use memcap as _;
 #[path = "../../zigbee-light/tests/sim.rs"]
 mod sim;
 
-#[path = "../../zigbee-light/tests/nv_snapshot.rs"]
-mod nv_snapshot;
-
 mod clusters;
-mod nv;
 mod polling;
 mod sense;
 

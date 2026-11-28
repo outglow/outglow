@@ -2,7 +2,8 @@ use crate::cell::Shared;
 use ble::diag::{code, Config, DiagCommand, FrameLog, Info, LogEntry, State, COUNTERS_MAX, TIME_PREVIOUS};
 use bulb_core::Command;
 use zigbee::stack::{ev, DIAG_COUNTERS_MAX};
-use zigbee_light::{ble_ev, LightSettings};
+use zigbee_bulb::ble_ev;
+use zigbee_light::LightSettings;
 use zigbee::hal::{Clock as _, Radio as _, Retain as _};
 
 use crate::ble::IDENTITY;

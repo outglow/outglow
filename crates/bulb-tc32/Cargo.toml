@@ -70,6 +70,7 @@ sensor-ota = ["sensor", "zigbee/ota-client"]
 bulb-core = { path = "../bulb-core" }
 zigbee = { path = "../zigbee", default-features = false }
 zigbee-light = { path = "../zigbee-light" }
+zigbee-bulb = { path = "../zigbee-bulb" }
 ble = { path = "../ble", optional = true }
 zigbee-sense = { path = "../zigbee-sense", optional = true }
 zigbee-sensors = { path = "../zigbee-sensors", default-features = false, features = ["temperature"], optional = true }

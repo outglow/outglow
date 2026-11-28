@@ -1,7 +1,5 @@
-#[cfg(all(feature = "parent", feature = "diagnostics"))]
 use crate::tests::{stack_at, COLOUR};
 
-#[cfg(all(feature = "parent", feature = "diagnostics"))]
 #[test]
 fn the_objects_show_the_frames_lost_the_retries_and_whether_end_devices_may_join() {
     let mut s = stack_at(100_000, COLOUR);
