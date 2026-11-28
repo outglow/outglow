@@ -44,7 +44,7 @@ const UNITS: &[Unit] = &[
     Unit { name: "ble", manifest: HOST, runs: &[&["-p", "ble"]], env: &[] },
     Unit { name: "sense", manifest: HOST, runs: &[&["-p", "sense"]], env: &[] },
     Unit { name: "zigbee-sense", manifest: HOST, runs: &[&["-p", "zigbee-sense"]], env: &[] },
-    Unit { name: "zigbee-examples", manifest: HOST, runs: &[&["-p", "zigbee-examples"]], env: &[] },
+    Unit { name: "zigbee-examples", manifest: HOST, runs: &[&["-p", "zigbee-examples"], &["-p", "zigbee-examples", "--all-features"]], env: &[] },
     Unit { name: "zigbee-sensors", manifest: HOST, runs: &[&["-p", "zigbee-sensors"]], env: &[] },
     Unit { name: "outglow-image", manifest: HOST, runs: &[&["-p", "outglow-image"]], env: &[] },
     Unit { name: "outglow", manifest: HOST, runs: &[&["-p", "outglow"]], env: &[] },
@@ -152,6 +152,7 @@ mod tests {
                 host("sense"),
                 host("zigbee-sense"),
                 host("zigbee-examples"),
+                host("zigbee-examples --all-features"),
                 host("zigbee-sensors"),
                 host("outglow-image"),
                 host("outglow"),
@@ -222,7 +223,9 @@ mod tests {
         let members: Vec<&str> = members.split(", ").map(|m| m.trim_matches('"').rsplit('/').next().unwrap()).collect();
         let host: Vec<&Unit> = UNITS.iter().filter(|u| u.manifest == HOST).collect();
         assert_eq!(host.iter().map(|u| u.name).collect::<Vec<_>>(), members);
-        assert!(host.iter().filter(|u| !matches!(u.name, "zigbee" | "zigbee-light")).all(|u| u.runs.len() == 1 && u.runs[0] == ["-p", u.name] && u.env.is_empty()));
+        assert!(host.iter().filter(|u| !matches!(u.name, "zigbee" | "zigbee-light" | "zigbee-examples")).all(|u| u.runs.len() == 1 && u.runs[0] == ["-p", u.name] && u.env.is_empty()));
+        let examples = host.iter().find(|u| u.name == "zigbee-examples").unwrap();
+        assert_eq!(examples.runs, [&["-p", "zigbee-examples"][..], &["-p", "zigbee-examples", "--all-features"]], "the plug bare, the battery devices with their features");
         let other: Vec<(&str, &str)> = UNITS.iter().filter(|u| u.manifest != HOST).map(|u| (u.name, u.manifest)).collect();
         assert_eq!(other, [("bulb-tc32", TC32), ("sensor", TC32), ("emulator", "emulator/rs/Cargo.toml"), ("webemu", "emulator/rs/web/Cargo.toml")]);
         assert!(UNITS.iter().all(|u| root.join(u.manifest).is_file() && !u.runs.is_empty()));

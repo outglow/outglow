@@ -61,4 +61,58 @@ pub const MUTATIONS: &[Mutation] = &[
         old: "(0x0603, 1000)",
         new: "(0x0603, 1)",
     },
+    Mutation {
+        name: "thermometer: Basic says mains",
+        file: "thermometer.rs",
+        old: "    BasicInfo { power_source: PowerSource::Battery, ..BasicInfo::new(node) }\n",
+        new: "    BasicInfo::new(node)\n",
+    },
+    Mutation {
+        name: "thermometer: no wake for the next measurement",
+        file: "thermometer.rs",
+        old: "        let measure = joined.then_some(self.measure_at);\n",
+        new: "        let measure = None;\n",
+    },
+    Mutation {
+        name: "thermometer: the battery without its low voltage alarm",
+        file: "thermometer.rs",
+        old: "    Battery::new(EP, BATTERY).with_alarms(ALARM_MIN_VOLTAGE, LOW_100MV, [0; 3])\n",
+        new: "    Battery::new(EP, BATTERY)\n",
+    },
+    Mutation {
+        name: "thermometer: a reading of the temperature not kept",
+        file: "thermometer.rs",
+        old: "        self.temperature.set(cx, Some(centi_c));\n",
+        new: "",
+    },
+    Mutation {
+        name: "switch: a hold moves up first",
+        file: "switch.rs",
+        old: "        let direction = if self.down { Direction::Down } else { Direction::Up };\n",
+        new: "        let direction = if self.down { Direction::Up } else { Direction::Down };\n",
+    },
+    Mutation {
+        name: "switch: a press sends On",
+        file: "switch.rs",
+        old: "        self.send(cx, client::toggle());\n",
+        new: "        self.send(cx, client::on());\n",
+    },
+    Mutation {
+        name: "switch: the release sends nothing",
+        file: "switch.rs",
+        old: "            Wake::Input(RELEASE) => self.released(cx),\n",
+        new: "",
+    },
+    Mutation {
+        name: "switch: a Default Response not told",
+        file: "switch.rs",
+        old: "            Event::DefaultResponse { handle, status, .. } => self.tell(handle, Told::Answered(status)),\n",
+        new: "",
+    },
+    Mutation {
+        name: "switch: the stack's default poll",
+        file: "switch.rs",
+        old: "        cx.set_poll(POLLS);\n",
+        new: "",
+    },
 ];

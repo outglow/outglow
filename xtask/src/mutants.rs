@@ -127,7 +127,7 @@ const LISTS: &[List] = &[
     List { krate: "zigbee", tests: STACK, features: Features::NONE, mutations: zigbee::WITHOUT_FEATURES },
     List { krate: "zigbee", tests: STACK, features: Features::Named { defaults: false, list: "profile-end-device" }, mutations: zigbee::END_DEVICE },
     List { krate: "zigbee-light", tests: &["zigbee-light"], features: Features::All, mutations: light::MUTATIONS },
-    List { krate: "zigbee-examples", tests: &["zigbee-examples"], features: Features::NONE, mutations: examples::MUTATIONS },
+    List { krate: "zigbee-examples", tests: &["zigbee-examples"], features: Features::All, mutations: examples::MUTATIONS },
     List { krate: "zigbee-sensors", tests: &["zigbee-sensors"], features: Features::All, mutations: sensors::MUTATIONS },
     List { krate: "ble", tests: &["ble"], features: Features::All, mutations: ble::MUTATIONS },
 ];

@@ -1,11 +1,21 @@
 use memcap as _;
 
+#[cfg(any(feature = "thermometer", feature = "switch"))]
+#[path = "../../zigbee-light/tests/sim.rs"]
+mod sim;
+
 mod binding;
+#[cfg(feature = "thermometer")]
+mod climate;
 mod control;
+#[cfg(any(feature = "thermometer", feature = "switch"))]
+mod home;
 mod join;
 mod nv;
 mod ota;
 mod reset;
+#[cfg(feature = "switch")]
+mod switch;
 
 use zigbee::mac::Role;
 use zigbee::stack::{NodeInfo, State};

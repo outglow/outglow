@@ -1,0 +1,19 @@
+A battery temperature and humidity sensor on one endpoint (HA Temperature
+Sensor 0x0302): Basic with PowerSource battery (ZCL8 3.2.2.2.8, 0x03),
+Identify (served by the core), Power Configuration for two AA cells with the
+BatteryVoltageMinThreshold alarm at [`LOW_100MV`] (ZCL8 3.3), Poll Control
+(ZCL8 3.16), Temperature Measurement (4.4) and Relative Humidity (4.7), and
+the client of OTA Upgrade when the stack has it.
+
+Its only deadline of its own is the next measurement, every [`MEASURE_MS`]:
+the board (a test) is woken at [`measure_at`](ClimateSensor::measure_at) and
+hands the readings to [`measured`](ClimateSensor::measured) through
+`Stack::with_app`; a measurement the board skips is dropped at the next step.
+A reading is told to the reporting only when it changes the attribute; the
+reports by default are those of [`DEFAULT_REPORTS`] (BDB 3.0.1 6.7): the two
+measurements and BatteryAlarmState on any change. The core keeps three
+default reports, so BatteryPercentageRemaining is left to the coordinator's
+Configure Reporting, with [`PERCENTAGE_REPORT`] as the configuration a
+coordinator would give. The
+battery and the Poll Control intervals are kept in NV, so a change of the
+cells (a power cycle) keeps them along with the network the core keeps.
