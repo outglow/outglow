@@ -23,11 +23,12 @@ struct Thermometer {
     reads: u32,
     defaults: &'static [ReportDefault],
     spreads: bool,
+    hides_lowest: bool,
 }
 
 impl Thermometer {
     fn new(defaults: &'static [ReportDefault]) -> Thermometer {
-        Thermometer { values: [-1, 0], reads: 0, defaults, spreads: false }
+        Thermometer { values: [-1, 0], reads: 0, defaults, spreads: false, hides_lowest: false }
     }
 }
 
@@ -38,7 +39,7 @@ impl Application for Thermometer {
 
     fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
         if (ep, cluster, mfr) == (EP, TEMPERATURE, None) {
-            for id in [MEASURED, LOWEST] {
+            for id in [MEASURED, LOWEST].into_iter().filter(|&id| !(self.hides_lowest && id == LOWEST)) {
                 each(id, AttrInfo { ty: T_S16, writable: false, reportable: true });
             }
         }
@@ -125,6 +126,45 @@ fn leap(rig: &mut Meter, ms: u32) {
         rig.net.run(wait);
         rig.stack.step();
     }
+}
+
+#[test]
+fn a_report_whose_value_cannot_be_read_waits_for_its_next_interval() {
+    let mut rig = bound(Thermometer::new(&NO_DEFAULTS));
+    assert_eq!(configure(&mut rig, LOWEST, 0, 60, 1), [0x00]);
+    rig.stack.with_app(|app, _| app.hides_lowest = true);
+    let before = reports(&rig).len();
+    leap(&mut rig, 61_000);
+    let now = rig.net.now();
+    assert_eq!(reports(&rig).len(), before, "nothing to report");
+    assert!(rig.stack.next_deadline(now).is_none_or(|at| at != now), "the report it could not make is not due again at once, nor at every step after it");
+    let mut steps = 0;
+    while rig.net.now().wrapping_sub(now) < 10_000 {
+        let at = rig.stack.next_deadline(rig.net.now()).unwrap_or(now.wrapping_add(10_000));
+        rig.net.run(at.wrapping_sub(rig.net.now()).clamp(1, 10_000));
+        rig.stack.step();
+        steps += 1;
+    }
+    assert!(steps < 100, "{steps} steps in ten seconds");
+}
+
+#[test]
+fn a_configuration_the_nv_refuses_is_stored_once_it_takes_writes_again() {
+    let mut rig = bound(Thermometer::new(&NO_DEFAULTS));
+    let reports = zigbee::hal::NvItem::Reports as u8;
+    let written = |rig: &Meter| rig.net.air.borrow().ports[rig.port].nv_written.iter().filter(|&&i| i == reports).count();
+    {
+        let mut air = rig.net.air.borrow_mut();
+        air.ports[rig.port].nv_log = crate::sim::NvCounters::battery(4096);
+        air.ports[rig.port].nv_log.ready = false;
+    }
+    let before = written(&rig);
+    assert_eq!(configure(&mut rig, LOWEST, 0, 600, 1), [0x00]);
+    rig.run(1_000);
+    assert_eq!(written(&rig), before, "not while the supply is too low");
+    rig.net.air.borrow_mut().ports[rig.port].nv_log.supply_back();
+    rig.run(10);
+    assert_eq!(written(&rig), before + 1, "kept to store, and stored once the NV takes writes");
 }
 
 #[test]
@@ -276,6 +316,42 @@ fn a_report_to_an_unknown_address_is_sent_once_the_address_is_learnt() {
 }
 
 #[test]
+fn a_report_held_for_a_binding_is_dropped_with_it_and_not_sent_to_the_one_in_its_place() {
+    const ELSEWHERE: u64 = 0x00124B00_0000_7777;
+    const OTHER: u64 = 0x00124B00_0000_8888;
+    let mut rig = Rig::joined(Thermometer::new(&NO_DEFAULTS));
+    let binding = |dst: u64| {
+        let mut p = EXT.to_le_bytes().to_vec();
+        p.push(EP);
+        p.extend_from_slice(&TEMPERATURE.to_le_bytes());
+        p.push(3);
+        p.extend_from_slice(&dst.to_le_bytes());
+        p.push(1);
+        p
+    };
+    assert_eq!(rig.zdo(0x0021, &binding(ELSEWHERE))[0], 0x00);
+    assert_eq!(configure(&mut rig, MEASURED, 0, 3600, 1), [0x00]);
+    rig.run(100);
+    set(&mut rig, MEASURED_VALUE, 1_234);
+    rig.run(100);
+    assert!(reports(&rig).is_empty(), "held for the binding without an address");
+    let short = rig.short();
+    rig.net.coord.zdo(short, 0x0022, &binding(ELSEWHERE));
+    rig.net.coord.zdo(short, 0x0021, &binding(OTHER));
+    rig.run(100);
+    assert_eq!([0x8022, 0x8021].map(|c| rig.net.coord.last_zdo(short, c).unwrap()[1]), [0x00, 0x00], "unbound, and another binding in the same entry, in one step");
+    let mut rsp = vec![0x00];
+    rsp.extend_from_slice(&OTHER.to_le_bytes());
+    rsp.extend_from_slice(&0x0000u16.to_le_bytes());
+    rig.net.coord.zdo(short, 0x8000, &rsp);
+    rig.run(10_000);
+    assert!(reports(&rig).is_empty(), "the report held for the binding that is gone is not sent to the new one: {:?}", reports(&rig));
+    set(&mut rig, MEASURED_VALUE, 1_300);
+    rig.run(100);
+    assert_eq!(reports(&rig), [vec![(MEASURED, 1_300)]], "the next change is");
+}
+
+#[test]
 fn a_binding_alone_starts_the_default_reports() {
     let mut rig = Rig::joined(Thermometer::new(&DEFAULT));
     set(&mut rig, MEASURED_VALUE, 1_000);
@@ -317,20 +393,37 @@ fn the_default_configuration_can_be_read_back_and_restored() {
 }
 
 #[test]
+fn a_default_report_configured_again_reports_a_change_its_new_reportable_change_allows() {
+    let mut rig = bound(Thermometer::new(&DEFAULT));
+    set(&mut rig, MEASURED_VALUE, 1_000);
+    rig.run(20_000);
+    let before = reports(&rig).len();
+    set(&mut rig, MEASURED_VALUE, 1_020);
+    rig.run(20_000);
+    assert_eq!(reports(&rig).len(), before, "by 20, less than the default reportable change of 50");
+    assert_eq!(configure(&mut rig, MEASURED, 0, 3600, 10), [0x00]);
+    rig.run(100);
+    assert_eq!(reports(&rig)[before..], [vec![(MEASURED, 1_020)]], "the change of 20 since the last report is enough for the new reportable change of 10, without waiting for another");
+}
+
+#[test]
 fn a_configuration_from_the_coordinator_outlives_a_battery_change() {
     let mut rig = bound(Thermometer::new(&DEFAULT));
     assert_eq!(configure(&mut rig, MEASURED, 5, 60, 1), [0x00]);
     assert_eq!(configure(&mut rig, LOWEST, 2, 120, 3), [0x00]);
     rig.run(100);
-    rig.restart(Thermometer::new(&DEFAULT));
+    rig.restart(Thermometer { values: [-1, 1_000], ..Thermometer::new(&DEFAULT) });
     rig.run(100);
     assert_eq!(read_config(&mut rig, MEASURED), config(MEASURED, 5, 60, 1));
     assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 2, 120, 3));
     rig.run(10_000);
     let before = reports(&rig).len();
-    set(&mut rig, LOWEST_VALUE, 3);
+    set(&mut rig, LOWEST_VALUE, 1_002);
     rig.run(100);
-    assert_eq!(reports(&rig)[before..], [vec![(LOWEST, 3)]], "from the value at the start");
+    assert_eq!(reports(&rig).len(), before, "1 000 at the start, so a change of 2 is less than the reportable change");
+    set(&mut rig, LOWEST_VALUE, 1_003);
+    rig.run(100);
+    assert_eq!(reports(&rig)[before..], [vec![(LOWEST, 1_003)]], "from the value at the start");
 }
 
 #[test]
@@ -369,4 +462,123 @@ fn the_default_intervals_bdb_allows_are_taken() {
     for (min_s, max_s) in [(0, 0), (0xFFFF, 0), (0, 0x003D), (0x003D, 0x003D), (0, 0xFFFE)] {
         assert_eq!(ReportDefault::new(MEASURED_VALUE, min_s, max_s, 0).max_s, max_s);
     }
+}
+
+const WIDE: u16 = 0x0B04;
+const T_U32: u8 = 0x23;
+const WIDE_ATTRS: u16 = 10;
+const WIDE_ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[0x0000, WIDE], out_clusters: &[] }];
+
+struct Wide;
+
+impl Application for Wide {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        WIDE_ENDPOINTS.get(index).copied()
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        if (ep, cluster, mfr) == (EP, WIDE, None) {
+            for id in 0..WIDE_ATTRS {
+                each(id, AttrInfo { ty: T_U32, writable: false, reportable: true });
+            }
+        }
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
+        out.u32(0x0100_0000 + at.id as u32);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        Some(Status::UNSUP_COMMAND)
+    }
+
+    fn announces(&self, at: Attr) -> bool {
+        (at.ep, at.cluster, at.mfr) == (EP, WIDE, None)
+    }
+}
+
+#[test]
+fn reports_due_together_that_do_not_fit_one_frame_of_64_octets_go_out_in_two() {
+    let mut rig = Rig::joined(Wide);
+    assert_eq!(rig.bind_to(EP, WIDE), 0x00);
+    rig.run(100);
+    for half in [0..WIDE_ATTRS / 2, WIDE_ATTRS / 2..WIDE_ATTRS] {
+        let mut p = vec![];
+        for id in half {
+            p.push(0x00);
+            p.extend_from_slice(&id.to_le_bytes());
+            p.push(T_U32);
+            for v in [0u16, 60] {
+                p.extend_from_slice(&v.to_le_bytes());
+            }
+            p.extend_from_slice(&1u32.to_le_bytes());
+        }
+        let answer = rig.asked(EP, WIDE, 0x00, CONFIGURE, &p);
+        assert_eq!(answer.iter().map(|(_, f)| f[2..].to_vec()).collect::<Vec<_>>(), [vec![0x00]], "every record configured");
+    }
+    let before = rig.reports_of(WIDE).len();
+    let end = rig.net.now().wrapping_add(61_000);
+    while (end.wrapping_sub(rig.net.now()) as i32) > 0 {
+        rig.run(100);
+    }
+    let frames: Vec<Vec<u8>> = rig.reports_of(WIDE)[before..].iter().map(|(_, f)| f.clone()).collect();
+    let records: Vec<usize> = frames.iter().map(|f| f.len() / 7).collect();
+    assert_eq!(records, [8, 2], "eight records of seven octets after the header of three, the two left in a second frame: {frames:?}");
+    assert!(frames.iter().all(|f| 3 + f.len() <= 64));
+    let mut attrs: Vec<u16> = frames.iter().flat_map(|f| f.chunks(7).map(|r| u16::from_le_bytes([r[0], r[1]]))).collect();
+    attrs.sort();
+    assert_eq!(attrs, (0..WIDE_ATTRS).collect::<Vec<_>>());
+}
+
+const HUMIDITY: u16 = 0x0405;
+const SAMPLED_ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[0x0000, TEMPERATURE, HUMIDITY], out_clusters: &[] }];
+
+#[derive(Default)]
+struct Sampler {
+    reads: [u32; 2],
+}
+
+impl Application for Sampler {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        SAMPLED_ENDPOINTS.get(index).copied()
+    }
+
+    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        if ep == EP && mfr.is_none() && [TEMPERATURE, HUMIDITY].contains(&cluster) {
+            each(MEASURED, AttrInfo { ty: T_S16, writable: false, reportable: true });
+        }
+    }
+
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
+        self.reads[(at.cluster == HUMIDITY) as usize] += 1;
+        out.u16(2_000);
+    }
+
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        Some(Status::UNSUP_COMMAND)
+    }
+}
+
+#[test]
+fn a_sampled_report_without_a_binding_is_not_read_at_the_ticks_of_one_that_has_one() {
+    let mut rig = Rig::joined(Sampler::default());
+    assert_eq!(rig.bind_to(EP, TEMPERATURE), 0x00);
+    let mut p = vec![0x00];
+    p.extend_from_slice(&MEASURED.to_le_bytes());
+    p.push(T_S16);
+    for v in [0u16, 60, 1] {
+        p.extend_from_slice(&v.to_le_bytes());
+    }
+    for cluster in [TEMPERATURE, HUMIDITY] {
+        let answer = rig.asked(EP, cluster, 0x00, CONFIGURE, &p);
+        assert_eq!(answer.iter().map(|(_, f)| f[2..].to_vec()).collect::<Vec<_>>(), [vec![0x00]], "{cluster:04X} configured");
+    }
+    let reads = rig.stack.app().reads;
+    rig.run(10_000);
+    assert!(rig.stack.app().reads[0] >= reads[0] + 9, "the bound report sampled every second: {:?}", rig.stack.app().reads);
+    assert_eq!(rig.stack.app().reads[1], reads[1], "the one without a binding is not");
 }

@@ -1034,3 +1034,20 @@ fn a_step_down_while_brightening_out_of_an_app_fade_to_off_counts_from_the_level
     let s = rig.bulb.state();
     assert!(s.on && s.level.abs_diff(shown - 39) <= 2, "shown {shown} before the step, then on {} level {} ({:?})", s.on, s.level, rig.log);
 }
+
+#[test]
+fn a_change_of_the_light_from_outside_zigbee_is_reported_within_its_minimum_interval() {
+    let mut rig = Rig::new(0);
+    rig.settle(20_000);
+    let on_off_reports = |rig: &Rig| rig.net.coord.zcl_rx.iter().filter(|(s, c, f)| *s == rig.short && *c == ON_OFF && f.get(2) == Some(&0x0A)).count();
+    let n = on_off_reports(&rig);
+    while on_off_reports(&rig) == n {
+        rig.run(1);
+    }
+    let was = rig.last_reports()[&(ON_OFF, 0x0000)].clone();
+    rig.ble.push_back(Command::Toggle);
+    rig.run(2_500);
+    let now = rig.last_reports()[&(ON_OFF, 0x0000)].clone();
+    assert_ne!(now, was, "a toggle over BLE, reported a second after the periodic report, not at the next one ten seconds later");
+    assert_eq!(now, [rig.bulb.state().on as u8]);
+}

@@ -326,7 +326,7 @@ fn a_report_long_past_its_interval_is_due_now_whenever_its_last_one_was() {
 #[test]
 fn a_change_is_measured_by_the_class_of_its_type() {
     use super::super::reporting::moved;
-    let cases: [(u8, u32, u32, u32, bool); 22] = [
+    let cases: [(u8, u32, u32, u32, bool); 26] = [
         (0x20, 100, 103, 3, true),
         (0x20, 100, 102, 3, false),
         (0x21, 100, 97, 3, true),
@@ -343,8 +343,12 @@ fn a_change_is_measured_by_the_class_of_its_type() {
         (0x39, 5.0f32.to_bits(), 6.0f32.to_bits(), 1.0f32.to_bits(), true),
         (0x39, 5.0f32.to_bits(), 4.5f32.to_bits(), 1.0f32.to_bits(), false),
         (0x39, 5.0f32.to_bits(), 4.0f32.to_bits(), (-1.0f32).to_bits(), true),
+        (0x39, 5.0f32.to_bits(), 4.5f32.to_bits(), (-1.0f32).to_bits(), false),
         (0x38, 0x4500, 0x4600, 0x3C00, true),
         (0x38, 0x4500, 0x4580, 0x3C00, false),
+        (0x38, 0x4500, 0x4580, 0xBC00, false),
+        (0x38, 0x0400, 0x03FF, 0x0001, true),
+        (0x38, 0x0400, 0x03FF, 0x0002, false),
         (0x38, 0xC500, 0x4500, 0x4000, true),
         (0x10, 0, 1, 0, true),
         (0x30, 7, 7, 0, false),
@@ -621,6 +625,23 @@ fn thirty_days_off_the_network_leave_no_timer_of_a_joined_stack_on_the_wrong_sid
         assert_eq!(s.diag.noise_at, back, "the noise is measured at once, not in nineteen days");
         assert_eq!((s.diag_deadline(back), s.report_at, s.ota.at), (cfg!(feature = "diagnostics").then_some(back), back, back), "from {start}");
         assert!(s.next_deadline(back).is_some_and(|at| at.wrapping_sub(back) < 1_000));
+    }
+}
+
+#[cfg(feature = "blackbox")]
+#[test]
+fn thirty_days_off_the_network_leave_the_row_of_the_black_box_due_at_once_not_on_the_wrong_side_of_the_wrap() {
+    for start in STARTS {
+        let mut s = quiet_as(start, IDENTITY, true);
+        let mut now = start;
+        for _ in 0..30 {
+            (s.state, s.timer) = (State::Down, now);
+            poll_at(&mut s, now);
+            now = now.wrapping_add(86_400_000);
+        }
+        s.hal.now = now;
+        s.core.resume(now);
+        assert_eq!(s.box_deadline(now), Some(now), "from {start}");
     }
 }
 
