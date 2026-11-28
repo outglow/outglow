@@ -55,6 +55,7 @@ mod receive;
 mod relay;
 mod reporting;
 mod settings;
+mod sim_activity;
 mod sim_radio;
 mod sleep_loop;
 mod sleepy_commissioning;

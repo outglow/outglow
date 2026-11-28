@@ -419,7 +419,7 @@ fn host(cx: &mut SimCtx, zb: &Zb) -> R<usize> {
     pcaps.sort();
     let senders_of = |f: &str| -> Vec<String> {
         let p = work.join(format!("{}.senders", &f[..f.len() - 5]));
-        std::fs::read_to_string(p).unwrap_or_default().split_whitespace().map(String::from).collect()
+        std::fs::read_to_string(p).unwrap_or_default().lines().filter_map(|l| l.split_whitespace().next()).map(String::from).collect()
     };
     let mut bad = 0usize;
     let (mut frames_total, mut bulb_total) = (0usize, 0usize);
