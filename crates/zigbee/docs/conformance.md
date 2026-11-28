@@ -133,9 +133,15 @@ These were read off the code on this branch.
   node without a switch between the two modes; the mode that considers only
   networks requiring the install code is
   [`Commissioning::install_code_only`](crate::stack::Commissioning::install_code_only).
-- **Outgoing application data never asks for an APS acknowledgement** and is
-  not retried end to end. Fragmented transfers are acknowledged, as they
-  must be.
+- **Outgoing application data asks for an APS acknowledgement only when the
+  application asks** ([`SendOptions::aps_ack`](crate::stack::SendOptions::aps_ack),
+  with the feature `zcl-client`); reports, responses and the frames of
+  `Cx::aps_data` never do and are not retried end to end. Fragmented
+  transfers are acknowledged, as they must be.
+- **The APS duplicate window** (R22 2.2.8.4.2 leaves it to the
+  implementation) is 6.4 s from the last copy received; on a sleeping end
+  device 12.48 s, the three retries of a sender (3 × 1.6 s) and the time its
+  parent keeps the last of them (`macTransactionPersistenceTime`, 7.68 s).
 - **The touchlink target cannot be disabled**, and always offers the
   development and certification keys.
 - **The OTA client accepts one image format** (a Telink image in the first

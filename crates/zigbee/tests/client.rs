@@ -81,7 +81,7 @@ fn ext_of(net: &Net, n: usize) -> u64 {
     net.air.borrow().ports[net.nodes[n].id].ext
 }
 
-fn bind_node(rig: &mut Rig<Switch>, cluster: u16, ext: u64) -> u8 {
+pub(crate) fn bind_node(rig: &mut Rig<Switch>, cluster: u16, ext: u64) -> u8 {
     let mut p = EXT.to_le_bytes().to_vec();
     p.push(EP);
     p.extend_from_slice(&cluster.to_le_bytes());
@@ -478,7 +478,7 @@ fn no_default_response_answers_a_default_response() {
 
 const DEVICE_EXT: u64 = 0x00124B00_0000_5A17;
 
-fn end_device(sleepy: bool) -> Rig<Switch> {
+pub(crate) fn end_device(sleepy: bool) -> Rig<Switch> {
     let mut net = Net::new();
     net.coord.holds_for_sleepy = sleepy;
     let port = net.air.borrow_mut().add_port(DEVICE_EXT);
@@ -515,17 +515,17 @@ fn the_application_learns_that_the_parent_did_not_acknowledge() {
 }
 
 #[cfg(feature = "sleepy")]
-fn polls(rig: &Rig<Switch>, since: u32) -> Vec<u32> {
+pub(crate) fn polls(rig: &Rig<Switch>, since: u32) -> Vec<u32> {
     let air = rig.net.air.borrow();
     let sent = air.log.iter().filter(|e| e.1 == rig.port && e.0 >= since).filter_map(|(at, _, f)| mac::Header::parse(f).map(|(h, off)| (*at, h, f.get(off).copied())));
     sent.filter(|(_, h, cmd)| h.frame_type == mac::FRAME_CMD && *cmd == Some(mac::CMD_DATA_REQ)).map(|(at, _, _)| at).collect()
 }
 
 #[cfg(feature = "sleepy")]
-const RATE: zigbee::stack::PollRate = zigbee::stack::PollRate { long_ms: 5_000, short_ms: 250 };
+pub(crate) const RATE: zigbee::stack::PollRate = zigbee::stack::PollRate { long_ms: 5_000, short_ms: 250 };
 
 #[cfg(feature = "sleepy")]
-fn sleeper() -> Rig<Switch> {
+pub(crate) fn sleeper() -> Rig<Switch> {
     let mut rig = end_device(true);
     rig.stack.set_poll(RATE);
     rig.run(2 * RATE.long_ms);

@@ -6,6 +6,8 @@ use crate::util::{due, elapsed};
 use crate::hal::Hal;
 use crate::util::Buf;
 
+mod acked;
+
 const SECURED_ROOM: usize = SINGLE_MAX - super::super::aps::SECURITY_OVERHEAD;
 const FC_CLUSTER: u8 = 0x01;
 const FC_MANUFACTURER: u8 = 0x04;
@@ -23,6 +25,7 @@ pub(crate) struct Transaction {
     peer: Option<u16>,
     until: Option<u32>,
     sent: Option<Outcome>,
+    acks: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,11 +41,12 @@ pub(crate) struct Client {
     open: [Option<Transaction>; TRANSACTIONS],
     endpoints: [Option<ClientEndpoint>; CLIENT_ENDPOINTS],
     seen: Option<Outcome>,
+    acked: acked::Acked,
 }
 
 impl Client {
     pub(crate) const fn new() -> Client {
-        Client { open: [None; TRANSACTIONS], endpoints: [None; CLIENT_ENDPOINTS], seen: None }
+        Client { open: [None; TRANSACTIONS], endpoints: [None; CLIENT_ENDPOINTS], seen: None, acked: acked::NONE }
     }
 }
 
@@ -66,10 +70,13 @@ impl<H: Hal> Core<H> {
         self.client.seen = Some(outcome);
     }
 
-    fn sent_to(&mut self, t: Target, cluster: u16, profile: u16, ep: u8, frame: &[u8]) -> Option<Outcome> {
+    fn sent_to(&mut self, t: Target, cluster: u16, profile: u16, ep: u8, frame: &[u8], ack: Option<u8>) -> (Option<Outcome>, u8) {
+        if let (Target::Node(short, dst_ep), Some(handle)) = (t, ack) {
+            return self.aps_acked(handle, short, dst_ep, cluster, profile, ep, frame);
+        }
         self.client.seen = None;
         self.zcl_send_to(t, cluster, profile, ep, frame);
-        self.client.seen.take()
+        (self.client.seen.take(), 0)
     }
 
     pub(crate) fn client_send(&mut self, ep: u8, to: Dest, cluster: u16, command: u8, payload: &[u8], options: SendOptions) -> Result<Handle, SendError> {
@@ -90,6 +97,15 @@ impl<H: Hal> Core<H> {
         let Some(slot) = self.client.open.iter().position(Option::is_none) else {
             return Err(SendError::Busy);
         };
+        let unicast = |b: &&super::super::Binding| b.used && !b.group && b.src_ep == ep && b.cluster == cluster;
+        let needed = match (options.aps_ack, to) {
+            (false, _) | (true, Dest::Group(_)) => 0,
+            (true, Dest::Node { .. }) => 1,
+            (true, Dest::Bindings) => self.bindings.iter().filter(unicast).count(),
+        };
+        if needed > self.acked_room() {
+            return Err(SendError::Busy);
+        }
         self.zcl_seq = self.zcl_seq.wrapping_add(1);
         let seq = self.zcl_seq;
         let mut f = Buf::new();
@@ -105,23 +121,26 @@ impl<H: Hal> Core<H> {
         f.bytes(&[seq, command]);
         f.bytes(payload);
         let frame = f.as_slice();
-        let (sent, peer) = match to {
-            Dest::Group(group) => (self.sent_to(Target::Group(group), cluster, e.profile, ep, frame), None),
-            Dest::Node { short, ep: dst_ep } => (self.sent_to(Target::Node(short, dst_ep), cluster, e.profile, ep, frame), Some(short)),
+        let ack = options.aps_ack.then_some(seq);
+        let ((sent, acks), peer) = match to {
+            Dest::Group(group) => (self.sent_to(Target::Group(group), cluster, e.profile, ep, frame, None), None),
+            Dest::Node { short, ep: dst_ep } => (self.sent_to(Target::Node(short, dst_ep), cluster, e.profile, ep, frame, ack), Some(short)),
             Dest::Bindings => {
-                let (mut sent, mut peers, mut peer) = (None, 0u8, None);
+                let (mut sent, mut acks, mut peers, mut peer) = (None, 0u8, 0u8, None);
                 let owed = self.to_bindings(ep, cluster, |core, t| {
                     peers += 1;
                     peer = match t {
                         Target::Node(short, _) => Some(short),
                         Target::Group(_) => None,
                     };
-                    sent = worse(sent, core.sent_to(t, cluster, e.profile, ep, frame));
+                    let (outcome, waiting) = core.sent_to(t, cluster, e.profile, ep, frame, ack);
+                    sent = worse(sent, outcome);
+                    acks += waiting;
                 });
                 if owed != 0 {
                     sent = worse(sent, Some(Outcome::NoAddress));
                 }
-                (sent, peer.filter(|_| peers == 1 && owed == 0))
+                ((sent, acks), peer.filter(|_| peers == 1 && owed == 0))
             }
         };
         let now = self.hal.now_ms();
@@ -130,16 +149,16 @@ impl<H: Hal> Core<H> {
             self.stay_awake(Holder::Transaction, options.await_ms as u32);
             self.expect_answer(now);
         }
-        if sent.is_some() || until.is_some() {
-            self.client.open[slot] = Some(Transaction { seq, ep, cluster, server: options.server, peer, until, sent });
+        if sent.is_some() || until.is_some() || acks != 0 {
+            self.client.open[slot] = Some(Transaction { seq, ep, cluster, server: options.server, peer, until, sent, acks });
         }
         Ok(Handle(seq))
     }
 
     pub(crate) fn client_deadline(&self, now: u32) -> Option<u32> {
-        let open = self.client.open.iter().flatten();
+        let open = self.client.open.iter().flatten().filter(|t| t.acks == 0);
         let told = open.clone().any(|t| t.sent.is_some()).then_some(now);
-        super::super::deadline::soonest(now, open.filter_map(|t| t.until).chain(told))
+        super::super::deadline::soonest(now, open.filter_map(|t| t.until).chain(told).chain(self.acked_deadline()))
     }
 
     fn client_waits(&self) -> bool {
@@ -161,7 +180,7 @@ impl<H: Hal> Core<H> {
         let Some(t) = self.client.open[i] else {
             return;
         };
-        if let Some(outcome) = t.sent {
+        if let Some(outcome) = t.sent.filter(|_| t.acks == 0) {
             if let Some(open) = self.client.open[i].as_mut() {
                 open.sent = None;
             }
@@ -170,6 +189,7 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn client_tell(&mut self, app: &mut impl Application) {
+        self.acked_timers();
         for i in 0..TRANSACTIONS {
             self.told_sent(app, i);
             let Some(t) = self.client.open[i] else {
@@ -177,6 +197,7 @@ impl<H: Hal> Core<H> {
             };
             let now = self.hal.now_ms();
             match t.until {
+                _ if t.acks != 0 => {}
                 Some(until) if due(now, until) => {
                     self.client.open[i] = None;
                     self.client_closed();
@@ -198,6 +219,10 @@ impl<H: Hal> Core<H> {
             (true, DEFAULT_RSP, _) => return false,
             _ => None,
         };
+        if let Some(t) = self.client.open[i].as_mut().filter(|t| t.acks != 0) {
+            (t.acks, t.sent) = (0, worse(t.sent, Some(Outcome::Delivered)));
+            self.acked_answered(c.seq);
+        }
         self.told_sent(app, i);
         self.client.open[i] = None;
         self.client_closed();

@@ -529,3 +529,243 @@ fn nothing_is_written_while_nothing_changes() {
     assert_eq!(now_record, record, "the record as it was");
     assert_eq!(net.nodes[n].stack.state(), State::Up);
 }
+
+fn acked_on(counter: u8) -> Vec<u8> {
+    let mut aps = vec![0x40, 1];
+    aps.extend_from_slice(&ON_OFF.to_le_bytes());
+    aps.extend_from_slice(&0x0104u16.to_le_bytes());
+    aps.extend_from_slice(&[1, counter, 0x11, 0x42, ON]);
+    aps
+}
+
+fn aps_acks(net: &Net, n: usize, counter: u8) -> usize {
+    net.nwk_sent_by(net.nodes[n].id, 0).iter().filter(|(_, h, p)| h.frame_type == nwk::FRAME_DATA && p.first() == Some(&0x02) && p.get(7) == Some(&counter)).count()
+}
+
+#[test]
+fn a_command_retried_while_the_device_slept_runs_once() {
+    const COUNTER: u8 = 0x5C;
+    let rate = PollRate { long_ms: 7_000, short_ms: FAST_MS };
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), rate);
+    let before = polls(&net, n, 0).len();
+    net.run_until(rate.long_ms + 1, "a poll", |net| polls(net, n, 0).len() > before);
+    let se = net.nodes[n].short();
+    let before = net.nodes[n].commands.len();
+    net.run(100);
+    for copy in 0..4 {
+        net.parents[p].nwk_data(se, &acked_on(COUNTER));
+        if copy < 3 {
+            net.run(1_600);
+        }
+    }
+    assert_eq!(net.nodes[n].commands.len(), before, "all four copies wait at the parent");
+    net.run(7_000);
+    assert_eq!(net.nodes[n].commands[before..], [bulb_core::command::Command::On], "carried out once (R22 2.2.8.4.2)");
+    assert_eq!(aps_acks(&net, n, COUNTER), 4, "every copy acknowledged (R22 2.2.8.4.3)");
+    net.run(7_000);
+    assert_eq!(net.nodes[n].commands.len(), before + 1);
+}
+
+#[test]
+fn a_duplicate_renews_the_window() {
+    const COUNTER: u8 = 0x5D;
+    let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
+    let se = net.nodes[n].short();
+    let before = net.nodes[n].commands.len();
+    let mut fetched = vec![];
+    for wait in [1, 1, 1, 2] {
+        for _ in 0..wait {
+            until_the_next_poll(&mut net, n);
+        }
+        net.run(100);
+        net.parents[p].nwk_data(se, &acked_on(COUNTER));
+        fetched.push(until_the_next_poll(&mut net, n));
+    }
+    let gaps: Vec<u32> = fetched.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(gaps, [2 * SLOW_MS, 2 * SLOW_MS, 3 * SLOW_MS]);
+    net.run(10);
+    let ons = net.nodes[n].commands[before..].iter().filter(|c| **c == bulb_core::command::Command::On).count();
+    assert_eq!(ons, 2, "the third copy, 20 s after the first but 10 s after the second, is a duplicate; the fourth, 15 s after the third, is new");
+    assert_eq!(aps_acks(&net, n, COUNTER), 4);
+}
+
+#[cfg(feature = "fragmentation")]
+mod fragments {
+    use super::*;
+
+    const SCENES: u16 = 0x0005;
+    const ACK_WAIT_MS: u32 = 1_600;
+    const REASSEMBLY_MS: u32 = 6_400;
+    const COUNTER: u8 = 0x71;
+    const SEQ: u8 = 0x33;
+
+    fn under_the_coordinator() -> (Net, usize) {
+        let mut net = Net::new();
+        net.coord.holds_for_sleepy = true;
+        let n = sleeper(&mut net, RATE);
+        let (id, coord) = (net.nodes[n].id, net.coord.id);
+        net.link(id, coord, 255);
+        let ext = ext_of(&net, n);
+        net.run_until(30_000, "joined the coordinator", |net| net.nodes[n].stack.state() == State::Up && net.coord.devices.iter().any(|d| d.ext == ext && d.announced && d.verified));
+        out_of_the_window_after_joining(&mut net, n);
+        net.run(2 * SLOW_MS);
+        until_the_next_poll(&mut net, n);
+        net.run(100);
+        (net, n)
+    }
+
+    fn add_scene() -> Vec<u8> {
+        let mut zcl = vec![0x01, SEQ, 0x00, 0, 0, 1, 0, 0, 100];
+        zcl.extend_from_slice(&[b'n'; 100]);
+        zcl.extend_from_slice(&[0x08, 0x00, 1, 77]);
+        zcl
+    }
+
+    fn block(net: &mut Net, short: u16, zcl: &[u8], i: usize) {
+        let chunks: Vec<&[u8]> = zcl.chunks(50).collect();
+        let mut aps = vec![0xC0, 1];
+        aps.extend_from_slice(&SCENES.to_le_bytes());
+        aps.extend_from_slice(&0x0104u16.to_le_bytes());
+        aps.extend_from_slice(&[1, COUNTER]);
+        aps.extend_from_slice(&if i == 0 { [1, chunks.len() as u8] } else { [2, i as u8] });
+        aps.extend_from_slice(chunks[i]);
+        net.coord.nwk_data(short, &aps);
+    }
+
+    fn answered(net: &Net, short: u16) -> usize {
+        net.coord.zcl_rx.iter().filter(|(s, c, f)| *s == short && *c == SCENES && f.get(1) == Some(&SEQ)).count()
+    }
+
+    fn sent_blocks(net: &Net, n: usize, since: u32) -> Vec<(u32, u8, u8)> {
+        let mut out: Vec<(u32, u8, u8)> = vec![];
+        let mut seen = vec![];
+        for (at, _, h, p) in net.timed_nwk_sent_by(net.nodes[n].id, since) {
+            if h.frame_type == nwk::FRAME_DATA && p.first().is_some_and(|fc| fc & 0x83 == 0x80) && !seen.contains(&h.seq) {
+                seen.push(h.seq);
+                out.push((at, p[8], p[9]));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_fragmented_request_reaches_a_sleepy_device_without_a_single_block_retry() {
+        let (mut net, n) = under_the_coordinator();
+        let short = net.nodes[n].short();
+        let zcl = add_scene();
+        let acks = net.coord.fragment_acks;
+        let mut waited = vec![];
+        for i in 0..3 {
+            let sent = net.now();
+            block(&mut net, short, &zcl, i);
+            net.run_until(SLOW_MS + 1, "the acknowledgement of the block", |net| net.coord.fragment_acks > acks + i as u32);
+            waited.push(net.now() - sent);
+        }
+        assert!(waited[1..].iter().all(|&w| w < ACK_WAIT_MS), "after the first block each is fetched before its sender would send it again: {waited:?}");
+        net.run(500);
+        assert_eq!(net.coord.fragment_acks, acks + 3, "each block acknowledged once");
+        assert_eq!(answered(&net, short), 1, "the request carried out once");
+    }
+
+    #[test]
+    fn fast_polling_stops_when_the_transfer_completes_or_expires() {
+        let (mut net, n) = under_the_coordinator();
+        let short = net.nodes[n].short();
+        let zcl = add_scene();
+        for i in 0..3 {
+            let acks = net.coord.fragment_acks;
+            block(&mut net, short, &zcl, i);
+            net.run_until(SLOW_MS + 1, "the acknowledgement of the block", |net| net.coord.fragment_acks > acks);
+        }
+        let done = net.now();
+        net.run(2 * SLOW_MS);
+        let after = polls(&net, n, done);
+        assert!(gaps(&after).iter().all(|&g| g == SLOW_MS), "slow once the transfer is complete: {after:?}");
+
+        until_the_next_poll(&mut net, n);
+        net.run(100);
+        let acks = net.coord.fragment_acks;
+        let before = answered(&net, short);
+        block(&mut net, short, &zcl, 0);
+        let fetched = until_the_next_poll(&mut net, n);
+        net.run_until(100, "the first block acknowledged", |net| net.coord.fragment_acks > acks);
+        net.run(REASSEMBLY_MS + 2 * SLOW_MS);
+        let during: Vec<(u32, Addr)> = polls(&net, n, fetched).into_iter().filter(|p| p.0 <= fetched + REASSEMBLY_MS).collect();
+        assert!(gaps(&during).iter().all(|&g| g <= FAST_MS) && during.len() > 10, "fast while the rest is awaited: {during:?}");
+        let last = during.last().unwrap().0;
+        let later = polls(&net, n, last + 1);
+        assert_eq!(later[0].0, last + SLOW_MS, "slow from the end of the reassembly time (R22 2.2.8.4.5): {later:?}");
+        assert_eq!(answered(&net, short), before, "a transfer whose sender gave up delivers nothing");
+    }
+
+    #[test]
+    fn a_device_that_slept_through_the_senders_retries_delivers_nothing() {
+        let (mut net, n) = under_the_coordinator();
+        let short = net.nodes[n].short();
+        let zcl = add_scene();
+        let acks = net.coord.fragment_acks;
+        block(&mut net, short, &zcl, 0);
+        net.run_until(SLOW_MS + 1, "the first block acknowledged", |net| net.coord.fragment_acks > acks);
+        net.run(REASSEMBLY_MS + 10);
+        block(&mut net, short, &zcl, 1);
+        block(&mut net, short, &zcl, 2);
+        net.run(2 * SLOW_MS);
+        assert_eq!(net.coord.fragment_acks, acks + 1, "the late blocks belong to no transfer and are not acknowledged");
+        assert_eq!(answered(&net, short), 0);
+    }
+
+    #[test]
+    fn the_last_ack_is_repeated_for_a_block_resent_within_the_persistence_time() {
+        let (mut net, n) = under_the_coordinator();
+        let short = net.nodes[n].short();
+        let zcl = add_scene();
+        for i in 0..3 {
+            let acks = net.coord.fragment_acks;
+            block(&mut net, short, &zcl, i);
+            net.run_until(SLOW_MS + 1, "the acknowledgement of the block", |net| net.coord.fragment_acks > acks);
+        }
+        net.run(1_000);
+        let acks = net.coord.fragment_acks;
+        block(&mut net, short, &zcl, 2);
+        net.run(SLOW_MS);
+        assert_eq!(net.coord.fragment_acks, acks + 1, "the last block sent again is acknowledged again");
+        assert_eq!(answered(&net, short), 1, "and not carried out twice");
+    }
+
+    #[test]
+    fn a_fragmented_answer_leaves_a_sleepy_device_block_by_block() {
+        let (mut net, n) = under_the_coordinator();
+        let short = net.nodes[n].short();
+        let request: Vec<u8> = (0..38u16).flat_map(|i| (0x1000 + i).to_le_bytes()).collect();
+        let t = net.now();
+        let seq = net.coord.zcl(short, 0x0000, 0x00, 0x00, &request);
+        net.run(3 * SLOW_MS);
+        let rsp = net.coord.last_zcl(short, 0x0000, 0x01).expect("the whole response");
+        assert_eq!((rsp[1], rsp.len()), (seq, 3 + 3 * 38));
+        let blocks = sent_blocks(&net, n, t);
+        assert_eq!(blocks.iter().map(|b| (b.1, b.2)).collect::<Vec<_>>(), [(1, 2), (2, 1)], "each block once, no retry");
+        let acked = polls(&net, n, blocks[0].0 + 1)[0].0;
+        assert_eq!(acked - blocks[0].0, ANSWER_POLL_MS, "the acknowledgement of the first block fetched by a poll 100 ms after it, long before the block would be sent again");
+        let ended = blocks[1].0;
+        net.run(2 * SLOW_MS);
+        let later = polls(&net, n, ended + FAST_MS + 1);
+        assert!(gaps(&later).iter().all(|&g| g == SLOW_MS), "slow after the last acknowledgement: {later:?}");
+    }
+
+    #[test]
+    fn a_sleepy_device_polls_fast_while_a_block_it_sent_waits_for_its_acknowledgement() {
+        let (mut net, n) = under_the_coordinator();
+        let short = net.nodes[n].short();
+        let request: Vec<u8> = (0..38u16).flat_map(|i| (0x1000 + i).to_le_bytes()).collect();
+        net.coord.drop_fragments = 1;
+        let t = net.now();
+        net.coord.zcl(short, 0x0000, 0x00, 0x00, &request);
+        net.run(3 * SLOW_MS);
+        assert!(net.coord.last_zcl(short, 0x0000, 0x01).is_some(), "the whole response after the retry");
+        let blocks = sent_blocks(&net, n, t);
+        assert_eq!(blocks.iter().map(|b| (b.1, b.2)).collect::<Vec<_>>(), [(1, 2), (1, 2), (2, 1)], "the first block sent again once");
+        assert_eq!(blocks[1].0 - blocks[0].0, ACK_WAIT_MS);
+        let waiting: Vec<(u32, Addr)> = polls(&net, n, blocks[0].0).into_iter().filter(|p| p.0 <= blocks[1].0).collect();
+        assert!(waiting.len() >= 3 && gaps(&waiting).iter().all(|&g| g <= FAST_MS), "fast while the block waits (R22 2.5.4.5.5, BDB 3.0.1 6.8): {waiting:?}");
+    }
+}

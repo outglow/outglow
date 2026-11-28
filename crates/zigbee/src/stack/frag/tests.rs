@@ -20,6 +20,23 @@ fn addressing(counter: u8) -> super::Addressing {
     super::Addressing { peer: 0x0000, dst_ep: 1, src_ep: 1, cluster: 0x0000, profile: 0x0104, counter }
 }
 
+#[cfg(not(feature = "router"))]
+#[test]
+fn an_end_device_sends_one_long_answer_at_a_time_and_counts_a_second_as_failed() {
+    let mut s = Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
+    assert_eq!(super::QUEUED, 0, "one buffer to send from, none to wait in");
+    s.send_fragmented(addressing(1), &[1; 100], false);
+    #[cfg(feature = "diagnostics")]
+    let failed = s.diag.n[crate::stack::diag::k::APS_TX_UCAST_FAIL];
+    s.send_fragmented(addressing(2), &[2; 100], false);
+    #[cfg(feature = "diagnostics")]
+    assert_eq!(s.diag.n[crate::stack::diag::k::APS_TX_UCAST_FAIL], failed + 1, "no room for a second");
+    s.on_fragment_ack(0x0000, 1, 0, 1);
+    s.on_fragment_ack(0x0000, 1, 1, 1);
+    assert!(!s.frag.tx.active, "nothing follows the first");
+}
+
+#[cfg(feature = "router")]
 #[test]
 fn a_long_answer_waits_for_the_one_being_sent_and_a_third_is_counted_as_failed() {
     let mut s = Stack::new(Scripted { random: Vec::new(), now: 1_000, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
@@ -32,10 +49,10 @@ fn a_long_answer_waits_for_the_one_being_sent_and_a_third_is_counted_as_failed()
     s.send_fragmented(addressing(3), &[3; 100], false);
     #[cfg(feature = "diagnostics")]
     assert_eq!(s.diag.n[fail], 1, "no room for a third");
-    assert_eq!((s.frag.tx.a.counter, s.frag.next.a.counter), (1, 2));
+    assert_eq!((s.frag.tx.a.counter, s.frag.next[0].a.counter), (1, 2));
     s.on_fragment_ack(0x0000, 1, 0, 1);
     s.on_fragment_ack(0x0000, 1, 1, 1);
-    assert!(s.frag.tx.active && !s.frag.next.active);
+    assert!(s.frag.tx.active && !s.frag.next[0].active);
     assert_eq!((s.frag.tx.a.counter, s.frag.tx.block), (2, 0), "the second starts when the first is done");
     s.send_fragmented(addressing(4), &[4; 100], false);
     for at in [2_600, 4_200, 5_800, 7_400] {

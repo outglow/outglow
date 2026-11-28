@@ -57,13 +57,20 @@ pub enum Dest {
     Node { short: u16, ep: u8 },
 }
 #[doc = include_str!("../../docs/send-options.md")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SendOptions {
     pub disable_default_response: bool,
     pub aps_ack: bool,
     pub await_ms: u16,
     pub manufacturer: Option<u16>,
     pub server: bool,
+}
+pub(crate) const APS_ACK_BY_DEFAULT: bool = false;
+
+impl Default for SendOptions {
+    fn default() -> SendOptions {
+        SendOptions { disable_default_response: false, aps_ack: APS_ACK_BY_DEFAULT, await_ms: 0, manufacturer: None, server: false }
+    }
 }
 #[doc = include_str!("../../docs/send-error.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

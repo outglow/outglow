@@ -1,3 +1,4 @@
+use super::aps::{ACK_WAIT_MS, MAX_FRAME_RETRIES as RETRIES};
 use super::{Application, Core};
 use crate::hal::Hal;
 use crate::util::{due, Buf, Buffer, MAX_TRANSFER};
@@ -21,8 +22,6 @@ pub(crate) fn fits<const N: usize>(_rsp: &Buffer<N>, _octets: usize) -> bool {
 }
 const BLOCK: usize = 64;
 const BLOCK_SECURED: usize = 60;
-const ACK_WAIT_MS: u32 = 1_600;
-const RETRIES: u8 = 3;
 const REASSEMBLY_MS: u32 = ACK_WAIT_MS * (1 + RETRIES as u32);
 
 const FIRST: u8 = 1;
@@ -67,17 +66,22 @@ struct Outgoing {
     buf: [u8; MAX_TRANSFER],
 }
 
+#[cfg(feature = "router")]
+const QUEUED: usize = 1;
+#[cfg(not(feature = "router"))]
+const QUEUED: usize = 0;
+
 #[derive(Debug)]
 pub(crate) struct Frag {
     rx: Incoming,
     tx: Outgoing,
-    next: Outgoing,
+    next: [Outgoing; QUEUED],
 }
 
 impl Frag {
     #[inline(always)]
     pub(crate) fn new() -> Self {
-        Frag { rx: Incoming::EMPTY, tx: Outgoing::EMPTY, next: Outgoing::EMPTY }
+        Frag { rx: Incoming::EMPTY, tx: Outgoing::EMPTY, next: [Outgoing::EMPTY; QUEUED] }
     }
 
     #[cfg(feature = "sleepy")]
@@ -85,10 +89,15 @@ impl Frag {
         self.rx.active
     }
 
+    #[cfg(feature = "sleepy")]
+    pub(crate) fn sending(&self) -> bool {
+        self.tx.active
+    }
+
     pub(crate) fn reset(&mut self) {
         self.rx = Incoming::EMPTY;
         self.tx = Outgoing::EMPTY;
-        self.next = Outgoing::EMPTY;
+        self.next = [Outgoing::EMPTY; QUEUED];
     }
 }
 
@@ -216,8 +225,8 @@ impl<H: Hal> Core<H> {
         if !self.frag.tx.active {
             self.frag.tx.load(a, payload, secure);
             self.send_block();
-        } else if !self.frag.next.active {
-            self.frag.next.load(a, payload, secure);
+        } else if let Some(next) = self.frag.next.iter_mut().find(|o| !o.active) {
+            next.load(a, payload, secure);
         } else {
             self.diag.add(super::diag::k::APS_TX_UCAST_FAIL);
         }
@@ -225,7 +234,9 @@ impl<H: Hal> Core<H> {
 
     fn frag_finished(&mut self) {
         self.frag.tx.active = false;
-        core::mem::swap(&mut self.frag.tx, &mut self.frag.next);
+        if let Some(next) = self.frag.next.first_mut() {
+            core::mem::swap(&mut self.frag.tx, next);
+        }
         if self.frag.tx.active {
             self.send_block();
         }
@@ -263,6 +274,7 @@ impl<H: Hal> Core<H> {
         }
         if f.ok() {
             self.nwk_data(peer, f.as_slice());
+            self.expect_answer(now);
         }
     }
 

@@ -74,7 +74,7 @@ const WITHOUT_THE_PARENT: usize = 0;
 #[cfg(not(feature = "parent"))]
 const WITHOUT_THE_PARENT: usize = 5056;
 #[cfg(feature = "zcl-client")]
-const CLIENT: (usize, usize) = (248, 164);
+const CLIENT: (usize, usize) = (448, 364);
 #[cfg(not(feature = "zcl-client"))]
 const CLIENT: (usize, usize) = (0, 0);
 
@@ -100,8 +100,10 @@ const DIAG: (usize, usize, usize) = (636, 46, 12);
 const DIAG: (usize, usize, usize) = (12, 0, 0);
 const WITHOUT_THE_DIAGNOSTICS: usize = 636 - DIAG.0;
 
-#[cfg(feature = "fragmentation")]
+#[cfg(all(feature = "fragmentation", feature = "router"))]
 const FRAG: (usize, usize) = (840, 820);
+#[cfg(all(feature = "fragmentation", not(feature = "router")))]
+const FRAG: (usize, usize) = (840 - 280, 820 - 272);
 #[cfg(not(feature = "fragmentation"))]
 const FRAG: (usize, usize) = (0, 0);
 const WITHOUT_THE_FRAGMENTATION: (usize, usize) = (840 - FRAG.0, 820 - FRAG.1);

@@ -4,8 +4,8 @@ pub const END_DEVICE: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: the time of an answer is no deadline",
         file: "stack/client/table.rs",
-        old: "soonest(now, open.filter_map(|t| t.until).chain(told))",
-        new: "soonest(now, told)",
+        old: "soonest(now, open.filter_map(|t| t.until).chain(told).chain(self.acked_deadline()))",
+        new: "soonest(now, told.into_iter().chain(self.acked_deadline()))",
     },
 ];
 
@@ -1336,7 +1336,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "APS: duplicates delivered again",
         file: "stack/aps.rs",
-        old: "            if e.used && e.src == src && e.seq == counter {\n                return true;\n            }",
+        old: "            if e.used && e.src == src && e.seq == counter {\n                e.expires = now.wrapping_add(window);\n                return true;\n            }",
         new: "",
     },
     Mutation {
@@ -5975,7 +5975,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-04: a send is never told",
         file: "stack/client/table.rs",
-        old: "        if sent.is_some() || until.is_some() {\n            self.client.open[slot] = Some(Transaction { seq, ep, cluster, server: options.server, peer, until, sent });\n        }\n",
+        old: "        if sent.is_some() || until.is_some() || acks != 0 {\n            self.client.open[slot] = Some(Transaction { seq, ep, cluster, server: options.server, peer, until, sent, acks });\n        }\n",
         new: "",
     },
     Mutation {
@@ -6173,8 +6173,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: a send that waits is not kept",
         file: "stack/client/table.rs",
-        old: "        if sent.is_some() || until.is_some() {",
-        new: "        if sent.is_some() {",
+        old: "        if sent.is_some() || until.is_some() || acks != 0 {",
+        new: "        if sent.is_some() || acks != 0 {",
     },
     Mutation {
         name: "ZCL-05: no time for the answer",
@@ -6197,14 +6197,14 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: several bindings wait on the last node",
         file: "stack/client/table.rs",
-        old: "(sent, peer.filter(|_| peers == 1 && owed == 0))",
-        new: "(sent, peer)",
+        old: "((sent, acks), peer.filter(|_| peers == 1 && owed == 0))",
+        new: "((sent, acks), peer)",
     },
     Mutation {
         name: "ZCL-05: a send to a node takes an answer from any node",
         file: "stack/client/table.rs",
-        old: "cluster, e.profile, ep, frame), Some(short)),",
-        new: "cluster, e.profile, ep, frame), None),",
+        old: "cluster, e.profile, ep, frame, ack), Some(short)),",
+        new: "cluster, e.profile, ep, frame, ack), None),",
     },
     Mutation {
         name: "ZCL-08: a check-in interval of 0 is refused",
@@ -7249,5 +7249,137 @@ pub const MUTATIONS: &[Mutation] = &[
         file: "stack/zdo.rs",
         old: "[(33, PowerDescriptor::CRITICAL)",
         new: "[(34, PowerDescriptor::CRITICAL)",
+    },
+    Mutation {
+        name: "SEC-10: a duplicate does not renew its window",
+        file: "stack/aps.rs",
+        old: "                e.expires = now.wrapping_add(window);\n                return true;",
+        new: "                return true;",
+    },
+    Mutation {
+        name: "SEC-10: a sleeping end device keeps the window of a router",
+        file: "stack/aps.rs",
+        old: "            true => SLEEPY_DUPLICATE_MS,",
+        new: "            true => DUPLICATE_MS,",
+    },
+    Mutation {
+        name: "SEC-10: a plain acknowledgement confirms nothing",
+        file: "stack/aps.rs",
+        old: "                self.on_plain_ack(a);\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-10: a secured acknowledgement is taken without its check",
+        file: "stack/aps.rs",
+        old: "                    self.aps_unsecure(h, p, r.pos(), &mut plain)?;\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-10: the acknowledgement of a fragment is taken for a plain one",
+        file: "stack/aps.rs",
+        old: "        let fragment = match fc & 0x80 {\n            0 => 0,\n            _ => r.u8()? & 3,\n        };",
+        new: "        let fragment = 0;",
+    },
+    Mutation {
+        name: "SEC-10: the frame of an acknowledged send does not ask for the acknowledgement",
+        file: "stack/aps.rs",
+        old: "        let ask = if ack { 0x40 } else { 0x00 };",
+        new: "        let ask = 0x00;",
+    },
+    Mutation {
+        name: "SEC-10: a copy is sent again before apscAckWaitDuration",
+        file: "stack/client/table/acked.rs",
+        old: "                    w.at = now.wrapping_add(ACK_WAIT_MS);",
+        new: "                    w.at = now.wrapping_add(ACK_WAIT_MS / 2);",
+    },
+    Mutation {
+        name: "SEC-10: one retry more than apscMaxFrameRetries",
+        file: "stack/client/table/acked.rs",
+        old: "            let outcome = match w.tries < MAX_FRAME_RETRIES {",
+        new: "            let outcome = match w.tries <= MAX_FRAME_RETRIES {",
+    },
+    Mutation {
+        name: "SEC-10: no early poll after a copy",
+        file: "stack/client/table/acked.rs",
+        old: "                self.expect_answer(now);\n                None",
+        new: "                None",
+    },
+    Mutation {
+        name: "SEC-10: an acknowledgement of another cluster or endpoint confirms the frame of its counter",
+        file: "stack/client/table/acked.rs",
+        old: "w.filter(|w| w.a == a)",
+        new: "w.filter(|w| w.a.counter == a.counter)",
+    },
+    Mutation {
+        name: "SEC-10: a frame never acknowledged is told delivered",
+        file: "stack/client/table/acked.rs",
+        old: "            t.sent = worse(t.sent, Some(outcome));",
+        new: "            t.sent = Some(Outcome::Delivered);",
+    },
+    Mutation {
+        name: "SEC-10: a frame without a parent is kept",
+        file: "stack/client/table/acked.rs",
+        old: "            Some(Outcome::NoParent) if !WAITS_FOR_A_PARENT => {",
+        new: "            Some(Outcome::NoParent) if WAITS_FOR_A_PARENT => {",
+    },
+    Mutation {
+        name: "SEC-10: the frames waiting for an acknowledgement do not keep a sleeping end device polling fast",
+        file: "stack/poll.rs",
+        old: " self.acked_waits(),",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-10: a send waiting for its acknowledgement is forgotten",
+        file: "stack/client/table.rs",
+        old: "                _ if t.acks != 0 => {}\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-10: an answer before the acknowledgement leaves the frame retried",
+        file: "stack/client/table.rs",
+        old: "            self.acked_answered(c.seq);\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-10: no room for an acknowledged frame is no error",
+        file: "stack/client/table.rs",
+        old: "        if needed > self.acked_room() {",
+        new: "        if false {",
+    },
+    Mutation {
+        name: "SEC-10: a send to bindings needs one entry whatever the nodes",
+        file: "stack/client/table.rs",
+        old: "            (true, Dest::Bindings) => self.bindings.iter().filter(unicast).count(),",
+        new: "            (true, Dest::Bindings) => 1,",
+    },
+    Mutation {
+        name: "SEC-10: the application's frames ask for an APS acknowledgement by default",
+        file: "stack/events.rs",
+        old: "pub(crate) const APS_ACK_BY_DEFAULT: bool = false;",
+        new: "pub(crate) const APS_ACK_BY_DEFAULT: bool = true;",
+    },
+    Mutation {
+        name: "SEC-10: a retry is not counted",
+        file: "stack/client/table/acked.rs",
+        old: "                    self.diag.add(k::APS_TX_UCAST_RETRY);\n",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-11: a block waiting for its acknowledgement does not keep a sleeping end device polling fast",
+        file: "stack/poll.rs",
+        old: " self.frag.sending(),",
+        new: "",
+    },
+    Mutation {
+        name: "SEC-11: no early poll after a block",
+        file: "stack/frag.rs",
+        old: "            self.nwk_data(peer, f.as_slice());\n            self.expect_answer(now);\n",
+        new: "            self.nwk_data(peer, f.as_slice());\n",
+    },
+    Mutation {
+        name: "SEC-11: a sleeping end device polls fast for a transfer coming in while it sends one",
+        file: "stack/frag.rs",
+        old: "    pub(crate) fn sending(&self) -> bool {\n        self.tx.active",
+        new: "    pub(crate) fn sending(&self) -> bool {\n        self.rx.active",
     },
 ];

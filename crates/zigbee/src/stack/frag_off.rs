@@ -40,6 +40,11 @@ impl Frag {
         false
     }
 
+    #[cfg(feature = "sleepy")]
+    pub(crate) fn sending(&self) -> bool {
+        false
+    }
+
     pub(crate) fn reset(&mut self) {}
 }
 

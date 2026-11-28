@@ -23,7 +23,7 @@ const CHILDREN_PARTS: usize = CHILDREN.div_ceil(CHILDREN_PER_ITEM);
 const NO_CHILDREN: u32 = digest(&[CHILDREN_VERSION]);
 pub(crate) const CHILD_ADDRESSES: core::ops::Range<u16> = 0x0001..0xFFF8;
 
-const INDIRECT_MS: u32 = 7_680;
+const INDIRECT_MS: u32 = super::aps::PERSISTENCE_MS;
 const DEFAULT_TIMEOUT: u8 = 8;
 const UNAUTHENTICATED_MS: u32 = 30_000;
 const ROUTER_CHILD_MS: u32 = (super::AGE_LIMIT as u32 + 1) * super::routing::LINK_STATUS_MS;
