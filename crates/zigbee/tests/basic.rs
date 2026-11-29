@@ -18,11 +18,13 @@ struct Sensor {
     backup_battery: bool,
     resets: u32,
     commands: Vec<(u16, u8)>,
+    holds: bool,
+    busy: bool,
 }
 
 impl Sensor {
     fn on(power_source: PowerSource, backup_battery: bool) -> Sensor {
-        Sensor { power_source, backup_battery, resets: 0, commands: vec![] }
+        Sensor { power_source, backup_battery, resets: 0, commands: vec![], holds: false, busy: false }
     }
 }
 
@@ -57,8 +59,15 @@ impl Application for Sensor {
         Some(BasicInfo { power_source: self.power_source, backup_battery: self.backup_battery, date_code: "20261127", device_type: 0xE3, ..BasicInfo::new(node) })
     }
 
-    fn reset_to_defaults<H: Hal>(&mut self, _cx: &mut Cx<'_, H>) {
+    fn reset_to_defaults<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         self.resets += 1;
+        if self.holds {
+            cx.hold_reply();
+        }
+    }
+
+    fn settled(&self) -> bool {
+        !self.busy
     }
 }
 
@@ -167,6 +176,18 @@ fn reset_to_factory_defaults_reaches_the_application_once() {
     assert_eq!(rig.asked(6, BASIC, 0x01, 0x00, &[]), [(6, vec![0x18, 0x0B, 0x00, 0xC3])], "an endpoint without Basic");
     assert_eq!(rig.asked(6, BASIC, 0x09, 0x00, &[]), [(6, vec![0x10, 0x0B, 0x00, 0x00])], "nor is a command of a server to the client of Basic");
     assert_eq!((rig.stack.app().resets, rig.stack.app().commands.clone()), (2, vec![(BASIC, 0x01), (BASIC, 0x00), (BASIC, 0x00)]));
+}
+
+#[test]
+fn the_answer_to_reset_to_factory_defaults_waits_while_the_application_holds_it() {
+    let mut rig = Rig::joined(Sensor { holds: true, busy: true, ..Sensor::on(PowerSource::Battery, false) });
+    let seq = rig.send(EP, BASIC, &[0x01], 0x00, &[]);
+    rig.run(500);
+    assert_eq!((rig.stack.app().resets, rig.stack.app().busy), (1, true));
+    assert_eq!(rig.answers(BASIC, 1, seq), [], "held while the application has not settled (Cx::hold_reply)");
+    rig.stack.app_mut().busy = false;
+    rig.run(100);
+    assert_eq!(rig.answers(BASIC, 1, seq), [(EP, vec![0x18, seq, 0x0B, 0x00, 0x00])], "the Default Response once it has (ZCL8 3.2.2.3.1, 2.5.12)");
 }
 
 #[test]
