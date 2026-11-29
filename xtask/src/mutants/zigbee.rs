@@ -2055,20 +2055,20 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: the server is asked before it is found",
         file: "stack/ota.rs",
-        old: "        if self.ota.server.is_none() {\n            self.ota.discovery = 1;",
-        new: "        self.ota.server = self.ota.server.or(Some((0x0000, 1)));\n        if self.ota.server.is_none() {\n            self.ota.discovery = 1;",
+        old: "        if self.ota.server.is_some() {\n            return self.ota_ask(now);",
+        new: "        self.ota.server = self.ota.server.or(Some((0x0000, 1)));\n        if self.ota.server.is_some() {\n            return self.ota_ask(now);",
     },
     Mutation {
         name: "OTA: only the coordinator is asked where the server is",
         file: "stack/ota.rs",
-        old: "                    self.ota_discover(now, nwk::BROADCAST_RX_ON);",
-        new: "                    self.ota_discover(now, 0x0000);",
+        old: "                    self.ota_discover(now, nwk::BROADCAST_RX_ON, profile);",
+        new: "                    self.ota_discover(now, 0x0000, profile);",
     },
     Mutation {
         name: "OTA: the endpoint the server names is not used",
         file: "stack/ota.rs",
-        old: "            self.ota.server = Some((src, endpoint));\n            let now = self.hal.now_ms();",
-        new: "            self.ota.server = Some((src, 1));\n            let now = self.hal.now_ms();",
+        old: "            self.ota.server = Some((src, endpoint)); crate::fwlog!(self.hal, ota_query());",
+        new: "            self.ota.server = Some((src, 1)); crate::fwlog!(self.hal, ota_query());",
     },
     Mutation {
         name: "OTA: an Image Notify does not show where the server is",
@@ -4516,8 +4516,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "OTA: a node without an endpoint with the OTA cluster runs the client all the same",
         file: "stack/ota.rs",
-        old: "        if self.ota_client.is_none() || !due(now, self.ota.at) {",
-        new: "        if !due(now, self.ota.at) {",
+        old: "        let Some((_, profile)) = self.ota_client.filter(|_| due(now, self.ota.at)) else {",
+        new: "        let Some((_, profile)) = self.ota_client.or(Some((1, 0x0104))).filter(|_| due(now, self.ota.at)) else {",
     },
     Mutation {
         name: "ZDO: Match_Desc ignores the output clusters asked for",
