@@ -1,7 +1,12 @@
 extern crate std;
 use std::boxed::Box;
 
+use bulb_core::colour::ColorMode;
+use bulb_core::command::{LevelFade, PowerOnBehavior, Shown, StateReport};
 use zigbee::mac::Role;
+use zigbee::stack::basic::PowerSource;
+use zigbee::stack::Event;
+use zigbee_light::{Light, LightStackExt};
 use zigbee::stack::Stack;
 use zigbee_light::{Identity, LightApp};
 use zigbee_sim::{Air, SimHal};
@@ -67,4 +72,60 @@ fn the_ble_counters_are_attributes_of_diagnostics_only_under_the_node_s_code_on_
     assert_eq!(listed(ENDPOINT, None), [], "ZCL8 2.3.3: an attribute of a manufacturer is none of the standard ones");
     assert_eq!(listed(ENDPOINT, Some(0x1234)), [], "nor of another manufacturer");
     assert_eq!(listed(2, Some(0x1141)), [], "nor on another endpoint");
+}
+
+#[test]
+fn the_clusters_of_the_endpoint_are_the_lamp_s_then_the_settings_with_ble_then_the_others() {
+    const LAMP: [u16; 2] = [0x0000, 0x0006];
+    assert_eq!(endpoint_clusters_len(&LAMP, true, &[0x0406]), 4);
+    assert_eq!(endpoint_clusters::<4>(&LAMP, true, &[0x0406]), [0x0000, 0x0006, SETTINGS, 0x0406]);
+    assert_eq!(endpoint_clusters::<3>(&LAMP, false, &[0x0406]), [0x0000, 0x0006, 0x0406]);
+}
+
+fn fading(left_ms: u32) -> StateReport {
+    StateReport {
+        on: true,
+        level: 200,
+        power_on_behavior: PowerOnBehavior::Previous,
+        startup_level: 0xFF,
+        color_temp: 250,
+        startup_color_temp: 0xFFFF,
+        color_mode: ColorMode::Temperature,
+        hue: 0,
+        sat: 0,
+        x: 0,
+        y: 0,
+        hue_moving: false,
+        level_fade: Some(LevelFade { at: 100, to: 200, left_ms }),
+        ct_fade_ms: None,
+        colour_fading: false,
+        candle: false,
+        shown: Shown { level: 100, mireds: 250, hue: 0, sat: 0 },
+    }
+}
+
+#[test]
+fn the_product_hands_on_the_lamp_s_commands_deadline_polls_and_basic() {
+    let mut s = stack_at(1_000, COLOUR);
+    let on_off = s.app().commands(ENDPOINT, 0x0006, false);
+    assert!(!on_off.is_empty() && on_off == s.app().app().commands(ENDPOINT, 0x0006, false), "the lamp's On/Off commands: {on_off:?}");
+    s.set_light(&fading(3_000));
+    assert_eq!(s.app().next_deadline(1_000, true), Some(4_000), "the end of the lamp's fade");
+    assert!(!s.app().wants_poll(true));
+    s.with_cx(|app, cx| app.event(cx, Event::Identify { ep: ENDPOINT, seconds: 3 }));
+    assert!(s.app().wants_poll(true), "the lamp's blink waits for the light");
+    assert_eq!(s.basic(), s.app().app().basic(&COLOUR.node()));
+    assert_eq!(s.basic().map(|b| b.power_source), Some(PowerSource::Mains));
+    assert!(core::ptr::eq(s.app().lamp(), s.app().app()));
+    assert!(core::ptr::eq(s.app_mut().app_mut(), s.app().app()));
+}
+
+#[test]
+fn the_state_of_the_product_follows_the_lamp_s() {
+    let s = stack_at(1_000, COLOUR);
+    let (mut all, mut lamp) = (std::string::String::new(), std::string::String::new());
+    s.app().dump_state(&mut all).unwrap();
+    s.app().app().dump_state(&mut lamp).unwrap();
+    let tail = all.strip_prefix(lamp.as_str()).expect("the lamp's state first");
+    assert_eq!(tail, "ble_mode On\nble_window 20\nble_active false\nble_counters BleCounters { lends: 0, ms: 0, lend_max_us: 0, connections: 0, disconnects: 0, links_lost: 0, events: 0, events_skipped: 0 }\n");
 }

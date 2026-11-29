@@ -11,10 +11,10 @@ mod objects;
 mod tests;
 
 use bulb_core::command::StateReport;
-use zigbee::hal::{AppItem, Hal, Wake};
+use zigbee::hal::{AppItem, Hal};
 use zigbee::stack::basic::BasicInfo;
 use zigbee::stack::zcl_codes::CLUSTER_REVISION;
-use zigbee::stack::{Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, Event, NodeInfo, OtaStage, Peer, PowerDescriptor, ReportDefault, Request, Stack, Status, ZclCommand};
+use zigbee::stack::{Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, Event, NodeInfo, ReportDefault, Stack, Status, ZclCommand};
 use zigbee::util::{le, Long};
 use zigbee_light::{Light, LightApp};
 
@@ -298,24 +298,8 @@ impl<A: Light> Application for ProductApp<A> {
         self.app.event(cx, event);
     }
 
-    fn ota_allowed(&self, stage: OtaStage) -> bool {
-        self.app.ota_allowed(stage)
-    }
-
     fn basic(&self, node: &NodeInfo) -> Option<BasicInfo> {
         self.app.basic(node)
-    }
-
-    fn power_descriptor(&self, node: &NodeInfo) -> PowerDescriptor {
-        self.app.power_descriptor(node)
-    }
-
-    fn accepts(&self, ep: u8, cluster: u16, request: Request, from: Peer) -> bool {
-        self.app.accepts(ep, cluster, request, from)
-    }
-
-    fn woke<H: Hal>(&mut self, cx: &mut Cx<'_, H>, why: Wake) {
-        self.app.woke(cx, why);
     }
 
     fn dump_state(&self, w: &mut dyn core::fmt::Write) -> core::fmt::Result {
