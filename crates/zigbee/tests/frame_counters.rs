@@ -94,6 +94,20 @@ fn an_aps_command_of_the_trust_center_with_the_last_counter_value_is_refused() {
 }
 
 #[test]
+fn the_bound_reserved_at_a_start_within_a_step_of_the_end_is_the_end_and_does_not_wrap() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let id = net.nodes[n].id;
+    let step = counter_step(IDENTITY.role);
+    let (nwk, aps) = (u32::MAX - step + 1, u32::MAX - 1);
+    net.air.borrow_mut().ports[id].nv.insert(COUNTERS, [nwk.to_le_bytes(), aps.to_le_bytes()].concat());
+    net.power_cycle(n);
+    let stored = net.air.borrow().ports[id].nv[&COUNTERS].clone();
+    let bound = |at: usize| u32::from_le_bytes(stored[at..at + 4].try_into().unwrap());
+    assert_eq!((bound(0), bound(4)), (u32::MAX, u32::MAX), "R22 4.3.1.1: the bound written at the start saturates for both counters, so no counter after a power cut can be one used before");
+}
+
+#[test]
 fn the_counter_stops_before_wrapping() {
     let mut net = Net::new();
     let n = net.join_node();
