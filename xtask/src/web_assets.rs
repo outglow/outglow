@@ -47,8 +47,7 @@ pub fn run(a: Args) -> Result<()> {
         None => emu::source_commit(&root).ok_or_else(|| anyhow!("{}: no commit checked out; say which with --commit", root.display()))?,
     };
     let forbidden = forbidden(&root, &a.stock)?;
-    println!("{}", check(&a.check, &commit, a.allow_dirty, &forbidden)?);
-    Ok(())
+    check(&a.check, &commit, a.allow_dirty, &forbidden).map(|report| println!("{report}"))
 }
 
 pub fn forbidden(root: &Path, stock: &[PathBuf]) -> Result<Vec<Forbidden>> {

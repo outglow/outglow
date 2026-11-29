@@ -357,8 +357,7 @@ mod tests {
                 (0, String::new())
             }
             "sh" => (0, gzip.into()),
-            "git" => (0, git_status.into()),
-            _ => (1, String::new()),
+            _ => (0, git_status.into()),
         });
         let mut c = Ctx { root, sh: &mut fake, env: &e, exe: "/x".into(), toolchain: "/t".into() };
         let r = run_in(&mut c, a);

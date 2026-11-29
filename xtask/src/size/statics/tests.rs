@@ -119,8 +119,8 @@ fn the_limits_name_profiles_of_the_stack_and_images_of_the_build() {
         assert!(manifest.lines().any(|line| line.starts_with(&format!("{} = [", l.zigbee))), "{} is no feature of the zigbee crate", l.zigbee);
     }
     let rows: Vec<_> = LIMITS.iter().map(|l| (l.zigbee, l.image, l.symbol, l.stack)).collect();
-    assert_eq!(rows, [("profile-router-light", Some("bulb"), STACK, 17400), ("profile-sleepy-sensor", Some("sensor"), SENSOR_STACK, 4096)]);
-    assert_eq!(LIMITS[0].image.map(String::from), Some(crate::build::Variant::bulb().profile));
+    assert_eq!(rows, [("profile-router-light", "bulb", STACK, 17400), ("profile-sleepy-sensor", "sensor", SENSOR_STACK, 4096)]);
+    assert_eq!(LIMITS[0].image, crate::build::Variant::bulb().profile);
     let zb = std::fs::read_to_string(crate::root().join("crates/bulb-tc32/src/zb.rs")).unwrap();
     assert!(zb.contains("static LINK: TakeOnce<Link>"));
     assert_eq!(STACK, "bulb_tc32::zb::LINK");

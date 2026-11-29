@@ -12,18 +12,17 @@ pub const SENSOR_STACK: &str = "bulb_tc32::sensor::image::STACK";
 const HEADER: &str = "static\tsection\tram\n";
 const NEXT: usize = 5;
 const MARGIN: i64 = 128;
-const NO_IMAGE: &str = "`cargo xtask build` builds no image of this profile";
 
 pub struct Limit {
     pub zigbee: &'static str,
-    pub image: Option<&'static str>,
+    pub image: &'static str,
     pub symbol: &'static str,
     pub stack: i64,
 }
 
 pub const LIMITS: [Limit; 2] = [
-    Limit { zigbee: "profile-router-light", image: Some("bulb"), symbol: STACK, stack: 17_272 + MARGIN },
-    Limit { zigbee: "profile-sleepy-sensor", image: Some("sensor"), symbol: SENSOR_STACK, stack: 4096 },
+    Limit { zigbee: "profile-router-light", image: "bulb", symbol: STACK, stack: 17_272 + MARGIN },
+    Limit { zigbee: "profile-sleepy-sensor", image: "sensor", symbol: SENSOR_STACK, stack: 4096 },
 ];
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -88,13 +87,12 @@ pub fn read(dir: &Path) -> Result<Vec<Static>> {
 pub fn judge(statics: &[Static], image: &str) -> (Vec<String>, Vec<String>) {
     let (within, over): (Vec<_>, Vec<_>) = LIMITS
         .iter()
-        .filter(|l| l.image.is_none_or(|i| i == image))
-        .map(|l| match (l.image, statics.iter().find(|s| s.name == l.symbol).map(|s| s.octets)) {
-            (None, _) => Ok(format!("{}: {} is not held to its {} B, {NO_IMAGE}", l.zigbee, l.symbol, l.stack)),
-            (Some(i), None) => Err(format!("{} ({i}): no {} in {FILE}, so nothing to hold to its {} B", l.zigbee, l.symbol, l.stack)),
-            (Some(i), Some(n)) => match n - l.stack {
-                ..=0 => Ok(format!("{} ({i}): {} is {n} B of the {} B it may be", l.zigbee, l.symbol, l.stack)),
-                more => Err(format!("{} ({i}): {} is {n} B, {more} B more than the {} B of xtask/src/size/statics.rs", l.zigbee, l.symbol, l.stack)),
+        .filter(|l| l.image == image)
+        .map(|l| match statics.iter().find(|s| s.name == l.symbol).map(|s| s.octets) {
+            None => Err(format!("{} ({image}): no {} in {FILE}, so nothing to hold to its {} B", l.zigbee, l.symbol, l.stack)),
+            Some(n) => match n - l.stack {
+                ..=0 => Ok(format!("{} ({image}): {} is {n} B of the {} B it may be", l.zigbee, l.symbol, l.stack)),
+                more => Err(format!("{} ({image}): {} is {n} B, {more} B more than the {} B of xtask/src/size/statics.rs", l.zigbee, l.symbol, l.stack)),
             },
         })
         .partition(Result::is_ok);

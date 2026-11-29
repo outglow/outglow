@@ -251,3 +251,12 @@ fn a_trace_link_names_a_listed_trace_build_of_the_same_board() {
     assert!(e.contains("\nindex.json: the image LILYGO_T_ZigBee-1.00 names \"ESMLFzm_w6_Dimm-4.63\" as its trace build, which is no trace build of its board listed here"), "{e}");
     assert!(e.contains("\nindex.json: the image ESMLFzm_w6_Dimm-4.63 names \"LILYGO_T_ZigBee-1.00-trace\" as its trace build"), "{e}");
 }
+
+#[test]
+fn an_index_of_another_schema_is_refused() {
+    let t = good("assets-schema");
+    let mut i: Value = serde_json::from_str(&std::fs::read_to_string(t.path("a/index.json")).unwrap()).unwrap();
+    i["schema"] = json!(2);
+    t.put("a/index.json", i.to_string());
+    assert!(err(&t, COMMIT, false, &known_hashes()).ends_with(&format!("\nindex.json: schema 2, not {}", emu::INDEX_SCHEMA)));
+}

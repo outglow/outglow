@@ -93,6 +93,8 @@ fn rig(name: &str) -> Rig {
     t.put("crates/dep/src/lib.rs", "pub fn dep() {}\n");
     t.put("crates/dep2/src/lib.rs", "pub fn dep2() {}\n");
     t.put("crates/unused/src/lib.rs", "");
+    t.put("crates/bulb-tc32/src/radio.rs", "pub const READ_ACROSS: u8 = 1;\n");
+    t.put("crates/bulb-tc32/Cargo.toml", "[package]\nname = \"bulb-tc32\"\n");
     metadata(&t, &[]);
     let cargo = script(&t, "bin/cargo", CARGO);
     let sp = Space { root: t.0.clone(), crates: &["crates/demo", "crates/zigbee", "crates/ble"], lists: LISTS_T, cargo: cargo.into_os_string() };
@@ -139,6 +141,8 @@ fn every_kind_of_verdict() {
     assert!(!scratch.join("w1/ws/crates/unused").exists());
     assert_eq!(std::fs::read_to_string(scratch.join("w1/ws/Cargo.lock")).unwrap(), "# lock\n");
     assert!(!scratch.join("w1/ws/rust-toolchain.toml").exists());
+    assert_eq!(std::fs::read_to_string(scratch.join("w1/ws/crates/bulb-tc32/src/radio.rs")).unwrap(), "pub const READ_ACROSS: u8 = 1;\n", "a source another crate includes");
+    assert!(!scratch.join("w1/ws/crates/bulb-tc32/Cargo.toml").exists(), "and nothing else of its crate");
 }
 
 #[test]

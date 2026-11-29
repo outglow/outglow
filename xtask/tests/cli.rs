@@ -106,6 +106,10 @@ fn tasks_that_stop_before_any_tool() {
     assert!(text(&o.stderr).starts_with("Error: starting cargo clippy for memcap"), "{}", text(&o.stderr));
     let o = xtask(&["test-profiles", "--profile", "huge"], &[]);
     assert_eq!(text(&o.stderr).lines().next(), Some("Error: unknown profile huge; the profiles: router-light, router, end-device, sleepy-sensor, none"));
+    let o = xtask(&["web"], &[("CARGO", "/nonexistent/cargo")]);
+    assert!(text(&o.stderr).starts_with("Error: building webemu for wasm32-unknown-unknown"), "{}", text(&o.stderr));
+    let o = xtask(&["web-assets", "--check", "/nonexistent"], &[]);
+    assert!(text(&o.stderr).starts_with("Error: /nonexistent\n"), "{}", text(&o.stderr));
 }
 
 #[test]
