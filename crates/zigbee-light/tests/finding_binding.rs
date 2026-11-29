@@ -32,10 +32,13 @@ const FAKE_EXT: u64 = 0x00AB_CDEF_0000_4444;
 const SWITCH: Endpoint = Endpoint { id: EP, profile: 0x0104, device_id: 0x0103, device_version: 1, in_clusters: &[BASIC, IDENTIFY], out_clusters: &[IDENTIFY, GROUPS, SCENES, ON_OFF, LEVEL, WINDOW_COVERING] };
 const SENSOR: Endpoint = Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 1, in_clusters: &[BASIC, IDENTIFY, TEMPERATURE], out_clusters: &[IDENTIFY, ON_OFF] };
 const _: () = assert!(fits(&SWITCH) && fits(&SENSOR), "BDB 6.6: the binding table holds every cluster an initiator could bind");
+const WIDE_OUT: [u16; 9] = [0xFC00, 0xFC01, 0xFC02, 0xFC03, 0xFC04, 0xFC05, 0xFC06, 0xFC07, 0xFC08];
+const WIDE: Endpoint = Endpoint { out_clusters: &WIDE_OUT, ..SENSOR };
 
 #[derive(Default)]
 struct Switch {
     sensor: bool,
+    wide: bool,
     on_request: bool,
     statuses: Vec<CommissioningStatus>,
     bound: Vec<(u8, u16)>,
@@ -43,7 +46,7 @@ struct Switch {
 
 impl Application for Switch {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {
-        (index == 0).then_some(if self.sensor { SENSOR } else { SWITCH })
+        (index == 0).then_some(if self.wide { WIDE } else if self.sensor { SENSOR } else { SWITCH })
     }
 
     fn attributes(&self, _ep: u8, _cluster: u16, _mfr: Option<u16>, _each: &mut dyn FnMut(u16, AttrInfo)) {}
@@ -300,12 +303,16 @@ struct Sleepy {
 
 impl Sleepy {
     fn joined() -> Sleepy {
+        Sleepy::joined_as(Switch { sensor: true, ..Switch::default() })
+    }
+
+    fn joined_as(app: Switch) -> Sleepy {
         let mut net = Net::new();
         net.coord.holds_for_sleepy = cfg!(feature = "sleepy");
         let port = net.air.borrow_mut().add_port(SWITCH_EXT);
         let hal = SimHal { air: net.air.clone(), id: port, bx: Box::new(zigbee::BlackBox::EMPTY) };
         let node = NodeInfo { role: SLEEPY, mains_powered: false, ..IDENTITY.node() };
-        let stack = Stack::with(hal, node, |_| Switch { sensor: true, ..Switch::default() });
+        let stack = Stack::with(hal, node, |_| app);
         let mut s = Sleepy { net, port, stack };
         for _ in 0..30_000 {
             if s.stack.state() == State::Up && s.net.coord.devices.iter().any(|d| d.ext == SWITCH_EXT && d.announced && d.verified) {
@@ -463,4 +470,60 @@ fn a_second_start_while_running_changes_nothing_and_a_failed_simple_descriptor_m
     s.from(0x0000, 0, 0x8004, 0x0000, &[first[0][0], 0x81, 0x00, 0x00, 0]);
     s.run(2 * SHORT_MS);
     assert_eq!(s.asked(since, FAKE, SIMPLE_DESC_REQ).len(), 1, "DEVICE_NOT_FOUND: the next respondent without waiting {ZDO_WAIT_MS} ms (BDB 8.5 step 6)");
+}
+
+#[test]
+fn an_endpoint_the_application_does_not_have_queries_nobody() {
+    let mut s = Sleepy::joined();
+    let since = s.net.now();
+    s.stack.commission(Mode::FindingBinding { ep: EP + 1 });
+    s.run(QUERY_WINDOW_MS + 200);
+    assert_eq!(s.query_seq(since), None, "no Identify Query for an endpoint that is not there (BDB 3.0.1 8.5 step 3 is sent from the initiator's endpoint)");
+    assert_eq!(s.stack.app().statuses, [CommissioningStatus::NoIdentifyQueryResponse], "so no response either");
+    assert!(aps_sent(&s.net, s.port, since).is_empty());
+}
+
+#[test]
+fn more_matches_than_the_binding_table_holds_bind_what_fits_and_end_with_binding_table_full() {
+    use zigbee::stack::limits::BINDINGS;
+    assert!(!fits(&WIDE) && WIDE_OUT.len() == BINDINGS + 1, "an endpoint whose bindable clusters do not fit the table (BDB 6.6)");
+    let mut s = Sleepy::joined_as(Switch { wide: true, ..Switch::default() });
+    let since = s.net.now();
+    s.stack.commission(Mode::FindingBinding { ep: EP });
+    s.run(50);
+    let seq = s.query_seq(since).expect("the query");
+    s.from(0x0000, 1, IDENTIFY, 0x0104, &[0x19, seq, 0x00, 60, 0]);
+    s.run(QUERY_WINDOW_MS);
+    let asked = s.asked(since, 0x0000, SIMPLE_DESC_REQ);
+    assert_eq!(asked.len(), 1);
+    s.from(0x0000, 0, 0x8004, 0x0000, &simple_descriptor(asked[0][0], 0x0000, 1, &WIDE_OUT, &[]));
+    s.run(2 * SHORT_MS);
+    assert_eq!(s.stack.app().statuses, [CommissioningStatus::BindingTableFull], "BDB 3.0.1 8.5 step 8");
+    assert_eq!(s.stack.app().bound, WIDE_OUT[..BINDINGS].iter().map(|c| (EP, *c)).collect::<Vec<_>>(), "the first {BINDINGS} matches bound, the last left out");
+    assert!(!s.stack.with_app(|_, cx| cx.has_binding(EP, WIDE_OUT[BINDINGS])));
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn an_ieee_addr_rsp_that_is_no_success_binds_nothing_and_the_wait_moves_on() {
+    let mut s = Sleepy::joined();
+    let since = s.net.now();
+    s.stack.commission(Mode::FindingBinding { ep: EP });
+    s.run(50);
+    let seq = s.query_seq(since).expect("the query");
+    s.from(FAKE, 7, IDENTIFY, 0x0104, &[0x19, seq, 0x00, 60, 0]);
+    s.from(0x0000, 1, IDENTIFY, 0x0104, &[0x19, seq, 0x00, 60, 0]);
+    s.run(QUERY_WINDOW_MS);
+    let desc = s.asked(since, FAKE, SIMPLE_DESC_REQ);
+    s.from(FAKE, 0, 0x8004, 0x0000, &simple_descriptor(desc[0][0], FAKE, 7, &[ON_OFF], &[]));
+    s.run(2 * SHORT_MS);
+    let ieee = s.asked(since, FAKE, IEEE_ADDR_REQ);
+    assert_eq!(ieee.len(), 1);
+    s.from(FAKE, 0, 0x8001, 0x0000, &[ieee[0][0], 0x81]);
+    s.from(FAKE, 0, 0x8004, 0x0000, &simple_descriptor(ieee[0][0], FAKE, 7, &[ON_OFF], &[]));
+    s.run(2 * SHORT_MS);
+    assert!(s.stack.app().bound.is_empty() && s.asked(since, 0x0000, SIMPLE_DESC_REQ).is_empty(), "DEVICE_NOT_FOUND carries no address and a Simple_Desc_rsp is no answer to IEEE_addr_req: nothing bound, still waiting (R22 2.4.4.2.2)");
+    s.run(ZDO_WAIT_MS);
+    assert_eq!(s.asked(since, 0x0000, SIMPLE_DESC_REQ).len(), 1, "after {ZDO_WAIT_MS} ms the next respondent (BDB 3.0.1 8.5 step 6)");
+    assert!(s.stack.with_app(|_, cx| !cx.has_binding(EP, ON_OFF)));
 }
