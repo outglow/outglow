@@ -243,6 +243,24 @@ fn an_hour_of_a_sensor_is_a_sleep_for_each_deadline_and_a_step_for_each_piece_of
     assert_eq!(rig.stack.state(), State::Up);
 }
 
+#[cfg(feature = "sleepy")]
+#[test]
+fn a_bound_on_the_polling_period_set_by_the_application_wakes_the_loop_for_a_poll_that_often() {
+    const AT_MOST_MS: u32 = 7_000;
+    let mut rig = Rig::joined();
+    rig.stack.with_app(|_, cx| cx.poll_at_most(Some(AT_MOST_MS)));
+    rig.turn();
+    let start = rig.now();
+    while rig.now().wrapping_sub(start) < 60_000 {
+        rig.turn();
+    }
+    let air = rig.net.air.borrow();
+    let request = |f: &[u8]| zigbee::mac::Header::parse(f).is_some_and(|(h, at)| h.frame_type == zigbee::mac::FRAME_CMD && f.get(at) == Some(&zigbee::mac::CMD_DATA_REQ));
+    let polls: Vec<u32> = air.log.iter().filter(|e| e.1 == rig.port && e.0 >= start && request(&e.2)).map(|e| e.0).collect();
+    let gaps: Vec<u32> = polls.windows(2).map(|w| w[1] - w[0]).collect();
+    assert!(polls.len() >= 8 && polls[0] - start <= AT_MOST_MS && gaps.iter().all(|g| *g <= AT_MOST_MS), "a long poll period of two hours, bounded to {AT_MOST_MS} ms by Cx::poll_at_most: the loop sleeps no longer than that between Data Requests: {polls:?}");
+}
+
 #[test]
 fn an_input_in_a_sleep_is_told_to_the_application_and_reported_in_the_same_wake() {
     let mut rig = Rig::joined();
