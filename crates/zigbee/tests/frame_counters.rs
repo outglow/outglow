@@ -72,6 +72,28 @@ fn a_frame_with_the_last_counter_value_is_refused() {
 }
 
 #[test]
+fn an_aps_command_of_the_trust_center_with_the_last_counter_value_is_refused() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    let ext = net.air.borrow().ports[net.nodes[n].id].ext;
+    let link = net.coord.device(short).unwrap().tclk;
+    let mut remove = vec![0x07];
+    remove.extend_from_slice(&ext.to_le_bytes());
+    net.coord.permit_join = false;
+    net.coord.aps_fc = u32::MAX;
+    let aps = net.coord.aps_command(&link, 0, &remove);
+    net.coord.nwk_data(short, &aps);
+    net.run(2_000);
+    assert_eq!(net.nodes[n].stack.state(), State::Up, "R22 4.4.1.2 with 4.3.1.2 step 1: a Remove Device under the APS frame counter 2^32 - 1 fails");
+    net.coord.aps_fc = 0xFFFF_FFFE;
+    let aps = net.coord.aps_command(&link, 0, &remove);
+    net.coord.nwk_data(short, &aps);
+    net.run(2_000);
+    assert_ne!(net.nodes[n].stack.state(), State::Up, "the same command under 2^32 - 2 is taken");
+}
+
+#[test]
 fn the_counter_stops_before_wrapping() {
     let mut net = Net::new();
     let n = net.join_node();

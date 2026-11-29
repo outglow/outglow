@@ -1265,7 +1265,7 @@ impl Coord {
             _ => crypto::hmac_mmo(link, &[0x02]),
         };
         let counter = self.aps_fc;
-        self.aps_fc += 1;
+        self.aps_fc = self.aps_fc.wrapping_add(1);
         let sc = key_id << 3 | 0x20;
         let mut f = vec![0x21, self.next_seq(), sc | 5];
         f.extend_from_slice(&counter.to_le_bytes());
