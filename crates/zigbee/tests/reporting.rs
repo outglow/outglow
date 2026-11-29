@@ -617,6 +617,19 @@ fn a_fourth_default_report_is_configured_from_the_start_stored_with_the_configur
 }
 
 #[test]
+#[cfg(feature = "extra-default-reports")]
+fn a_fourth_default_report_put_back_after_its_attribute_was_configured_takes_the_same_entry() {
+    let mut rig = bound(Thermometer::new(&FOUR));
+    assert_eq!(configure(&mut rig, LOWEST, 5, 60, 1), [0x00]);
+    assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 5, 60, 1));
+    rig.stack.with_app(|_, cx| cx.reset_reporting());
+    assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 10, 3600, 50), "the configured entry of the attribute is the one put back, no second entry beside it");
+    rig.run(2_000);
+    let stored = rig.net.air.borrow().ports[rig.port].nv.get(&(zigbee::hal::NvItem::Reports as u8)).cloned();
+    assert_eq!(stored.map(|r| r.len()), Some(1 + 14), "one entry in the record of the configured reports");
+}
+
+#[test]
 fn as_many_default_reports_as_the_table_has_entries_and_one_more_stops_the_stack() {
     assert_eq!(zigbee::stack::DEFAULT_REPORTS_MAX, if cfg!(feature = "extra-default-reports") { 14 } else { 3 });
     let _fits = Rig::new(Thermometer::new(&AS_MANY_AS_FIT));
