@@ -6,7 +6,6 @@ use zigbee_sim::sleep::input;
 use zigbee_sim::sleeper::data_request;
 
 use crate::home::*;
-use crate::sim::Net;
 
 const EXT: u64 = 0x00124B00_0000_5717;
 const BULB_EP: u8 = 1;

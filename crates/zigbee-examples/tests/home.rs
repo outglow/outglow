@@ -1,10 +1,11 @@
 use zigbee::mac::Role;
 use zigbee::stack::{Application, NodeInfo, State};
-use zigbee_light::LightApp;
+use zigbee_bulb::ProductApp;
+use zigbee_light::{Identity, LightApp};
 use zigbee_sim::leap::Polling;
 use zigbee_sim::sleeper::{Counts, Sleeper};
 
-use crate::sim::{self, Lamp, Net, COORD_EXT};
+use crate::sim::{self, Lamp, COORD_EXT};
 
 pub const SLEEPY: Role = Role::EndDevice { rx_on_when_idle: false };
 pub const SECOND_MS: u32 = 1_000;
@@ -16,7 +17,16 @@ pub fn long<T>(run: impl FnOnce() -> T) -> T {
     zigbee_sim::leap::under(Polling::Jumping, run).0
 }
 
-pub type Device<A> = Sleeper<Lamp<LightApp>, A>;
+pub type Bulb = ProductApp<LightApp>;
+pub type Net = sim::NetOf<Bulb>;
+pub type Device<A> = Sleeper<Lamp<Bulb>, A>;
+
+impl sim::SimApp for Bulb {
+    fn build(now: u32, identity: &Identity) -> Self {
+        let clusters = LightApp::clusters(identity);
+        ProductApp::new(LightApp::new(now, identity), identity.manufacturer_code, false, clusters)
+    }
+}
 
 pub fn node(model: &'static str, image_type: u16) -> NodeInfo {
     NodeInfo { model, image_type, role: SLEEPY, mains_powered: false, ..sim::IDENTITY.node() }

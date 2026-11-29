@@ -38,6 +38,7 @@ zigbee-sensors = { path = "../zigbee-sensors", default-features = false, feature
 bulb-core = { path = "../bulb-core" }
 memcap = { path = "../memcap" }
 zigbee = { path = "../zigbee", default-features = false, features = ["profile-router-light", "ota-client"] }
+zigbee-bulb = { path = "../zigbee-bulb" }
 zigbee-light = { path = "../zigbee-light", features = ["profile-router-light"] }
 zigbee-sim = { path = "../zigbee-sim" }
 
