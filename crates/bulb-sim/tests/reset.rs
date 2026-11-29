@@ -189,4 +189,9 @@ fn the_published_sequence_resets_and_the_count_reads_each_power_on_of_it() {
     let mut bad = Words::new(16);
     bad.w[0] = 0x1234;
     assert_eq!(count(&bad), None);
+    let used = Words { w: vec![0; 16], erases: 0 };
+    assert_eq!(count(&used), Some(0), "every slot written and none open: the next power-on starts again from the first");
+    let (used, factory) = power(used, 1);
+    assert!(!factory);
+    assert_eq!(count(&used), Some(1));
 }
