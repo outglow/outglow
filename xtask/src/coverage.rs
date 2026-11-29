@@ -161,19 +161,20 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
         let dir = out.join(ws.name);
         std::fs::create_dir_all(&dir)?;
         let manifest = root.join(ws.manifest);
+        let builds = target_dir(c.env, &root).join("llvm-cov-target").join(ws.name);
         if !a.no_run {
-            llvm_cov(c, &manifest, &["clean", "--workspace"])?;
+            llvm_cov(c, &manifest, &builds, &["clean", "--workspace"])?;
             for r in ws.runs {
                 let mut args = vec!["--no-report"];
                 args.extend_from_slice(r);
-                llvm_cov(c, &manifest, &args)?;
+                llvm_cov(c, &manifest, &builds, &args)?;
             }
         }
         let json = dir.join("summary.json");
         let skip = format!("{TEST_ONLY}|{GLUE}");
         let ignore = ["--ignore-filename-regex", skip.as_str()];
-        llvm_cov(c, &manifest, &[&["report", "--json", "--output-path", path_str(&json)?][..], &ignore].concat())?;
-        llvm_cov(c, &manifest, &[&["report", "--html", "--output-dir", path_str(&dir)?][..], &ignore].concat())?;
+        llvm_cov(c, &manifest, &builds, &[&["report", "--json", "--output-path", path_str(&json)?][..], &ignore].concat())?;
+        llvm_cov(c, &manifest, &builds, &[&["report", "--html", "--output-dir", path_str(&dir)?][..], &ignore].concat())?;
         html.push(dir.join("html").join("index.html"));
         let export: Export = serde_json::from_slice(&std::fs::read(&json)?).with_context(|| format!("reading {}", json.display()))?;
         for (filename, summary) in export.data.iter().flat_map(merged) {
@@ -231,7 +232,7 @@ fn path_str(p: &Path) -> Result<&str> {
     p.to_str().with_context(|| format!("not UTF-8: {}", p.display()))
 }
 
-fn llvm_cov(c: &mut Ctx, manifest: &Path, args: &[&str]) -> Result<()> {
+fn llvm_cov(c: &mut Ctx, manifest: &Path, builds: &Path, args: &[&str]) -> Result<()> {
     let cargo = sh::var(c.env, "CARGO").unwrap_or_else(|| "cargo".into());
     let (sub, rest) = match args.first() {
         Some(&s) if s == "clean" || s == "report" => (Some(s), &args[1..]),
@@ -243,7 +244,7 @@ fn llvm_cov(c: &mut Ctx, manifest: &Path, args: &[&str]) -> Result<()> {
         Some(s) => cmd.arg(s),
         None => cmd.env("CARGO_INCREMENTAL", "1"),
     };
-    cmd.arg("--manifest-path").arg(manifest).args(rest);
+    cmd.env("CARGO_LLVM_COV_TARGET_DIR", builds).arg("--manifest-path").arg(manifest).args(rest);
     let status = c.sh.status(&mut cmd).context("starting cargo llvm-cov (in `nix develop .#coverage`)")?;
     if !status.success() {
         bail!("cargo llvm-cov {} failed ({status}); it runs in `nix develop .#coverage`", args.join(" "));
@@ -545,27 +546,24 @@ mod tests {
         let (r, log) = cover(&t, &[], &[], "");
         r.unwrap();
         let skip = format!("{TEST_ONLY}|{GLUE}");
-        assert_eq!(
-            log,
+        let space = |name: &str, manifest: &str, run: &str| {
+            let at = format!("CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/{name}");
+            let report = format!("{at} cargo llvm-cov report --manifest-path ROOT/{manifest}");
             [
-                "cargo llvm-cov clean --manifest-path ROOT/Cargo.toml --workspace".to_string(),
-                "CARGO_INCREMENTAL=1 cargo llvm-cov --manifest-path ROOT/Cargo.toml --no-report --workspace".into(),
-                format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --json --output-path ROOT/target/coverage/host/summary.json --ignore-filename-regex {skip}"),
-                format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --html --output-dir ROOT/target/coverage/host --ignore-filename-regex {skip}"),
-                "cargo llvm-cov clean --manifest-path ROOT/Cargo.toml --workspace".into(),
-                "CARGO_INCREMENTAL=1 cargo llvm-cov --manifest-path ROOT/Cargo.toml --no-report -p zigbee -p zigbee-light -p zigbee-bulb --all-features".into(),
-                format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --json --output-path ROOT/target/coverage/zigbee/summary.json --ignore-filename-regex {skip}"),
-                format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --html --output-dir ROOT/target/coverage/zigbee --ignore-filename-regex {skip}"),
-                "cargo llvm-cov clean --manifest-path ROOT/Cargo.toml --workspace".into(),
-                "CARGO_INCREMENTAL=1 cargo llvm-cov --manifest-path ROOT/Cargo.toml --no-report -p zigbee-examples --all-features".into(),
-                format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --json --output-path ROOT/target/coverage/zigbee-examples/summary.json --ignore-filename-regex {skip}"),
-                format!("cargo llvm-cov report --manifest-path ROOT/Cargo.toml --html --output-dir ROOT/target/coverage/zigbee-examples --ignore-filename-regex {skip}"),
-                "cargo llvm-cov clean --manifest-path ROOT/crates/bulb-tc32/Cargo.toml --workspace".into(),
-                "CARGO_INCREMENTAL=1 cargo llvm-cov --manifest-path ROOT/crates/bulb-tc32/Cargo.toml --no-report".into(),
-                format!("cargo llvm-cov report --manifest-path ROOT/crates/bulb-tc32/Cargo.toml --json --output-path ROOT/target/coverage/bulb-tc32/summary.json --ignore-filename-regex {skip}"),
-                format!("cargo llvm-cov report --manifest-path ROOT/crates/bulb-tc32/Cargo.toml --html --output-dir ROOT/target/coverage/bulb-tc32 --ignore-filename-regex {skip}"),
+                format!("{at} cargo llvm-cov clean --manifest-path ROOT/{manifest} --workspace"),
+                format!("CARGO_INCREMENTAL=1 {at} cargo llvm-cov --manifest-path ROOT/{manifest} --no-report{run}"),
+                format!("{report} --json --output-path ROOT/target/coverage/{name}/summary.json --ignore-filename-regex {skip}"),
+                format!("{report} --html --output-dir ROOT/target/coverage/{name} --ignore-filename-regex {skip}"),
             ]
-        );
+        };
+        let want = [
+            space("host", "Cargo.toml", " --workspace"),
+            space("zigbee", "Cargo.toml", " -p zigbee -p zigbee-light -p zigbee-bulb --all-features"),
+            space("zigbee-examples", "Cargo.toml", " -p zigbee-examples --all-features"),
+            space("bulb-tc32", "crates/bulb-tc32/Cargo.toml", ""),
+        ]
+        .concat();
+        assert_eq!(log, want);
         assert!(!t.path("xtask/coverage.tsv").exists());
     }
 
@@ -578,7 +576,7 @@ mod tests {
         let (r, log) = cover(&t, &vars, &["--emulator", "--no-run"], "");
         r.unwrap();
         assert_eq!(log.len(), 10);
-        assert!(log.iter().all(|l| l.starts_with("/bin/cargo llvm-cov report ")));
+        assert!(log.iter().all(|l| l.starts_with("CARGO_LLVM_COV_TARGET_DIR=ROOT/tgt/llvm-cov-target/") && l.contains(" /bin/cargo llvm-cov report ")), "{log:?}");
         assert!(log[8].contains("--output-path ROOT/tgt/coverage/emulator/summary.json"));
         let text = std::fs::read_to_string(&summary).unwrap();
         assert!(text.contains("| zigbee | 90/100 | 90.00 | new |"), "{text}");
@@ -587,10 +585,10 @@ mod tests {
         assert!(text.contains("| xtask | 1/10 | 10.00 | new |"), "{text}");
         let (r, log) = cover(&t, &[("CARGO", "/bin/cargo")], &["--emulator"], "");
         r.unwrap();
-        let run = "CARGO_INCREMENTAL=1 /bin/cargo llvm-cov --manifest-path ROOT/emulator/rs/Cargo.toml --no-report";
+        let run = "CARGO_INCREMENTAL=1 CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov --manifest-path ROOT/emulator/rs/Cargo.toml --no-report";
         assert!(log.contains(&format!("{run} -p tc32emu -p ble -p zbnode")), "{log:?}");
         assert!(log.contains(&format!("{run} -p scenarios --lib")), "{log:?}");
-        assert!(log.contains(&"/bin/cargo llvm-cov clean --manifest-path ROOT/emulator/rs/Cargo.toml --workspace".to_string()), "{log:?}");
+        assert!(log.contains(&"CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov clean --manifest-path ROOT/emulator/rs/Cargo.toml --workspace".to_string()), "{log:?}");
     }
 
     #[test]
