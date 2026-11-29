@@ -691,3 +691,18 @@ fn the_install_code_key_is_derived_once_when_the_stack_is_made() {
     assert_eq!(s.install_key.map(|k| k[0]), Some(0x66), "the key of the example of BDB 10.1.2");
     assert_eq!(end_device().install_key, None, "nothing without a code");
 }
+
+#[test]
+fn a_network_key_brought_by_a_rejoin_keeps_the_old_one_only_when_it_is_the_next_number() {
+    use crate::stack::bdb::Rejoining;
+    for (old, new, kept) in [(5u8, 6u8, true), (0xFF, 0x00, true), (5, 7, false), (5, 4, false), (0, 0x80, false)] {
+        let mut s = end_device();
+        s.core.bdb.rejoining = Some(Rejoining { interval: 1, scanned: false, found: false, trust_center: true });
+        (s.core.nib.tc_ext, s.core.nib.key, s.core.nib.key_seq) = (0x00124B00_0000_0001, [0x11; 16], old);
+        s.core.take_network_key([0x22; 16], new);
+        let n = &s.core.nib;
+        assert_eq!((n.key, n.key_seq), ([0x22; 16], new), "{old} to {new}: the new key is current");
+        assert_eq!((n.alt_key, n.alt_seq, n.alt_old), ([0x11; 16], old, true), "{old} to {new}: the old one goes to the alternate slot as the previous key");
+        assert_eq!(n.alt_valid, kept, "{old} to {new}: R22 4.3.4.1, only a previous key of the number just before the current one is held; after two missed changes or more the old key decrypts nothing");
+    }
+}
