@@ -12,10 +12,10 @@ emulator/zbnode	18.58	18.54
 outglow	100.00	99.19
 outglow-image	100.00	98.03
 sense	100.00	99.72
-xtask	99.95	98.79
+xtask	99.97	98.82
 zb-crypto	100.00	100.00
-zigbee	99.01	98.03
-zigbee-bulb	100.00	99.25
+zigbee	99.32	98.28
+zigbee-bulb	100.00	99.28
 zigbee-examples	100.00	99.52
 zigbee-light	100.00	97.45
 zigbee-sense	100.00	99.67
