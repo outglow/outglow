@@ -888,6 +888,18 @@ fn the_ota_client_asks_from_the_endpoint_with_the_ota_cluster_under_its_profile_
     assert_eq!(states, BTreeSet::from(["Idle".to_string()]), "the client never starts");
 }
 
+#[cfg(feature = "ota-client")]
+#[test]
+fn the_attributes_of_the_ota_client_are_read_on_its_own_endpoint_only() {
+    let mut rig = Rig::joined(Profiles::default());
+    let version = [0x02, 0x00];
+    let own = rig.asked_as(SE, EP_SE, 0x0019, 0x08, 0x00, &version);
+    assert_eq!(own, [(EP_SE, SE, [&[0x10, 0x01, 0x02, 0x00, 0x00, 0x23][..], &IDENTITY.file_version.to_le_bytes()].concat())], "CurrentFileVersion of endpoint 6, which lists the OTA cluster, answered from the client to the server (ZCL8 11.10.2, 2.4.1.1.3)");
+    for (profile, ep) in [(HA, EP), (HA, EP_NO_GROUPS)] {
+        assert_eq!(rig.asked_as(profile, ep, 0x0019, 0x08, 0x00, &version), [], "endpoint {ep} has no OTA client: no attribute of one to read");
+    }
+}
+
 fn match_desc(me: [u8; 2], profile: u16, ins: &[u16], outs: &[u16]) -> Vec<u8> {
     let list = |c: &[u16]| [&[c.len() as u8][..], &c.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>()].concat();
     [&me[..], &profile.to_le_bytes(), &list(ins), &list(outs)].concat()
