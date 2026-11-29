@@ -72,3 +72,16 @@ fn an_identify_over_before_the_timers_tick_is_no_longer_identifying() {
     s.with_cx(|_, cx| cx.identify(1, 1));
     assert!(identifying(&mut s), "and while it runs");
 }
+
+#[test]
+fn settling_the_counts_between_tenths_keeps_the_time_of_the_timed_off() {
+    let mut s = stack_at(1_000, IDENTITY);
+    let app = s.app_mut();
+    (app.light.on, app.on_time, app.off_wait, app.tenths_since) = (true, 30, 50, 1_000);
+    assert_eq!(app.next_deadline(1_000, true), Some(4_000));
+    for (now, left) in [(1_150, 29), (1_290, 28), (1_420, 26), (3_999, 1)] {
+        app.settle_counts(now);
+        assert_eq!((app.on_time, app.off_wait), (left, 50), "at {now}: OnTime counts whole tenths since the On With Timed Off (ZCL8 3.8.2.2.2)");
+        assert_eq!(app.next_deadline(now, true), Some(4_000), "at {now}: a settle between two tenths keeps their phase, the off stays three seconds after the command");
+    }
+}
