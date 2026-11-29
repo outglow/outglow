@@ -433,3 +433,34 @@ fn a_respondent_that_never_sends_its_simple_descriptor_is_skipped_and_the_next_i
     s.run(10_000);
     assert!(s.polls(end).is_empty(), "slow polls after the end");
 }
+
+#[test]
+fn an_endpoint_fits_while_the_binding_table_holds_its_bindable_clusters() {
+    use zigbee::stack::limits::BINDINGS;
+    const MANY: [u16; BINDINGS + 1] = [ON_OFF; BINDINGS + 1];
+    let fit = |out: &'static [u16]| fits(&Endpoint { out_clusters: out, ..SWITCH });
+    assert!(fits(&SWITCH) && fits(&SENSOR));
+    assert!(fit(&MANY[..BINDINGS]) && !fit(&MANY), "{BINDINGS} bindings at most (BDB 6.6)");
+    assert!(fit(&[IDENTIFY; BINDINGS + 1]), "Identify is not bound");
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn a_second_start_while_running_changes_nothing_and_a_failed_simple_descriptor_moves_on_at_once() {
+    let mut s = Sleepy::joined();
+    let since = s.net.now();
+    s.stack.commission(Mode::FindingBinding { ep: EP });
+    s.run(50);
+    s.stack.commission(Mode::FindingBinding { ep: EP });
+    s.run(50);
+    assert_eq!(aps_sent(&s.net, s.port, since).into_iter().filter(|(_, c, _)| *c == IDENTIFY).count(), 1, "one Identify Query: the procedure already runs");
+    let seq = s.query_seq(since).expect("the query");
+    s.from(0x0000, 1, IDENTIFY, 0x0104, &[0x19, seq, 0x00, 60, 0]);
+    s.from(FAKE, 7, IDENTIFY, 0x0104, &[0x19, seq, 0x00, 60, 0]);
+    s.run(QUERY_WINDOW_MS);
+    let first = s.asked(since, 0x0000, SIMPLE_DESC_REQ);
+    assert_eq!(first.len(), 1);
+    s.from(0x0000, 0, 0x8004, 0x0000, &[first[0][0], 0x81, 0x00, 0x00, 0]);
+    s.run(2 * SHORT_MS);
+    assert_eq!(s.asked(since, FAKE, SIMPLE_DESC_REQ).len(), 1, "DEVICE_NOT_FOUND: the next respondent without waiting {ZDO_WAIT_MS} ms (BDB 8.5 step 6)");
+}
