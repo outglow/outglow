@@ -404,6 +404,29 @@ fn without_a_binding_no_check_in_is_sent_and_no_wakeup_is_asked_for() {
 }
 
 #[test]
+fn a_check_in_the_stack_cannot_send_opens_no_wait_and_the_next_keeps_its_interval() {
+    use zigbee::stack::{Dest, SendError, SendOptions};
+    let mut rig = device(&[COORD_EXT]);
+    let at = next_check_in(&mut rig);
+    rig.run(CHECK_IN_WAIT_MS + 1_000);
+    let due = rig.stack.app().poll.next_check_in();
+    rig.run(due - rig.net.now() - 1);
+    let since = rig.net.now();
+    let to = Dest::Node { short: COORDINATOR, ep: 1 };
+    let busy = rig.stack.with_app(|app, cx| {
+        while cx.send(EP, to, POLL, 0x00, &[], SendOptions { disable_default_response: true, ..SendOptions::default() }).is_ok() {}
+        let busy = cx.send(EP, Dest::Bindings, POLL, pc::CHECK_IN, &[], SendOptions { server: true, disable_default_response: true, ..SendOptions::default() });
+        app.poll.tick(cx, due);
+        busy
+    });
+    assert_eq!(busy, Err(SendError::Busy), "every transaction of the stack taken by the application");
+    assert_eq!(check_ins(&rig, since), [], "no Check-in at {due}");
+    assert_eq!(fast_until(&rig), None, "no wait for answers to a Check-in nobody got (ZCL8 3.16.5.4)");
+    assert_eq!(respond(&mut rig, COORDINATOR, true, 40).status, Some(Status::FAILURE), "nor a response taken to it");
+    assert_eq!(next_check_in(&mut rig), at + 2 * CHECK_IN_MS, "the next one an interval on (ZCL8 3.16.6.1)");
+}
+
+#[test]
 fn an_interval_of_zero_turns_the_check_in_off() {
     let mut rig = device(&[COORD_EXT]);
     next_check_in(&mut rig);
