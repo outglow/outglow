@@ -135,6 +135,22 @@ fn an_association_request_at_the_end_of_the_permit_window_is_denied_before_the_t
 
 const EXT: u64 = 0x00124B00_0000_7777;
 
+#[test]
+fn a_network_key_is_not_sent_under_an_aps_frame_counter_that_has_run_out() {
+    let mut s = up_parent();
+    s.nib.tc_ext = super::super::NO_TRUST_CENTER;
+    s.hal.sent.clear();
+    s.distribute_key(0x2000, EXT);
+    assert_eq!(s.hal.sent.len(), 1, "the Transport-Key to the joining device");
+    let mut s = up_parent();
+    s.nib.tc_ext = super::super::NO_TRUST_CENTER;
+    s.aps_fc_out = u32::MAX;
+    s.hal.sent.clear();
+    s.distribute_key(0x2000, EXT);
+    assert!(s.hal.sent.is_empty(), "a frame counter of 0xFFFFFFFF secures no frame (R22 4.4.1.1)");
+    assert_eq!(s.aps_fc_out, u32::MAX, "and is not wrapped round");
+}
+
 fn rejoin(s: &mut Stack<Scripted, crate::stack::TestApp>, src: u16, capability: u8, secured: bool) -> Option<(u16, u8)> {
     let mut h = crate::nwk::Header::new(crate::nwk::FRAME_CMD, 0x0042, src, 1, 1);
     h.src_ext = Some(EXT);
