@@ -256,6 +256,24 @@ fn identify_starts_and_stops_the_blinking() {
 }
 
 #[test]
+fn an_identify_longer_than_255_s_blinks_255_times_and_its_answer_waits_for_the_blink() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let (short, id) = (net.nodes[n].short(), net.nodes[n].id);
+    let t = net.now();
+    let seq = net.coord.zcl(short, IDENTIFY, 0x01, 0x00, &300u16.to_le_bytes());
+    net.run(50);
+    assert_eq!(net.nodes[n].commands.last(), Some(&Command::Identify { times: 255 }), "the blink of the lamp counts 255 at most, not 300 cut to a byte");
+    assert_eq!(net.coord.last_zcl(short, IDENTIFY, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x00, 0x00]);
+    let sent: Vec<usize> = {
+        let air = net.air.borrow();
+        air.log.iter().enumerate().filter(|(_, (at, from, f))| *at >= t && *from == id && f[0] & 0x20 != 0 && f[5..7] == [0, 0]).map(|(i, _)| i).collect()
+    };
+    let took = *net.nodes[n].command_frames.last().unwrap();
+    assert_eq!(sent.iter().filter(|&&i| i < took).count(), 1, "only the APS acknowledgement before the lamp took the blink, the Default Response after it: {sent:?}, {took}");
+}
+
+#[test]
 fn identify_query_right_after_identify_reports_the_second_still_left() {
     let mut net = Net::new();
     let n = net.join_node();
