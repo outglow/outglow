@@ -1669,6 +1669,22 @@ fn mac_dsts(s: &Stack<Scripted, crate::stack::TestApp>) -> Vec<u16> {
     s.hal.sent.iter().map(|f| u16::from_le_bytes([f[5], f[6]])).collect()
 }
 
+#[test]
+fn a_frame_to_the_nodes_own_address_goes_neither_to_the_parent_nor_on_a_route() {
+    let mut s = end_device();
+    s.nwk_data(0x0042, &[0x40, 0x01]);
+    assert_eq!(mac_dsts(&s), [], "its own NWK address is no destination on the air (R22 3.6.2.1)");
+    assert_eq!(s.neighbors.iter().map(|n| n.failures).sum::<u8>(), 0, "and no link failed");
+    #[cfg(feature = "parent")]
+    {
+        let mut s = relaying();
+        let own = s.nib.short;
+        s.nwk_data(own, &[0x40, 0x01]);
+        assert_eq!(mac_dsts(&s), [], "a router neither: no frame and no route request");
+        assert!(s.routing.held.iter().all(|e| !e.used) && s.routing.discoveries.iter().all(|d| !d.used));
+    }
+}
+
 #[cfg(feature = "parent")]
 #[test]
 fn an_end_device_sends_every_unicast_to_its_parent_and_asks_for_no_route() {
