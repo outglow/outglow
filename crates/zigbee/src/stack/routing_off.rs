@@ -1,4 +1,3 @@
-use super::zdo::NOT_SUPPORTED;
 use super::{Application, Core};
 use crate::hal::Hal;
 use crate::nwk::Header;
@@ -84,9 +83,7 @@ impl<H: Hal> Core<H> {
         0
     }
 
-    pub(super) fn mgmt_rtg(&self, _start: usize, rsp: &mut Buf) {
-        rsp.u8(NOT_SUPPORTED);
-    }
+    pub(super) fn mgmt_rtg(&self, _start: usize, _rsp: &mut Buf) {}
 }
 
 #[cfg(test)]

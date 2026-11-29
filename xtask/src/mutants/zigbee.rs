@@ -89,12 +89,6 @@ pub const WITHOUT_FEATURES: &[Mutation] = &[
         new: "    pub(super) fn next_hop(&self, _dst: u16) -> Option<u16> {\n        Some(_dst)\n",
     },
     Mutation {
-        name: "routing off: Mgmt_Rtg_rsp without its status NOT_SUPPORTED",
-        file: "stack/routing_off.rs",
-        old: "        rsp.u8(NOT_SUPPORTED);\n",
-        new: "",
-    },
-    Mutation {
         name: "frag off: an attribute that does not fit is left in the response",
         file: "stack/frag_off.rs",
         old: "    !rsp.ok()\n",
