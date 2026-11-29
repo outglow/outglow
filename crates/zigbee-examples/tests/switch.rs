@@ -1,7 +1,8 @@
 use bulb_core::command::Command;
 use zigbee::hal::Wake;
 use zigbee::stack::{Outcome, State, Status, ANSWER_POLL_MS, COMMISSIONING_WINDOW_MS, KEEPALIVES_PER_TIMEOUT, OTA_OUT_CLUSTERS, PARENT_INFO_KEEPALIVE_POLL};
-use zigbee_examples::switch::{Switch, Told, EP, HOLD, IMAGE_TYPE, LEVEL, MOVE_RATE, ON_OFF, PRESS, RELEASE};
+use zigbee::stack::power_config as pc;
+use zigbee_examples::switch::{Switch, Told, EP, HOLD, IMAGE_TYPE, LEVEL, MOVE_RATE, ON_OFF, POWER, PRESS, RELEASE};
 use zigbee_sim::sleep::input;
 use zigbee_sim::sleeper::data_request;
 
@@ -153,4 +154,40 @@ fn a_bulb_refusing_the_command_is_reported_when_the_application_asked_to_wait() 
     let shape: Vec<(u32, bool)> = sent.iter().map(|(at, m)| (at - woken.at, data_request(m))).collect();
     assert_eq!(shape, [(0, false), (ANSWER_POLL_MS, true)], "the command, and a poll {ANSWER_POLL_MS} ms later that brings the answer");
     assert!(home.net().nodes[0].commands.is_empty());
+}
+
+#[test]
+fn a_press_without_a_binding_is_refused_at_once() {
+    let mut home = Home::joined(1, EXT, node("outglow-switch", IMAGE_TYPE), |_| Switch::default());
+    commissioned(&mut home);
+    press(&mut home, PRESS);
+    assert_eq!(home.dev.stack.app().told, Some(Told::Refused(zigbee::stack::SendError::NoBinding)), "nothing to send to (ZCL8 2.5: the bound destinations)");
+}
+
+#[test]
+fn a_command_waited_for_and_never_answered_is_told_as_such() {
+    let mut home = Home::joined(2, EXT, node("outglow-switch", IMAGE_TYPE), |_| Switch::waiting(2_000));
+    let parent = home.dev.stack.parent_address();
+    let other = (0..2).find(|n| home.bulb_short(*n) != parent).expect("a lamp that is not the parent");
+    let bulb = home.bulb_ext(other);
+    assert_eq!(home.bind(EP, ON_OFF, bulb, BULB_EP), 0);
+    commissioned(&mut home);
+    home.net_mut().set_power(other, false);
+    press(&mut home, PRESS);
+    long(|| home.dev.turn_until(100, "the end of the wait", |dev| !matches!(dev.stack.app().told, None | Some(Told::Sent(_)))));
+    assert_eq!(home.dev.stack.app().told, Some(Told::Unanswered), "delivered to the parent, no Default Response from the lamp that is gone");
+}
+
+#[test]
+fn basic_and_power_configuration_are_read_and_the_battery_alarm_mask_written() {
+    let mut home = Home::joined(1, EXT, node("outglow-switch", IMAGE_TYPE), |_| Switch::new());
+    assert_eq!(home.zcl(EP, 0x0000, 0x00, 0x00, &[0x07, 0x00])[2..], [0x01, 0x07, 0x00, 0x00, 0x30, 0x03], "PowerSource battery (ZCL8 3.2.2.2.8)");
+    let mask = pc::BATTERY_ALARM_MASK.to_le_bytes();
+    assert_eq!(home.zcl(EP, POWER, 0x00, 0x02, &[mask[0], mask[1], 0x18, 0x01])[2..], [0x04, 0x00], "BatteryAlarmMask is writable (ZCL8 3.3.2.2.4.1)");
+    assert_eq!(home.zcl(EP, POWER, 0x00, 0x00, &mask)[2..], [0x01, mask[0], mask[1], 0x00, 0x18, 0x01]);
+    assert_eq!(home.zcl(EP, 0x0000, 0x00, 0x02, &[0x07, 0x00, 0x30, 0x01])[2..], [0x04, 0x88, 0x07, 0x00], "READ_ONLY");
+    assert_eq!(home.zcl(EP, POWER, 0x01, 0x00, &[])[2..], [0x0B, 0x00, 0x81], "UNSUP_COMMAND: Power Configuration has no command");
+    let s = home.short().to_le_bytes();
+    assert_eq!(home.zdo(0x0003, &s)[1..], [0x00, s[0], s[1], 0x40, 0xC4], "Power_Desc_rsp: a disposable battery, its level not measured yet (R22 2.3.2.4)");
+    assert_eq!(home.dev.stack.basic().map(|b| b.power_source), Some(zigbee::stack::basic::PowerSource::Battery));
 }

@@ -101,11 +101,10 @@ impl Application for Switch {
         ENDPOINTS.get(index).copied()
     }
 
-    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
-        match (ep, cluster, mfr) {
-            (EP, BASIC, None) => basic::attributes(each),
-            (EP, POWER, None) => pc::attributes(each),
-            _ => {}
+    fn attributes(&self, _ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        match cluster {
+            BASIC => basic::attributes(each),
+            _ => pc::attributes(each),
         }
     }
 
@@ -117,10 +116,7 @@ impl Application for Switch {
     }
 
     fn check(&self, at: Attr, value: &[u8]) -> Status {
-        match at.cluster {
-            POWER => self.battery.check(at.id, value),
-            _ => Status::READ_ONLY,
-        }
+        self.battery.check(at.id, value)
     }
 
     fn write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {

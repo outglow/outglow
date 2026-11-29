@@ -65,14 +65,10 @@ static ELECTRICAL_ATTRIBUTES: [(u16, AttrInfo); 11] = [
     (CLUSTER_REVISION, READ_ONLY),
 ];
 
-const fn at(cluster: u16, id: u16) -> Attr {
-    Attr { ep: ENDPOINT, cluster, id, mfr: None }
-}
-
-pub const ON_OFF_AT: Attr = at(ON_OFF, ATTR_ON_OFF);
-pub const VOLTAGE_AT: Attr = at(ELECTRICAL_MEASUREMENT, ATTR_RMS_VOLTAGE);
-pub const CURRENT_AT: Attr = at(ELECTRICAL_MEASUREMENT, ATTR_RMS_CURRENT);
-pub const POWER_AT: Attr = at(ELECTRICAL_MEASUREMENT, ATTR_ACTIVE_POWER);
+pub const ON_OFF_AT: Attr = Attr { ep: ENDPOINT, cluster: ON_OFF, id: ATTR_ON_OFF, mfr: None };
+pub const VOLTAGE_AT: Attr = Attr { id: ATTR_RMS_VOLTAGE, cluster: ELECTRICAL_MEASUREMENT, ..ON_OFF_AT };
+pub const CURRENT_AT: Attr = Attr { id: ATTR_RMS_CURRENT, ..VOLTAGE_AT };
+pub const POWER_AT: Attr = Attr { id: ATTR_ACTIVE_POWER, ..VOLTAGE_AT };
 
 pub static DEFAULT_REPORTS: [ReportDefault; 2] = [ReportDefault::new(ON_OFF_AT, 0, 600, 0), ReportDefault::new(POWER_AT, 1, 600, 10)];
 
@@ -147,8 +143,7 @@ impl Plug {
         match cluster {
             ON_OFF => &ON_OFF_ATTRIBUTES,
             GROUPS => &groups::ATTRIBUTES,
-            ELECTRICAL_MEASUREMENT => &ELECTRICAL_ATTRIBUTES,
-            _ => &[],
+            _ => &ELECTRICAL_ATTRIBUTES,
         }
     }
 
@@ -198,11 +193,10 @@ impl Application for Plug {
         })
     }
 
-    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
-        match (ep, cluster, mfr) {
-            (ENDPOINT, basic::CLUSTER, None) => basic::attributes(each),
-            (ENDPOINT, _, None) => Self::table(cluster).iter().for_each(|(id, info)| each(*id, *info)),
-            _ => {}
+    fn attributes(&self, _ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        match cluster {
+            basic::CLUSTER => basic::attributes(each),
+            _ => Self::table(cluster).iter().for_each(|(id, info)| each(*id, *info)),
         }
     }
 

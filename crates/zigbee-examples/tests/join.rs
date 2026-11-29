@@ -86,3 +86,26 @@ fn the_measurement_is_read_with_its_formatting() {
     .concat();
     assert_eq!(rsp, want, "active AC phase A; 230 V, 8.7 A (milliamps over 1000), 2000.0 W (tenths over 10), revision 3 (ZCL8 4.9)");
 }
+
+#[test]
+fn groups_and_on_off_give_their_attributes_and_basic_its_reset_command() {
+    let (mut net, _, short) = joined();
+    let rsp = ask(&mut net, short, GROUPS, ZCL_GLOBAL, DISCOVER_ATTRIBUTES, &[0x00, 0x00, 20]);
+    assert_eq!(rsp[2..], [1, 0x00, 0x00, 0x18, 0xFD, 0xFF, 0x21], "NameSupport map8 and ClusterRevision (ZCL8 3.6.2.2)");
+    assert_eq!(read(&mut net, short, GROUPS, &[0x0000, 0xFFFD]), [0x00, 0x00, 0x00, 0x18, 0, 0xFD, 0xFF, 0x00, 0x21, 3, 0], "no group names, revision 3");
+    let rsp = read(&mut net, short, ON_OFF, &[ATTR_START_UP_ON_OFF, CLUSTER_REVISION]);
+    assert_eq!(rsp, [0x03, 0x40, 0x00, T_ENUM8, START_UP_PREVIOUS, 0xFD, 0xFF, 0x00, 0x21, ON_OFF_REVISION as u8, 0], "StartUpOnOff previous out of the box (ZCL8 3.8.2.2.5), revision 2");
+    let rsp = ask(&mut net, short, basic::CLUSTER, ZCL_GLOBAL, DISCOVER_COMMANDS_RECEIVED, &[0x00, 10]);
+    assert_eq!(rsp[2..], [1, basic::RESET_TO_FACTORY_DEFAULTS]);
+    let rsp = ask(&mut net, short, ELECTRICAL_MEASUREMENT, ZCL_GLOBAL, DISCOVER_COMMANDS_RECEIVED, &[0x00, 10]);
+    assert_eq!(rsp[2..], [1], "Electrical Measurement takes no command of the plug");
+    let rsp = ask(&mut net, short, ELECTRICAL_MEASUREMENT, ZCL_SPECIFIC, 0x00, &[]);
+    assert_eq!(rsp, [0x18, DEFAULT_RSP, 0x00, 0x81], "UNSUP_COMMAND");
+}
+
+#[test]
+fn the_stack_takes_the_power_source_of_the_plug_s_basic() {
+    let (net, n, _) = joined();
+    assert_eq!(net.nodes[n].stack.basic().map(|b| b.power_source), Some(basic::PowerSource::Mains));
+    assert_eq!(Plug::default(), Plug::new());
+}

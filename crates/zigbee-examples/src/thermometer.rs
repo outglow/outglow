@@ -115,14 +115,13 @@ impl Application for ClimateSensor {
         ENDPOINTS.get(index).copied()
     }
 
-    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
-        match (ep, cluster, mfr) {
-            (EP, BASIC, None) => basic::attributes(each),
-            (EP, POWER, None) => pc::attributes(each),
-            (EP, POLL, None) => poll::attributes(each),
-            (EP, TEMPERATURE, None) => self.temperature.attributes(each),
-            (EP, HUMIDITY, None) => self.humidity.attributes(each),
-            _ => {}
+    fn attributes(&self, _ep: u8, cluster: u16, _mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
+        match cluster {
+            BASIC => basic::attributes(each),
+            POWER => pc::attributes(each),
+            POLL => poll::attributes(each),
+            TEMPERATURE => self.temperature.attributes(each),
+            _ => self.humidity.attributes(each),
         }
     }
 
@@ -139,8 +138,7 @@ impl Application for ClimateSensor {
     fn check(&self, at: Attr, value: &[u8]) -> Status {
         match at.cluster {
             POWER => self.battery.check(at.id, value),
-            POLL => self.poll.check(at.id, value),
-            _ => Status::READ_ONLY,
+            _ => self.poll.check(at.id, value),
         }
     }
 

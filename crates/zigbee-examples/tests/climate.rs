@@ -310,3 +310,89 @@ fn an_update_is_downloaded_in_bursts_and_activated() {
     assert_eq!(d.cost, DOWNLOAD, "from the Image Notify to the activation");
     assert_eq!(d.took_ms, DOWNLOAD_MS, "{} rests of {} s and {} blocks a period apart", d.waits - 1, RATE.rest_s, blocks);
 }
+
+fn write_u32(home: &mut Home<ClimateSensor>, cluster: u16, id: u16, ty: u8, value: &[u8]) -> Vec<u8> {
+    let i = id.to_le_bytes();
+    home.zcl(EP, cluster, 0x00, 0x02, &[&[i[0], i[1], ty][..], value].concat())[2..].to_vec()
+}
+
+fn nv_ready(home: &mut Home<ClimateSensor>, ready: bool) {
+    let port = home.dev.port;
+    home.net_mut().air.borrow_mut().ports[port].nv_log.ready = ready;
+}
+
+fn threshold(home: &mut Home<ClimateSensor>) -> Vec<u8> {
+    home.zcl(EP, POWER, 0x00, 0x00, &pc::BATTERY_VOLTAGE_MIN_THRESHOLD.to_le_bytes())[2..].to_vec()
+}
+
+fn settings(home: &Home<ClimateSensor>) -> (Intervals, [u8; pc::RECORD_LEN]) {
+    let app = home.dev.stack.app();
+    (app.poll.intervals(), app.battery.record())
+}
+
+fn restarted(home: &mut Home<ClimateSensor>) {
+    home.dev.restart(ClimateSensor::new);
+    home.dev.turn();
+}
+
+const CHECK_IN_QS: u32 = 2_400;
+const LONG_QS: u32 = 40;
+const THRESHOLD_100MV: u8 = 23;
+
+fn configured() -> Home<ClimateSensor> {
+    let mut home = sensor(1);
+    assert_eq!(write_u32(&mut home, POWER, pc::BATTERY_VOLTAGE_MIN_THRESHOLD, 0x20, &[THRESHOLD_100MV]), [0x04, 0x00], "BatteryVoltageMinThreshold is writable (ZCL8 3.3.2.2.4.3)");
+    assert_eq!(home.zcl(EP, POLL, 0x01, poll::SET_LONG_POLL_INTERVAL, &LONG_QS.to_le_bytes())[2..], [0x0B, poll::SET_LONG_POLL_INTERVAL, 0x00]);
+    let (short, i) = (home.short(), poll::CHECK_IN_INTERVAL.to_le_bytes());
+    home.net_mut().coord.zcl_ep(short, EP, POLL, 0x00, 0x02, &[&[i[0], i[1], 0x23][..], &CHECK_IN_QS.to_le_bytes()].concat());
+    nv_ready(&mut home, false);
+    home.dev.turn_until(2_000, "CheckInInterval written (ZCL8 3.16.4.1), the flash busy", |dev| dev.stack.app().poll.intervals().check_in_qs == CHECK_IN_QS);
+    nv_ready(&mut home, true);
+    let t = home.dev.now();
+    home.dev.run_to(t + 2 * LONG_MS);
+    home
+}
+
+#[test]
+fn what_the_coordinator_set_is_stored_once_the_flash_takes_it_and_comes_back_after_a_battery_change() {
+    let mut home = configured();
+    assert_eq!(home.dev.stack.app().poll.intervals(), Intervals { check_in_qs: CHECK_IN_QS, long_qs: LONG_QS, ..SET });
+    assert_eq!(threshold(&mut home), [0x01, 0x36, 0x00, 0x00, 0x20, THRESHOLD_100MV]);
+    let set = settings(&home);
+    restarted(&mut home);
+    assert_eq!(settings(&home), set, "both records read back at the start, the Poll Control one written at a tick after the flash was busy");
+}
+
+#[test]
+fn a_reset_to_factory_defaults_stores_the_defaults_and_a_factory_reset_forgets_them() {
+    let fresh = settings(&sensor(1));
+    let mut home = configured();
+    assert_eq!(home.zcl(EP, 0x0000, 0x01, 0x00, &[])[2..], [0x0B, 0x00, 0x00], "Reset to Factory Defaults (ZCL8 3.2.2.3.1)");
+    assert_eq!(threshold(&mut home), [0x01, 0x36, 0x00, 0x00, 0x20, LOW_100MV]);
+    assert_eq!(settings(&home), fresh);
+    restarted(&mut home);
+    assert_eq!(settings(&home), fresh, "and stored");
+    let mut home = configured();
+    home.dev.stack.factory_reset();
+    home.dev.turn_until(1_000, "a factory reset of the node, which starts from the defaults as well", |dev| (dev.stack.app().poll.intervals(), dev.stack.app().battery.record()) == fresh);
+}
+
+#[test]
+fn poll_control_is_discovered_and_the_measurements_are_read_only() {
+    let mut home = sensor(1);
+    let rsp = home.zcl(EP, POLL, 0x00, 0x0C, &[0x00, 0x00, 20]);
+    let ids: Vec<u16> = rsp[4..].chunks(3).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    assert_eq!((rsp[3], ids), (1, vec![0x0000, 0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0xFFFD]), "the attributes of ZCL8 3.16.4");
+    assert_eq!(home.zcl(EP, POLL, 0x00, 0x00, &[0x04, 0x00])[2..], [0x01, 0x04, 0x00, 0x00, 0x23, 240, 0, 0, 0], "CheckInIntervalMin, a minute");
+    assert_eq!(write_u32(&mut home, TEMPERATURE, 0x0000, 0x29, &[0, 0]), [0x04, 0x88, 0x00, 0x00], "READ_ONLY");
+    assert_eq!(home.zcl(EP, TEMPERATURE, 0x01, 0x00, &[])[2..], [0x0B, 0x00, 0x81], "UNSUP_COMMAND: the measurement takes no command");
+}
+
+#[test]
+fn the_node_tells_a_disposable_battery_and_its_level() {
+    let mut home = sensor(1);
+    home.dev.stack.with_app(|app, cx| app.measured(cx, CALM.0, CALM.1, 2_200));
+    let s = home.short().to_le_bytes();
+    assert_eq!(home.zdo(0x0003, &s)[1..], [0x00, s[0], s[1], 0x40, 0x44], "Power_Desc_rsp: a disposable battery, a third left of 2000..3000 mV at 2200 mV (R22 2.3.2.4)");
+    assert_eq!(home.dev.stack.basic().map(|b| b.power_source), Some(zigbee::stack::basic::PowerSource::Battery));
+}
