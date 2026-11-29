@@ -41,12 +41,15 @@ pub struct Forbidden {
 }
 
 pub fn run(a: Args) -> Result<()> {
-    let root = crate::root();
+    run_at(&crate::root(), a)
+}
+
+fn run_at(root: &Path, a: Args) -> Result<()> {
     let commit = match a.commit {
         Some(c) => c,
-        None => emu::source_commit(&root).ok_or_else(|| anyhow!("{}: no commit checked out; say which with --commit", root.display()))?,
+        None => emu::source_commit(root).ok_or_else(|| anyhow!("{}: no commit checked out; say which with --commit", root.display()))?,
     };
-    let forbidden = forbidden(&root, &a.stock)?;
+    let forbidden = forbidden(root, &a.stock)?;
     check(&a.check, &commit, a.allow_dirty, &forbidden).map(|report| println!("{report}"))
 }
 

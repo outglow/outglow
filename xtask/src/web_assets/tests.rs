@@ -295,4 +295,9 @@ fn the_task_checks_the_assets_of_the_commit_it_is_given_or_of_the_one_checked_ou
     run(a(Some(COMMIT))).unwrap();
     let e = run(a(None)).unwrap_err().to_string();
     assert!(e.contains("index.json: of commit 0123456789ab, not of "), "the commit checked out is not the one of the images: {e}");
+    let root = t.path("no-checkout");
+    std::fs::create_dir_all(&root).unwrap();
+    let e = run_at(&root, a(None)).unwrap_err().to_string();
+    assert_eq!(e, format!("{}: no commit checked out; say which with --commit", root.display()), "a tree without a .git has no commit to check against");
+    run_at(&root, a(Some(COMMIT))).unwrap();
 }
