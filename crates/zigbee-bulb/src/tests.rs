@@ -53,3 +53,18 @@ fn the_settings_cluster_is_taken_only_with_ble_and_the_node_s_code_on_endpoint_1
     assert!(!with.app().manufacturer(2, SETTINGS, 0x1141), "another endpoint");
     assert!(!with.app().manufacturer(ENDPOINT, 0xFC5E, 0x1141), "another cluster: the lamp's, which has none");
 }
+
+#[test]
+fn the_ble_counters_are_attributes_of_diagnostics_only_under_the_node_s_code_on_endpoint_1() {
+    let s = stack_at(1_000, COLOUR);
+    let listed = |ep: u8, mfr: Option<u16>| {
+        let mut ids = std::vec::Vec::new();
+        s.app().attributes(ep, 0x0B05, mfr, &mut |id, _| ids.push(id));
+        ids
+    };
+    let ours = listed(ENDPOINT, Some(0x1141));
+    assert!(ours.contains(&0x5048) && ours.iter().all(|id| (0x5040..0x5060).contains(id)), "the BLE counters of the product: {ours:x?}");
+    assert_eq!(listed(ENDPOINT, None), [], "ZCL8 2.3.3: an attribute of a manufacturer is none of the standard ones");
+    assert_eq!(listed(ENDPOINT, Some(0x1234)), [], "nor of another manufacturer");
+    assert_eq!(listed(2, Some(0x1141)), [], "nor on another endpoint");
+}
