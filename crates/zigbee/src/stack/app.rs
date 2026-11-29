@@ -1,5 +1,5 @@
 use super::basic::BasicInfo;
-use super::bdb::{Commissioning, CommissioningStatus, Mode};
+use super::bdb::{Commissioning, CommissioningStatus, JoinLinkKey, Mode};
 use super::zdo::PowerDescriptor;
 use super::{zcl, zcl_codes, Core, Dest, Event, Handle, Holder, Link, NodeInfo, OtaState, PollRate, SendError, SendOptions, State};
 use crate::hal::{AppItem, Hal, TxStatus, Wake};
@@ -338,6 +338,10 @@ impl<'a, H: Hal> Cx<'a, H> {
         self.core.is_on_a_network()
     }
 
+    pub fn join_link_key_type(&self) -> Option<JoinLinkKey> {
+        self.core.join_link_key_type()
+    }
+
     pub fn hold_reply(&mut self) {
         self.held = true;
     }
@@ -446,6 +450,14 @@ impl<'a, H: Hal> Cx<'a, H> {
 
     pub fn pan(&self) -> u16 {
         self.core.nib.pan
+    }
+
+    pub fn parent_information(&self) -> u8 {
+        self.core.parent_information()
+    }
+
+    pub fn end_device_timeout(&self) -> Option<super::EndDeviceTimeout> {
+        self.core.end_device_timeout()
     }
 
     pub fn ota_state(&self) -> OtaState {

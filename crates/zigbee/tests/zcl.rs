@@ -228,3 +228,12 @@ fn the_application_asks_for_the_address_of_a_node_by_a_broadcast_nwk_addr_req() 
     let asked: Vec<Vec<u8>> = rig.net.coord.zdo_rx.iter().filter(|(s, c, _)| *s == short && *c == 0x0000).map(|e| e.2[1..].to_vec()).collect();
     assert_eq!(asked, [[&KEPT.to_le_bytes()[..], &[0, 0]].concat()], "NWK_addr_req of that IEEE address, a single device's answer from index 0 (R22 2.4.3.1.1)");
 }
+
+#[test]
+fn the_application_sees_the_join_and_the_parent_as_the_stack_does() {
+    let rig = end_device(Guarded::default());
+    let stack = (rig.stack.join_link_key_type(), rig.stack.parent_information(), rig.stack.end_device_timeout());
+    let mut rig = rig;
+    assert_eq!(rig.stack.with_app(|_, cx| (cx.join_link_key_type(), cx.parent_information(), cx.end_device_timeout())), stack);
+    assert!(stack.0.is_some(), "joined with a key of a known type (BDB 5.3.2, bdbNodeJoinLinkKeyType)");
+}

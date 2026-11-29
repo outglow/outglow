@@ -394,8 +394,8 @@ does not ask for it. Without the feature `diag_off.rs` takes the place of
   that lists it anyway gets an empty cluster from the core (only
   `ClusterRevision`, and its own manufacturer-specific attributes);
 - `Core::resets`, `reset_cause`, `mac_counters`, `event`, `event_seq`,
-  `last_signal`, `diag_counters`, `log_identify`,
-  `keep_for_restart` and `sync_hardware_counters`, and the types
+  `last_signal`, `diag_counters`, `log_identify`
+  and `keep_for_restart`, and the types
   `LoggedEvent`, `MacCounters`, `DIAG_COUNTERS_MAX` and
   `DIAG_EVENTS_LEN`, exist only with the feature. The firmware's BLE
   diagnostics read them, so its feature `ble` enables `zigbee/diagnostics`;
