@@ -422,6 +422,23 @@ fn a_power_cut_while_the_image_waits_costs_only_the_end_of_the_download() {
     assert!(net.coord.ota_blocks - before >= (image.len() as u32 + 62).div_ceil(48));
 }
 
+#[test]
+fn a_default_response_to_the_upgrade_end_request_is_no_upgrade_end_response() {
+    let (mut net, n, short, _) = downloaded(None);
+    assert_eq!(net.nodes[n].stack.ota_state(), OtaState::Finishing);
+    let answers = net.coord.zcl_rx.iter().filter(|(s, c, _)| *s == short && *c == 0x0019).count();
+    let aps = net.coord.aps_frame(0x00, 1, 0x0019, 0x0104, 1, &[0x18, 0x73, 0x0B, 0x06, 0x00]);
+    net.coord.nwk_data(short, &aps);
+    net.run(1_000);
+    assert_eq!(net.nodes[n].stack.ota_state(), OtaState::Finishing, "a Default Response SUCCESS names no upgrade time (ZCL8 11.13.9.4)");
+    assert_eq!(net.coord.zcl_rx.iter().filter(|(s, c, _)| *s == short && *c == 0x0019).count(), answers, "and is answered with nothing (ZCL8 2.5.12.2)");
+    assert!(!activated(&net, n));
+    net.coord.ota_upgrade_time = Some(0);
+    net.run(25_000);
+    assert_eq!(net.coord.ota_ends, 2, "the Upgrade End Request asked again for its response");
+    assert!(activated(&net, n));
+}
+
 fn block_response(net: &mut Net, short: u16, payload: &[u8]) {
     let seq = 0x70;
     let mut zcl = vec![0x19, seq, 0x05];
