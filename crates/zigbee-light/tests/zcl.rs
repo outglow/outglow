@@ -405,6 +405,24 @@ fn the_answer_to_a_command_waits_until_every_command_it_queued_for_the_light_is_
 }
 
 #[test]
+fn the_answer_to_a_reset_heard_with_an_identify_still_queued_waits_for_the_reset_s_own_commands() {
+    let (mut net, n, short) = bulb_with(IDENTITY);
+    net.coord.zcl(short, IDENTIFY, 0x11, 0x00, &[5, 0]);
+    let seq = net.coord.zcl(short, BASIC, 0x01, 0x00, &[]);
+    let answer = |net: &mut Net| {
+        net.coord.poll();
+        net.coord.last_zcl(short, BASIC, 0x0B)
+    };
+    let mut taken = vec![];
+    while let Some(c) = net.nodes[n].stack.poll() {
+        assert_eq!(answer(&mut net), None, "after {c:?}: the reset's commands are not all taken");
+        taken.push(c);
+    }
+    assert!(taken.contains(&bulb_core::command::Command::Identify { times: 0 }) && taken.len() >= 3, "the blink of the Identify put back to none by the reset, and the reset's own commands: {taken:?}");
+    assert_eq!(answer(&mut net), Some(vec![0x18, seq, 0x0B, 0x00, 0x00]));
+}
+
+#[test]
 fn twelve_commands_heard_together_all_reach_the_light_in_order() {
     let (mut net, n, short) = bulb_with(IDENTITY);
     let before = net.nodes[n].commands.len();
