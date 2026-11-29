@@ -411,6 +411,10 @@ fn a_respondent_that_never_sends_its_simple_descriptor_is_skipped_and_the_next_i
     let second = s.asked(since, FAKE, SIMPLE_DESC_REQ);
     assert_eq!(second.len(), 1, "no answer within {ZDO_WAIT_MS} ms: the next respondent (step 6); the same one twice and one of another query are not respondents");
     assert_eq!(second[0][1..], [0x44, 0x44, 7]);
+    s.from(FAKE, 0, 0x8004, 0x0000, &simple_descriptor(second[0][0], 0x5555, 7, &[ON_OFF], &[]));
+    s.from(FAKE, 0, 0x8004, 0x0000, &simple_descriptor(second[0][0], FAKE, 8, &[ON_OFF], &[]));
+    s.run(2 * SHORT_MS);
+    assert!(s.asked(since, FAKE, IEEE_ADDR_REQ).is_empty(), "the descriptor of another node and the one of another endpoint, under the sequence number of the request, are not the answer to it (ZDO 2.4.4.2.5: NWKAddrOfInterest and the endpoint of the request)");
     s.from(FAKE, 0, 0x8004, 0x0000, &simple_descriptor(second[0][0], FAKE, 7, &[ON_OFF, GROUPS, LEVEL], &[TEMPERATURE]));
     s.run(2 * SHORT_MS);
     let ieee = s.asked(since, FAKE, IEEE_ADDR_REQ);
