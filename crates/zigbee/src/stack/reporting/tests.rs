@@ -91,3 +91,30 @@ fn a_half_precision_float_reads_as_ieee_754_binary16() {
     assert_eq!((half(0x7C00), half(0xFC00)), (f32::INFINITY, f32::NEG_INFINITY));
     assert!(half(0x7E00).is_nan(), "exponent 31 with a mantissa: not a number");
 }
+
+#[test]
+fn a_diagnostics_attribute_the_stack_does_not_count_has_no_value_to_report() {
+    let mut s = stack();
+    let diag = |attr: u16, mfr: bool| Report { ep: 1, cluster: super::super::zcl::DIAGNOSTICS, attr, mfr, min_s: 0, max_s: 60, ..Report::EMPTY };
+    assert_eq!(s.core.report_value(&mut s.app, &diag(0x7FFF, false)), None, "no attribute of the Diagnostics cluster (ZCL8 3.15), and nothing asked of the application");
+    assert_eq!(s.core.report_value(&mut s.app, &diag(0x4FFF, true)), None, "a manufacturer's attribute the stack does not count is the application's, whose endpoint has no Diagnostics");
+    #[cfg(feature = "diagnostics")]
+    assert_eq!(s.core.report_value(&mut s.app, &diag(0x0000, false)).map(|v| v.1), Some(0x21), "NumberOfResets, a uint16 the stack counts");
+}
+
+#[test]
+fn an_owed_report_whose_binding_is_no_longer_its_own_is_dropped_and_not_sent() {
+    let mut s = stack();
+    s.state = crate::stack::State::Up;
+    s.nib.short = 0x0042;
+    s.nib.tc_ext = 0x00124B00_0000_0001;
+    s.bindings[0] = crate::stack::Binding { used: true, src_ep: 1, cluster: 0x0008, group: false, dst: 0x00124B00_0000_0001, dst_ep: 1 };
+    for r in s.reports.iter_mut() {
+        (r.pending, r.last_sent) = (false, 100_000);
+    }
+    s.reports[0].owed = 1;
+    let sent = s.hal.sent.len();
+    s.core.report_timers(&mut s.app, 100_000);
+    assert_eq!(s.reports[0].owed, 0, "the On/Off report owed to entry 0, now a Level Control binding: forgotten");
+    assert_eq!(s.hal.sent.len(), sent, "and nothing sent to the node of the other binding");
+}

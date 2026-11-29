@@ -285,6 +285,56 @@ fn a_report_due_takes_along_one_of_its_cluster_due_within_half_a_minute() {
 }
 
 #[test]
+fn a_report_taken_along_that_cannot_be_read_is_left_out_of_the_frame_and_waits_for_its_next_interval() {
+    let mut rig = bound(Thermometer::new(&NO_DEFAULTS));
+    assert_eq!(configure(&mut rig, MEASURED, 0, 600, 1), [0x00]);
+    rig.run(20_000);
+    assert_eq!(configure(&mut rig, LOWEST, 0, 600, 1), [0x00]);
+    rig.stack.with_app(|app, _| app.hides_lowest = true);
+    let before = reports(&rig).len();
+    leap(&mut rig, 600_000 - 20_000 + 1_000);
+    assert_eq!(reports(&rig)[before..], [vec![(MEASURED, -1)]], "the one due goes alone: the other, due 20 s later, has no value to go along with (ZCL8 2.5.11)");
+    rig.stack.with_app(|app, _| app.hides_lowest = false);
+    let before = reports(&rig).len();
+    leap(&mut rig, 30_000);
+    assert_eq!(reports(&rig).len(), before, "nor is it sent at its own time 20 s later: its interval started again when it was taken along");
+    leap(&mut rig, 600_000);
+    assert_eq!(reports(&rig)[before..], [vec![(MEASURED, -1), (LOWEST, 0)]], "both in the next period");
+}
+
+#[test]
+fn a_held_report_whose_attribute_is_gone_by_the_time_the_address_is_learnt_is_dropped() {
+    const ELSEWHERE: u64 = 0x00124B00_0000_7777;
+    let mut rig = Rig::joined(Thermometer::new(&NO_DEFAULTS));
+    let mut p = EXT.to_le_bytes().to_vec();
+    p.push(EP);
+    p.extend_from_slice(&TEMPERATURE.to_le_bytes());
+    p.push(3);
+    p.extend_from_slice(&ELSEWHERE.to_le_bytes());
+    p.push(1);
+    assert_eq!(rig.zdo(0x0021, &p)[0], 0x00);
+    assert_eq!(configure(&mut rig, LOWEST, 0, 3600, 1), [0x00]);
+    rig.run(100);
+    set(&mut rig, LOWEST_VALUE, 1_234);
+    rig.run(100);
+    assert!(reports(&rig).is_empty(), "held for the binding without an address");
+    rig.stack.with_app(|app, _| app.hides_lowest = true);
+    let mut rsp = vec![0x00];
+    rsp.extend_from_slice(&ELSEWHERE.to_le_bytes());
+    rsp.extend_from_slice(&0x0000u16.to_le_bytes());
+    let short = rig.short();
+    rig.net.coord.zdo(short, 0x8000, &rsp);
+    rig.run(100);
+    assert!(reports(&rig).is_empty(), "no value to send once the address is known: {:?}", reports(&rig));
+    rig.stack.with_app(|app, _| app.hides_lowest = false);
+    rig.run(10_000);
+    assert!(reports(&rig).is_empty(), "and not kept for later: the next report is the attribute's next change or interval");
+    set(&mut rig, LOWEST_VALUE, 1_300);
+    rig.run(100);
+    assert_eq!(reports(&rig), [vec![(LOWEST, 1_300)]]);
+}
+
+#[test]
 fn a_report_to_an_unknown_address_is_sent_once_the_address_is_learnt() {
     const ELSEWHERE: u64 = 0x00124B00_0000_7777;
     let mut rig = Rig::joined(Thermometer::new(&NO_DEFAULTS));
