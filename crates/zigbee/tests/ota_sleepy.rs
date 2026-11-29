@@ -405,6 +405,28 @@ fn the_application_can_refuse_to_start_and_to_continue() {
 }
 
 #[test]
+fn a_refusal_after_a_short_rest_stores_the_place_reached_and_a_restart_resumes_there() {
+    let short_rest = OtaPolicy { burst_rest_ms: 5_000, ..bursting() };
+    let mut rig = Rig::joined(Some(short_rest));
+    let image = make_image(1200, 12);
+    rig.offer(&image);
+    rig.notify();
+    rig.turns_until(10 * 60_000, "the first burst", |rig| rig.net.coord.ota_blocks == BURST as u32);
+    rig.stack.app_mut().refuse = Some(OtaStage::Continue);
+    rig.turns_for(short_rest.burst_rest_ms + 2 * SLOW_MS);
+    assert_eq!((rig.stack.ota_state(), rig.net.coord.ota_blocks), (OtaState::Idle, BURST as u32), "refused before the second burst");
+    let stored = rig.net.air.borrow().ports[rig.port].nv.get(&(NvItem::OtaProgress as u8)).cloned();
+    let offset = stored.filter(|s| s.len() >= 13).map(|s| u32::from_le_bytes(s[9..13].try_into().unwrap()));
+    assert_eq!(offset, Some(BURST as u32 * 48), "a rest this short stores no place, the refusal does: the place after the last block taken");
+    let before = rig.requests().len();
+    rig.restart(ResetCause::PowerOn);
+    rig.turns_until(20 * 60_000, "upgrade end", ended);
+    let r = rig.requests();
+    assert_eq!(r[before].offset, BURST as u32 * 48, "resumed at the place stored at the refusal: {:?}", &r[before..before + 2]);
+    assert_eq!(r.len(), whole(&image), "no block asked for twice");
+}
+
+#[test]
 fn a_sleepy_client_asks_for_an_image_by_itself_every_period() {
     let period = 600_000;
     let mut rig = Rig::joined(Some(OtaPolicy { query_period_ms: period, ..OtaPolicy::SLEEPY }));
