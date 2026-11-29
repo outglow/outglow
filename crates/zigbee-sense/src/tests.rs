@@ -276,3 +276,40 @@ fn every_field_of_the_sensing_is_in_the_dump() {
 fn the_record_bound_covers_the_lamp_s_records_and_the_sensing_s() {
     assert_eq!((RECORD.get(), NV_LAST, LightApp::NV_LAST), (19, 19, 17));
 }
+
+#[test]
+fn the_list_of_endpoint_1_is_the_lamp_s_and_the_sensing_s_last() {
+    assert_eq!(with_sensing::<4>(&[0x0000, 0x0006]), [0x0000, 0x0006, OCCUPANCY, SENSE]);
+}
+
+#[test]
+fn the_sensing_hands_on_the_lamp_s_commands_basic_and_lamp() {
+    let b = bulb(1_000);
+    let on_off = b.app().commands(ENDPOINT, 0x0006, false);
+    assert!(!on_off.is_empty() && on_off == b.app().app().commands(ENDPOINT, 0x0006, false), "{on_off:?}");
+    assert!(b.basic().is_some() && b.basic() == b.app().app().basic(&IDENTITY.node()));
+    assert!(core::ptr::eq(b.app().lamp(), b.app().app()));
+}
+
+struct TwoEndpoints;
+
+impl Application for TwoEndpoints {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        [ENDPOINT, 2].get(index).map(|&id| Endpoint { id, profile: 0x0104, device_id: 0x0100, device_version: 1, in_clusters: &[0x0006], out_clusters: &[] })
+    }
+    fn attributes(&self, _ep: u8, _cluster: u16, _mfr: Option<u16>, _each: &mut dyn FnMut(u16, AttrInfo)) {}
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _out: &mut Long) {}
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        None
+    }
+}
+
+#[test]
+fn the_sensing_clusters_go_on_endpoint_1_only() {
+    static ONE: [u16; 3] = with_sensing(&[0x0006]);
+    let s = Sensing::new(0, TwoEndpoints, 0x1141, &ONE);
+    assert_eq!(s.endpoint(0).map(|e| (e.id, e.in_clusters)), Some((ENDPOINT, &ONE[..])));
+    assert_eq!(s.endpoint(1).map(|e| (e.id, e.in_clusters)), Some((2, &[0x0006][..])), "another endpoint of the application as it is");
+    assert!(s.endpoint(2).is_none());
+}

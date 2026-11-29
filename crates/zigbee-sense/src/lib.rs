@@ -168,16 +168,8 @@ impl<A> Sensing<A> {
         &self.app
     }
 
-    pub fn app_mut(&mut self) -> &mut A {
-        &mut self.app
-    }
-
     pub fn on(&self) -> bool {
         self.s.rate != 0
-    }
-
-    pub fn lines_on(&self) -> u16 {
-        self.s.reported
     }
 
     pub fn core(&self) -> &Core {
