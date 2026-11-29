@@ -83,3 +83,11 @@ fn a_binding_whose_address_is_unknown_is_asked_for_again_however_long_after_the_
     s.send_to_bindings(1, 0x0104, 0x0006, &[0x18, 1, 0x0A, 0, 0, 0x10, 1]);
     assert!(s.hal.sent.len() > sent, "24.9 days later the address is asked for again");
 }
+
+#[test]
+fn a_half_precision_float_reads_as_ieee_754_binary16() {
+    use super::half;
+    assert_eq!((half(0x3C00), half(0xC000), half(0x0001)), (1.0, -2.0, 2f32.powi(-24)), "a normal, a negative and the smallest subnormal");
+    assert_eq!((half(0x7C00), half(0xFC00)), (f32::INFINITY, f32::NEG_INFINITY));
+    assert!(half(0x7E00).is_nan(), "exponent 31 with a mantissa: not a number");
+}

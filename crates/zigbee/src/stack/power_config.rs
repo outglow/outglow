@@ -122,10 +122,6 @@ impl Battery {
         Battery { alarm_mask: mask, min_threshold: min, thresholds, ..self }
     }
 
-    pub const fn profile(&self) -> BatteryProfile {
-        self.profile
-    }
-
     pub const fn millivolts(&self) -> Option<u16> {
         self.millivolts
     }

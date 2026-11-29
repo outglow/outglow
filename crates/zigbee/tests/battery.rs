@@ -459,3 +459,11 @@ fn the_battery_announces_its_own_three_attributes_and_no_other() {
     }
     assert!(!b.announces(at(EP, POWER, pc::BATTERY_SIZE, None)), "the battery size is not measured");
 }
+
+#[test]
+fn only_the_alarm_mask_and_the_thresholds_are_written_and_each_with_a_value() {
+    let b = Battery::new(EP, PROFILE);
+    assert_eq!(b.check(pc::BATTERY_VOLTAGE, &[30]), Status::READ_ONLY, "BatteryVoltage is measured, read only (ZCL8 3.3.2.2.3)");
+    assert_eq!(b.check(pc::BATTERY_ALARM_MASK, &[]), Status::READ_ONLY, "no value to write");
+    assert_eq!(b.check(pc::BATTERY_ALARM_MASK, &[0x01]), Status::SUCCESS);
+}

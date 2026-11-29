@@ -133,10 +133,6 @@ impl PollControl {
         self.set
     }
 
-    pub const fn limits(&self) -> PollLimits {
-        self.limits
-    }
-
     pub const fn next_check_in(&self) -> u32 {
         self.next_at
     }

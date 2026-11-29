@@ -11,7 +11,8 @@ use zigbee::util::Long;
 
 const EP: u8 = 1;
 const POLL: u16 = pc::CLUSTER;
-const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[POLL], out_clusters: &[] }];
+const OTHER_CLUSTER: u16 = 0xFC01;
+const ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[POLL, OTHER_CLUSTER], out_clusters: &[POLL] }];
 const RECORD: AppItem = AppItem::new(20);
 const LIMITS: PollLimits = PollLimits { check_in_min_qs: 40, long_poll_min_qs: 8, fast_poll_timeout_max_qs: 120 };
 const SET: Intervals = Intervals { check_in_qs: 80, long_qs: 20, short_qs: 2, fast_timeout_qs: 16 };
@@ -767,4 +768,62 @@ fn whatever_two_clients_ask_the_fast_polling_never_outlasts_what_was_accepted() 
         assert!(fast_ms <= total + windows * CHECK_IN_WAIT_MS, "seed {seed:#x}: {fast_ms} ms fast, {total} ms granted and {windows} waits");
         assert!(heard.iter().any(|h| h.status == Some(Status::SUCCESS)) && heard.iter().any(|h| h.status != Some(Status::SUCCESS)), "seed {seed:#x}: both outcomes seen: {heard:?}");
     }
+}
+
+#[test]
+fn the_helper_reads_writes_and_takes_only_its_own() {
+    let mut rig = device(&[COORD_EXT]);
+    let poll = &rig.stack.app().poll;
+    assert_eq!(poll.check(pc::LONG_POLL_INTERVAL, &[40, 0, 0, 0]), Status::READ_ONLY, "set by its command only (ZCL8 3.16.4.2)");
+    assert_eq!(poll.check(pc::CHECK_IN_INTERVAL, &[40, 0]), Status::READ_ONLY, "a value too short for the attribute");
+    let mut out = Long::new();
+    assert_eq!(poll.read(0x0042, &mut out), Status::UNSUPPORTED_ATTRIBUTE);
+    rig.stack.with_app(|app, cx| app.poll.write(cx, pc::LONG_POLL_INTERVAL, &[40, 0, 0, 0]));
+    assert_eq!(rig.stack.app().poll.intervals(), SET, "not written");
+    next_check_in(&mut rig);
+    rig.seq = rig.seq.wrapping_add(1);
+    let before = rig.stack.app().heard.len();
+    let seq = rig.seq;
+    from(&mut rig, COORDINATOR, &[0x09, seq, pc::CHECK_IN]);
+    run_until(&mut rig, 25_000, "the command handled", |rig| rig.stack.app().heard.len() > before);
+    assert_eq!(rig.stack.app().heard[before].status, Some(Status::UNSUP_COMMAND), "a Check-in to the device's client is no command of the server (ZCL8 3.16.5.4)");
+    let short = rig.short();
+    rig.net.coord.zcl(short, OTHER_CLUSTER, 0x01, pc::CHECK_IN_RESPONSE, &[1, 40, 0]);
+    run_until(&mut rig, 25_000, "the command handled", |rig| rig.stack.app().heard.len() > before + 1);
+    assert_eq!(rig.stack.app().heard[before + 1].status, Some(Status::UNSUP_COMMAND), "nor one of another cluster");
+}
+
+fn bind_ep(rig: &mut Dev, ext: u64, dst_ep: u8) -> u8 {
+    let p = [&DEVICE_EXT.to_le_bytes()[..], &[EP], &POLL.to_le_bytes(), &[3], &ext.to_le_bytes(), &[dst_ep]].concat();
+    zdo(rig, 0x0021, &p)[0]
+}
+
+#[test]
+fn a_client_bound_on_two_endpoints_is_waited_for_once() {
+    let mut rig = device(&[COORD_EXT]);
+    assert_eq!(bind_ep(&mut rig, COORD_EXT, 2), 0x00);
+    let at = next_check_in(&mut rig);
+    assert_eq!(check_ins(&rig, at).len(), 2, "a Check-in to each binding");
+    assert_eq!(respond(&mut rig, COORDINATOR, false, 0).status, Some(Status::SUCCESS));
+    assert_eq!(fast_until(&rig), None, "its one answer is that of the node: no more waiting");
+}
+
+#[test]
+fn a_client_past_the_four_kept_is_refused_and_the_wait_lasts_its_full_time() {
+    let others: Vec<(u16, u64)> = (1..=4u16).map(|i| (0x6B00 + i, 0x00124B00_0000_6B00 + i as u64)).collect();
+    let mut rig = device(&[COORD_EXT]);
+    for &(short, ext) in &others {
+        introduce(&mut rig, short, ext);
+        assert_eq!(bind(&mut rig, ext), 0x00);
+    }
+    rig.stack.app_mut().heard.clear();
+    let at = next_check_in(&mut rig);
+    assert_eq!(check_ins(&rig, at).len(), 1 + pc::CLIENTS);
+    let last = others[pc::CLIENTS - 1].0;
+    assert_eq!(respond(&mut rig, last, true, 40).status, Some(Status::FAILURE), "no room to keep its request: {} clients at most", pc::CLIENTS);
+    for &(short, _) in &others[..pc::CLIENTS - 1] {
+        assert_eq!(respond(&mut rig, short, false, 0).status, Some(Status::SUCCESS));
+    }
+    assert_eq!(respond(&mut rig, COORDINATOR, false, 0).status, Some(Status::SUCCESS));
+    assert_eq!(fast_until(&rig), Some(at + CHECK_IN_WAIT_MS), "a client not kept may still answer: the full wait");
 }
