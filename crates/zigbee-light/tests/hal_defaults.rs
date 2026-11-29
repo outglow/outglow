@@ -156,7 +156,7 @@ fn a_hal_that_fixes_the_role_is_the_role_the_stack_plays_whatever_its_node_says(
     assert_eq!(free.role(), listening);
 }
 
-fn parts<H: Hal>(h: &mut H) -> (bool, bool, Option<i8>, bool, Option<usize>, Option<u32>, bool, bool) {
+fn parts<H: Hal>(h: &mut H) -> (bool, bool, Option<i8>, bool, Option<usize>, Option<u32>, bool, bool, Option<usize>) {
     assert!(!h.ota_busy(), "no transfer of another kind holds the storage");
     let (begun, resumed) = (h.ota_begin(1000), h.ota_resume(1000));
     h.indirect_pending(&[1], &[2]);
@@ -166,9 +166,10 @@ fn parts<H: Hal>(h: &mut H) -> (bool, bool, Option<i8>, bool, Option<usize>, Opt
     h.ota_write(0, &[1, 2]);
     h.ota_activate();
     h.retain(&[1]);
+    h.hibernate(&[7, 7]);
     h.zcl_received(1, 6, 0, 0x11, 255, -40);
     let mut buf = [0u8; 8];
-    (begun, resumed, h.noise_dbm(), h.measures_noise(), h.retained(&mut buf), h.retain_every_ms(), h.black_box().is_none(), h.black_box_ref().is_none())
+    (begun, resumed, h.noise_dbm(), h.measures_noise(), h.retained(&mut buf), h.retain_every_ms(), h.black_box().is_none(), h.black_box_ref().is_none(), h.hibernated(&mut buf))
 }
 
 #[test]
@@ -176,11 +177,12 @@ fn what_the_stack_gets_from_a_part_that_is_absent() {
     let air = Air::new();
     let mut stack = end_device(&air);
     let sent = air.borrow().log.len();
-    assert_eq!(parts(&mut stack.hal), (false, false, None, false, None, None, true, true));
+    assert_eq!(parts(&mut stack.hal), (false, false, None, false, None, None, true, true, None), "nothing retained, nothing hibernated: nothing is kept and nothing comes back (docs/retain.md)");
     let air = air.borrow();
     let port = &air.ports[stack.hal.sim.id];
     assert_eq!((air.log.len(), &port.pending, &port.poll_children, port.probe_pan), (sent, &(vec![], vec![]), &None, 0xFFFF));
     assert_eq!((port.staging.len(), port.activated, port.retained.as_ref(), port.zcl_received.len()), (0, false, None, 0));
+    assert_eq!((port.hibernated.as_ref(), port.hibernates), (None, 0));
 }
 
 #[test]
@@ -191,7 +193,7 @@ fn a_part_that_is_present_is_called() {
     assert!(!air.borrow().ports[stack.hal.sim.id].rx_on);
     let mut sim = SimHal { air: air.clone(), id: stack.hal.sim.id, bx: Box::new(zigbee::BlackBox::EMPTY) };
     air.borrow_mut().ports[sim.id].noise = Some(-90);
-    assert_eq!(parts(&mut sim), (true, true, Some(-90), true, Some(1), Some(1_000), false, false));
+    assert_eq!(parts(&mut sim), (true, true, Some(-90), true, Some(1), Some(1_000), false, false, Some(2)));
     let air = air.borrow();
     let port = &air.ports[sim.id];
     assert_eq!((&port.pending, &port.poll_children, port.probe_pan, port.activated), (&(vec![1], vec![2]), &Some(vec![1]), 0x5E55, true));
