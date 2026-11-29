@@ -606,12 +606,15 @@ fn a_fourth_default_report_is_configured_from_the_start_stored_with_the_configur
     assert_eq!(stored.map(|r| r.len()), Some(1 + 14), "in the record of the configured reports, one entry");
     assert_eq!(configure(&mut rig, LOWEST, 0, 0xFFFF, 0), [0x00]);
     rig.run(2_000);
+    let written = rig.net.air.borrow().ports[rig.port].nv_written.len();
     rig.restart(Thermometer::new(&FOUR));
     rig.run(100);
     assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 0xFFFF, 0xFFFF, 0), "switched off by the coordinator, still off after a restart");
     let writes = rig.net.air.borrow().ports[rig.port].nv_writes;
     rig.run(2_000);
-    assert_eq!(rig.net.air.borrow().ports[rig.port].nv_writes, writes, "the stored record is not written again at the start");
+    assert_eq!(rig.net.air.borrow().ports[rig.port].nv_writes, writes, "nothing written once the start is over");
+    let since: Vec<u8> = rig.net.air.borrow().ports[rig.port].nv_written[written..].to_vec();
+    assert!(!since.contains(&(zigbee::hal::NvItem::Reports as u8)), "the stored record is not written again at the start, the one it was read from: {since:?}");
     rig.stack.with_app(|_, cx| cx.reset_reporting());
     assert_eq!(read_config(&mut rig, LOWEST), config(LOWEST, 10, 3600, 50), "back with the defaults");
 }
