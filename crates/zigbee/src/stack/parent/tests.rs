@@ -119,6 +119,20 @@ fn an_associating_device_is_heard_now_and_unauthenticated() {
     assert!(s.parent.children.iter().any(|c| c.used), "kept while it gets its key");
 }
 
+#[test]
+fn an_association_request_at_the_end_of_the_permit_window_is_denied_before_the_timers_close_it() {
+    let mut s = stack();
+    s.hal.now = 100_000;
+    s.parent.permit_until = Some(100_000);
+    s.on_association_request(0x00124B00000000C3, 0x80);
+    assert!(!s.parent.children.iter().any(|c| c.used), "no child once PermitDuration has run out (R22 3.6.1.4.1, 2.4.3.3.7)");
+    assert_eq!(s.parent.permit_until, None, "the window closed by the request that found it over");
+    let rsp = s.parent.indirect.iter().find(|e| e.used).expect("an association response kept for the device's poll");
+    assert_eq!((rsp.ext, rsp.addr, rsp.association), (true, 0x00124B00000000C3, false));
+    assert!(rsp.frame.as_slice().ends_with(&[crate::mac::CMD_ASSOC_RSP, 0xFF, 0xFF, super::STATUS_ACCESS_DENIED]), "short address 0xFFFF and PAN access denied (IEEE 802.15.4 7.3.2.3)");
+    assert!(!s.permit_open(), "and stays closed");
+}
+
 const EXT: u64 = 0x00124B00_0000_7777;
 
 fn rejoin(s: &mut Stack<Scripted, crate::stack::TestApp>, src: u16, capability: u8, secured: bool) -> Option<(u16, u8)> {
