@@ -89,6 +89,24 @@ fn an_acknowledged_send_asks_for_the_acknowledgement_and_is_told_only_when_it_co
 }
 
 #[test]
+fn an_acknowledged_send_to_a_broadcast_address_goes_once_without_the_request_and_waits_for_nothing() {
+    let mut rig = end_device(false);
+    let since = rig.net.now();
+    let options = SendOptions { aps_ack: true, ..SendOptions::default() };
+    let handle = send(&mut rig, Dest::Node { short: nwk::BROADCAST_RX_ON, ep: 0xFF }, ON_OFF, TOGGLE, &[], options).expect("sent");
+    for _ in 0..APS_ACKED {
+        assert!(send(&mut rig, COORDINATOR, ON_OFF, TOGGLE, &[], acked()).is_ok(), "the broadcast holds no frame waiting for an acknowledgement");
+    }
+    rig.run(TRIES as u32 * ACK_WAIT_MS + 20);
+    let broadcasts: Vec<Vec<u8>> = rig.net.nwk_sent_by(rig.port, since).into_iter().filter(|(_, h, _)| h.frame_type == nwk::FRAME_DATA && h.dst == nwk::BROADCAST_RX_ON).map(|(_, _, p)| p).collect();
+    assert_eq!(broadcasts.len(), 1, "one copy, no retries (R22 2.2.8.4.4 is for unicasts)");
+    assert_eq!(broadcasts[0][0] & 0x4C, 0x08, "broadcast delivery, no acknowledgement request (R22 2.2.5.1.1.4)");
+    let sent = sent_of(&rig);
+    assert_eq!(sent[0], Heard::Sent(handle, Outcome::Delivered), "told as soon as the parent took it, not after apscAckWaitDuration");
+    assert_eq!(sent[1..].iter().filter(|h| matches!(h, Heard::Sent(_, Outcome::NoAck))).count(), APS_ACKED, "the unicasts after them waited for their acknowledgements: {sent:?}");
+}
+
+#[test]
 fn without_an_ack_the_frame_is_sent_four_times_and_fails() {
     let mut rig = end_device(false);
     let sent_at = rig.net.now();
