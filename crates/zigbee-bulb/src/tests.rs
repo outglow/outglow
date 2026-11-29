@@ -129,3 +129,64 @@ fn the_state_of_the_product_follows_the_lamp_s() {
     let tail = all.strip_prefix(lamp.as_str()).expect("the lamp's state first");
     assert_eq!(tail, "ble_mode On\nble_window 20\nble_active false\nble_counters BleCounters { lends: 0, ms: 0, lend_max_us: 0, connections: 0, disconnects: 0, links_lost: 0, events: 0, events_skipped: 0 }\n");
 }
+
+struct Guarded {
+    lamp: LightApp,
+    woken: std::vec::Vec<zigbee::hal::Wake>,
+}
+
+impl Application for Guarded {
+    fn endpoint(&self, index: usize) -> Option<zigbee::stack::Endpoint> {
+        self.lamp.endpoint(index)
+    }
+    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, zigbee::stack::AttrInfo)) {
+        self.lamp.attributes(ep, cluster, mfr, each)
+    }
+    fn read<H: zigbee::hal::Hal>(&mut self, cx: &mut zigbee::stack::Cx<'_, H>, at: zigbee::stack::Attr, out: &mut zigbee::util::Long) {
+        self.lamp.read(cx, at, out)
+    }
+    fn write<H: zigbee::hal::Hal>(&mut self, cx: &mut zigbee::stack::Cx<'_, H>, at: zigbee::stack::Attr, value: &[u8]) {
+        self.lamp.write(cx, at, value)
+    }
+    fn command<H: zigbee::hal::Hal>(&mut self, cx: &mut zigbee::stack::Cx<'_, H>, c: &zigbee::stack::ZclCommand<'_>, rsp: &mut zigbee::util::Long) -> Option<zigbee::stack::Status> {
+        self.lamp.command(cx, c, rsp)
+    }
+    fn ota_allowed(&self, stage: zigbee::stack::OtaStage) -> bool {
+        stage == zigbee::stack::OtaStage::Continue
+    }
+    fn power_descriptor(&self, _node: &zigbee::stack::NodeInfo) -> zigbee::stack::PowerDescriptor {
+        zigbee::stack::PowerDescriptor::battery(zigbee::stack::PowerDescriptor::RECHARGEABLE, 100)
+    }
+    fn accepts(&self, _ep: u8, cluster: u16, _request: zigbee::stack::Request, _from: zigbee::stack::Peer) -> bool {
+        cluster != 0x0006
+    }
+    fn woke<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, why: zigbee::hal::Wake) {
+        self.woken.push(why);
+    }
+}
+
+impl Light for Guarded {
+    fn lamp(&self) -> &LightApp {
+        &self.lamp
+    }
+    fn lamp_mut(&mut self) -> &mut LightApp {
+        &mut self.lamp
+    }
+}
+
+#[test]
+fn the_product_hands_on_what_an_application_that_overrides_them_answers() {
+    use zigbee::stack::{OtaStage, Peer, PowerDescriptor, Request};
+    let air = Air::new();
+    let id = air.borrow_mut().add_port(0x00124B0000000043);
+    let mut s = Stack::with(SimHal { air, id, bx: Box::new(zigbee::BlackBox::EMPTY) }, COLOUR.node(), |now| {
+        ProductApp::new(Guarded { lamp: LightApp::new(now, &COLOUR), woken: std::vec::Vec::new() }, COLOUR.manufacturer_code, false, LightApp::clusters(&COLOUR))
+    });
+    let p = s.app();
+    assert_eq!((p.ota_allowed(OtaStage::Start), p.ota_allowed(OtaStage::Continue)), (false, true), "the application's OTA gate");
+    assert_eq!(p.power_descriptor(&COLOUR.node()), PowerDescriptor::battery(PowerDescriptor::RECHARGEABLE, 100));
+    let from = Peer { short: 0x1234, ep: 1, ext: None };
+    assert_eq!((p.accepts(ENDPOINT, 0x0006, Request::Bind, from), p.accepts(ENDPOINT, 0x0008, Request::Command(0), from)), (false, true), "the application's sender check");
+    s.with_cx(|app, cx| app.woke(cx, zigbee::hal::Wake::Input(1)));
+    assert_eq!(s.app().app().woken, [zigbee::hal::Wake::Input(1)]);
+}
