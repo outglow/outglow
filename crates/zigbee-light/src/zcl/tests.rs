@@ -85,3 +85,31 @@ fn settling_the_counts_between_tenths_keeps_the_time_of_the_timed_off() {
         assert_eq!(app.next_deadline(now, true), Some(4_000), "at {now}: a settle between two tenths keeps their phase, the off stays three seconds after the command");
     }
 }
+
+#[test]
+fn the_served_list_keeps_the_order_and_drops_only_what_the_stack_does_not_serve() {
+    use super::{served, DIAGNOSTICS, GROUPS_CLUSTER, ON_OFF, TOUCHLINK};
+    use zigbee::stack::{limits::GROUP_TABLE, DIAGNOSTICS_SERVED, TOUCHLINK_SERVED};
+    assert_eq!(served([ON_OFF, 0x0000]), ([ON_OFF, 0x0000], 2));
+    let (list, n) = served([DIAGNOSTICS, ON_OFF, TOUCHLINK, GROUPS_CLUSTER]);
+    let want: std::vec::Vec<u16> = [(DIAGNOSTICS, DIAGNOSTICS_SERVED), (ON_OFF, true), (TOUCHLINK, TOUCHLINK_SERVED), (GROUPS_CLUSTER, GROUP_TABLE != 0)].iter().filter(|c| c.1).map(|c| c.0).collect();
+    assert_eq!(list[..n], want[..]);
+    assert!(list[n..].iter().all(|c| *c == 0));
+}
+
+#[test]
+fn a_report_of_the_light_is_of_endpoint_1_and_at_least_hourly() {
+    use super::{light_report, LEVEL};
+    use zigbee::stack::Attr;
+    let r = light_report(LEVEL, 0x0000, 1, 2);
+    assert_eq!((r.at, r.min_s, r.max_s, r.change), (Attr { ep: 1, cluster: LEVEL, id: 0x0000, mfr: None }, 1, 3600, 2));
+}
+
+#[test]
+fn the_lamp_of_a_bare_light_is_itself_and_its_other_endpoints_take_no_command() {
+    use crate::Light;
+    let s = stack_at(1_000, COLOUR);
+    assert!(core::ptr::eq(s.app().lamp(), s.app()));
+    assert!(!s.app().commands(1, 0x0006, false).is_empty());
+    assert!(s.app().commands(2, 0x0006, false).is_empty(), "the product's objects on endpoints 2 to 8 are not the lamp's");
+}
