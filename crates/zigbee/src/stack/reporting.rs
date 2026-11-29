@@ -304,16 +304,16 @@ impl<H: Hal> Core<H> {
     fn reports_owed(&mut self, app: &mut impl Application) {
         for i in 0..REPORTS {
             let r = self.reports[i];
-            let (mut late, mut kept) = (0u8, 0u8);
+            let (mut late, mut kept) = ([None; BINDINGS], 0u8);
             for (slot, b) in self.bindings.iter().enumerate().filter(|(slot, _)| r.owed & 1 << slot != 0) {
                 match (b.used && !b.group && (b.src_ep, b.cluster) == (r.ep, r.cluster), self.resolve(b.dst)) {
-                    (true, Some(_)) => late |= 1 << slot,
+                    (true, Some(short)) => late[slot] = Some((short, b.dst_ep)),
                     (true, None) => kept |= 1 << slot,
                     (false, _) => {}
                 }
             }
             self.reports[i].owed = kept;
-            if late == 0 {
+            if late.iter().all(Option::is_none) {
                 continue;
             }
             let (Some((value, ty)), Some(profile)) = (self.report_value(app, &r), super::zcl::profile_of(app, r.ep)) else {
@@ -321,13 +321,9 @@ impl<H: Hal> Core<H> {
             };
             let mut f = self.report_header(r.mfr);
             super::zcl::report_record(&mut f, (r.attr, ty, value));
-            for slot in (0..BINDINGS).filter(|slot| late & 1 << slot != 0) {
-                let b = self.bindings[slot];
-                let Some(short) = self.resolve(b.dst) else {
-                    continue;
-                };
+            for (short, dst_ep) in late.into_iter().flatten() {
                 crate::fwlog!(self.hal, report_late(r.ep, r.cluster, short, r.attr));
-                self.aps_data(short, b.dst_ep, r.cluster, profile, r.ep, f.as_slice());
+                self.aps_data(short, dst_ep, r.cluster, profile, r.ep, f.as_slice());
             }
         }
     }
