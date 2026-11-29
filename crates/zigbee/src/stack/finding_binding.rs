@@ -101,6 +101,16 @@ impl FindBind {
         self.phase != Phase::Idle
     }
 
+    #[cfg(test)]
+    pub(crate) const fn querying(ep: u8, until: u32) -> FindBind {
+        FindBind { phase: Phase::Querying, ep, until, ..FindBind::new() }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn describing(ep: u8, until: u32) -> FindBind {
+        FindBind { phase: Phase::Describing, ep, until, respondents: [(0x4444, 7); RESPONDENTS], found: 2, ..FindBind::new() }
+    }
+
     pub(crate) fn reset(&mut self) {
         self.phase = Phase::Idle;
     }

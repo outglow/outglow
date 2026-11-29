@@ -675,3 +675,32 @@ fn an_application_without_an_ota_client_has_no_ota_deadline() {
         assert_eq!(poll_at(&mut s, at.wrapping_add(1_000)), (None, false), "from {now}: and no work when it comes");
     }
 }
+
+#[cfg(feature = "finding-binding")]
+#[test]
+fn the_waits_of_finding_and_binding_are_deadlines() {
+    use crate::stack::finding_binding::{FindBind, QUERY_WINDOW_MS, ZDO_WAIT_MS};
+    use crate::stack::CommissioningStatus;
+    for now in STARTS {
+        let mut s = quiet(now);
+        let end = now.wrapping_add(QUERY_WINDOW_MS);
+        (s.fb, s.bdb.status) = (FindBind::querying(1, end), CommissioningStatus::InProgress);
+        for early in [now, end.wrapping_sub(1)] {
+            assert_eq!(s.next_deadline(early), Some(end), "from {now}: the end of the window of the Identify Query seen at {early} (BDB 3.0.1 8.5 step 4)");
+        }
+        s.hal.now = end.wrapping_sub(1);
+        s.poll();
+        assert_eq!(s.commissioning_status(), CommissioningStatus::InProgress, "from {now}: still listening for responses just before the end");
+        s.hal.now = end;
+        s.poll();
+        assert_eq!(s.commissioning_status(), CommissioningStatus::NoIdentifyQueryResponse, "from {now}: nobody answered by the end");
+        let mut s = quiet(now);
+        let end = now.wrapping_add(ZDO_WAIT_MS);
+        s.fb = FindBind::describing(1, end);
+        assert_eq!(s.next_deadline(now), Some(end), "from {now}: the wait for the Simple_Desc_rsp (step 6)");
+        let sent = s.hal.sent.len();
+        s.hal.now = end;
+        s.poll();
+        assert_eq!(s.hal.sent.len(), sent + 1, "from {now}: at its end the Simple_Desc_req to the next respondent");
+    }
+}
