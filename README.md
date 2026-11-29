@@ -215,7 +215,16 @@ nix develop .#coverage --command cargo xtask coverage --check     # and fail bel
 nix develop .#coverage --command cargo xtask coverage --update    # raise the baseline after adding tests
 ```
 
-The HTML report is in `target/coverage/host/html/index.html`. CI runs
+The stack and the lamp (`zigbee`, `zigbee-light`) are measured in a run of
+their own with every feature, by the tests of zigbee, zigbee-light and
+zigbee-bulb (the packages whose tests judge the stack's mutants), since
+`cargo test --workspace` builds the stack with the bulb's features only;
+zigbee-examples likewise, by its own tests with every feature. Unit-test
+modules (`src/**/tests.rs`, `*_tests.rs`, `src/tests/`) are test code and
+not counted, as `tests/` is not.
+
+The HTML report is in `target/coverage/host/html/index.html` (and
+`target/coverage/zigbee/html` for the stack). CI runs
 `--emulator --check` on every push and pull request: the table goes to the
 job summary, the HTML report is the artifact `coverage-html`, and a crate
 whose line or region coverage falls below its baseline in
