@@ -779,3 +779,6 @@ impl<H: Hal> Core<H> {
 }
 
 pub const OUT_CLUSTERS: &[u16] = &[OTA];
+
+#[cfg(test)]
+mod tests;

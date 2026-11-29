@@ -113,3 +113,13 @@ fn the_lamp_of_a_bare_light_is_itself_and_its_other_endpoints_take_no_command() 
     assert!(!s.app().commands(1, 0x0006, false).is_empty());
     assert!(s.app().commands(2, 0x0006, false).is_empty(), "the product's objects on endpoints 2 to 8 are not the lamp's");
 }
+
+#[test]
+fn an_on_time_of_ffff_does_not_count_down() {
+    let mut s = stack_at(1_000, IDENTITY);
+    let app = s.app_mut();
+    (app.light.on, app.on_time, app.off_wait, app.tenths_since) = (true, 0xFFFF, 30, 1_000);
+    assert_eq!(app.counts_at(6_000), (0xFFFF, 30), "OnTime 0xFFFF stays (ZCL8 3.8.2.3.6.1), OffWaitTime counts only while off");
+    app.on_time = 80;
+    assert_eq!(app.counts_at(6_000), (30, 30), "5 s of 8 s gone");
+}
