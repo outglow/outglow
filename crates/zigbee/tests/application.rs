@@ -97,6 +97,7 @@ struct Recorder {
     full: bool,
     bytes: [u8; 3],
     loaded: Vec<[Option<u8>; 3]>,
+    senders: Vec<Option<zigbee::stack::Peer>>,
 }
 
 impl Application for Recorder {
@@ -127,7 +128,8 @@ impl Application for Recorder {
         }
     }
 
-    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
+    fn write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
+        self.senders.push(cx.sender());
         self.written.push((at, value.to_vec()));
         self.value = u16::from_le_bytes([value[0], value[1]]);
     }
@@ -870,6 +872,25 @@ fn touchlink_tells_of_the_first_endpoint_and_the_hook_of_received_frames_hears_t
     let seq = rig.send(EP, DIAGNOSTICS, &[0x05, 0x41, 0x11], 0x00, &[]);
     rig.run(100);
     assert_eq!(rig.answers(DIAGNOSTICS, 3, seq), [(EP, vec![0x1C, 0x41, 0x11, seq, 0x0B, 0x00, 0x81])], "Diagnostics under the node's code on an endpoint that does not list it");
+}
+
+#[test]
+fn the_sender_of_a_write_is_known_to_the_application_only_with_sender_check() {
+    let mut rig = Rig::joined(Recorder::default());
+    assert_eq!(rig.zcl(0x00, 0x02, &[0x10, 0x00, T_U16, 0x03, 0x00]), [[EP, 0x18, 0x04, 0x00]]);
+    let coordinator = zigbee::stack::Peer { short: 0x0000, ep: 1, ext: Some(COORD_EXT) };
+    assert_eq!(rig.stack.app().senders, [cfg!(feature = "sender-check").then_some(coordinator)], "the node the frame came from, always None without the feature (docs/cx-sender.md)");
+}
+
+#[cfg(not(feature = "sleepy"))]
+#[test]
+fn without_sleepy_a_bound_on_polling_changes_nothing_and_no_frame_is_missed() {
+    let mut rig = Rig::joined(Minimal { value: 0 });
+    let now = rig.net.now();
+    let before = rig.stack.poll_interval(now);
+    rig.stack.with_app(|_, cx| cx.poll_at_most(Some(7_000)));
+    assert_eq!(rig.stack.poll_interval(now), before, "does nothing without the feature (docs/cx-poll-at-most.md)");
+    assert_eq!(rig.stack.missed_frames(), 0, "a node that does not poll its parent misses no frame held for it");
 }
 
 #[cfg(feature = "ota-client")]
