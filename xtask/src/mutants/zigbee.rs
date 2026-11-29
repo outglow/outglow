@@ -4192,19 +4192,19 @@ pub const MUTATIONS: &[Mutation] = &[
         name: "ZCL: a response goes out under the Home Automation profile whatever the endpoint's",
         file: "stack/zcl.rs",
         old: "            self.aps_data(src, src_ep, cluster, to.profile, ep, rsp.as_slice());",
-        new: "            self.aps_data(src, src_ep, cluster, PROFILE_HA, ep, rsp.as_slice());",
+        new: "            self.aps_data(src, src_ep, cluster, super::aps::PROFILE_HA, ep, rsp.as_slice());",
     },
     Mutation {
         name: "ZCL: a Default Response goes out under the Home Automation profile whatever the endpoint's",
         file: "stack/zcl.rs",
         old: "                    self.aps_data(src, src_ep, cluster, to.profile, ep, f.as_slice());",
-        new: "                    self.aps_data(src, src_ep, cluster, PROFILE_HA, ep, f.as_slice());",
+        new: "                    self.aps_data(src, src_ep, cluster, super::aps::PROFILE_HA, ep, f.as_slice());",
     },
     Mutation {
         name: "ZCL: a held Default Response goes out under the Home Automation profile",
         file: "stack/zcl.rs",
         old: "        self.aps_data(d.dst, d.dst_ep, d.cluster, d.profile, d.ep, &d.data[..d.len as usize]);",
-        new: "        self.aps_data(d.dst, d.dst_ep, d.cluster, PROFILE_HA, d.ep, &d.data[..d.len as usize]);",
+        new: "        self.aps_data(d.dst, d.dst_ep, d.cluster, super::aps::PROFILE_HA, d.ep, &d.data[..d.len as usize]);",
     },
     Mutation {
         name: "reporting: a report goes out under the Home Automation profile whatever the endpoint's",
