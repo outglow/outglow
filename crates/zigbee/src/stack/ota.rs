@@ -238,14 +238,17 @@ impl<H: Hal> Core<H> {
         b
     }
 
-    fn ota_query(&mut self, now: u32) {
+    fn ota_query(&mut self, now: u32, profile: u16) {
         self.ota.state = OtaState::Querying; crate::fwlog!(self.hal, ota_query());
-        if self.ota.server.is_none() {
-            self.ota.discovery = 1;
-            self.ota_discover(now, 0x0000);
-            self.ota.at = now.wrapping_add(DISCOVERY_MS);
-            return;
+        if self.ota.server.is_some() {
+            return self.ota_ask(now);
         }
+        self.ota.discovery = 1;
+        self.ota_discover(now, 0x0000, profile);
+        self.ota.at = now.wrapping_add(DISCOVERY_MS);
+    }
+
+    fn ota_ask(&mut self, now: u32) {
         self.ota.discovery = 0;
         let mut p = Buf::new();
         p.u8(0x00);
@@ -254,10 +257,7 @@ impl<H: Hal> Core<H> {
         self.ota.at = now.wrapping_add(RETRY_MS * 4);
     }
 
-    fn ota_discover(&mut self, now: u32, dst: u16) {
-        let Some((_, profile)) = self.ota_client else {
-            return;
-        };
+    fn ota_discover(&mut self, now: u32, dst: u16, profile: u16) {
         let seq = self.zdo_seq.wrapping_add(1);
         self.zdo_seq = seq;
         let (d, p, o) = (dst.to_le_bytes(), profile.to_le_bytes(), OTA.to_le_bytes());
@@ -267,9 +267,9 @@ impl<H: Hal> Core<H> {
 
     pub(crate) fn ota_server_found(&mut self, src: u16, endpoint: u8) {
         if self.ota.state == OtaState::Querying && self.ota.discovery != 0 {
-            self.ota.server = Some((src, endpoint));
+            self.ota.server = Some((src, endpoint)); crate::fwlog!(self.hal, ota_query());
             let now = self.hal.now_ms();
-            self.ota_query(now);
+            self.ota_ask(now);
         }
     }
 
@@ -347,16 +347,16 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn ota_timers(&mut self, app: &impl Application, now: u32) {
-        if self.ota_client.is_none() || !due(now, self.ota.at) {
+        let Some((_, profile)) = self.ota_client.filter(|_| due(now, self.ota.at)) else {
             return;
-        }
+        };
         let policy = self.ota_policy();
         match self.ota.state {
-            OtaState::Idle => self.ota_query(now),
+            OtaState::Idle => self.ota_query(now, profile),
             OtaState::Querying => match self.ota.discovery {
                 1 => {
                     self.ota.discovery = 2;
-                    self.ota_discover(now, nwk::BROADCAST_RX_ON);
+                    self.ota_discover(now, nwk::BROADCAST_RX_ON, profile);
                     self.ota.at = now.wrapping_add(DISCOVERY_MS);
                 }
                 _ => {
