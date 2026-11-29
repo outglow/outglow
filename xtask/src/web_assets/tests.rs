@@ -260,3 +260,39 @@ fn an_index_of_another_schema_is_refused() {
     t.put("a/index.json", i.to_string());
     assert!(err(&t, COMMIT, false, &known_hashes()).ends_with(&format!("\nindex.json: schema 2, not {}", emu::INDEX_SCHEMA)));
 }
+
+fn unreadable(p: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o000)).unwrap();
+}
+
+#[test]
+fn files_that_cannot_be_read_or_parsed_are_errors_naming_them() {
+    let t = good("assets-broken");
+    let manifest = t.path("a/images/LILYGO_T_ZigBee-1.00-1234.emu.json");
+    let kept = std::fs::read_to_string(&manifest).unwrap();
+    t.put("a/images/LILYGO_T_ZigBee-1.00-1234.emu.json", "{");
+    let e = err(&t, COMMIT, false, &known_hashes());
+    assert!(e.contains("\nimages/LILYGO_T_ZigBee-1.00-1234.emu.json: EOF while parsing"), "{e}");
+    t.put("a/images/LILYGO_T_ZigBee-1.00-1234.emu.json", &kept);
+    let index = std::fs::read_to_string(t.path("a/index.json")).unwrap();
+    t.put("a/index.json", "[");
+    let e = err(&t, COMMIT, false, &known_hashes());
+    assert!(e.starts_with(&format!("{}: index.json: ", t.path("a").display())), "{e}");
+    t.put("a/index.json", &index);
+    t.put("a/extra.txt", "x");
+    unreadable(&t.path("a/extra.txt"));
+    assert_eq!(err(&t, COMMIT, false, &known_hashes()), t.path("a/extra.txt").display().to_string());
+    t.put("stock/fw.bin", "x");
+    unreadable(&t.path("stock/fw.bin"));
+    assert_eq!(forbidden(Path::new("/nonexistent"), &[t.path("stock")]).unwrap_err().to_string(), t.path("stock/fw.bin").display().to_string());
+}
+
+#[test]
+fn the_task_checks_the_assets_of_the_commit_it_is_given_or_of_the_one_checked_out() {
+    let t = good("assets-run");
+    let a = |commit: Option<&str>| Args { check: t.path("a"), commit: commit.map(String::from), stock: vec![], allow_dirty: false };
+    run(a(Some(COMMIT))).unwrap();
+    let e = run(a(None)).unwrap_err().to_string();
+    assert!(e.contains("index.json: of commit 0123456789ab, not of "), "the commit checked out is not the one of the images: {e}");
+}

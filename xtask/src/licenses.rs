@@ -177,5 +177,21 @@ mod tests {
         assert_eq!(e, "libm 0.2.8: in Cargo.lock, not in cargo metadata");
         let e = list(&l, &meta(&[("ble", "0.1.0", Some("MIT")), ("libm", "0.2.9", Some("MIT")), ("webemu", "0.1.0", Some("MIT"))])).unwrap_err().to_string();
         assert_eq!(e, "libm 0.2.8: in Cargo.lock, not in cargo metadata");
+        assert_eq!(list(&l, &json!({})).unwrap_err().to_string(), "cargo metadata: no packages");
+    }
+
+    #[test]
+    fn a_lock_that_is_missing_or_a_list_that_cannot_be_written_is_an_error_naming_the_file() {
+        use crate::sh::fake::{Fake, Tmp};
+        let t = Tmp::new("licenses");
+        let metadata = meta(&[("ble", "0.1.0", Some("Apache-2.0")), ("libm", "0.2.8", Some("MIT")), ("webemu", "0.1.0", Some("GPL-3.0-or-later"))]).to_string();
+        let mut fake = Fake::new(move |_: &Command| (0, metadata.clone()));
+        let e = write(&mut fake, "cargo", &t.path("Cargo.toml"), &t.path("out.json")).unwrap_err();
+        assert_eq!(e.to_string(), t.path("Cargo.lock").display().to_string());
+        t.put("Cargo.lock", LOCK);
+        std::fs::create_dir_all(t.path("out.json")).unwrap();
+        let e = write(&mut fake, "cargo", &t.path("Cargo.toml"), &t.path("out.json")).unwrap_err();
+        assert_eq!(e.to_string(), t.path("out.json").display().to_string());
+        assert_eq!(write(&mut fake, "cargo", &t.path("Cargo.toml"), &t.path("list.json")).unwrap(), 3);
     }
 }

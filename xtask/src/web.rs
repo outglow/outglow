@@ -486,4 +486,39 @@ mod tests {
         let err = format!("{:#}", run_in(&mut c, &a).unwrap_err());
         assert!(err.starts_with(&format!("{}/xtask/web-size.tsv: ", t.0.display())), "{err}");
     }
+
+    fn files_fail(t: &Tmp, a: &Args, opt_writes: Option<&'static [u8]>) -> String {
+        let e = env(&[]);
+        let mut fake = Fake::new(move |c: &Command| {
+            if let (true, Some(b)) = (program(c) == "wasm-opt", opt_writes) {
+                std::fs::write(c.get_args().nth(3).unwrap(), b).unwrap();
+            }
+            (0, "1".into())
+        });
+        let mut c = Ctx { root: t.0.clone(), sh: &mut fake, env: &e, exe: "/x".into(), toolchain: "/t".into() };
+        format!("{:#}", run_in(&mut c, a).unwrap_err())
+    }
+
+    #[test]
+    fn files_that_cannot_be_made_read_or_written_are_errors_naming_them() {
+        let t = Tmp::new("web-files");
+        let r = t.0.display().to_string();
+        let a = Args { out_dir: None, no_opt: false, write_budget: false, site: false, allow_dirty: false, all_images: false };
+        let e = files_fail(&t, &a, None);
+        assert!(e.starts_with(&format!("{r}/emulator/rs/web/target/wasm32-unknown-unknown/release/webemu.wasm: not linked: ")), "{e}");
+        t.put("emulator/rs/web/target/wasm32-unknown-unknown/release/webemu.wasm", MAGIC);
+        t.put("taken", "a file");
+        let e = files_fail(&t, &Args { out_dir: Some(t.path("taken")), ..a }, None);
+        assert!(e.starts_with(&format!("{r}/taken: ")), "{e}");
+        std::fs::create_dir_all(t.path("dir/webemu.wasm")).unwrap();
+        let e = files_fail(&t, &Args { out_dir: Some(t.path("dir")), no_opt: true, ..a }, None);
+        assert!(e.starts_with(&format!("{r}/dir/webemu.wasm: ")), "{e}");
+        let e = files_fail(&t, &a, None);
+        assert!(e.starts_with(&format!("{r}/emulator/rs/web/pkg/webemu.wasm: ")), "nothing written by wasm-opt: {e}");
+        let e = files_fail(&t, &a, Some(b"no module"));
+        assert!(e.starts_with(&format!("{r}/emulator/rs/web/pkg/webemu.wasm: ")), "not a module: {e}");
+        std::fs::create_dir_all(t.path("xtask/web-size.tsv")).unwrap();
+        let e = files_fail(&t, &Args { write_budget: true, ..a }, Some(&MAGIC));
+        assert!(e.starts_with(&format!("{r}/xtask/web-size.tsv: ")), "{e}");
+    }
 }

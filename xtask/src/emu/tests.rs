@@ -320,3 +320,12 @@ fn an_image_is_named_after_its_board_and_variant() {
     assert_eq!(image_id("B-1.00", &v(&["sensor"])), "B-1.00-sensor");
     assert_eq!(image_id("B-1.00", &v(&["sensor", "trace"])), "B-1.00-sensor-trace");
 }
+
+#[test]
+fn a_module_without_its_list_of_licenses_beside_it_is_not_published() {
+    let t = Tmp::new("emu-no-licenses");
+    put_image(&t, "tc32-lilygo_t_zigbee-1.00", "LILYGO_T_ZigBee-1.00", &["ble", "sense"], b"lily", &clean());
+    let module = t.put("pkg/webemu.wasm", crate::web::MAGIC);
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
+    assert!(e.starts_with(&format!("{}: ", t.path("pkg/licenses.json").display())) && e.ends_with(" (cargo xtask web writes it beside the module)"), "{e}");
+}
