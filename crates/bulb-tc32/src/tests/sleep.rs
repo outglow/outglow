@@ -113,6 +113,25 @@ fn the_vendor_arithmetic_of_the_32k_clock() {
 }
 
 #[test]
+fn the_32k_calibration_is_read_again_until_it_is_not_0() {
+    let _s = sim::session();
+    let mut reads = 0;
+    sim::with(|c| {
+        c.on(move |c, op| {
+            if matches!(op, Op::R16(reg::CAL_32K, _)) {
+                reads += 1;
+                if reads == 2 {
+                    c.poke8(reg::CAL_32K, CAL as u8);
+                    c.poke8(reg::CAL_32K + 1, (CAL >> 8) as u8);
+                }
+            }
+        })
+    });
+    assert_eq!(calibration(), CAL as u32);
+    assert_eq!(log().iter().filter(|o| matches!(o, Op::R16(reg::CAL_32K, _))).count(), 3, "twice 0, then the count");
+}
+
+#[test]
 fn a_light_sleep_arms_the_alarm_and_the_pins_switches_the_radio_off_and_suspends_until_the_deadline() {
     let _s = sim::session();
     chip(Woken::AtAlarm, 0);

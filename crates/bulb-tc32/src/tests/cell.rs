@@ -26,6 +26,8 @@ fn a_shared_buffer_reads_zero_and_ignores_writes_past_its_end() {
     assert_eq!(out, [0, 1, 2, 3, 0]);
     let mut none = [0u8; 0];
     B.copy_to(0, &mut none);
+    let made = SharedBuf::new([5, 6]);
+    assert_eq!((made.read(1), made.read(2)), (6, 0), "one made at run time as a static is at compile time");
 }
 
 #[test]
