@@ -704,3 +704,24 @@ fn the_waits_of_finding_and_binding_are_deadlines() {
         assert_eq!(s.hal.sent.len(), sent + 1, "from {now}: at its end the Simple_Desc_req to the next respondent");
     }
 }
+
+#[cfg(feature = "finding-binding")]
+#[test]
+fn the_steps_of_finding_and_binding_that_wait_for_nothing_are_due_at_once() {
+    use crate::stack::finding_binding::{FindBind, ZDO_WAIT_MS};
+    for now in STARTS {
+        let mut s = quiet(now);
+        s.fb = FindBind::starting(1);
+        assert_eq!(s.next_deadline(now), Some(now), "from {now}: the Identify Query goes out at once (BDB 3.0.1 8.5 step 3)");
+        s.fb = FindBind::described(1);
+        assert_eq!(s.next_deadline(now), Some(now), "from {now}: the bindings follow the Simple_Desc_rsp at once (step 8)");
+        let end = now.wrapping_add(ZDO_WAIT_MS);
+        s.fb = FindBind::addressing(1, end);
+        s.nib.tc_ext = super::super::NO_TRUST_CENTER;
+        assert_eq!(s.next_deadline(now), Some(end), "from {now}: the wait for the IEEE_addr_rsp of a respondent of unknown address");
+        s.nib.tc_ext = 0x00124B00_0000_0001;
+        assert_eq!(s.next_deadline(now), Some(now), "from {now}: its address known, the binding is due before the wait ends");
+        s.poll();
+        assert_eq!((s.fb.active(), s.commissioning_status()), (false, crate::stack::CommissioningStatus::Success), "from {now}: taken at that poll, nothing to bind with the last respondent, the procedure ends (step 11)");
+    }
+}

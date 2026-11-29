@@ -111,6 +111,21 @@ impl FindBind {
         FindBind { phase: Phase::Describing, ep, until, respondents: [(0x4444, 7); RESPONDENTS], found: 2, ..FindBind::new() }
     }
 
+    #[cfg(test)]
+    pub(crate) const fn starting(ep: u8) -> FindBind {
+        FindBind { phase: Phase::Start, ep, ..FindBind::new() }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn described(ep: u8) -> FindBind {
+        FindBind { phase: Phase::Described, ep, respondents: [(0x0000, 1); RESPONDENTS], found: 1, ..FindBind::new() }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn addressing(ep: u8, until: u32) -> FindBind {
+        FindBind { phase: Phase::Addressing, until, ..FindBind::described(ep) }
+    }
+
     pub(crate) fn reset(&mut self) {
         self.phase = Phase::Idle;
     }
