@@ -190,6 +190,18 @@ fn a_bind_the_application_refuses_is_not_authorized_and_leaves_the_table() {
     assert!(rig.stack.with_app(|_, cx| cx.has_binding(EP, OTHER_CLUSTER)));
 }
 
+#[cfg(feature = "sender-check")]
+#[test]
+fn a_bind_too_short_to_name_its_cluster_is_not_asked_about_and_not_answered() {
+    let mut rig = Rig::joined(Guarded { only: Some(KEPT), ..Guarded::default() });
+    let _ = asked(&rig);
+    let short = rig.short();
+    rig.net.coord.zdo(short, 0x0021, &bind_request(CLUSTER)[..10]);
+    rig.run(100);
+    assert_eq!(asked(&rig), [], "no cluster to ask about");
+    assert!(rig.net.coord.last_zdo(short, 0x8021).is_none(), "no Bind_rsp to a Bind_req (R22 2.4.3.2.2) too short to be read");
+}
+
 #[cfg(feature = "sleepy")]
 #[test]
 fn polling_bounded_by_the_application_is_never_longer_than_the_bound() {
@@ -203,4 +215,16 @@ fn polling_bounded_by_the_application_is_never_longer_than_the_bound() {
     assert_eq!(rig.stack.poll_interval(rig.net.now()), Some(7_000), "the short period as well");
     rig.stack.with_app(|_, cx| cx.poll_at_most(None));
     assert_eq!(rig.stack.poll_interval(rig.net.now()), Some(9_000));
+}
+
+#[test]
+fn the_application_asks_for_the_address_of_a_node_by_a_broadcast_nwk_addr_req() {
+    let mut rig = Rig::joined(Guarded::default());
+    assert_eq!(rig.stack.basic(), None, "an application without Basic (Application::basic by default)");
+    rig.net.coord.zdo_rx.clear();
+    rig.stack.with_app(|_, cx| cx.ask_address(KEPT));
+    rig.run(100);
+    let short = rig.short();
+    let asked: Vec<Vec<u8>> = rig.net.coord.zdo_rx.iter().filter(|(s, c, _)| *s == short && *c == 0x0000).map(|e| e.2[1..].to_vec()).collect();
+    assert_eq!(asked, [[&KEPT.to_le_bytes()[..], &[0, 0]].concat()], "NWK_addr_req of that IEEE address, a single device's answer from index 0 (R22 2.4.3.1.1)");
 }

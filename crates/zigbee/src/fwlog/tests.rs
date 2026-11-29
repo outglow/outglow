@@ -99,3 +99,17 @@ fn a_constructor_puts_each_argument_in_its_field() {
     assert_eq!(ev::diag(diag::NEIGHBOR_ADDED, 7, 8), Trace { kind: DIAG + diag::NEIGHBOR_ADDED, src: 7, peer: 8, ..Trace::default() });
     assert_eq!(ev::nv_erase().kind, id::NV_ERASE);
 }
+
+#[test]
+fn the_names_of_levels_subsystems_slots_and_shows_are_those_the_viewers_read() {
+    assert_eq!(Level::ALL.map(Level::name), ["error", "warn", "info", "debug"]);
+    let subs = ["sys", "net", "nbr", "route", "child", "sec", "nv", "zcl", "light", "report", "ota", "frame", "mac", "flash", "ble"];
+    assert_eq!(Sub::ALL.map(Sub::name), subs);
+    let slots = [Slot::Detail, Slot::Seq, Slot::Src, Slot::Peer, Slot::Aux];
+    assert_eq!(slots.map(Slot::name), ["detail", "seq", "src", "peer", "aux"]);
+    assert_eq!(slots.map(Slot::bits), [8, 8, 16, 16, 32]);
+    let t = Trace { kind: 1, detail: 2, seq: 3, src: 4, peer: 5, aux: 6 };
+    assert_eq!(slots.map(|s| s.of(&t)), [2, 3, 4, 5, 6]);
+    let shows = [Show::Dec, Show::Hex, Show::Addr, Show::Signed, Show::Enum("x"), Show::Cluster, Show::Command, Show::TxAux, Show::Ticks];
+    assert_eq!(shows.map(Show::name), ["dec", "hex", "addr", "signed", "enum", "cluster", "command", "txaux", "ticks"]);
+}

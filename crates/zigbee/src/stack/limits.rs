@@ -130,3 +130,6 @@ const _: () = assert!(
     GROUPS == 8 && BINDINGS == 8 && DEFAULT_REPORTS == 3 && CHILDREN == 32 && PROXIES == 5 && TABLES_LEN == 135,
     "the bulb's NV records keep their layout: 8 groups, 8 bindings, 3 default reports, 32 children, 5 proxies"
 );
+
+#[cfg(test)]
+mod tests;

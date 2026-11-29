@@ -216,8 +216,10 @@ nix develop .#coverage --command cargo xtask coverage --update    # raise the ba
 ```
 
 The stack and the lamp (`zigbee`, `zigbee-light`) are measured in a run of
-their own with every feature, by the tests of zigbee, zigbee-light and
-zigbee-bulb (the packages whose tests judge the stack's mutants), since
+their own, as the stack's mutants are judged: the tests of zigbee,
+zigbee-light and zigbee-bulb with every feature, and those of zigbee and
+zigbee-light without features and with `profile-end-device` (code such as
+the replies cut to one frame exists only without `fragmentation`), since
 `cargo test --workspace` builds the stack with the bulb's features only;
 zigbee-examples likewise, by its own tests with every feature. Unit-test
 modules (`src/**/tests.rs`, `*_tests.rs`, `src/tests/`) are test code and

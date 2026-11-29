@@ -838,10 +838,6 @@ impl<H: Hal> Core<H> {
         self.diag_retain_now();
     }
 
-    pub fn sync_hardware_counters(&mut self) {
-        self.diag_sync();
-    }
-
     pub(crate) fn diag_value(&mut self, src: Src) -> u32 {
         self.diag_sync();
         self.diag_value_synced(src)

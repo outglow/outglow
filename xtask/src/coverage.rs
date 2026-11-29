@@ -48,7 +48,11 @@ const STACK: Workspace = Workspace {
     name: "zigbee",
     manifest: "Cargo.toml",
     keeps: |n| matches!(n, "zigbee" | "zigbee-light"),
-    runs: &[&["-p", "zigbee", "-p", "zigbee-light", "-p", "zigbee-bulb", "--all-features"]],
+    runs: &[
+        &["-p", "zigbee", "-p", "zigbee-light", "-p", "zigbee-bulb", "--all-features"],
+        &["-p", "zigbee", "-p", "zigbee-light", "--no-default-features"],
+        &["-p", "zigbee", "-p", "zigbee-light", "--no-default-features", "--features", "profile-end-device"],
+    ],
 };
 
 const EXAMPLES: Workspace =
@@ -546,21 +550,25 @@ mod tests {
         let (r, log) = cover(&t, &[], &[], "");
         r.unwrap();
         let skip = format!("{TEST_ONLY}|{GLUE}");
-        let space = |name: &str, manifest: &str, run: &str| {
+        let space = |name: &str, manifest: &str, runs: &[&str]| {
             let at = format!("CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/{name}");
             let report = format!("{at} cargo llvm-cov report --manifest-path ROOT/{manifest}");
-            [
-                format!("{at} cargo llvm-cov clean --manifest-path ROOT/{manifest} --workspace"),
-                format!("CARGO_INCREMENTAL=1 {at} cargo llvm-cov --manifest-path ROOT/{manifest} --no-report{run}"),
-                format!("{report} --json --output-path ROOT/target/coverage/{name}/summary.json --ignore-filename-regex {skip}"),
-                format!("{report} --html --output-dir ROOT/target/coverage/{name} --ignore-filename-regex {skip}"),
-            ]
+            let mut log = vec![format!("{at} cargo llvm-cov clean --manifest-path ROOT/{manifest} --workspace")];
+            log.extend(runs.iter().map(|run| format!("CARGO_INCREMENTAL=1 {at} cargo llvm-cov --manifest-path ROOT/{manifest} --no-report{run}")));
+            log.push(format!("{report} --json --output-path ROOT/target/coverage/{name}/summary.json --ignore-filename-regex {skip}"));
+            log.push(format!("{report} --html --output-dir ROOT/target/coverage/{name} --ignore-filename-regex {skip}"));
+            log
         };
+        let stack = [
+            " -p zigbee -p zigbee-light -p zigbee-bulb --all-features",
+            " -p zigbee -p zigbee-light --no-default-features",
+            " -p zigbee -p zigbee-light --no-default-features --features profile-end-device",
+        ];
         let want = [
-            space("host", "Cargo.toml", " --workspace"),
-            space("zigbee", "Cargo.toml", " -p zigbee -p zigbee-light -p zigbee-bulb --all-features"),
-            space("zigbee-examples", "Cargo.toml", " -p zigbee-examples --all-features"),
-            space("bulb-tc32", "crates/bulb-tc32/Cargo.toml", ""),
+            space("host", "Cargo.toml", &[" --workspace"]),
+            space("zigbee", "Cargo.toml", &stack),
+            space("zigbee-examples", "Cargo.toml", &[" -p zigbee-examples --all-features"]),
+            space("bulb-tc32", "crates/bulb-tc32/Cargo.toml", &[""]),
         ]
         .concat();
         assert_eq!(log, want);

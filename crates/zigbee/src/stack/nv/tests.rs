@@ -24,3 +24,11 @@ fn only_joined_children_are_stored() {
     };
     assert_eq!(stored(true), stored(false));
 }
+
+#[test]
+fn a_default_blob_is_empty_and_takes_what_is_put() {
+    let mut b = super::Blob::default();
+    assert_eq!(b.slice(), []);
+    b.u16(0x1234);
+    assert_eq!(b.slice(), [0x34, 0x12]);
+}

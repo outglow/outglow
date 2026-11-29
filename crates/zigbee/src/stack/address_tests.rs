@@ -290,6 +290,8 @@ fn the_scripted_hal_has_no_energy_scan_no_timed_transmission_no_image_store_and_
     h.retain(&[1]);
     assert_eq!(h.retained(&mut [0; 4]), None);
     assert!(h.sent.is_empty());
+    assert!(h.nv_ready() && h.nv_fits(64, 1_024), "an NV without gating takes every write");
+    assert!(!h.ota_busy());
 }
 
 #[cfg(feature = "parent")]
