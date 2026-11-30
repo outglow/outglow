@@ -8,4 +8,4 @@ description = "Motion sensing from the RSSI of frames between bulbs (no_std, no 
 workspace = true
 
 [dev-dependencies]
-memcap = { path = "../memcap" }
+memcap = { workspace = true }

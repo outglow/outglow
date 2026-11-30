@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use memcap as _;
 
-#[path = "../../../zigbee-light/tests/sim.rs"]
+#[path = "../sim.rs"]
 mod sim;
 
 #[path = "../nv_snapshot.rs"]

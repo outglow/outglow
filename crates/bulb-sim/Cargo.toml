@@ -9,14 +9,14 @@ description = "Bulb hardware emulator: HAL mocks (PWM, clock, flash, radio) + te
 workspace = true
 
 [dependencies]
-bulb-core = { path = "../bulb-core" }
+bulb-core = { workspace = true }
 
 [dev-dependencies]
-memcap = { path = "../memcap" }
+memcap = { workspace = true }
 # the item ids of the Zigbee stack's store, with every feature as in the
 # firmware image: the lamp's and the core's, and the motion sensing's record
 # (`zigbee_sense::NV_LAST`)
-zigbee = { path = "../zigbee", default-features = false, features = ["profile-router-light"] }
+zigbee = { workspace = true, features = ["profile-router-light"] }
 zigbee-sense = { path = "../zigbee-sense" }
 # images finalised as the build finalises them: the staging check's oracle
 outglow-image = { path = "../outglow-image" }

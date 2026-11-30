@@ -38,6 +38,7 @@ version = "0.1.0"
 [[package]]
 name = "zb-crypto"
 version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=a129fb91ca19d5e88eef5f6fd7f867e6c91f1220#a129fb91ca19d5e88eef5f6fd7f867e6c91f1220"
 
 [[package]]
 name = "zbnode"
@@ -50,6 +51,7 @@ dependencies = [
 [[package]]
 name = "zigbee"
 version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=a129fb91ca19d5e88eef5f6fd7f867e6c91f1220#a129fb91ca19d5e88eef5f6fd7f867e6c91f1220"
 dependencies = [
  "zb-crypto",
 ]

@@ -12,4 +12,4 @@ workspace = true
 [dependencies]
 
 [dev-dependencies]
-memcap = { path = "../memcap" }
+memcap = { workspace = true }

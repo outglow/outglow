@@ -1,6 +1,6 @@
 use memcap as _;
 
-#[path = "../../zigbee-light/tests/sim.rs"]
+#[path = "../../zigbee-bulb/tests/sim.rs"]
 mod sim;
 
 mod clusters;

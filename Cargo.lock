@@ -174,9 +174,7 @@ dependencies = [
 [[package]]
 name = "bulb-core"
 version = "0.1.0"
-dependencies = [
- "memcap",
-]
+source = "git+https://github.com/outglow/zigbee?rev=a129fb91ca19d5e88eef5f6fd7f867e6c91f1220#a129fb91ca19d5e88eef5f6fd7f867e6c91f1220"
 
 [[package]]
 name = "bulb-sim"
@@ -666,6 +664,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "memcap"
 version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=a129fb91ca19d5e88eef5f6fd7f867e6c91f1220#a129fb91ca19d5e88eef5f6fd7f867e6c91f1220"
 
 [[package]]
 name = "memchr"
@@ -1569,9 +1568,7 @@ dependencies = [
 [[package]]
 name = "zb-crypto"
 version = "0.1.0"
-dependencies = [
- "memcap",
-]
+source = "git+https://github.com/outglow/zigbee?rev=a129fb91ca19d5e88eef5f6fd7f867e6c91f1220#a129fb91ca19d5e88eef5f6fd7f867e6c91f1220"
 
 [[package]]
 name = "zeroize"
@@ -1582,10 +1579,9 @@ checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
 [[package]]
 name = "zigbee"
 version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=a129fb91ca19d5e88eef5f6fd7f867e6c91f1220#a129fb91ca19d5e88eef5f6fd7f867e6c91f1220"
 dependencies = [
- "memcap",
  "zb-crypto",
- "zigbee-sim",
 ]
 
 [[package]]
@@ -1601,27 +1597,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "zigbee-examples"
-version = "0.1.0"
-dependencies = [
- "bulb-core",
- "memcap",
- "zigbee",
- "zigbee-bulb",
- "zigbee-light",
- "zigbee-sensors",
- "zigbee-sim",
-]
-
-[[package]]
 name = "zigbee-light"
 version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=a129fb91ca19d5e88eef5f6fd7f867e6c91f1220#a129fb91ca19d5e88eef5f6fd7f867e6c91f1220"
 dependencies = [
  "bulb-core",
- "memcap",
- "static_assertions",
  "zigbee",
- "zigbee-sim",
 ]
 
 [[package]]
@@ -1637,16 +1618,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "zigbee-sensors"
-version = "0.1.0"
-dependencies = [
- "zigbee",
- "zigbee-sim",
-]
-
-[[package]]
 name = "zigbee-sim"
 version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=a129fb91ca19d5e88eef5f6fd7f867e6c91f1220#a129fb91ca19d5e88eef5f6fd7f867e6c91f1220"
 dependencies = [
  "zigbee",
 ]

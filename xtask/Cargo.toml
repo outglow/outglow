@@ -16,7 +16,7 @@ sha2 = "0.10"
 ra-ap-rustc_lexer = "0.185.0"
 
 [dev-dependencies]
-memcap = { path = "../crates/memcap" }
+memcap = { workspace = true }
 
 [lints]
 workspace = true

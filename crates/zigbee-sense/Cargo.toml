@@ -10,22 +10,22 @@ autotests = false
 workspace = true
 
 [dependencies]
-bulb-core = { path = "../bulb-core" }
+bulb-core = { workspace = true }
 sense = { path = "../sense" }
-zigbee = { path = "../zigbee", default-features = false }
-zigbee-light = { path = "../zigbee-light" }
+zigbee = { workspace = true }
+zigbee-light = { workspace = true }
 
 # The tests run the bulb as the firmware builds it (the stack's profile
-# profile-router-light) on the simulated network of crates/zigbee-sim, with the
-# lamp's model of crates/zigbee-light/tests/sim.rs and the channel model of
+# profile-router-light) on the simulated network of zigbee-sim, with the
+# lamp's model of crates/zigbee-bulb/tests/sim.rs and the channel model of
 # the sense crate's tests. The lamp with the same profile: its features are
 # the stack's under the same names, and its tests, built by `cargo test
 # --workspace` with the stack's features unified to the bulb's, see their own.
 [dev-dependencies]
-memcap = { path = "../memcap" }
-zigbee = { path = "../zigbee", default-features = false, features = ["profile-router-light"] }
-zigbee-light = { path = "../zigbee-light", features = ["profile-router-light"] }
-zigbee-sim = { path = "../zigbee-sim" }
+memcap = { workspace = true }
+zigbee = { workspace = true, features = ["profile-router-light"] }
+zigbee-light = { workspace = true, features = ["profile-router-light"] }
+zigbee-sim = { workspace = true }
 
 # One test binary, as for the stack: tests/main.rs declares every file of tests/.
 [[test]]

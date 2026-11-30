@@ -41,5 +41,5 @@ The lamp's own methods ([`LightStackExt`](zigbee_light::LightStackExt):
 `poll`, `set_light`, the light settings) reach the lamp through
 [`Light`](zigbee_light::Light), which `ProductApp` implements. `no_std`, no
 allocation. The tests run the bulb as the firmware builds it on the
-simulated network of `crates/zigbee-sim`, with the lamp's model of
-`crates/zigbee-light/tests/sim.rs`.
+simulated network of `zigbee-sim`, with the lamp's model of
+`crates/zigbee-bulb/tests/sim.rs`.

@@ -29,6 +29,6 @@ Sensing is for a mains-powered router only: it needs the receiver on.
 
 Off out of the box (rate 0): the bulb then sends no probe and takes no
 frame, and the air is as without the crate. The tests run the bulb on the
-simulated network of `crates/zigbee-sim` with the lamp's model of
-`crates/zigbee-light/tests/sim.rs`, and the channel model of the `sense`
+simulated network of `zigbee-sim` with the lamp's model of
+`crates/zigbee-bulb/tests/sim.rs`, and the channel model of the `sense`
 crate's tests.

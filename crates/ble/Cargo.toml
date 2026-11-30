@@ -6,12 +6,12 @@ license = "GPL-3.0-or-later"
 description = "Portable Bluetooth LE peripheral for the bulb (no_std, no allocation): link layer above a radio that runs single events, L2CAP, ATT/GATT and the AwoX mesh profile with its firmware update"
 
 [dependencies]
-bulb-core = { path = "../bulb-core" }
-zb-crypto = { path = "../zb-crypto" }
+bulb-core = { workspace = true }
+zb-crypto = { workspace = true }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
-memcap = { path = "../memcap" }
+memcap = { workspace = true }
 bulb-sim = { path = "../bulb-sim" }
