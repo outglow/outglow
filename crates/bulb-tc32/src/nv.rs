@@ -17,3 +17,7 @@ pub type Nv = NvLog<BoardFlash, { NV_LAST as usize + 1 }>;
 pub fn open() -> Nv {
     NvLog::new(BoardFlash, SECTORS, SECTOR_SIZE, crate::board::watchdog_feed)
 }
+
+#[cfg(test)]
+#[path = "tests/nv.rs"]
+mod tests;
