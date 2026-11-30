@@ -46,7 +46,9 @@
         in
         {
           default = pkgs.mkShell {
-            packages = with pkgs; [ rustc cargo ] ++ common ++ web;
+            # clippy of the same rustc (cargo xtask clippy): without it cargo
+            # finds rustup's cargo-clippy proxy, if any, on PATH
+            packages = with pkgs; [ rustc cargo clippy ] ++ common ++ web;
             # build-std's sources: the standard library of this very rustc
             RUST_LIB_SRC = "${pkgs.rustPlatform.rustLibSrc}";
             CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER = "wasm-ld";
