@@ -1,18 +1,30 @@
 # cargo mutants for the code of crates/bulb-tc32 that only the sensor compiles
 # (the feature sensor, the profile sensor of xtask/src/profiles.rs): src/sensor.rs,
-# held_output of src/sleep.rs and the NV gating of src/zb.rs. Its host tests with
-# the sensor's features, as CI runs them; the rest is mutated as the bulb
-# (mutants.toml):
+# held_output of src/sleep.rs, the NV gating of src/zb.rs and the NV_LAST of
+# src/nv.rs. Its host tests with the sensor's features, as CI runs them; the rest
+# is mutated as the bulb (mutants.toml):
 #   cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml --config crates/bulb-tc32/.cargo/mutants-sensor.toml
 no_default_features = true
 features = ["sensor", "zigbee/profile-sleepy-sensor"]
 
-examine_globs = ["src/sensor.rs", "src/sleep.rs", "src/zb.rs"]
+examine_globs = ["src/sensor.rs", "src/sleep.rs", "src/zb.rs", "src/nv.rs"]
 
 examine_re = [
   "^src/sensor\\.rs:",
   "^src/sleep\\.rs:.* in held_output$|^src/sleep\\.rs:.*replace held_output with ",
   "^src/zb\\.rs:.*<impl zigbee::hal::Nv for Tc32Hal>::nv_(ready|fits|housekeep)",
+  "^src/nv\\.rs:9:",
+]
+
+exclude_re = [
+  # equivalent: POLL_RECORD (21) is below NvItem::MAX_ID (22), so == picks MAX_ID as > does, and of two equal ones >= either
+  "^src/nv\\.rs:9:\\d+: replace > with (==|>=)$",
+  # equivalent: BATTERY_UNSAVED and POLL_UNSAVED are one bit each, apart, so ^ gives the same
+  "replace \\| with \\^ in <impl Application for Sensor<B>>::reset_to_defaults$",
+  # only the stack builds a ZclCommand (#[non_exhaustive]): what command does is Sensor::on_command, tested
+  # here; the line that hands it the cluster and PollControl::command is run by the emulator's sensor
+  # scenarios (sleepy_sensor: Fast Poll Stop, sensor_day: Set Long Poll Interval)
+  "replace <impl Application for Sensor<B>>::command -> Option<Status> with ",
 ]
 
 minimum_test_timeout = 60
