@@ -4,7 +4,9 @@
 # (The Zigbee stack and bulb-core are mutated in https://github.com/outglow/zigbee.)
 # crates/bulb-tc32 is a workspace of its own (config crates/bulb-tc32/.cargo/
 # mutants.toml): its part of the diff, with paths relative to it, goes to a
-# third pass. More than LIMIT mutants in a pass (a sweeping change) and an
+# second pass as the bulb, and to a third with the sensor's features for the
+# code only the sensor compiles (crates/bulb-tc32/.cargo/mutants-sensor.toml).
+# More than LIMIT mutants in a pass (a sweeping change) and an
 # even sample of LIMIT runs (round-robin --shard 0/K): the weekly run tests
 # them all.
 set -euo pipefail
@@ -22,6 +24,7 @@ awk '/^diff --git /{keep = index($0, " a/crates/bulb-tc32/") > 0} keep' "$diff" 
 passes=(
   "rest|$diff|--workspace"
   "bulb-tc32|$tc32_diff|--manifest-path crates/bulb-tc32/Cargo.toml"
+  "bulb-tc32-sensor|$tc32_diff|--manifest-path crates/bulb-tc32/Cargo.toml --config crates/bulb-tc32/.cargo/mutants-sensor.toml"
 )
 
 for pass in "${passes[@]}"; do

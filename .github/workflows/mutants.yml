@@ -83,7 +83,8 @@ jobs:
 
   # the host workspace in 6 parts (round-robin: every part gets mutants of
   # every crate, so the parts take about the same time), bulb-tc32 (its own
-  # workspace) in 4: in one part the runner was lost or killed after 75-100
+  # workspace) as the bulb in 4 and the code only the sensor compiles in one
+  # (crates/bulb-tc32/.cargo/mutants-sensor.toml): in one part the runner was lost or killed after 75-100
   # minutes, twice (2026-11-18). The Zigbee stack, the lamp and bulb-core are
   # mutated in their own repository (https://github.com/outglow/zigbee)
   shard:
@@ -105,6 +106,7 @@ jobs:
           - { name: "bulb-tc32 2 of 4", args: "--manifest-path crates/bulb-tc32/Cargo.toml --shard 1/4 --sharding round-robin" }
           - { name: "bulb-tc32 3 of 4", args: "--manifest-path crates/bulb-tc32/Cargo.toml --shard 2/4 --sharding round-robin" }
           - { name: "bulb-tc32 4 of 4", args: "--manifest-path crates/bulb-tc32/Cargo.toml --shard 3/4 --sharding round-robin" }
+          - { name: "bulb-tc32 as the sensor", args: "--manifest-path crates/bulb-tc32/Cargo.toml --config crates/bulb-tc32/.cargo/mutants-sensor.toml" }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/nix-shell

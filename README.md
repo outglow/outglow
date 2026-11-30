@@ -213,12 +213,15 @@ same `reg.rs` primitives are volatile MMIO. What only the emulator reaches:
 `boot/start.S` (the assembly start-up before `main`), the linker's memory
 layout (`.ram_code` placement, `.noinit`, the stack measured by
 `stack.rs`) and real time (interrupt latency, what the radio does on air).
-Its mutants run with every feature (`all_features` in its
-`.cargo/mutants.toml`), so the trace code is mutated too.
+Its mutants run as the bulb with the trace ring (`features` in its
+`.cargo/mutants.toml`), so the trace code is mutated too; the code only the
+sensor compiles (`src/sensor.rs`, `held_output`, the NV gating of `zb.rs`)
+runs with the sensor's features, by `.cargo/mutants-sensor.toml`.
 
 ```sh
 cargo test --manifest-path crates/bulb-tc32/Cargo.toml      # the drivers on the simulated chip
 cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml -j 2
+cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml --config crates/bulb-tc32/.cargo/mutants-sensor.toml -j 2
 ```
 
 Mutation testing: [cargo-mutants](https://mutants.rs) (in `nix develop`;
@@ -234,7 +237,7 @@ cargo xtask mutants                               # the hand-written mutations o
 
 On a pull request CI runs the mutants of the changed lines (workflow
 `mutants.yml`; a missed one fails it). Every mutant of the workspace runs
-weekly in 10 parts, with the table per crate in the summary of the job
+weekly in 11 parts, with the table per crate in the summary of the job
 `report`. The hand-written mutations of `cargo xtask mutants` stay: they
 break behaviour the specifications describe (a counter not counted, a frame
 not relayed, a timeout of the wrong length) across whole statements and

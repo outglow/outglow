@@ -1,17 +1,29 @@
 # cargo mutants for crates/bulb-tc32, its own workspace (README, "Coverage and
 # mutation testing"): cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml
-# Its mutants run its host tests, on the simulated chip of src/sim.rs, with every
-# feature: the trace ring and the radio's trace of each transmission are code too.
-all_features = true
+# Its mutants run its host tests, on the simulated chip of src/sim.rs, as the
+# bulb (the default features) with the trace ring: the radio's trace of each
+# transmission is code too. Not with every feature: the feature sensor makes
+# the firmware a sleepy end device instead of the bulb, and needs the stack's
+# profile-sleepy-sensor. The code only the sensor compiles is mutated with the
+# sensor's features, by its own configuration (mutants-sensor.toml):
+#   cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml --config crates/bulb-tc32/.cargo/mutants-sensor.toml
+features = ["trace"]
 
 exclude_globs = [
   # the simulated chip: test infrastructure
   "src/sim.rs",
+  # the sensor's application, only in the sensor's build (mutants-sensor.toml)
+  "src/sensor.rs",
   # the free stack below the linker's symbols: only on the chip; the host's free() is a stub
   "src/stack.rs",
 ]
 
 exclude_re = [
+  # the sensor's own code outside src/sensor.rs, compiled only with the feature sensor (mutants-sensor.toml)
+  "^src/sleep\\.rs:.* in held_output$|replace held_output with ",
+  "^src/zb\\.rs:.*<impl zigbee::hal::Nv for Tc32Hal>::nv_(ready|fits|housekeep)",
+  # main: the entry from boot/start.S, only in the image (cfg(not(test))); the emulator runs it
+  "^src/lib\\.rs:.* in main$",
   # the register primitives themselves: on the chip volatile MMIO, which host tests
   # cannot reach; on the host one-line calls into the simulated chip
   "^src/reg\\.rs:.*(replace (read|write)(8|16|32) |in (read|write)(8|16|32)$)",

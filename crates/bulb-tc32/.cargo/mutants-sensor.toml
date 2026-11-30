@@ -1,0 +1,18 @@
+# cargo mutants for the code of crates/bulb-tc32 that only the sensor compiles
+# (the feature sensor, the profile sensor of xtask/src/profiles.rs): src/sensor.rs,
+# held_output of src/sleep.rs and the NV gating of src/zb.rs. Its host tests with
+# the sensor's features, as CI runs them; the rest is mutated as the bulb
+# (mutants.toml):
+#   cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml --config crates/bulb-tc32/.cargo/mutants-sensor.toml
+no_default_features = true
+features = ["sensor", "zigbee/profile-sleepy-sensor"]
+
+examine_globs = ["src/sensor.rs", "src/sleep.rs", "src/zb.rs"]
+
+examine_re = [
+  "^src/sensor\\.rs:",
+  "^src/sleep\\.rs:.* in held_output$|^src/sleep\\.rs:.*replace held_output with ",
+  "^src/zb\\.rs:.*<impl zigbee::hal::Nv for Tc32Hal>::nv_(ready|fits|housekeep)",
+]
+
+minimum_test_timeout = 60
