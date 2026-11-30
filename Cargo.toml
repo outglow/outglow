@@ -9,12 +9,12 @@ members = ["crates/bulb-sim", "crates/ble", "crates/sense", "crates/zigbee-sense
 # emulator's workspaces (emulator/rs, emulator/rs/web), workspaces of their
 # own, name the same revision, as xtask's tests check.
 [workspace.dependencies]
-zigbee = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8", default-features = false }
-zigbee-light = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8" }
-zigbee-sim = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8" }
-zb-crypto = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8" }
-bulb-core = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8" }
-memcap = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8" }
+zigbee = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d", default-features = false }
+zigbee-light = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+zigbee-sim = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+zb-crypto = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+bulb-core = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+memcap = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
 
 # Alternative firmware for the EGLO/AwoX Connect.Z bulb (Telink TLSR825x chip,
 # TC32 core). Written as a portable `no_std` logic core + a hardware emulator

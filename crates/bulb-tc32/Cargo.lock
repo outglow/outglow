@@ -13,7 +13,7 @@ dependencies = [
 [[package]]
 name = "bulb-core"
 version = "0.1.0"
-source = "git+https://github.com/outglow/zigbee?rev=25e64474355c39d54c80d687d10c8492e8d9cbb8#25e64474355c39d54c80d687d10c8492e8d9cbb8"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
 
 [[package]]
 name = "bulb-tc32"
@@ -35,12 +35,12 @@ version = "0.1.0"
 [[package]]
 name = "zb-crypto"
 version = "0.1.0"
-source = "git+https://github.com/outglow/zigbee?rev=25e64474355c39d54c80d687d10c8492e8d9cbb8#25e64474355c39d54c80d687d10c8492e8d9cbb8"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
 
 [[package]]
 name = "zigbee"
 version = "0.1.0"
-source = "git+https://github.com/outglow/zigbee?rev=25e64474355c39d54c80d687d10c8492e8d9cbb8#25e64474355c39d54c80d687d10c8492e8d9cbb8"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
 dependencies = [
  "zb-crypto",
 ]
@@ -57,7 +57,7 @@ dependencies = [
 [[package]]
 name = "zigbee-light"
 version = "0.1.0"
-source = "git+https://github.com/outglow/zigbee?rev=25e64474355c39d54c80d687d10c8492e8d9cbb8#25e64474355c39d54c80d687d10c8492e8d9cbb8"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
 dependencies = [
  "bulb-core",
  "zigbee",
@@ -76,7 +76,7 @@ dependencies = [
 [[package]]
 name = "zigbee-sensors"
 version = "0.1.0"
-source = "git+https://github.com/outglow/zigbee?rev=25e64474355c39d54c80d687d10c8492e8d9cbb8#25e64474355c39d54c80d687d10c8492e8d9cbb8"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
 dependencies = [
  "zigbee",
 ]

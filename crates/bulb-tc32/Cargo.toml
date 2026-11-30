@@ -67,13 +67,13 @@ sensor = ["dep:zigbee-sensors"]
 sensor-ota = ["sensor", "zigbee/ota-client"]
 
 [dependencies]
-bulb-core = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8" }
-zigbee = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8", default-features = false }
-zigbee-light = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8" }
+bulb-core = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+zigbee = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d", default-features = false }
+zigbee-light = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
 zigbee-bulb = { path = "../zigbee-bulb" }
 ble = { path = "../ble", optional = true }
 zigbee-sense = { path = "../zigbee-sense", optional = true }
-zigbee-sensors = { git = "https://github.com/outglow/zigbee", rev = "25e64474355c39d54c80d687d10c8492e8d9cbb8", default-features = false, features = ["temperature"], optional = true }
+zigbee-sensors = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d", default-features = false, features = ["temperature"], optional = true }
 
 [profile.release]
 opt-level = "z"
