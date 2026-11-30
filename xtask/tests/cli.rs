@@ -96,7 +96,7 @@ fn tasks_that_stop_before_any_tool() {
     assert!(text(&o.stderr).starts_with("Error: starting cargo clippy for bulb-sim"), "{}", text(&o.stderr));
     let o = xtask(&["web"], &[("CARGO", "/nonexistent/cargo")]);
     assert!(text(&o.stderr).starts_with("Error: building webemu for wasm32-unknown-unknown"), "{}", text(&o.stderr));
-    let o = xtask(&["web-assets", "--check", "/nonexistent"], &[]);
+    let o = xtask(&["web-assets", "--check", "/nonexistent", "--commit", "0123456789abcdef0123456789abcdef01234567"], &[]);
     assert!(text(&o.stderr).starts_with("Error: /nonexistent\n"), "{}", text(&o.stderr));
 }
 
