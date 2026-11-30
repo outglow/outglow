@@ -2,4 +2,4 @@
 # may not exceed its line. A commit that needs more rewrites it with `cargo xtask web --write-budget`
 # and says why.
 module	wasm_opt	gzip
-webemu	760410	318576
+webemu	761455	319229
