@@ -186,6 +186,18 @@ impl<B: BatteryVoltage + Indicator> Sensor<B> {
         self.save(cx, POLL_UNSAVED);
     }
 
+    fn on_command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, cluster: u16, run: impl FnOnce(&mut PollControl, &mut Cx<'_, H>) -> Option<Status>) -> Option<Status> {
+        if cluster != POLL {
+            return Some(Status::UNSUP_COMMAND);
+        }
+        let before = self.poll.intervals();
+        let status = run(&mut self.poll, cx);
+        if self.poll.intervals() != before {
+            self.store_poll(cx);
+        }
+        status
+    }
+
     fn save<H: Hal>(&mut self, cx: &mut Cx<'_, H>, records: u8) {
         self.unsaved |= records;
         if self.unsaved & BATTERY_UNSAVED != 0 && cx.nv_store(RECORD, &self.battery.record()) {
@@ -253,15 +265,7 @@ impl<B: BatteryVoltage + Indicator> Application for Sensor<B> {
     }
 
     fn command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
-        if c.cluster != POLL {
-            return Some(Status::UNSUP_COMMAND);
-        }
-        let before = self.poll.intervals();
-        let status = self.poll.command(cx, c);
-        if self.poll.intervals() != before {
-            self.store_poll(cx);
-        }
-        status
+        self.on_command(cx, c.cluster, |poll, cx| poll.command(cx, c))
     }
 
     fn tick<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {

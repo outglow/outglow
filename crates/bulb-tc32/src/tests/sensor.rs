@@ -371,3 +371,74 @@ fn on_the_t_zigbee_identifying_lights_the_green_led_held_through_sleep_by_its_pu
     });
     assert!(green_led().2, "not touched at a wake while not identifying");
 }
+
+#[test]
+fn a_held_output_is_a_gpio_driven_at_its_level_with_the_pull_that_deep_retention_keeps_and_the_pulls_beside_it_untouched() {
+    let _s = sim::session();
+    let pd7 = Pin { port: 3, bit: 7 };
+    let gpio = crate::reg::gpio(pd7.port);
+    sim::with(|c| {
+        c.poke8(gpio + 1, 0xff);
+        c.poke8(gpio + 2, 0xff);
+        c.set_analog(0x15, 0x6a);
+    });
+    let state = || sim::with(|c| [c.peek8(gpio + 6), c.peek8(gpio + 1), c.peek8(gpio + 2), c.peek8(gpio + 3), c.analog(0x15)]);
+    crate::sleep::held_output(pd7, true);
+    assert_eq!(state(), [0x80, 0x7f, 0x7f, 0x80, 0xea], "PD7 a GPIO, its input off, its output on and high, the 10 k pull-up in the top two bits of 0x15");
+    crate::sleep::held_output(pd7, false);
+    assert_eq!(state(), [0x80, 0x7f, 0x7f, 0x00, 0x2a], "low, without a pull; the pulls of PD4 to PD6 as they were");
+}
+
+#[test]
+fn a_battery_setting_stores_the_battery_record_alone_and_a_poll_setting_the_poll_record_alone() {
+    {
+        let _s = sim::session();
+        let mut stack = stand_in();
+        stack.with_app(|app, cx| app.write(cx, Attr { id: pc::BATTERY_ALARM_MASK, ..PERCENTAGE_AT }, &[0x01]));
+        assert_eq!((stack.app().unsaved, record(&mut stack, RECORD), record(&mut stack, POLL_RECORD)), (0, Some(stack.app().battery.record().to_vec()), None));
+    }
+    let _s = sim::session();
+    let mut stack = stand_in();
+    stack.with_app(|app, cx| app.write(cx, Attr { ep: EP, cluster: POLL, id: poll::CHECK_IN_INTERVAL, mfr: None }, &240u32.to_le_bytes()));
+    assert_eq!((stack.app().unsaved, record(&mut stack, POLL_RECORD), record(&mut stack, RECORD)), (0, Some(stack.app().poll.record().to_vec()), None));
+}
+
+#[test]
+fn a_poll_control_command_that_changes_the_intervals_stores_them_one_that_does_not_stores_nothing_and_another_cluster_is_unsupported() {
+    let _s = sim::session();
+    let mut stack = stand_in();
+    let refused = stack.with_app(|app, cx| app.on_command(cx, POLL, |_, _| Some(Status::INVALID_VALUE)));
+    assert_eq!((refused, stack.app().poll.intervals(), record(&mut stack, POLL_RECORD)), (Some(Status::INVALID_VALUE), poll::Intervals::DEFAULT, None));
+    let taken = stack.with_app(|app, cx| {
+        app.on_command(cx, POLL, |p, cx| {
+            p.write(cx, poll::CHECK_IN_INTERVAL, &240u32.to_le_bytes());
+            Some(Status::SUCCESS)
+        })
+    });
+    assert_eq!((taken, stack.app().poll.intervals().check_in_qs), (Some(Status::SUCCESS), 240));
+    assert_eq!(record(&mut stack, POLL_RECORD), Some(stack.app().poll.record().to_vec()), "stored at once");
+    let mut ran = false;
+    let other = stack.with_app(|app, cx| {
+        app.on_command(cx, BASIC, |_, _| {
+            ran = true;
+            None
+        })
+    });
+    assert_eq!((other, ran), (Some(Status::UNSUP_COMMAND), false), "only Poll Control has commands of the sensor's own");
+}
+
+#[test]
+fn a_factory_reset_measures_a_fresh_battery_and_puts_poll_control_back_to_its_defaults() {
+    let _s = sim::session();
+    let mv = Rc::new(Cell::new(Some(2_500)));
+    let mut stack = probed(&mv);
+    stack.with_app(|app, cx| {
+        app.write(cx, Attr { id: pc::BATTERY_ALARM_MASK, ..PERCENTAGE_AT }, &[0x01]);
+        app.write(cx, Attr { ep: EP, cluster: POLL, id: poll::CHECK_IN_INTERVAL, mfr: None }, &240u32.to_le_bytes());
+    });
+    assert_eq!((stack.app().battery.alarm_mask(), stack.app().poll.intervals().check_in_qs), (0x01, 240));
+    mv.set(Some(2_700));
+    stack.with_app(|app, cx| app.factory_reset(cx));
+    let app = stack.app();
+    assert_eq!((app.battery.alarm_mask(), app.battery.millivolts(), app.poll.intervals()), (0, Some(2_700), poll::Intervals::DEFAULT));
+}
