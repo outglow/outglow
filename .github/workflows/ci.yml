@@ -37,14 +37,12 @@ jobs:
             .
             crates/bulb-tc32
             emulator/rs
-      # the Zigbee stack with the bulb's features (profile-router-light and
-      # sense, through bulb-sim's dev-dependency): the profile with the most
-      # tests; the other profiles in the job host-profiles
+      # the bulb's crates on the Zigbee stack (a git dependency,
+      # https://github.com/outglow/zigbee, at the revision of Cargo.toml) with
+      # the bulb's features (profile-router-light, through bulb-sim's
+      # dev-dependency); the stack's own tests, its other profiles and its
+      # check for the chip run in its repository
       - run: cargo test --workspace
-      # the battery devices of zigbee-examples (sleepy end devices under the
-      # lamp): out of the workspace's run, whose stack must keep the bulb's
-      # features for the lamp's tests
-      - run: cargo test -p zigbee-examples --all-features
       # the firmware's drivers on the simulated chip (crates/bulb-tc32/src/sim.rs),
       # with every feature and with none of the firmware's (the stack keeps
       # the bulb's profile), and as the sensor (a sleepy end device)
@@ -56,8 +54,8 @@ jobs:
           cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features sensor,zigbee/profile-sleepy-sensor
       - name: Board tables up to date
         run: cargo xtask boards --check
-      # clippy's default set with warnings as errors, crate by crate (the
-      # stack with each profile), for the firmware with each feature set
+      # clippy's default set with warnings as errors, crate by crate, for the
+      # firmware with each feature set
       # tested above and for the emulator's workspace and the website's
       # emulator (emulator/rs/web), as xtask/src/clippy.rs lists them. A lint
       # is off only in [workspace.lints.clippy], with its reason
@@ -65,26 +63,6 @@ jobs:
         run: cargo xtask clippy
       - name: Emulator unit tests
         run: cargo test --manifest-path emulator/rs/Cargo.toml -p tc32emu -p ble -p zbnode -p power && cargo test --manifest-path emulator/rs/Cargo.toml -p scenarios --lib
-
-  # the host tests of the Zigbee stack and of the lamp on it (zigbee,
-  # zigbee-light) with each other profile of xtask/src/profiles.rs and with no feature at all, side by side, each in
-  # a target directory of its own (target/profiles/<name>); the matrix
-  # names every profile but the bulb's (tested in host), which xtask's
-  # tests check
-  host-profiles:
-    name: Host tests of the stack (${{ matrix.profile }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: [router, end-device, sleepy-sensor, none]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/nix-shell
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: profile-${{ matrix.profile }}
-      - run: cargo xtask test-profiles --profile ${{ matrix.profile }}
 
   # line and region coverage of the same host tests (and the emulator's unit
   # tests), in the shell `nix develop .#coverage` (the official rustc with its
@@ -244,13 +222,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/tc32-toolchain
       - uses: Swatinem/rust-cache@v2
-      # cargo check of the Zigbee stack for the chip (no link, no llvm-tc32)
-      # with every profile, none, every feature alone and all of them at
-      # once: the features are additive, so every set must compile; and with
-      # the table sizes of CHECKED_LIMITS (xtask/src/profiles.rs: a router
-      # without children, ZIGBEE_CHILDREN=0)
-      - name: The stack compiles for the chip with every set of features
-        run: cargo xtask check-profiles
       - name: Build the firmware (dimmable filament bulb)
         run: cargo xtask build
       # a change that only adds a Cargo feature or a #[cfg] must leave the
@@ -343,6 +314,28 @@ jobs:
           git -C "$RUNNER_TEMP/tc32-devtools" checkout -q 2e1bcaed762e3124b024047db981172d2b0395ba
           echo "TC32_DEVTOOLS=$RUNNER_TEMP/tc32-devtools" >> "$GITHUB_ENV"
       - run: ${{ matrix.part.run }}
+
+  # the bulb on the main branch of the Zigbee stack, not on the revision
+  # Cargo.toml pins (tools/stack-main.sh): its tests, the image, the quick
+  # scenarios and the conformance verdicts. A regression of the stack shows
+  # here before the pin is moved to it
+  stack-main:
+    name: The bulb on the stack's main branch
+    if: github.event.schedule == '17 2 * * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/tc32-toolchain
+      - name: The stack's main branch in every workspace
+        run: tools/stack-main.sh
+      - run: cargo test --workspace
+      - name: Firmware drivers on the host
+        run: cd crates/bulb-tc32 && cargo test
+      - run: cargo xtask build
+      - run: cargo xtask build --profile sensor
+      - run: cargo sims-quick
+      - run: cargo spec && cargo ble-spec
 
   nightly-build:
     name: Firmware build (every image)
