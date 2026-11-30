@@ -293,8 +293,12 @@ fn the_task_checks_the_assets_of_the_commit_it_is_given_or_of_the_one_checked_ou
     let t = good("assets-run");
     let a = |commit: Option<&str>| Args { check: t.path("a"), commit: commit.map(String::from), stock: vec![], allow_dirty: false };
     run(a(Some(COMMIT))).unwrap();
-    let e = run(a(None)).unwrap_err().to_string();
-    assert!(e.contains("index.json: of commit 0123456789ab, not of "), "the commit checked out is not the one of the images: {e}");
+    let other = "fedcba9876543210fedcba9876543210fedcba98";
+    t.put("repo/.git/HEAD", format!("{other}\n"));
+    let e = run_at(&t.path("repo"), a(None)).unwrap_err().to_string();
+    assert!(e.contains("\nindex.json: of commit 0123456789ab, not of fedcba987654\n"), "the commit checked out is not the one of the images: {e}");
+    t.put("repo/.git/HEAD", format!("{COMMIT}\n"));
+    run_at(&t.path("repo"), a(None)).unwrap();
     let root = t.path("no-checkout");
     std::fs::create_dir_all(&root).unwrap();
     let e = run_at(&root, a(None)).unwrap_err().to_string();
