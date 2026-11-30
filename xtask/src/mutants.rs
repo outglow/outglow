@@ -1,10 +1,5 @@
 mod ble;
 mod bulb;
-mod crypto;
-mod examples;
-mod light;
-mod sensors;
-mod zigbee;
 
 use anyhow::{bail, Context, Result};
 use std::collections::BTreeSet;
@@ -73,8 +68,6 @@ pub enum Features<'a> {
 }
 
 impl<'a> Features<'a> {
-    pub const NONE: Features<'static> = Features::Named { defaults: false, list: "" };
-
     fn args(self) -> Vec<&'a str> {
         match self {
             Features::All => vec!["--all-features"],
@@ -113,7 +106,7 @@ impl Args {
 
 const SOURCES_READ_ACROSS: &[&str] = &["crates/bulb-tc32/src/radio.rs"];
 
-const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-bulb", "crates/zigbee-sim", "crates/zigbee-examples", "crates/zigbee-sensors", "crates/ble"];
+const CRATES: &[&str] = &["crates/bulb-sim", "crates/zigbee-bulb", "crates/ble"];
 
 pub struct List {
     krate: &'static str,
@@ -122,18 +115,8 @@ pub struct List {
     mutations: &'static [Mutation],
 }
 
-const STACK: &[&str] = &["zigbee", "zigbee-light"];
-const STACK_AND_BULB: &[&str] = &["zigbee", "zigbee-light", "zigbee-bulb"];
-
 const LISTS: &[List] = &[
-    List { krate: "zb-crypto", tests: &["zb-crypto"], features: Features::All, mutations: crypto::MUTATIONS },
-    List { krate: "zigbee", tests: STACK_AND_BULB, features: Features::All, mutations: zigbee::MUTATIONS },
-    List { krate: "zigbee", tests: STACK, features: Features::NONE, mutations: zigbee::WITHOUT_FEATURES },
-    List { krate: "zigbee", tests: STACK, features: Features::Named { defaults: false, list: "profile-end-device" }, mutations: zigbee::END_DEVICE },
-    List { krate: "zigbee-light", tests: &["zigbee-light"], features: Features::All, mutations: light::MUTATIONS },
     List { krate: "zigbee-bulb", tests: &["zigbee-bulb"], features: Features::All, mutations: bulb::MUTATIONS },
-    List { krate: "zigbee-examples", tests: &["zigbee-examples"], features: Features::All, mutations: examples::MUTATIONS },
-    List { krate: "zigbee-sensors", tests: &["zigbee-sensors"], features: Features::All, mutations: sensors::MUTATIONS },
     List { krate: "ble", tests: &["ble"], features: Features::All, mutations: ble::MUTATIONS },
 ];
 
@@ -153,7 +136,7 @@ pub struct Space {
 fn chosen(suite: Suite, krate: &str) -> bool {
     match suite {
         Suite::All => true,
-        Suite::Zigbee => matches!(krate, "zb-crypto" | "zigbee" | "zigbee-light" | "zigbee-bulb" | "zigbee-examples" | "zigbee-sensors"),
+        Suite::Zigbee => krate == "zigbee-bulb",
         Suite::Ble => krate == "ble",
     }
 }

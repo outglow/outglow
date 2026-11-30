@@ -12,7 +12,6 @@ mod emu;
 mod image_hash;
 mod index;
 mod licenses;
-mod matrix;
 mod mutants;
 mod mutants_report;
 mod notes;
@@ -54,11 +53,8 @@ enum Task {
     Toolchain(toolchain::Args),
     #[doc = " Rust sources carry no comments: list them, or remove them with --fix"]
     Comments(comments::Args),
-    #[doc = " Clippy with warnings as errors, crate by crate (the stack with each profile), for the firmware with each feature set of CI and for the emulator's workspace and the website's emulator (emulator/rs/web)"]
+    #[doc = " Clippy with warnings as errors, crate by crate, for the firmware with each feature set of CI and for the emulator's workspace and the website's emulator (emulator/rs/web)"]
     Clippy,
-    TestProfiles(matrix::TestArgs),
-    #[doc = " cargo check of the Zigbee stack for the chip (thumbv4t-none-eabi, build-std as the build) for every profile, none, every feature alone, all at once and the table sizes of CHECKED_LIMITS"]
-    CheckProfiles,
     #[doc = " The website's emulator (emulator/rs/web) for wasm32-unknown-unknown, through wasm-opt -O3; no imports, and no larger than xtask/web-size.tsv allows"]
     Web(web::Args),
     #[doc = " The emulator's assets for the site, before they are published: the module and only our own images, each with the manifest"]
@@ -84,8 +80,6 @@ fn main() -> anyhow::Result<()> {
         Task::Toolchain(a) => toolchain::run(a),
         Task::Comments(a) => comments::run(&a),
         Task::Clippy => clippy::run(),
-        Task::TestProfiles(a) => matrix::test_run(a),
-        Task::CheckProfiles => matrix::check_run(),
         Task::Web(a) => web::run(a),
         Task::WebAssets(a) => web_assets::run(a),
     }

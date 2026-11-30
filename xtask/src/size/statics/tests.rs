@@ -114,9 +114,8 @@ fn the_stack_of_each_image_is_held_to_the_limit_of_its_profile() {
 
 #[test]
 fn the_limits_name_profiles_of_the_stack_and_images_of_the_build() {
-    let manifest = std::fs::read_to_string(crate::root().join("crates/zigbee/Cargo.toml")).unwrap();
     for l in &LIMITS {
-        assert!(manifest.lines().any(|line| line.starts_with(&format!("{} = [", l.zigbee))), "{} is no feature of the zigbee crate", l.zigbee);
+        assert!(crate::profiles::PROFILES.iter().any(|p| p.zigbee[0] == l.zigbee), "{} is no profile of xtask/src/profiles.rs, whose test holds them to the zigbee crate", l.zigbee);
     }
     let rows: Vec<_> = LIMITS.iter().map(|l| (l.zigbee, l.image, l.symbol, l.stack)).collect();
     assert_eq!(rows, [("profile-router-light", "bulb", STACK, 17400), ("profile-sleepy-sensor", "sensor", SENSOR_STACK, 4096)]);

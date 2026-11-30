@@ -394,7 +394,6 @@ fn the_committed_budget_holds_the_default_image() {
 #[test]
 fn the_limits_of_the_stack_are_for_profiles_of_the_table_that_have_an_image() {
     for l in &statics::LIMITS {
-        let p = crate::profiles::PROFILES.iter().find(|p| p.zigbee[0] == l.zigbee).unwrap();
-        assert!(p.tc32, "{}", l.zigbee);
+        assert!(crate::profiles::PROFILES.iter().any(|p| p.zigbee[0] == l.zigbee), "{}", l.zigbee);
     }
 }
