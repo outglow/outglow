@@ -104,6 +104,8 @@ fn the_vendor_arithmetic_of_the_32k_clock() {
     assert_eq!(delays(8_000), (0x77, 0xef));
     assert_eq!(delays(7_812), (0x77, 0xef));
     assert_eq!(delays(16_000), (0x7b, 0xf7));
+    assert_eq!(delays(7_400), (0x76, 0xee), "64 000 / 7 400 is 8.6: 9, to the nearest");
+    assert_eq!(delays(7_700), (0x77, 0xee), "128 000 / 7 700 is 16.6: 17, to the nearest");
     assert_eq!([power_down(&SUSPEND, sources(Some(0))), power_down(&SUSPEND, sources(None))], [0x9e, 0x9f]);
     assert_eq!([power_down(&RETENTION, sources(Some(0))), power_down(&RETENTION, sources(None))], [0x5e, 0x5f]);
     assert_eq!([sources(Some(7)), sources(None)], [0x50, 0x10]);
@@ -411,16 +413,44 @@ fn the_cold_start_trims_the_32k_rc_and_sets_the_wake_pins_up_with_their_pull_ups
         c.set_analog(0x2d, 0x95);
         c.set_analog(0xc9, 0x12);
         c.set_analog(0xca, 0x34);
-        c.set_analog(0x15, 0x00);
-        c.set_analog(0x0e, 0x00);
+        c.set_analog(0x15, 0x6a);
+        c.set_analog(0x0e, 0x47);
         c.set_analog(0xcf, 0x40);
     });
     start();
     let a = sim::with(|c| c.analog_writes());
     assert_eq!(
         a,
-        [(0x2d, 0x15), (0x05, 0x02), (0x30, 0x60), (0xc6, 0xf6), (0xc6, 0xf7), (0x32, 0x12), (0x31, 0x34), (0xc6, 0xf6), (0x30, 0x20), (0x15, 0xc0), (0x0e, 0x0c)]
+        [(0x2d, 0x15), (0x05, 0x02), (0x30, 0x60), (0xc6, 0xf6), (0xc6, 0xf7), (0x32, 0x12), (0x31, 0x34), (0xc6, 0xf6), (0x30, 0x20), (0x15, 0xea), (0x0e, 0x4f)],
+        "the pulls of PD7 and PA1 set to the 10 k pull-up, those of PD4 to PD6 and PA0, PA2 and PA3 beside them kept"
     );
     let gpio: Vec<(usize, u8)> = [0x59e, 0x599, 0x59a, 0x586, 0x581, 0x582].iter().map(|r| (*r, sim::with(|c| c.peek8(*r)))).collect();
     assert_eq!(gpio, [(0x59e, 0x80), (0x599, 0x80), (0x59a, 0x80), (0x586, 0x02), (0x581, 0x02), (0x582, 0x02)]);
+}
+
+#[test]
+fn arming_sets_the_polarity_and_the_enable_of_the_two_wake_pads_alone() {
+    let _s = sim::session();
+    sim::with(|c| {
+        c.set_analog(0x24, 0x01);
+        c.set_analog(0x2a, 0x01);
+        c.set_analog(0x21, 0x03);
+        c.set_analog(0x27, 0x01);
+    });
+    HELD.set(0b10);
+    arm();
+    let pads = sim::with(|c| [0x24, 0x2a, 0x21, 0x27].map(|r| c.analog(r)));
+    assert_eq!(pads, [0x81, 0x81, 0x01, 0x03], "PD7 wakes on low, the held PA1 on high, both enabled; the bits of PD0 and PA0 kept");
+}
+
+#[test]
+fn the_stop_polls_the_chip_64_times_asleep_and_200_times_once_the_flash_and_the_power_are_back() {
+    let _s = sim::session();
+    stop();
+    let ops = log();
+    let at = |op: Op| ops.iter().position(|o| *o == op).unwrap();
+    let polls = |ops: &[Op]| ops.iter().filter(|o| matches!(o, Op::R8(reg::PWDN_CTRL, _))).count();
+    let (asleep, gates, power) = (at(SLEEP), at(Op::AnaW(0x82, AWAKE_GATES)), at(Op::AnaW(0x34, AWAKE_POWER)));
+    assert!(asleep < gates && gates < power);
+    assert_eq!((polls(&ops[..asleep]), polls(&ops[asleep..gates]), polls(&ops[gates..power]), polls(&ops[power..])), (0, 64, 0, 200));
 }
