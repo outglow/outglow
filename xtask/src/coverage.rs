@@ -12,7 +12,7 @@ use crate::sh::{self, Env};
 #[derive(clap::Args)]
 #[command(about = "Line and region coverage of the host tests, bulb-tc32's on the simulated chip among them (cargo llvm-cov, in `nix develop .#coverage`)")]
 pub struct Args {
-    #[arg(long, help = "Also the unit tests of the emulator's workspace (emulator/rs: tc32emu, ble, zbnode, the scenarios' library)")]
+    #[arg(long, help = "Also the unit tests of the emulator's workspace (emulator/rs: tc32emu, ble, zbnode, power, the scenarios' library)")]
     emulator: bool,
     #[arg(long, help = "Do not run the tests: report from the profiles of the previous run")]
     no_run: bool,
@@ -50,7 +50,7 @@ const EMULATOR: Workspace = Workspace {
     name: "emulator",
     manifest: "emulator/rs/Cargo.toml",
     keeps: |n| n.starts_with("emulator/"),
-    runs: &[&["-p", "tc32emu", "-p", "ble", "-p", "zbnode"], &["-p", "scenarios", "--lib"]],
+    runs: &[&["-p", "tc32emu", "-p", "ble", "-p", "zbnode", "-p", "power"], &["-p", "scenarios", "--lib"]],
 };
 
 #[derive(Deserialize)]
@@ -570,7 +570,7 @@ mod tests {
         let (r, log) = cover(&t, &[("CARGO", "/bin/cargo")], &["--emulator"], "");
         r.unwrap();
         let run = "CARGO_INCREMENTAL=1 CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov --manifest-path ROOT/emulator/rs/Cargo.toml --no-report";
-        assert!(log.contains(&format!("{run} -p tc32emu -p ble -p zbnode")), "{log:?}");
+        assert!(log.contains(&format!("{run} -p tc32emu -p ble -p zbnode -p power")), "{log:?}");
         assert!(log.contains(&format!("{run} -p scenarios --lib")), "{log:?}");
         assert!(log.contains(&"CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov clean --manifest-path ROOT/emulator/rs/Cargo.toml --workspace".to_string()), "{log:?}");
     }
