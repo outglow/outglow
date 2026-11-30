@@ -52,13 +52,20 @@ pub fn run(a: Args) -> Result<()> {
     build::with_real(|c| run_in(c, &a)).map(|report| println!("{report}"))
 }
 
+fn remaps(env: sh::Env, root: &Path) -> String {
+    let cargo_home = sh::var(env, "CARGO_HOME").map(PathBuf::from).or_else(|| sh::var(env, "HOME").map(|h| Path::new(&h).join(".cargo")));
+    let mut flags: Vec<String> = cargo_home.map(|h| format!("--remap-path-prefix={}=cargo", h.display())).into_iter().collect();
+    flags.push(format!("--remap-path-prefix={}=outglow", root.display()));
+    flags.join("\x1f")
+}
+
 pub fn run_in(c: &mut Ctx, a: &Args) -> Result<String> {
     let site = if a.site { Some(site_source(c, a)?) } else { None };
     let cargo = sh::var(c.env, "CARGO").unwrap_or_else(|| "cargo".into());
     let target_dir = c.root.join("emulator/rs/web/target");
     let mut cmd = Command::new(&cargo);
     cmd.arg("build").arg("--manifest-path").arg(c.root.join(MANIFEST)).args(["--release", "--target", TARGET, "--lib", "--target-dir"]).arg(&target_dir);
-    cmd.env("CARGO_ENCODED_RUSTFLAGS", format!("--remap-path-prefix={}=outglow", c.root.display()))
+    cmd.env("CARGO_ENCODED_RUSTFLAGS", remaps(c.env, &c.root))
         .env("RUSTC_WRAPPER", &c.exe)
         .env(build::WRAPPER_ENV, "1")
         .env_remove("RUSTC_WORKSPACE_WRAPPER");
@@ -303,6 +310,14 @@ mod tests {
         assert_eq!(imports(&long).unwrap_err().to_string(), "the module ends at 10");
         assert!(leb(&[0xff; 10], &mut 0).unwrap_err().to_string().starts_with("a number longer than 64 bits"));
         assert_eq!(leb(&[0xe5, 0x8e, 0x26], &mut 0).unwrap(), 624_485);
+    }
+
+    #[test]
+    fn the_sources_of_the_repository_and_of_cargo_home_are_named_alike_on_every_machine() {
+        let root = Path::new("/w/outglow");
+        assert_eq!(remaps(&env(&[]), root), "--remap-path-prefix=/w/outglow=outglow");
+        assert_eq!(remaps(&env(&[("HOME", "/home/u")]), root), "--remap-path-prefix=/home/u/.cargo=cargo\x1f--remap-path-prefix=/w/outglow=outglow");
+        assert_eq!(remaps(&env(&[("HOME", "/home/u"), ("CARGO_HOME", "/c")]), root), "--remap-path-prefix=/c=cargo\x1f--remap-path-prefix=/w/outglow=outglow");
     }
 
     #[test]
