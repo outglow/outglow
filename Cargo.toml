@@ -1,20 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/bulb-sim", "crates/ble", "crates/sense", "crates/zigbee-sense", "crates/zigbee-bulb", "crates/outglow-image", "crates/outglow", "xtask"]
-
-# The Zigbee stack, the lamp on it, its simulated network, the bulb's core and
-# the capped allocator of the host tests live in their own repository,
-# https://github.com/outglow/zigbee, taken at one revision. Every crate of this
-# workspace names them through these lines; crates/bulb-tc32 and the
-# emulator's workspaces (emulator/rs, emulator/rs/web), workspaces of their
-# own, name the same revision, as xtask's tests check.
-[workspace.dependencies]
-zigbee = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d", default-features = false }
-zigbee-light = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
-zigbee-sim = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
-zb-crypto = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
-bulb-core = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
-memcap = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+members = ["crates/memcap", "crates/bulb-core", "crates/bulb-sim", "crates/zb-crypto", "crates/zigbee", "crates/zigbee-light", "crates/zigbee-sim", "crates/ble", "crates/sense", "crates/zigbee-sense", "crates/zigbee-bulb", "crates/zigbee-examples", "crates/zigbee-sensors", "crates/outglow-image", "crates/outglow", "xtask"]
 
 # Alternative firmware for the EGLO/AwoX Connect.Z bulb (Telink TLSR825x chip,
 # TC32 core). Written as a portable `no_std` logic core + a hardware emulator
@@ -73,11 +59,15 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.zigbee-light]
 opt-level = 3
+[profile.dev.package.zigbee-examples]
+opt-level = 3
 [profile.dev.package.zigbee-sim]
 opt-level = 3
 [profile.dev.package.zigbee-sense]
 opt-level = 3
 [profile.dev.package.zigbee-bulb]
+opt-level = 3
+[profile.dev.package.zigbee-sensors]
 opt-level = 3
 [profile.dev.package.zb-crypto]
 opt-level = 3

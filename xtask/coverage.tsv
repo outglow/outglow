@@ -2,6 +2,7 @@
 # Checked in CI (Linux); raise them with `cargo xtask coverage --update` when tests are added.
 crate	lines	regions
 ble	100.00	99.77
+bulb-core	100.00	99.67
 bulb-sim	100.00	99.80
 bulb-tc32	100.00	99.78
 emulator/ble	71.63	71.76
@@ -12,6 +13,11 @@ emulator/zbnode	42.78	43.49
 outglow	100.00	99.19
 outglow-image	100.00	98.03
 sense	100.00	99.72
-xtask	99.97	98.76
+xtask	99.97	98.82
+zb-crypto	100.00	100.00
+zigbee	99.32	98.28
 zigbee-bulb	100.00	99.28
+zigbee-examples	100.00	99.52
+zigbee-light	100.00	97.45
 zigbee-sense	100.00	99.67
+zigbee-sensors	100.00	99.23
