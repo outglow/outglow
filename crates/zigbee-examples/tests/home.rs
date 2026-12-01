@@ -1,12 +1,7 @@
-use bulb_core::command::StateReport;
-use zigbee::hal::{Hal, Wake};
 use zigbee::mac::Role;
-use zigbee::stack::basic::BasicInfo;
-use zigbee::stack::{
-    Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, Event, NodeInfo, OtaStage, Peer, PowerDescriptor, ReportDefault, Request, State, Status, ZclCommand,
-};
-use zigbee::util::Long;
-use zigbee_light::{Identity, Light, LightApp};
+use zigbee::stack::{Application, NodeInfo, State};
+use zigbee_bulb::ProductApp;
+use zigbee_light::{Identity, LightApp};
 use zigbee_sim::leap::Polling;
 use zigbee_sim::sleeper::{Counts, Sleeper};
 
@@ -22,160 +17,14 @@ pub fn long<T>(run: impl FnOnce() -> T) -> T {
     zigbee_sim::leap::under(Polling::Jumping, run).0
 }
 
+pub type Bulb = ProductApp<LightApp>;
 pub type Net = sim::NetOf<Bulb>;
 pub type Device<A> = Sleeper<Lamp<Bulb>, A>;
 
-pub const NO_ON_OFF_EP: u8 = 2;
-
-pub struct Bulb(LightApp);
-
 impl sim::SimApp for Bulb {
     fn build(now: u32, identity: &Identity) -> Self {
-        Bulb(LightApp::new(now, identity))
-    }
-}
-
-impl Light for Bulb {
-    fn lamp(&self) -> &LightApp {
-        &self.0
-    }
-
-    fn lamp_mut(&mut self) -> &mut LightApp {
-        &mut self.0
-    }
-
-    fn shown<H: Hal>(&mut self, cx: &mut Cx<'_, H>, s: &StateReport) {
-        self.0.shown(cx, s)
-    }
-}
-
-impl Application for Bulb {
-    fn endpoint(&self, index: usize) -> Option<Endpoint> {
-        match index {
-            0 => self.0.endpoint(0),
-            1 => self.0.endpoint(0).map(|e| Endpoint { id: NO_ON_OFF_EP, in_clusters: &[], out_clusters: &[], ..e }),
-            _ => self.0.endpoint(index - 1),
-        }
-    }
-
-    fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
-        self.0.attributes(ep, cluster, mfr, each)
-    }
-
-    fn read<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
-        self.0.read(cx, at, out)
-    }
-
-    fn check(&self, at: Attr, value: &[u8]) -> Status {
-        self.0.check(at, value)
-    }
-
-    fn write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
-        self.0.write(cx, at, value)
-    }
-
-    fn commands(&self, ep: u8, cluster: u16, generated: bool) -> &[u8] {
-        self.0.commands(ep, cluster, generated)
-    }
-
-    fn command<H: Hal>(&mut self, cx: &mut Cx<'_, H>, c: &ZclCommand<'_>, rsp: &mut Long) -> Option<Status> {
-        self.0.command(cx, c, rsp)
-    }
-
-    fn manufacturer(&self, ep: u8, cluster: u16, code: u16) -> bool {
-        self.0.manufacturer(ep, cluster, code)
-    }
-
-    fn tick<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
-        self.0.tick(cx, now)
-    }
-
-    fn restore<H: Hal>(&mut self, cx: &mut Cx<'_, H>, joined: bool) {
-        self.0.restore(cx, joined)
-    }
-
-    fn factory_reset<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
-        self.0.factory_reset(cx)
-    }
-
-    fn settled(&self) -> bool {
-        self.0.settled()
-    }
-
-    fn ready(&self) -> bool {
-        self.0.ready()
-    }
-
-    fn tables_bytes(&self) -> [u8; 3] {
-        self.0.tables_bytes()
-    }
-
-    fn tables_bytes_loaded(&mut self, bytes: [Option<u8>; 3]) {
-        self.0.tables_bytes_loaded(bytes)
-    }
-
-    fn raw_frame<H: Hal>(&mut self, cx: &mut Cx<'_, H>, mpdu: &[u8], rssi: i8) -> bool {
-        self.0.raw_frame(cx, mpdu, rssi)
-    }
-
-    fn next_deadline(&self, now: u32, joined: bool) -> Option<u32> {
-        self.0.next_deadline(now, joined)
-    }
-
-    fn wants_poll(&self, joined: bool) -> bool {
-        self.0.wants_poll(joined)
-    }
-
-    fn announces(&self, at: Attr) -> bool {
-        self.0.announces(at)
-    }
-
-    fn spreads_reports(&self) -> bool {
-        self.0.spreads_reports()
-    }
-
-    fn default_reports(&self) -> &'static [ReportDefault] {
-        self.0.default_reports()
-    }
-
-    fn commissioning(&self) -> Commissioning {
-        self.0.commissioning()
-    }
-
-    fn commissioned<H: Hal>(&mut self, cx: &mut Cx<'_, H>, status: CommissioningStatus) {
-        self.0.commissioned(cx, status)
-    }
-
-    fn event<H: Hal>(&mut self, cx: &mut Cx<'_, H>, event: Event<'_>) {
-        self.0.event(cx, event)
-    }
-
-    fn ota_allowed(&self, stage: OtaStage) -> bool {
-        self.0.ota_allowed(stage)
-    }
-
-    fn basic(&self, node: &NodeInfo) -> Option<BasicInfo> {
-        self.0.basic(node)
-    }
-
-    fn power_descriptor(&self, node: &NodeInfo) -> PowerDescriptor {
-        self.0.power_descriptor(node)
-    }
-
-    fn reset_to_defaults<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
-        self.0.reset_to_defaults(cx)
-    }
-
-    fn accepts(&self, ep: u8, cluster: u16, request: Request, from: Peer) -> bool {
-        self.0.accepts(ep, cluster, request, from)
-    }
-
-    fn woke<H: Hal>(&mut self, cx: &mut Cx<'_, H>, why: Wake) {
-        self.0.woke(cx, why)
-    }
-
-    fn dump_state(&self, w: &mut dyn core::fmt::Write) -> core::fmt::Result {
-        self.0.dump_state(w)
+        let clusters = LightApp::clusters(identity);
+        ProductApp::new(LightApp::new(now, identity), identity.manufacturer_code, false, clusters)
     }
 }
 

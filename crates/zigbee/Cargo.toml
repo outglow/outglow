@@ -88,11 +88,12 @@ zb-crypto = { path = "../zb-crypto" }
 # `cargo test -p zigbee` tests the stack without any, `--all-features` every
 # feature at once, `cargo xtask test-profiles` each profile of
 # xtask/src/profiles.rs. `cargo test --workspace` gets the bulb's set
-# (profile-router-light) through zigbee-examples' dev-dependency, and the lamp
-# (zigbee-light, whose features are these under the same names) the same set.
-# The tests run on the simulated network of crates/zigbee-sim with its node
-# without a device (zigbee_sim::plain); the lamp is tested in
-# crates/zigbee-light, on the same simulator.
+# (profile-router-light) through bulb-sim's dev-dependency, and the lamp
+# (zigbee-light, whose features are these under the same names) the same set
+# through zigbee-sense's. The tests run on
+# the simulated network of crates/zigbee-sim with its node without a device
+# (zigbee_sim::plain); the lamp is tested in crates/zigbee-light and the motion
+# sensing of the bulb in crates/zigbee-sense, on the same simulator.
 [dev-dependencies]
 memcap = { path = "../memcap" }
 zigbee-sim = { path = "../zigbee-sim" }

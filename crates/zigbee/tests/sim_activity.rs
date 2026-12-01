@@ -3,6 +3,7 @@ use crate::sleep_loop::Rig;
 use zigbee::mac;
 use zigbee::stack::{PollRate, State};
 
+const DRIVER: &str = include_str!("../../bulb-tc32/src/radio.rs");
 const POLL_MS: u32 = 7_500;
 const DAY_MS: u32 = 24 * 3_600_000;
 const STEPS_A_DAY: u32 = 50_000;
@@ -35,7 +36,12 @@ fn polling(rig: &mut Rig) {
 }
 
 #[test]
-fn a_data_request_takes_the_air_time_of_its_octets() {
+fn the_constants_of_the_air_time_are_those_of_the_radio_driver() {
+    for (name, value) in airtime::DRIVER {
+        let line = DRIVER.lines().find(|l| l.trim_start().starts_with(&format!("const {name}: "))).unwrap_or_else(|| panic!("{name} not in the driver"));
+        let theirs: u64 = line.rsplit('=').next().unwrap().trim().trim_end_matches(';').parse().unwrap();
+        assert_eq!(theirs, *value, "{name}");
+    }
     assert_eq!(airtime::frame_us(DATA_REQUEST_PSDU - airtime::FCS), 18 * 32, "12 octets of PSDU and 6 of PHY header, 32 us each");
 }
 

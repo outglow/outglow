@@ -1607,6 +1607,7 @@ dependencies = [
  "bulb-core",
  "memcap",
  "zigbee",
+ "zigbee-bulb",
  "zigbee-light",
  "zigbee-sensors",
  "zigbee-sim",

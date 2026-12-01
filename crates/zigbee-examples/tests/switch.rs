@@ -11,6 +11,7 @@ use crate::home::*;
 const EXT: u64 = 0x00124B00_0000_5717;
 const BULB_EP: u8 = 1;
 const GROUP: u16 = 0x4C1D;
+const NO_ON_OFF_EP: u8 = 2;
 const IDLE_WAKES_A_DAY: usize = 20;
 
 fn commissioned(home: &mut Home<Switch>) {
