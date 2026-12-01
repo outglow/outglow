@@ -145,6 +145,7 @@ struct Hooks {
     tables: [u8; 3],
     loaded: Option<[Option<u8>; 3]>,
     commissioned: std::vec::Vec<zigbee::stack::CommissioningStatus>,
+    shown: std::vec::Vec<u8>,
 }
 
 const HOOKED_COMMISSIONING: zigbee::stack::Commissioning = zigbee::stack::Commissioning { tclk_attempts_max: 9, rejoin_interval_ms: 1_234, ..zigbee::stack::Commissioning::AUTO };
@@ -213,6 +214,9 @@ impl Light for Guarded {
     fn lamp_mut(&mut self) -> &mut LightApp {
         &mut self.lamp
     }
+    fn shown<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, s: &StateReport) {
+        self.hooks.shown.push(s.level);
+    }
 }
 
 #[test]
@@ -258,6 +262,9 @@ fn the_product_hands_on_the_hooks_of_the_stack_that_the_application_overrides() 
     assert_eq!(s.app().commissioning(), HOOKED_COMMISSIONING);
     s.with_cx(|app, cx| app.commissioned(cx, CommissioningStatus::NoNetwork));
     assert_eq!(s.app().app().hooks.commissioned, [CommissioningStatus::NoNetwork]);
+    let report = fading(3_000);
+    s.with_cx(|app, cx| app.shown(cx, &report));
+    assert_eq!(s.app().app().hooks.shown, [report.level], "the light shown, handed to the application");
 }
 
 #[test]
