@@ -100,6 +100,10 @@ fn the_commit_checked_out_in_a_repository_or_a_worktree() {
     assert_eq!(source_commit(&t.path("wt")).as_deref(), Some(h));
     t.put("detached/.git/HEAD", format!("{h}\n"));
     assert_eq!(source_commit(&t.path("detached")).as_deref(), Some(h));
+    for bad in [&h[1..], "0123456789abcdef0123456789abcdef0123456g"] {
+        t.put("odd/.git/HEAD", format!("{bad}\n"));
+        assert_eq!(source_commit(&t.path("odd")), None, "{bad}");
+    }
     t.put("broken/.git/HEAD", "ref: refs/heads/none\n");
     assert_eq!(source_commit(&t.path("broken")), None);
     assert_eq!(source_commit(&t.path("nothing")), None);
