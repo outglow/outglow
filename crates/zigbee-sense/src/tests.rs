@@ -323,6 +323,7 @@ struct Hooked {
     tables: [u8; 3],
     loaded: Option<[Option<u8>; 3]>,
     commissioned: Vec<CommissioningStatus>,
+    identified: Vec<(u8, u16)>,
 }
 
 const HOOKED_COMMISSIONING: Commissioning = Commissioning { tclk_attempts_max: 9, rejoin_interval_ms: 1_234, ..Commissioning::AUTO };
@@ -367,6 +368,11 @@ impl Application for Hooked {
     fn commissioned<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, status: CommissioningStatus) {
         self.commissioned.push(status);
     }
+    fn event<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, event: Event<'_>) {
+        if let Event::Identify { ep, seconds } = event {
+            self.identified.push((ep, seconds));
+        }
+    }
 }
 
 #[test]
@@ -394,4 +400,6 @@ fn the_sensing_hands_on_what_an_application_that_overrides_them_answers() {
     assert_eq!(s.commissioning(), HOOKED_COMMISSIONING);
     b.with_app(|app, cx| app.commissioned(cx, CommissioningStatus::NoNetwork));
     assert_eq!(b.app().app().commissioned, [CommissioningStatus::NoNetwork]);
+    b.with_app(|app, cx| app.event(cx, Event::Identify { ep: ENDPOINT, seconds: 3 }));
+    assert_eq!(b.app().app().identified, [(ENDPOINT, 3)]);
 }
