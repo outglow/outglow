@@ -60,9 +60,15 @@ exclude_re = [
   # zigbee: a child heard exactly 2^31 ms (24.8 days) after the start counts as heard before it either way
   "zigbee/src/stack/zdo\\.rs:.*replace < with <= in Core<H>::child_alive",
   # equivalent: of two equal record numbers, > and >= pick the same (NV_LAST, the higher of the product's or
-  # the sensing's record and the lamp's)
+  # the sensing's record and the lamp's, and of the lamp's scenes and the stack's last record)
   "^crates/zigbee-bulb/src/lib\\.rs:28:\\d+: replace > with >=$",
   "^crates/zigbee-sense/src/lib\\.rs:17:\\d+: replace > with >=$",
+  "^crates/zigbee-light/src/nv\\.rs:63:\\d+: replace > with >=$",
+  # equivalent: the climate sensor's unsaved records are the disjoint bits 1 and 2, so | and ^ give the same
+  "^crates/zigbee-examples/src/thermometer\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in <impl Application for ClimateSensor>::reset_to_defaults$",
+  # equivalent in the build cargo-mutants tests, with every feature: Diagnostics and Touchlink are served and
+  # the group table is not empty, so each condition of served holds and (a && b) || c is a && b && c
+  "^crates/zigbee-light/src/zcl\\.rs:28:103: replace && with \\|\\| in served$",
 ]
 
 # every package's tests with all its features: the zigbee crate has none on

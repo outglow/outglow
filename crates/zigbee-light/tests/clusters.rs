@@ -256,6 +256,17 @@ fn identify_starts_and_stops_the_blinking() {
 }
 
 #[test]
+fn a_trigger_effect_blinks_once() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    let before = net.nodes[n].commands.len();
+    net.coord.zcl(short, IDENTIFY, 0x11, 0x40, &[0x00, 0x00]);
+    net.run(50);
+    assert_eq!(&net.nodes[n].commands[before..], [Command::Identify { times: 1 }], "Trigger Effect, blink (ZCL8 3.5.2.3.3)");
+}
+
+#[test]
 fn an_identify_longer_than_255_s_blinks_255_times_and_its_answer_waits_for_the_blink() {
     let mut net = Net::new();
     let n = net.join_node();

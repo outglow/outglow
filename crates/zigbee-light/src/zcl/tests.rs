@@ -123,3 +123,27 @@ fn an_on_time_of_ffff_does_not_count_down() {
     app.on_time = 80;
     assert_eq!(app.counts_at(6_000), (30, 30), "5 s of 8 s gone");
 }
+
+#[test]
+fn the_lamp_wants_a_poll_while_a_command_waits_and_while_joined_scenes_wait_to_be_stored() {
+    let mut s = stack_at(1_000, IDENTITY);
+    assert!(!s.app().wants_poll(true));
+    s.with_app(|app, cx| app.push_command(cx, bulb_core::command::Command::On));
+    assert!(s.app().wants_poll(false), "a command for the light, not yet taken");
+    assert_eq!(s.poll(), Some(bulb_core::command::Command::On));
+    assert!(!s.app().wants_poll(true));
+    s.app_mut().scenes_dirty = true;
+    assert!(s.app().wants_poll(true), "the scenes to store at the next tick");
+    assert!(!s.app().wants_poll(false), "not before the node is on its network");
+}
+
+#[test]
+fn a_factory_reset_forgets_the_scenes() {
+    let mut s = stack_at(1_000, IDENTITY);
+    let app = s.app_mut();
+    app.scenes[0] = crate::Scene { used: true, group: 0x1234, id: 3, ..crate::Scene::EMPTY };
+    app.scene_valid = true;
+    s.with_app(|app, cx| app.factory_reset(cx));
+    assert!(s.app().scenes.iter().all(|scene| !scene.used));
+    assert!(!s.app().scene_valid);
+}
