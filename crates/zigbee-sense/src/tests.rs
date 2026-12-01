@@ -313,3 +313,85 @@ fn the_sensing_clusters_go_on_endpoint_1_only() {
     assert_eq!(s.endpoint(1).map(|e| (e.id, e.in_clusters)), Some((2, &[0x0006][..])), "another endpoint of the application as it is");
     assert!(s.endpoint(2).is_none());
 }
+
+#[derive(Default)]
+struct Hooked {
+    settled: bool,
+    ready: bool,
+    spreads: bool,
+    raw: bool,
+    tables: [u8; 3],
+    loaded: Option<[Option<u8>; 3]>,
+    commissioned: Vec<CommissioningStatus>,
+}
+
+const HOOKED_COMMISSIONING: Commissioning = Commissioning { tclk_attempts_max: 9, rejoin_interval_ms: 1_234, ..Commissioning::AUTO };
+
+impl Application for Hooked {
+    fn endpoint(&self, index: usize) -> Option<Endpoint> {
+        TwoEndpoints.endpoint(index)
+    }
+    fn attributes(&self, _ep: u8, _cluster: u16, _mfr: Option<u16>, _each: &mut dyn FnMut(u16, AttrInfo)) {}
+    fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _out: &mut Long) {}
+    fn write<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _at: Attr, _value: &[u8]) {}
+    fn command<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _c: &ZclCommand<'_>, _rsp: &mut Long) -> Option<Status> {
+        None
+    }
+    fn settled(&self) -> bool {
+        self.settled
+    }
+    fn ready(&self) -> bool {
+        self.ready
+    }
+    fn tables_bytes(&self) -> [u8; 3] {
+        self.tables
+    }
+    fn tables_bytes_loaded(&mut self, bytes: [Option<u8>; 3]) {
+        self.loaded = Some(bytes);
+    }
+    fn raw_frame<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, _mpdu: &[u8], _rssi: i8) -> bool {
+        self.raw
+    }
+    fn wants_poll(&self, joined: bool) -> bool {
+        joined
+    }
+    fn announces(&self, at: Attr) -> bool {
+        at.cluster == 0x0006
+    }
+    fn spreads_reports(&self) -> bool {
+        self.spreads
+    }
+    fn commissioning(&self) -> Commissioning {
+        HOOKED_COMMISSIONING
+    }
+    fn commissioned<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, status: CommissioningStatus) {
+        self.commissioned.push(status);
+    }
+}
+
+#[test]
+fn the_sensing_hands_on_what_an_application_that_overrides_them_answers() {
+    static ONE: [u16; 3] = with_sensing(&[0x0006]);
+    let mut b = Stack::with(Scripted::default(), IDENTITY.node(), |now| Sensing::new(now, Hooked::default(), IDENTITY.manufacturer_code, &ONE));
+    for (settled, ready, spreads, raw) in [(false, true, false, true), (true, false, true, false)] {
+        let h = &mut b.app_mut().app;
+        (h.settled, h.ready, h.spreads, h.raw) = (settled, ready, spreads, raw);
+        let s = b.app();
+        assert_eq!((s.settled(), s.ready(), s.spreads_reports()), (settled, ready, spreads));
+        assert!(!s.on());
+        assert_eq!(b.with_app(|app, cx| app.raw_frame(cx, &[0x00], -40)), raw, "a frame the sensing, off, does not take");
+    }
+    for tables in [[1, 2, 3], [0, 0, 7]] {
+        b.app_mut().app.tables = tables;
+        assert_eq!(b.app().tables_bytes(), tables);
+    }
+    b.app_mut().tables_bytes_loaded([Some(4), None, Some(6)]);
+    assert_eq!(b.app().app().loaded, Some([Some(4), None, Some(6)]));
+    let s = b.app();
+    assert_eq!((s.wants_poll(true), s.wants_poll(false)), (true, false));
+    let at = |cluster: u16| Attr { ep: ENDPOINT, cluster, id: 0, mfr: None };
+    assert_eq!((s.announces(at(0x0006)), s.announces(at(0x0008))), (true, false));
+    assert_eq!(s.commissioning(), HOOKED_COMMISSIONING);
+    b.with_app(|app, cx| app.commissioned(cx, CommissioningStatus::NoNetwork));
+    assert_eq!(b.app().app().commissioned, [CommissioningStatus::NoNetwork]);
+}
