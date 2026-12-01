@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use zbnode::{Frame, Node, RunEvent};
+use zbnode::{Frame, Node, NodeActivity, Pin, RunEvent};
 
 use crate::coord::{Coord, CoordEv};
 use crate::frames::Keys;
@@ -122,6 +122,16 @@ impl AttTap {
         self.ntf_sent = 0;
     }
 
+    pub fn forget(&mut self) {
+        self.sync();
+        zbnode::bleatt::forget(&self.q);
+        self.c.borrow_mut().ntf.clear();
+        self.rsp_sent = 0;
+        self.ntf_sent = 0;
+        self.rsps.clear();
+        self.ntfs.clear();
+    }
+
     pub fn sync(&mut self) {
         let q = self.q.borrow();
         while self.rsp_sent < q.rsps.len() {
@@ -132,7 +142,7 @@ impl AttTap {
         let c = self.c.borrow();
         while self.ntf_sent < c.ntf.len() {
             let n = &c.ntf[self.ntf_sent];
-            self.ntfs.push((r6(n.ms), n.handle as i64, n.value.replace(' ', "_")));
+            self.ntfs.push((r6(n.ms), n.handle, n.value.replace(' ', "_")));
             self.ntf_sent += 1;
         }
     }
@@ -154,7 +164,6 @@ struct Lent {
     q: Vec<Deferred>,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn inject_154(node: &Node, off: f64, psdu: &[u8], ch: i64, t0: f64, t1: f64, rssi: i64, bad: bool) {
     let mut p = psdu.to_vec();
     if bad {
@@ -165,6 +174,11 @@ fn inject_154(node: &Node, off: f64, psdu: &[u8], ch: i64, t0: f64, t1: f64, rss
     } else {
         node.inject_rx(Frame { t0: r6(t0 - off), t1: r6(t1 - off), channel: ch, psdu: p }, rssi);
     }
+}
+
+fn restarted(node: &Node, at: f64, off: f64) -> (f64, f64) {
+    let t = r6(at) + off;
+    (t, r6(t - r6(node.ms())))
 }
 
 pub enum BulbOut {
@@ -213,12 +227,14 @@ pub(crate) fn bulb_next(b: &mut Bulb, target: f64, powered: bool, commit: bool) 
                         "[{ms:9.3} ms] bootloader -> application (start from SRAM, ram_code={ram_code:#x})"
                     ))));
                 }
-                RunEvent::Reset { cause, pc } => {
+                RunEvent::Reset { cause, pc, at } => {
                     b.resets += 1;
-                    let ms = r6(b.node.ms());
+                    let (t, t_off) = restarted(&b.node, at, off);
+                    b.t_off = t_off;
+                    b.t = b.t.max(t);
                     let slot = b.node.m.boot_slot;
                     return Ok(Some(BulbOut::Log(format!(
-                        "[{ms:9.3} ms] RESET firmware: {} {pc:#x} @ slot={slot:#x}",
+                        "[{t:9.3} ms] RESET firmware: {} {pc:#x} @ slot={slot:#x}",
                         cause.replace(' ', "_")
                     ))));
                 }
@@ -423,6 +439,7 @@ pub struct World {
     pub ble_retry: bool,
     pub busy_retry: bool,
     again: HashMap<Vec<u8>, u8>,
+    fwlog: Option<crate::fwlog::Dump>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -437,7 +454,7 @@ impl ParOptions {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         ParOptions {
             parallel: var("ZB_PARALLEL").is_some_and(|v| v != "0"),
-            lookahead: var("ZB_PARALLEL_LOOKAHEAD").map_or(true, |v| v != "0"),
+            lookahead: var("ZB_PARALLEL_LOOKAHEAD").is_none_or(|v| v != "0"),
             max_quantum: var("ZB_PARALLEL_QUANTUM").and_then(|v| v.parse().ok()).unwrap_or(0.1),
         }
     }
@@ -533,6 +550,27 @@ impl World {
             ble_retry: false,
             busy_retry: false,
             again: HashMap::new(),
+            fwlog: crate::fwlog::Dump::from_env(),
+        }
+    }
+
+    fn read_fwlog(&mut self, id: NodeId) {
+        let Some(d) = &mut self.fwlog else { return };
+        match id {
+            NodeId::Dut => d.poll(0, &self.air.dut_name, &self.air.dut, self.air.t_off),
+            NodeId::Bulb(i) => {
+                if let Some(b) = self.air.bulbs.get(i as usize) {
+                    d.poll(i as usize + 1, &b.name, &b.node, b.t_off);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn read_fwlog_of(&mut self, bulbs: &[Bulb]) {
+        let Some(d) = &mut self.fwlog else { return };
+        for (i, b) in bulbs.iter().enumerate() {
+            d.poll(i + 1, &b.name, &b.node, b.t_off);
         }
     }
 
@@ -610,13 +648,16 @@ impl World {
     }
 
     pub fn run_ms(&mut self, target: f64) -> Result<(), String> {
-        self.run_ms_inner(target, false)
+        let r = self.run_ms_inner(target, false);
+        self.read_fwlog(NodeId::Dut);
+        r
     }
 
     fn run_ms_commit(&mut self, target: f64) -> Result<(), String> {
         self.air.dut.set_stop_uncommitted(true);
         let r = self.run_ms_inner(target, true);
         self.air.dut.set_stop_uncommitted(false);
+        self.read_fwlog(NodeId::Dut);
         r
     }
 
@@ -671,11 +712,14 @@ impl World {
                         let ms = r6(self.air.dut.ms());
                         self.air.log(&format!("[{ms:9.3} ms] bootloader -> application (start from SRAM, ram_code={ram_code:#x})"));
                     }
-                    RunEvent::Reset { cause, pc } => {
+                    RunEvent::Reset { cause, pc, at } => {
                         self.resets += 1;
-                        let ms = r6(self.air.dut.ms());
+                        let (t, t_off) = restarted(&self.air.dut, at, off);
+                        self.air.t_off = t_off;
+                        self.air.t = self.air.t.max(t);
                         let slot = self.air.dut.m.boot_slot;
-                        self.air.log(&format!("[{ms:9.3} ms] RESET firmware: {} {pc:#x} @ slot={slot:#x}", cause.replace(' ', "_")));
+                        self.air.log(&format!("[{t:9.3} ms] RESET firmware: {} {pc:#x} @ slot={slot:#x}", cause.replace(' ', "_")));
+                        break;
                     }
                     RunEvent::Error(e) => return Err(format!("emulation error: {e} pc={:#x}", self.air.dut.m.r[15])),
                     RunEvent::Fatal(e) => return Err(format!("emulator: {e}")),
@@ -713,6 +757,32 @@ impl World {
             NodeId::Bulb(i) => self.air.bulbs[i as usize].t,
             _ => panic!("not a bulb: {id:?}"),
         }
+    }
+
+    pub fn t_off(&self, id: NodeId) -> f64 {
+        match id {
+            NodeId::Dut => self.air.t_off,
+            NodeId::Bulb(i) => self.air.bulbs[i as usize].t_off,
+            _ => panic!("not a bulb: {id:?}"),
+        }
+    }
+
+    pub fn press(&mut self, id: NodeId, pin: Pin, level: bool, at_ms: f64, for_ms: f64) {
+        let off = self.t_off(id);
+        self.node(id).press(pin, level, r6(at_ms - off), for_ms);
+    }
+
+    pub fn wakes(&self, id: NodeId) -> Vec<(f64, u8)> {
+        let off = self.t_off(id);
+        self.node(id).m.wakes.iter().map(|w| (r6(w.ms) + off, w.status)).collect()
+    }
+
+    pub fn activity(&self, id: NodeId) -> NodeActivity {
+        self.node(id).activity()
+    }
+
+    pub fn reset_activity(&mut self, id: NodeId) {
+        self.node_mut(id).reset_activity();
     }
 
     pub fn set_t_off(&mut self, id: NodeId, t_off: f64) {
@@ -764,6 +834,7 @@ impl World {
         while let Some(o) = bulb_next(&mut self.air.bulbs[i], target, powered, false)? {
             self.air.put_out(NodeId::Bulb(i as u8), o);
         }
+        self.read_fwlog(NodeId::Bulb(i as u8));
         Ok(())
     }
 
@@ -888,6 +959,7 @@ impl World {
             main?;
             self.drain_lent(bulbs);
             self.par_stats.frames_late_bulb += self.collect_outs(bulbs, pool)?;
+            self.read_fwlog_of(bulbs);
         }
     }
 
@@ -1010,6 +1082,10 @@ impl World {
 
 impl Drop for World {
     fn drop(&mut self) {
+        self.read_fwlog(NodeId::Dut);
+        for i in 0..self.air.bulbs.len() {
+            self.read_fwlog(NodeId::Bulb(i as u8));
+        }
         let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
         if set("ZB_PARALLEL_STATS") && self.par_stats.quanta > 0 {
             let busy: Vec<String> = self.pool.as_ref().map_or(Vec::new(), |p| p.busy()).iter().map(|d| format!("{:.1}", d.as_secs_f64())).collect();

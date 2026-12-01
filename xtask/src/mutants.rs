@@ -1,5 +1,5 @@
 mod ble;
-mod zigbee;
+mod bulb;
 
 use anyhow::{bail, Context, Result};
 use std::collections::BTreeSet;
@@ -49,18 +49,75 @@ pub struct Args {
     #[doc = " as unviable while still building. 0 = no limit"]
     #[arg(long, default_value_t = 900)]
     timeout: u64,
+    #[doc = " Test every list with every feature (the lists' own sets otherwise: every feature"]
+    #[doc = " for most, none for the stack's stubs and the code only a build without features has)"]
+    #[arg(long, conflicts_with_all = ["features", "no_default_features"])]
+    all_features: bool,
+    #[doc = " Test every list with these features (separated by commas) instead of its own set"]
+    #[arg(long, short = 'F')]
+    features: Option<String>,
+    #[doc = " Test every list without the default features of its crate instead of its own set"]
+    #[arg(long)]
+    no_default_features: bool,
 }
 
-const CRATES: &[&str] = &["crates/bulb-core", "crates/bulb-sim", "crates/zigbee", "crates/ble"];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Features<'a> {
+    All,
+    Named { defaults: bool, list: &'a str },
+}
+
+impl<'a> Features<'a> {
+    fn args(self) -> Vec<&'a str> {
+        match self {
+            Features::All => vec!["--all-features"],
+            Features::Named { defaults, list } => {
+                let mut v = if defaults { vec![] } else { vec!["--no-default-features"] };
+                if !list.is_empty() {
+                    v.extend(["--features", list]);
+                }
+                v
+            }
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Features::All => "every feature".into(),
+            Features::Named { defaults: false, list: "" } => "no features".into(),
+            Features::Named { defaults: true, list: "" } => "the default features".into(),
+            Features::Named { defaults: false, list } => format!("only {list}"),
+            Features::Named { defaults: true, list } => format!("the default features and {list}"),
+        }
+    }
+}
+
+impl Args {
+    fn features(&self) -> Option<Features<'_>> {
+        if self.all_features {
+            Some(Features::All)
+        } else if self.features.is_some() || self.no_default_features {
+            Some(Features::Named { defaults: !self.no_default_features, list: self.features.as_deref().unwrap_or("") })
+        } else {
+            None
+        }
+    }
+}
+
+const SOURCES_READ_ACROSS: &[&str] = &["crates/bulb-tc32/src/radio.rs"];
+
+const CRATES: &[&str] = &["crates/bulb-sim", "crates/zigbee-bulb", "crates/ble"];
 
 pub struct List {
     krate: &'static str,
+    tests: &'static [&'static str],
+    features: Features<'static>,
     mutations: &'static [Mutation],
 }
 
 const LISTS: &[List] = &[
-    List { krate: "zigbee", mutations: zigbee::MUTATIONS },
-    List { krate: "ble", mutations: ble::MUTATIONS },
+    List { krate: "zigbee-bulb", tests: &["zigbee-bulb"], features: Features::All, mutations: bulb::MUTATIONS },
+    List { krate: "ble", tests: &["ble"], features: Features::All, mutations: ble::MUTATIONS },
 ];
 
 pub fn run(a: Args) -> Result<()> {
@@ -79,7 +136,7 @@ pub struct Space {
 fn chosen(suite: Suite, krate: &str) -> bool {
     match suite {
         Suite::All => true,
-        Suite::Zigbee => krate == "zigbee",
+        Suite::Zigbee => krate == "zigbee-bulb",
         Suite::Ble => krate == "ble",
     }
 }
@@ -94,13 +151,15 @@ pub fn run_in(sp: &Space, a: &Args, only: Option<OsString>) -> Result<()> {
         .filter(|l| chosen(a.suite, l.krate))
         .map(|l| (l, l.mutations.iter().filter(|m| picked(m)).collect()))
         .collect();
+    let forced = a.features();
 
     if a.list {
         for (l, ms) in &lists {
+            let features = forced.unwrap_or(l.features);
             for m in ms {
-                println!("{:<7}{:<22}{}", l.krate, m.file, m.name);
+                println!("{:<13}{:<22}{}", l.krate, m.file, m.name);
             }
-            println!("{}: {} of {} mutations", l.krate, ms.len(), l.mutations.len());
+            println!("{} with {}: {} of {} mutations", l.krate, features.label(), ms.len(), l.mutations.len());
         }
         return Ok(());
     }
@@ -111,8 +170,9 @@ pub fn run_in(sp: &Space, a: &Args, only: Option<OsString>) -> Result<()> {
     let mut ok = true;
     for (l, ms) in lists.iter().filter(|(_, ms)| !ms.is_empty()) {
         let started = Instant::now();
-        let r = run_list(sp, l.krate, ms, &scratch, jobs, a.fail_fast, timeout)?;
-        println!("{} ({:.0} s)", r.summary(l.krate), started.elapsed().as_secs_f64());
+        let features = forced.unwrap_or(l.features);
+        let r = run_list(sp, &Pass { krate: l.krate, tests: l.tests, features }, ms, &scratch, jobs, a.fail_fast, timeout)?;
+        println!("{} ({:.0} s)", r.summary(&format!("{} with {}", l.krate, features.label())), started.elapsed().as_secs_f64());
         for (kind, names) in [("missed:  ", &r.missed), ("unviable:", &r.unviable), ("stale:   ", &r.stale)] {
             for name in names {
                 println!("  {kind} {name}");
@@ -129,9 +189,16 @@ pub fn run_in(sp: &Space, a: &Args, only: Option<OsString>) -> Result<()> {
     Ok(())
 }
 
+pub struct Pass<'a> {
+    krate: &'a str,
+    tests: &'a [&'a str],
+    features: Features<'a>,
+}
+
 #[derive(Default)]
 struct Outcome {
     caught: usize,
+    timeouts: usize,
     missed: Vec<&'static str>,
     unviable: Vec<&'static str>,
     stale: Vec<&'static str>,
@@ -140,9 +207,10 @@ struct Outcome {
 impl Outcome {
     fn summary(&self, krate: &str) -> String {
         format!(
-            "{krate}: {} mutations run: {} caught, {} missed, {} unviable, {} stale",
+            "{krate}: {} mutations run: {} caught ({} by a timeout), {} missed, {} unviable, {} stale",
             self.caught + self.missed.len() + self.unviable.len(),
             self.caught,
+            self.timeouts,
             self.missed.len(),
             self.unviable.len(),
             self.stale.len()
@@ -152,6 +220,7 @@ impl Outcome {
 
 enum Verdict {
     Caught(String),
+    TimedOut,
     Missed,
     Unviable(String),
     Stale(String),
@@ -159,7 +228,7 @@ enum Verdict {
 
 fn run_list(
     sp: &Space,
-    krate: &str,
+    pass: &Pass,
     ms: &[&'static Mutation],
     scratch: &Path,
     jobs: usize,
@@ -167,7 +236,7 @@ fn run_list(
     timeout: Option<Duration>,
 ) -> Result<Outcome> {
     let crates = path_closure(sp)?;
-    baseline(sp, &crates, krate, scratch, timeout)?;
+    baseline(sp, &crates, pass, scratch, timeout)?;
     let workers = jobs.min(ms.len());
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
@@ -185,9 +254,10 @@ fn run_list(
                         }
                         let i = next.fetch_add(1, Ordering::SeqCst);
                         let Some(m) = ms.get(i) else { return Ok(()) };
-                        let v = run_one(&sp.cargo, krate, m, &ws, &dir, timeout)?;
+                        let v = run_one(&sp.cargo, pass, m, &ws, &dir, timeout)?;
                         let line = match &v {
                             Verdict::Caught(why) => format!("caught  {}: {why}", m.name),
+                            Verdict::TimedOut => format!("caught  {}: {TIMED_OUT}", m.name),
                             Verdict::Missed => format!("MISSED  {}", m.name),
                             Verdict::Unviable(why) => format!("UNVIABLE {}: {why}", m.name),
                             Verdict::Stale(why) => why.clone(),
@@ -198,7 +268,7 @@ fn run_list(
                             let _ = writeln!(out, "{line}");
                             let _ = out.flush();
                         }
-                        if fail_fast && !matches!(v, Verdict::Caught(_)) {
+                        if fail_fast && !matches!(v, Verdict::Caught(_) | Verdict::TimedOut) {
                             stop.store(true, Ordering::SeqCst);
                         }
                         verdicts.lock().unwrap()[i] = Some(v);
@@ -216,6 +286,10 @@ fn run_list(
         match v {
             None => {}
             Some(Verdict::Caught(_)) => r.caught += 1,
+            Some(Verdict::TimedOut) => {
+                r.caught += 1;
+                r.timeouts += 1;
+            }
             Some(Verdict::Missed) => r.missed.push(m.name),
             Some(Verdict::Unviable(_)) => r.unviable.push(m.name),
             Some(Verdict::Stale(_)) => r.stale.push(m.name),
@@ -224,8 +298,8 @@ fn run_list(
     Ok(r)
 }
 
-fn run_one(cargo: &OsStr, krate: &str, m: &Mutation, ws: &Path, dir: &Path, timeout: Option<Duration>) -> Result<Verdict> {
-    let file = ws.join("crates").join(krate).join("src").join(m.file);
+fn run_one(cargo: &OsStr, pass: &Pass, m: &Mutation, ws: &Path, dir: &Path, timeout: Option<Duration>) -> Result<Verdict> {
+    let file = ws.join("crates").join(pass.krate).join("src").join(m.file);
     let Ok(source) = fs::read_to_string(&file) else {
         return Ok(Verdict::Stale(format!("STALE   {}: no file {}", m.name, m.file)));
     };
@@ -234,11 +308,13 @@ fn run_one(cargo: &OsStr, krate: &str, m: &Mutation, ws: &Path, dir: &Path, time
         return Ok(Verdict::Stale(format!("STALE   {}: the text occurs {n} times in {}", m.name, m.file)));
     }
     write_whole(&file, source.replacen(m.old, m.new, 1).as_bytes())?;
-    let result = cargo_test(cargo, krate, ws, dir, timeout);
+    let result = cargo_test(cargo, pass, ws, dir, timeout);
     write_whole(&file, source.as_bytes()).with_context(|| format!("restoring {}", file.display()))?;
     let (out, success, timed_out) = result?;
     Ok(verdict(&out, success, timed_out))
 }
+
+const TIMED_OUT: &str = "the tests did not finish in time";
 
 fn verdict(out: &str, success: bool, timed_out: bool) -> Verdict {
     let failed: Vec<&str> = out
@@ -252,7 +328,7 @@ fn verdict(out: &str, success: bool, timed_out: bool) -> Verdict {
     } else if let Some(first) = failed.first() {
         Verdict::Caught(format!("{} test(s), e.g. {first}", failed.len()))
     } else if timed_out && ran_tests {
-        Verdict::Caught("the tests did not finish in time".into())
+        Verdict::TimedOut
     } else if timed_out {
         Verdict::Unviable("the build did not finish in time".into())
     } else if !success && ran_tests {
@@ -268,17 +344,21 @@ fn last_error(out: &str) -> &str {
     out.lines().rev().find(|l| l.starts_with("error")).or_else(|| out.lines().rev().find(|l| !l.trim().is_empty())).unwrap_or("no output")
 }
 
-fn baseline(sp: &Space, crates: &[String], krate: &str, scratch: &Path, timeout: Option<Duration>) -> Result<()> {
+fn baseline(sp: &Space, crates: &[String], pass: &Pass, scratch: &Path, timeout: Option<Duration>) -> Result<()> {
     let dir = scratch.join("w0");
     let ws = mirrored(sp, crates, &dir)?;
-    let (out, success, timed_out) = cargo_test(&sp.cargo, krate, &ws, &dir, timeout)?;
-    match verdict(&out, success, timed_out) {
-        Verdict::Missed => Ok(()),
-        Verdict::Caught(why) | Verdict::Unviable(why) | Verdict::Stale(why) => bail!(
-            "the tests of {krate} fail without a mutation ({why}); output in {}",
-            dir.join("stdout.txt").display()
-        ),
-    }
+    let (out, success, timed_out) = cargo_test(&sp.cargo, pass, &ws, &dir, timeout)?;
+    let why = match verdict(&out, success, timed_out) {
+        Verdict::Missed => return Ok(()),
+        Verdict::TimedOut => TIMED_OUT.to_string(),
+        Verdict::Caught(why) | Verdict::Unviable(why) | Verdict::Stale(why) => why,
+    };
+    bail!(
+        "the tests of {} with {} fail without a mutation ({why}); output in {}",
+        pass.krate,
+        pass.features.label(),
+        dir.join("stdout.txt").display()
+    )
 }
 
 fn mirrored(sp: &Space, crates: &[String], dir: &Path) -> Result<PathBuf> {
@@ -351,10 +431,12 @@ fn scratch_manifest(root: &str, members: &[String]) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
-fn cargo_test(cargo: &OsStr, krate: &str, ws: &Path, dir: &Path, timeout: Option<Duration>) -> Result<(String, bool, bool)> {
+fn cargo_test(cargo: &OsStr, pass: &Pass, ws: &Path, dir: &Path, timeout: Option<Duration>) -> Result<(String, bool, bool)> {
     let (out_path, err_path) = (dir.join("stdout.txt"), dir.join("stderr.txt"));
     let mut child = Command::new(cargo)
-        .args(["test", "-p", krate])
+        .arg("test")
+        .args(pass.tests.iter().flat_map(|t| ["-p", t]))
+        .args(pass.features.args())
         .current_dir(ws)
         .env("CARGO_TARGET_DIR", dir.join("target"))
         .stdin(Stdio::null())
@@ -399,6 +481,9 @@ fn mirror_workspace(sp: &Space, crates: &[String], ws: &Path) -> Result<()> {
     }
     for c in crates {
         mirror_dir(&root.join(c), &ws.join(c))?;
+    }
+    for f in SOURCES_READ_ACROSS.iter().map(|f| root.join(f)).filter(|f| f.is_file()) {
+        put(&ws.join(f.strip_prefix(root)?), &fs::read(&f)?)?;
     }
     Ok(())
 }

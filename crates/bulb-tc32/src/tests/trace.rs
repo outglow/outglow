@@ -25,12 +25,12 @@ fn the_ring_starts_with_its_magic_and_keeps_each_event_with_its_tick() {
 #[test]
 fn the_ring_wraps_after_512_events() {
     let _s = sim::session();
-    ring::ZB_TRACE.write32(4, ring::ENTRIES as u32 - 1);
+    ring::ZB_TRACE.write32(4, zigbee::fwlog::ring::ENTRIES as u32 - 1);
     span(FLASH, 1, 7, 0);
     span(MAC, 2, 8, 0);
-    assert_eq!(entry(ring::ENTRIES - 1)[1], 0x0000_0110);
+    assert_eq!(entry(zigbee::fwlog::ring::ENTRIES - 1)[1], 0x0000_0110);
     assert_eq!(entry(0)[1], 0x0000_0212);
-    assert_eq!(ring::ZB_TRACE.read32(4), ring::ENTRIES as u32 + 1);
+    assert_eq!(ring::ZB_TRACE.read32(4), zigbee::fwlog::ring::ENTRIES as u32 + 1);
     assert_eq!(ring::ZB_TRACE.read32(0), 0x5452_4345);
 }
 
@@ -62,9 +62,57 @@ pub(crate) fn rewind() {
 
 #[test]
 fn the_ring_holds_a_header_and_512_entries_of_16_octets() {
-    assert_eq!(core::mem::size_of_val(&ring::ZB_TRACE), 8 + ring::ENTRIES * 16);
+    assert_eq!(core::mem::size_of_val(&ring::ZB_TRACE), 8 + zigbee::fwlog::ring::ENTRIES * 16);
 }
 
 pub(crate) fn count() -> usize {
     ring::ZB_TRACE.read32(4) as usize
+}
+
+#[test]
+fn the_light_is_logged_when_it_changes_and_not_again_for_the_same_state() {
+    let _s = sim::session();
+    rewind();
+    use bulb_core::command::{ColorMode, PowerOnBehavior, Shown, StateReport};
+    let mut s = StateReport {
+        on: true,
+        level: 200,
+        power_on_behavior: PowerOnBehavior::Previous,
+        startup_level: 0,
+        color_temp: 0,
+        startup_color_temp: 0,
+        color_mode: ColorMode::Temperature,
+        hue: 0,
+        sat: 0,
+        x: 0,
+        y: 0,
+        hue_moving: false,
+        level_fade: None,
+        ct_fade_ms: None,
+        colour_fading: false,
+        candle: false,
+        shown: Shown::default(),
+    };
+    light(&s);
+    light(&s);
+    assert_eq!(count(), 1);
+    assert_eq!(entry(0)[1] & 0x00ff_ffff, u32::from_le_bytes([zigbee::fwlog::id::LIGHT, 1, 200, 0]));
+    s.level = 10;
+    light(&s);
+    assert_eq!(count(), 2);
+}
+
+#[test]
+fn a_slow_main_loop_is_logged_from_a_twentieth_of_the_watchdog_and_late_from_half() {
+    let _s = sim::session();
+    rewind();
+    let ms = crate::reg::TICKS_PER_US * 1000;
+    loop_time(99 * ms, 2_000);
+    assert_eq!(count(), 0);
+    loop_time(100 * ms, 2_000);
+    loop_time(1_000 * ms, 2_000);
+    assert_eq!(count(), 2);
+    assert_eq!(entry(0)[1] & 0xffff, u32::from(zigbee::fwlog::id::LOOP_SLOW));
+    assert_eq!(entry(1)[1] & 0x00ff_ffff, u32::from_le_bytes([zigbee::fwlog::id::LOOP_SLOW, 1, 0, 0]));
+    assert_eq!(entry(1)[2], 2_000 << 16 | 1_000);
 }

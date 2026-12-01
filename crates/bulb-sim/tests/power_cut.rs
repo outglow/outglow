@@ -19,8 +19,8 @@ fn states(n: usize, seed: usize) -> Vec<Rec> {
             let k = i + seed;
             Config {
                 last_level: 1 + (k * 37 % 254) as u8,
-                last_on: k % 3 != 0,
-                power_on_behavior: if k % 5 == 0 { PowerOnBehavior::Previous } else { PowerOnBehavior::On },
+                last_on: !k.is_multiple_of(3),
+                power_on_behavior: if k.is_multiple_of(5) { PowerOnBehavior::Previous } else { PowerOnBehavior::On },
                 ..Config::default()
             }
             .encode()

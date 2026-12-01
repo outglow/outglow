@@ -510,7 +510,7 @@ fn clock_error(s: &mut BleSession) -> R<String> {
                     let state = s.lk().st.state().to_string();
                     s.drop_link(6000.0)?;
                     let got0 = drift(s, sca, 0, iv, n, &to)?;
-                    let miss0: Vec<i64> = (1..n).filter(|e| got0.as_ref().map_or(true, |g| !g.contains(e))).collect();
+                    let miss0: Vec<i64> = (1..n).filter(|e| got0.as_ref().is_none_or(|g| !g.contains(e))).collect();
                     if miss0.len() * 2 >= miss.len() && state == "connected" {
                         return Err(Stop::Inconclusive(format!(
                             "{name}: {} events not answered, but {} also without the clock error",

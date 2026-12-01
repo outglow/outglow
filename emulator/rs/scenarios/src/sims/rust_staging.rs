@@ -27,7 +27,7 @@ pub fn finalize(image: &[u8]) -> Vec<u8> {
         return fw;
     }
     let pad = (16 - fw.len() % 16) % 16;
-    fw.extend(std::iter::repeat(0xFF).take(pad));
+    fw.extend(std::iter::repeat_n(0xFF, pad));
     let size = (fw.len() + 4) as u32;
     fw[0x18..0x1C].copy_from_slice(&size.to_le_bytes());
     fw[6..8].copy_from_slice(&[0x5d, 0x02]);

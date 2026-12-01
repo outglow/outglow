@@ -18,9 +18,11 @@ export default defineConfig({
         homeAssistant: resolve(import.meta.dirname, "home-assistant.html"),
         flasher: resolve(import.meta.dirname, "flasher/index.html"),
         console: resolve(import.meta.dirname, "console/index.html"),
+        emulator: resolve(import.meta.dirname, "emulator.html"),
       },
     },
   },
+  worker: { format: "es" },
   test: {
     include: ["test/**/*.test.ts"],
   },

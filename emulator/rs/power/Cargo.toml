@@ -1,0 +1,12 @@
+[package]
+name = "power"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The currents of the TLSR8258's states with their sources (currents.toml) and the charge of times spent in them, as an interval with the states no source gives left out and named"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]

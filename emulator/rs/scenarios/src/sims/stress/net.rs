@@ -1062,7 +1062,7 @@ impl Mesh {
             .iter()
             .filter(|((r, _), (t, nb))| *r == p.id && now - *t < LS_ALIVE_MS && nb.contains(&p.short))
             .map(|((_, s), _)| *s)
-            .filter(|s| self.suspect.get(&(p.id, *s)).map_or(true, |u| *u < now))
+            .filter(|s| self.suspect.get(&(p.id, *s)).is_none_or(|u| *u < now))
             .collect();
         let hop = self.pick_hop(&alive, dst).or_else(|| self.pick_hop(&self.in_range(p.id), dst));
         let (st, _) = self.s.w.st(p.id);
@@ -1088,7 +1088,7 @@ impl Mesh {
                     && !self.s.w.air.off.contains(n)
             })
             .map(|(_, n)| self.short_of(*n))
-            .filter(|s| self.suspect.get(&(id, *s)).map_or(true, |u| *u < now))
+            .filter(|s| self.suspect.get(&(id, *s)).is_none_or(|u| *u < now))
             .collect()
     }
 
@@ -1115,7 +1115,7 @@ impl Mesh {
             .iter()
             .filter(|((r, _), (t, nb))| *r == NodeId::Coord && now - *t < LS_ALIVE_MS && nb.contains(&0x0000))
             .map(|((_, s), _)| *s)
-            .filter(|s| self.suspect.get(&(NodeId::Coord, *s)).map_or(true, |u| *u < now))
+            .filter(|s| self.suspect.get(&(NodeId::Coord, *s)).is_none_or(|u| *u < now))
             .filter(|s| !self.is_plug_short(*s))
             .collect();
         let c = &mut self.s.w.coord;

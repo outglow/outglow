@@ -37,7 +37,8 @@ jobs:
     name: Mutants in the changed code
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # a large change (a pull request that moves a crate) has hundreds of mutants in its lines over three passes
+    timeout-minutes: 240
     steps:
       # the pull request's head, not the merge commit: the diff's lines are its lines
       - uses: actions/checkout@v4
@@ -81,10 +82,12 @@ jobs:
             ${{ runner.temp }}/mutants/*/mutants.out/diff
           if-no-files-found: ignore
 
-  # the host workspace in 14 parts (round-robin: every part gets mutants of
-  # every crate, so the parts take about the same time), bulb-core with
-  # bulb-sim's tests in 2, bulb-tc32 (its own workspace) in 4: in one part
-  # the runner was lost or killed after 75-100 minutes, twice (2026-11-18)
+  # the host workspace in 6 parts (round-robin: every part gets mutants of
+  # every crate, so the parts take about the same time), bulb-tc32 (its own
+  # workspace) as the bulb in 4 and the code only the sensor compiles in one
+  # (crates/bulb-tc32/.cargo/mutants-sensor.toml): in one part the runner was lost or killed after 75-100
+  # minutes, twice (2026-11-18). The Zigbee stack, the lamp and bulb-core are
+  # mutated in their own repository (https://github.com/outglow/zigbee)
   shard:
     name: Mutants (${{ matrix.part.name }})
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -94,26 +97,17 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: "part 1 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 0/14 --sharding round-robin" }
-          - { name: "part 2 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 1/14 --sharding round-robin" }
-          - { name: "part 3 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 2/14 --sharding round-robin" }
-          - { name: "part 4 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 3/14 --sharding round-robin" }
-          - { name: "part 5 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 4/14 --sharding round-robin" }
-          - { name: "part 6 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 5/14 --sharding round-robin" }
-          - { name: "part 7 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 6/14 --sharding round-robin" }
-          - { name: "part 8 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 7/14 --sharding round-robin" }
-          - { name: "part 9 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 8/14 --sharding round-robin" }
-          - { name: "part 10 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 9/14 --sharding round-robin" }
-          - { name: "part 11 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 10/14 --sharding round-robin" }
-          - { name: "part 12 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 11/14 --sharding round-robin" }
-          - { name: "part 13 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 12/14 --sharding round-robin" }
-          - { name: "part 14 of 14", args: "--workspace --exclude crates/bulb-core/** --shard 13/14 --sharding round-robin" }
-          - { name: "bulb-core 1 of 2", args: "-p bulb-core --test-package bulb-core,bulb-sim --timeout 120 --shard 0/2 --sharding round-robin" }
-          - { name: "bulb-core 2 of 2", args: "-p bulb-core --test-package bulb-core,bulb-sim --timeout 120 --shard 1/2 --sharding round-robin" }
+          - { name: "part 1 of 6", args: "--workspace --shard 0/6 --sharding round-robin" }
+          - { name: "part 2 of 6", args: "--workspace --shard 1/6 --sharding round-robin" }
+          - { name: "part 3 of 6", args: "--workspace --shard 2/6 --sharding round-robin" }
+          - { name: "part 4 of 6", args: "--workspace --shard 3/6 --sharding round-robin" }
+          - { name: "part 5 of 6", args: "--workspace --shard 4/6 --sharding round-robin" }
+          - { name: "part 6 of 6", args: "--workspace --shard 5/6 --sharding round-robin" }
           - { name: "bulb-tc32 1 of 4", args: "--manifest-path crates/bulb-tc32/Cargo.toml --shard 0/4 --sharding round-robin" }
           - { name: "bulb-tc32 2 of 4", args: "--manifest-path crates/bulb-tc32/Cargo.toml --shard 1/4 --sharding round-robin" }
           - { name: "bulb-tc32 3 of 4", args: "--manifest-path crates/bulb-tc32/Cargo.toml --shard 2/4 --sharding round-robin" }
           - { name: "bulb-tc32 4 of 4", args: "--manifest-path crates/bulb-tc32/Cargo.toml --shard 3/4 --sharding round-robin" }
+          - { name: "bulb-tc32 as the sensor", args: "--manifest-path crates/bulb-tc32/Cargo.toml --config crates/bulb-tc32/.cargo/mutants-sensor.toml" }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/nix-shell

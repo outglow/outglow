@@ -93,7 +93,7 @@ fn an_image_that_fails_its_checksum_is_not_started() {
             assert_eq!(status(&mut rig), (3, 0, blocks), "{damage}");
             rig.write(OTA, &ota_packet(blocks, &[]));
         }
-        assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=2, "{damage}: done, failed");
+        assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 2), "{damage}: done, failed");
         rig.run(1500);
         let w = rig.world.borrow();
         assert!(!w.activated, "{damage}");
@@ -117,7 +117,7 @@ fn blocks_must_come_in_order_and_whole() {
     assert_eq!(status(&mut rig), (3, 0, 2));
     rig.write(OTA, &block(2));
     rig.write(OTA, &block(4));
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=2);
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 2));
     rig.write(OTA, &block(0));
     assert_eq!(status(&mut rig), (3, 0, 1));
 }
@@ -147,7 +147,7 @@ fn a_transfer_that_failed_while_erasing_is_not_started() {
     erase(&mut rig, &image);
     rig.central().send_att(&[&[0x52, OTA as u8, 0][..], &ota_packet(0xffff, &[])].concat());
     rig.run(100);
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=2);
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 2));
     rig.run(2000);
     assert!(!rig.world.borrow().activated);
 }
@@ -160,10 +160,10 @@ fn an_image_the_flash_did_not_keep_is_reported_as_failed() {
     let image = make_image(640, 5);
     let blocks = send_blocks(&mut rig, OTA, &image);
     rig.write(OTA, &ota_packet(blocks, &[]));
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=0, "the transfer itself was good");
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 0), "the transfer itself was good");
     rig.run(1200);
     assert!(!rig.world.borrow().activated);
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=2, "the check before the restart was not");
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 2), "the check before the restart was not");
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn an_update_is_busy_until_its_restart_or_the_end_of_its_connection() {
     let blocks = send_blocks(&mut rig, OTA, &image);
     assert!(rig.ble.borrow().ota_busy(), "the transfer");
     rig.write(OTA, &ota_packet(blocks, &[]));
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=0);
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 0));
     assert!(!rig.ble.borrow().ota_active());
     assert!(rig.ble.borrow().ota_busy(), "a good image waiting for its restart");
 
@@ -206,14 +206,14 @@ fn an_update_is_busy_until_its_restart_or_the_end_of_its_connection() {
     image[300] ^= 1;
     let blocks = send_blocks(&mut rig, OTA, &image);
     rig.write(OTA, &ota_packet(blocks, &[]));
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=2, "failed");
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 2), "failed");
     assert!(rig.ble.borrow().ota_busy(), "its central still reads the status");
     rig.central().terminate();
     rig.run(300);
     assert!(!rig.ble.borrow().ota_busy(), "not once that connection has ended");
     rig.connect();
     assert!(!rig.ble.borrow().ota_busy(), "nor in the next one, which has not touched the update");
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=2, "which still reads how the last one went");
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 2), "which still reads how the last one went");
     assert!(!rig.ble.borrow().ota_busy(), "reading the status holds nothing: anyone may");
     rig.write(OTA, &ota_packet(0, &image[..16]));
     assert!(rig.ble.borrow().ota_busy(), "a new transfer does");
@@ -231,7 +231,7 @@ fn larger_blocks_after_an_mtu_exchange() {
         rig.write(OTA, &ota_packet(i as u16, &b));
     }
     rig.write(OTA, &ota_packet(image.len().div_ceil(57) as u16, &[]));
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=0);
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 0));
     rig.run(1200);
     let w = rig.world.borrow();
     assert!(w.activated);
@@ -284,7 +284,7 @@ fn after_an_erase_the_first_block_must_be_block_zero() {
     rig.run(500);
     assert_eq!(status(&mut rig).0, 2);
     rig.write(OTA, &ota_packet(1, &image[16..32]));
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=2);
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 2));
 }
 
 #[test]
@@ -403,7 +403,7 @@ fn an_image_fills_the_staging_area_exactly_and_no_block_reaches_past_it() {
     rig.connect();
     assert_eq!(rig.att(&[0x02, 64, 0]), [0x03, 64, 0]);
     let blocks = send_in(&mut rig, &image, 48);
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=2, "the last of {blocks} blocks of 48 octets reached past the end");
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 2), "the last of {blocks} blocks of 48 octets reached past the end");
 }
 
 #[test]
@@ -445,5 +445,5 @@ fn blocks_may_be_one_octet_and_the_last_shorter_but_none_longer_than_the_first()
     rig.connect();
     rig.write(OTA, &ota_packet(0, &image[..16]));
     rig.write(OTA, &ota_packet(1, &image[16..33]));
-    assert_eq!(status(&mut rig).0..=status(&mut rig).1, 4..=2, "17 octets after 16");
+    assert_eq!((status(&mut rig).0, status(&mut rig).1), (4, 2), "17 octets after 16");
 }

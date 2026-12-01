@@ -59,7 +59,7 @@ pub fn write32(off: usize, v: u32) {
 #[cfg(not(target_os = "none"))]
 #[inline(always)]
 pub fn write32(off: usize, v: u32) {
-    crate::sim::write(off, 4, v as u32)
+    crate::sim::write(off, 4, v)
 }
 
 #[inline(always)]
@@ -166,6 +166,8 @@ pub const SYSTEM_TICK: usize = 0x740;
 pub const SYSTEM_TICK_CTRL: usize = 0x74f;
 pub const SYSTEM_TICK_IRQ: usize = 0x744;
 pub const SYSTEM_TICK_MODE: usize = 0x74c;
+pub const CAL_32K: usize = 0x750;
+pub const ALARM_32K: usize = 0x754;
 
 pub const PWM0_ENABLE: usize = 0x781;
 pub const PWM_CLK_DIV: usize = 0x782;
@@ -183,6 +185,12 @@ pub const IRQ_MASK_RF: u32 = 0x2000;
 pub const IRQ_ENABLE: usize = 0x643;
 
 pub const PWDN_CTRL: usize = 0x6f;
+pub const PWDN_SLEEP: u8 = 0x81;
+pub const MSPI_PADS: usize = 0x5a1;
+pub const PM_602: usize = 0x602;
+pub const fn gpio(port: u8) -> usize {
+    0x580 + 8 * port as usize
+}
 
 pub const PWM_ENABLE: usize = 0x780;
 

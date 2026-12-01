@@ -120,10 +120,7 @@ pub fn run(a: &Args, on: &mut dyn FnMut(&Outcome)) -> Vec<Outcome> {
             });
         }
         drop(tx);
-        rx.iter().map(|o| {
-            on(&o);
-            o
-        }).collect::<Vec<_>>()
+        rx.iter().inspect(|o| on(o)).collect::<Vec<_>>()
     });
     let mut out = out;
     let img_pos = |l: &str| a.images.iter().position(|i| i.label == l).unwrap_or(usize::MAX);

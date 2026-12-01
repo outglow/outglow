@@ -4,15 +4,23 @@ use clap::{Parser, Subcommand};
 
 mod boards;
 mod build;
+mod clippy;
 mod comments;
 mod compare;
 mod coverage;
+mod emu;
+mod image_hash;
 mod index;
+mod licenses;
 mod mutants;
 mod mutants_report;
 mod notes;
+mod profiles;
 mod sh;
+mod size;
 mod toolchain;
+mod web;
+mod web_assets;
 
 #[derive(Parser)]
 #[command(name = "cargo xtask")]
@@ -30,6 +38,8 @@ enum Task {
     #[doc = " The website's comparison data: the conformance tests on the original firmware and on Outglow"]
     Compare(compare::Args),
     Coverage(coverage::Args),
+    #[doc = " The SHA-256 of a bulb image built with a fixed version and no touchlink key; --check compares with xtask/image.lock"]
+    ImageHash(image_hash::Args),
     #[doc = " The Zigbee2MQTT OTA index and the web flasher's release list from built images"]
     Index(index::Args),
     #[doc = " Hand-written mutation tests (xtask/src/mutants/): break the code on purpose, the tests must notice"]
@@ -37,10 +47,19 @@ enum Task {
     MutantsReport(mutants_report::Args),
     #[doc = " The top of a release's notes: how to install, the files of every board"]
     ReleaseNotes(notes::Args),
+    #[doc = " Flash and RAM of a built image by crate and by module of the Zigbee stack (size.json of its build); --budget holds it to xtask/size.tsv"]
+    Size(size::Args),
     #[doc = " Download the prebuilt llvm-tc32 compiler (or say how to build it)"]
     Toolchain(toolchain::Args),
     #[doc = " Rust sources carry no comments: list them, or remove them with --fix"]
     Comments(comments::Args),
+    #[doc = " Clippy with warnings as errors, crate by crate, for the firmware with each feature set of CI and for the emulator's workspace and the website's emulator (emulator/rs/web)"]
+    Clippy,
+    #[doc = " The website's emulator (emulator/rs/web) for wasm32-unknown-unknown, through wasm-opt -O3; no imports, and no larger than xtask/web-size.tsv allows"]
+    Web(web::Args),
+    #[doc = " The emulator's assets for the site, before they are published: the module and only our own images, each with the manifest"]
+    #[doc = " of this commit and our board tag; no original firmware, nothing under or pointing to original/"]
+    WebAssets(web_assets::Args),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -52,12 +71,17 @@ fn main() -> anyhow::Result<()> {
         Task::Boards(a) => boards::run(a),
         Task::Compare(a) => compare::run(a),
         Task::Coverage(a) => coverage::run(a),
+        Task::ImageHash(a) => image_hash::run(a),
         Task::Index(a) => index::run(a),
         Task::Mutants(a) => mutants::run(a),
         Task::MutantsReport(a) => mutants_report::run(a),
         Task::ReleaseNotes(a) => notes::run(a),
+        Task::Size(a) => size::run(a),
         Task::Toolchain(a) => toolchain::run(a),
         Task::Comments(a) => comments::run(&a),
+        Task::Clippy => clippy::run(),
+        Task::Web(a) => web::run(a),
+        Task::WebAssets(a) => web_assets::run(a),
     }
 }
 

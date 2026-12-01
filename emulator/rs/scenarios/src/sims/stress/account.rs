@@ -348,7 +348,7 @@ pub fn report(m: &Mesh, a: &Account, t0: f64, t1: f64, title: &str) -> Vec<Strin
     let total: usize = classes.values().sum();
     out.push(format!("-- lost relays: {total}"));
     let mut cv: Vec<_> = classes.into_iter().collect();
-    cv.sort_by(|a, b| b.1.cmp(&a.1));
+    cv.sort_by_key(|a| std::cmp::Reverse(a.1));
     for (c, n) in &cv {
         out.push(format!("   {n:5}  {c}"));
     }
@@ -438,7 +438,7 @@ pub fn report(m: &Mesh, a: &Account, t0: f64, t1: f64, title: &str) -> Vec<Strin
     let total: usize = retx.values().sum();
     out.push(format!("-- MAC retransmissions by bulbs: {total}; why the attempt before got no ACK"));
     let mut rv: Vec<_> = retx.into_iter().collect();
-    rv.sort_by(|a, b| b.1.cmp(&a.1));
+    rv.sort_by_key(|a| std::cmp::Reverse(a.1));
     for (c, n) in &rv {
         out.push(format!("   {n:5}  {c}"));
         if std::env::var("STRESS_ACCOUNT").is_ok_and(|v| v == "2") {
@@ -496,7 +496,7 @@ pub fn report(m: &Mesh, a: &Account, t0: f64, t1: f64, title: &str) -> Vec<Strin
         out.push(format!("   MAC transmissions (firmware): {}", v.join("; ")));
     }
     let mut pv: Vec<_> = per_rx.into_iter().collect();
-    pv.sort_by(|a, b| b.1.cmp(&a.1));
+    pv.sort_by_key(|a| std::cmp::Reverse(a.1));
     out.push(format!("   by intended receiver: {}", pv.iter().map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(", ")));
     out
 }

@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use memcap as _;
 mod harness;
 mod model;

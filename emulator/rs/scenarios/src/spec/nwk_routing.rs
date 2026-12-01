@@ -242,9 +242,9 @@ fn is_rreq(rid: Option<u8>, target: Option<u16>, src: Option<u16>) -> impl Fn(&C
             return false;
         }
         let p = nwkp(f);
-        rid.map_or(true, |r| p[2] == r)
-            && target.map_or(true, |t| u16::from_le_bytes([p[3], p[4]]) == t)
-            && src.map_or(true, |x| f.nwk.as_ref().unwrap().src == x)
+        rid.is_none_or(|r| p[2] == r)
+            && target.is_none_or(|t| u16::from_le_bytes([p[3], p[4]]) == t)
+            && src.is_none_or(|x| f.nwk.as_ref().unwrap().src == x)
     }
 }
 
@@ -343,7 +343,7 @@ fn link_status_outgoing(s: &mut Session) -> R<String> {
         }
         let e = f.as_ref().map(ls_entries).unwrap_or_default();
         expect(
-            f.is_some() && eget(&e, a2).map_or(true, |x| x.1 == 0),
+            f.is_some() && eget(&e, a2).is_none_or(|x| x.1 == 0),
             format!(
                 "outgoing cost {} still reported after two Link Status frames of the neighbour that do not list the \
                  bulb",
@@ -377,7 +377,7 @@ fn broadcast_relay(s: &mut Session) -> R<String> {
     }
     let rel = s.frames(i, DUT, |f| nwk_is(f, 0, 0xFFFD, r.nwk_seq));
     let orig = match rel.first() {
-        Some(f) => copies.iter().filter(|c| c.t1 <= f.t0).last().unwrap_or(&copies[0]).clone(),
+        Some(f) => copies.iter().rfind(|c| c.t1 <= f.t0).unwrap_or(&copies[0]).clone(),
         None => copies[0].clone(),
     };
     expect(!rel.is_empty(), "the broadcast was not retransmitted")?;
@@ -955,7 +955,7 @@ fn link_status_ageing(s: &mut Session) -> R<String> {
         while s.now() - t0 < 95000.0 {
             let Some(f) = next_ls(s, 18000.0, None)? else { break };
             let e = ls_entries(&f);
-            if eget(&e, a3).map_or(true, |x| x.1 == 0) {
+            if eget(&e, a3).is_none_or(|x| x.1 == 0) {
                 return Ok(Some(s.now() - t0));
             }
         }

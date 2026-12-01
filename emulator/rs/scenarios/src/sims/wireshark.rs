@@ -136,6 +136,9 @@ const EXPECT: &[(&str, &str, usize)] = &[
     ("a_sleepy_end_device_joins_and_is_reported", "wpan.cmd == 0x02", 1),
     ("a_sleepy_end_device_joins_and_is_reported", "zbee_aps.cmd.id == 0x06 && zbee_aps.cmd.update_status == 1", 1),
     ("a_device_with_the_key_rejoins_without_permit_joining", "zbee_nwk.cmd.id == 0x07 && zbee_nwk.cmd.rejoin_status == 0", 1),
+    ("a_sleepy_end_device_joins_and_is_reported", "wpan.cmd == 0x04", 1),
+    ("a_sleepy_end_device_joins_and_is_reported", "zbee_nwk.cmd.id == 0x0b", 1),
+    ("a_sleepy_end_device_joins_and_is_reported", "zbee_nwk.cmd.id == 0x0c", 1),
     ("a_child_that_stops_polling_is_forgotten_and_told_to_rejoin", "zbee_nwk.cmd.id == 0x04 && zbee_nwk.cmd.leave.request == 1 && zbee_nwk.cmd.leave.rejoin == 1", 1),
     ("an_orphaned_child_is_told_where_its_network_is", "wpan.cmd == 0x08", 1),
     ("after_a_restart_children_that_moved_are_given_up", "zbee_aps.zdp_cluster == 0x001f", 1),
@@ -419,7 +422,7 @@ fn host(cx: &mut SimCtx, zb: &Zb) -> R<usize> {
     pcaps.sort();
     let senders_of = |f: &str| -> Vec<String> {
         let p = work.join(format!("{}.senders", &f[..f.len() - 5]));
-        std::fs::read_to_string(p).unwrap_or_default().split_whitespace().map(String::from).collect()
+        std::fs::read_to_string(p).unwrap_or_default().lines().filter_map(|l| l.split_whitespace().next()).map(String::from).collect()
     };
     let mut bad = 0usize;
     let (mut frames_total, mut bulb_total) = (0usize, 0usize);

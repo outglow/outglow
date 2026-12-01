@@ -171,7 +171,6 @@ pub struct Station {
 }
 
 impl Station {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(id: NodeId, channel: i64, pan: u16, short: Option<u16>, ext: u64, nwk_key: Key,
                seqs: (u8, u8, u8, u8, u8), fc_out: u32, upper_retries: u32) -> Station {
         Station {
@@ -241,7 +240,7 @@ impl Station {
         let e = &self.txq[0];
         let t = e.t.max(self.busy_until + 0.2).max(air.air_free_at() + 0.3);
         if t > now + 1e-9 {
-            if self.pump_at.map_or(true, |p| p > t || p <= now) {
+            if self.pump_at.is_none_or(|p| p > t || p <= now) {
                 self.pump_at = Some(t);
                 air.at(t, Ev::Node(self.id, StationEv::PumpFire));
             }
@@ -323,7 +322,7 @@ impl Station {
         self.send_psdu(air, mpdu, delay, if ar { Some(MAC_RETRIES) } else { None }, None);
     }
 
-    pub fn tx_nwk(&mut self, air: &mut Air, ftype: u8, dst: u16, payload: &[u8], o: &Tx) -> Sent {
+    pub fn nwk_frame(&mut self, ftype: u8, dst: u16, payload: &[u8], o: &Tx) -> (Vec<u8>, u16, Sent) {
         let seq = match o.nwk_seq {
             Some(s) => s,
             None => nx(&mut self.nwk_seq),
@@ -362,19 +361,21 @@ impl Station {
             sec,
         };
         let frame = nwk_build(ftype, dst, src, seq, payload, &no);
-        let (def_mac_dst, def_ar) = match self.ed_parent {
-            Some(p) => (Some(p), Some(true)),
-            None => (None, None),
-        };
-        let mac_dst = o.mac_dst.or(def_mac_dst).unwrap_or_else(|| {
+        let mac_dst = o.mac_dst.or(self.ed_parent).unwrap_or_else(|| {
             if dst >= 0xFFF8 {
                 0xFFFF
             } else {
                 *self.via.get(&dst).unwrap_or(&dst)
             }
         });
+        (frame, mac_dst, Sent { nwk_seq: seq, fc: fc_used, ..Default::default() })
+    }
+
+    pub fn tx_nwk(&mut self, air: &mut Air, ftype: u8, dst: u16, payload: &[u8], o: &Tx) -> Sent {
+        let def_ar = self.ed_parent.map(|_| true);
+        let (frame, mac_dst, sent) = self.nwk_frame(ftype, dst, payload, o);
         self.tx_mac_data(air, mac_dst, &frame, o.ar.or(def_ar), o.delay.unwrap_or(0.4), o.mac_src, o.pan);
-        Sent { nwk_seq: seq, fc: fc_used, ..Default::default() }
+        sent
     }
 
     pub fn tx_nwk_cmd(&mut self, air: &mut Air, dst: u16, cmd_payload: &[u8], o: &Tx) -> Sent {

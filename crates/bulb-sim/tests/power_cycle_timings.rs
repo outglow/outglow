@@ -75,14 +75,14 @@ fn walk(seed: u64, cycles: usize, sector: usize, cut_every: u64) -> Result<(usiz
     let mut last_reset_fuzzy = false;
     for i in 0..cycles {
         let ms = on_time(&mut r);
-        let warm = (r.next() % 12 == 0).then(|| r.next() % (ms + 1));
+        let warm = r.next().is_multiple_of(12).then(|| r.next() % (ms + 1));
         let eff = warm.map_or(ms, |w| w.min(ms));
         let pre = f.snapshot();
         f.clear_ops();
         let factory = run_on(&f, ms, warm, &mut r);
         let mut fuzzy = false;
         let ops = f.ops();
-        if cut_every > 0 && !ops.is_empty() && r.next() % cut_every == 0 {
+        if cut_every > 0 && !ops.is_empty() && r.next().is_multiple_of(cut_every) {
             let j = (r.next() as usize) % ops.len();
             let replay = pre.snapshot();
             for o in &ops[..j] {
@@ -112,7 +112,6 @@ fn walk(seed: u64, cycles: usize, sector: usize, cut_every: u64) -> Result<(usiz
                 return Err(format!("seed {seed} power-on {i}: a factory reset after {:?}", &history[n.saturating_sub(6)..]));
             }
         } else if pattern && before_clean && clean {
-            patterns += 1;
             return Err(format!("seed {seed} power-on {i}: no factory reset after {:?}", &history[n - 6..]));
         } else if pattern {
             misses_allowed += 1;
@@ -122,10 +121,10 @@ fn walk(seed: u64, cycles: usize, sector: usize, cut_every: u64) -> Result<(usiz
         }
         let _ = patterns;
         last_reset_fuzzy = factory && fuzzy || (retry && fuzzy && !factory && false);
-        history.push((kind(eff), fuzzy || (eff >= 5_400 && eff <= 6_600) || (eff >= 29_400 && eff <= 30_600)));
+        history.push((kind(eff), fuzzy || (5_400..=6_600).contains(&eff) || (29_400..=30_600).contains(&eff)));
         if factory {
             history.clear();
-            history.push((kind(eff), fuzzy || (eff >= 5_400 && eff <= 6_600) || (eff >= 29_400 && eff <= 30_600)));
+            history.push((kind(eff), fuzzy || (5_400..=6_600).contains(&eff) || (29_400..=30_600).contains(&eff)));
         }
     }
     Ok((resets, patterns, cuts_done, misses_allowed))

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emulator · Outglow</title>
+<meta name="description" content="Outglow's firmware images running on an emulated TLSR8258 in the browser: a drawn LILYGO T-Zigbee board with its LEDs, its supply and reset, the state of every pin and PWM channel, an estimate of the chip's current, and a log of the radio frames and, for the trace build, of what the firmware does.">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/src/style.css">
+<link rel="stylesheet" href="/src/emulator/emulator.css">
+</head>
+<body class="emu-page">
+<header class="site">
+  <a class="logo" href="./"><img src="/logo.svg" alt="" width="28" height="28">out<span>glow</span></a>
+  <button type="button" class="menu" aria-expanded="false" aria-controls="site-nav" aria-label="Menu"><span></span></button>
+  <nav id="site-nav" aria-label="Main navigation">
+    <a href="./">Overview</a>
+    <details class="nav-group">
+      <summary>Docs</summary>
+      <div class="nav-links">
+        <a href="why.html">Compare</a>
+        <a href="bulbs.html">Supported bulbs</a>
+        <a href="sensing.html">Sensing</a>
+        <a href="home-assistant.html">Home Assistant</a>
+        <a href="install.html">Install</a>
+      </div>
+    </details>
+    <details class="nav-group current">
+      <summary>Tools</summary>
+      <div class="nav-links">
+        <a href="flasher/index.html">Flasher</a>
+        <a href="console/index.html">Console</a>
+        <a href="emulator.html" aria-current="page">Emulator</a>
+      </div>
+    </details>
+    <a href="https://github.com/outglow/outglow">Source</a>
+  </nav>
+</header>
+<main class="emu">
+  <div class="emu-head">
+    <div>
+      <h1>Emulator</h1>
+      <p class="lead">Outglow's firmware, built from this repository, running on an emulated TLSR8258 in your browser,
+        with a Zigbee coordinator to join. Nothing is installed and nothing leaves the page.</p>
+    </div>
+    <p class="pill" id="run-state"><span class="dot"></span><span>Not started</span></p>
+  </div>
+
+  <section class="card emu-bench" id="bench" aria-labelledby="bench-title" hidden>
+    <div class="card-head"><h2 id="bench-title">Speed benchmark</h2></div>
+    <p class="muted small">The default image with its manifest, 30 s of emulated time as fast as this device goes:
+      boot (1 s, alone), scan (to 5 s, alone), join (a coordinator appears) and idle (joined, to 30 s), at every cpi,
+      with the idle loop skipped and emulated in full; with <code>&amp;ble=1</code>, at cpi 3 with the AwoX app connected after the idle phase. Keep the tab in front and the screen on.</p>
+    <p id="bench-state" role="status">Starting…</p>
+    <div class="table-wrap">
+      <table class="emu-bench-table">
+        <thead><tr><th>Run</th><th>Boot</th><th>Scan</th><th>Join</th><th>Idle</th><th>BLE connect</th><th>BLE held</th><th>All</th><th>Joined at</th></tr></thead>
+        <tbody id="bench-rows"></tbody>
+      </table>
+    </div>
+    <textarea id="bench-json" class="emu-bench-json" rows="12" readonly hidden aria-label="The result as JSON"></textarea>
+    <button type="button" id="bench-copy" hidden>Copy the JSON</button>
+  </section>
+
+  <section class="card emu-setup" aria-label="Image and emulation">
+    <div class="emu-pick">
+      <label class="field grow" for="image-select"><span>Firmware image</span>
+        <select id="image-select" disabled><option>Loading the list…</option></select>
+      </label>
+      <div class="field">
+        <span>Or your own build</span>
+        <label class="button file" for="own-files">Open .bin, .elf, .emu.json…</label>
+        <input id="own-files" class="visually-hidden" type="file" multiple accept=".bin,.elf,.json">
+      </div>
+    </div>
+    <p class="emu-where muted small" id="where">&nbsp;</p>
+    <p class="emu-image-source muted small" id="image-source"></p>
+    <div class="emu-layout" id="layout-ask" hidden>
+      <label class="field" for="layout-select"><span>The file names no board this page knows: where does it lie in flash?</span>
+        <select id="layout-select"></select>
+      </label>
+    </div>
+    <div class="emu-run">
+      <button type="button" class="primary" id="start">Start</button>
+      <button type="button" id="pause" disabled>Pause</button>
+      <label class="field inline" for="speed"><span>Speed</span><select id="speed"></select></label>
+      <label class="field inline" for="cpi"><span>Cycles per instruction</span><select id="cpi"></select></label>
+      <label class="check"><input type="checkbox" id="coord" checked> Coordinator on air</label>
+    </div>
+    <p class="emu-private muted small">A file you open stays in this browser: the page reads it from your disk and sends it nowhere.
+      You can also drop files onto the page. This page brings no firmware of a bulb's or a board's maker, and such images
+      are not yours to pass on.</p>
+    <p class="emu-error" id="error" role="alert" hidden></p>
+  </section>
+
+  <dl class="emu-stats" id="stats" aria-live="off">
+    <div><dt>Emulated time</dt><dd id="st-time">–</dd></div>
+    <div><dt>Speed</dt><dd id="st-speed">–</dd></div>
+    <div><dt>Capacity</dt><dd id="st-capacity">–</dd></div>
+    <div><dt>Network</dt><dd id="st-network">–</dd></div>
+    <div><dt>Frames on air</dt><dd id="st-frames">–</dd></div>
+    <div><dt>Resets</dt><dd id="st-resets">–</dd></div>
+  </dl>
+  <div class="emu-speed-note" id="speed-note" role="status" hidden>
+    <span class="speed-text"></span>
+    <button type="button" class="small speed-switch" hidden></button>
+    <button type="button" class="small speed-dismiss" hidden>Keep this cpi</button>
+  </div>
+
+  <section class="card emu-net" aria-labelledby="net-title">
+    <div class="card-head">
+      <h2 id="net-title">Network</h2>
+      <span class="muted small" id="net-note"></span>
+    </div>
+    <div class="net-bar">
+      <label class="field inline" for="net-layout"><span>Layout</span><select id="net-layout"></select></label>
+      <label class="field inline net-walls" for="net-walls"><span>Walls</span><input type="range" id="net-walls"><output id="net-walls-out" for="net-walls"></output></label>
+      <span class="net-add">
+        <label class="field inline" for="net-add-what"><span>Add</span><select id="net-add-what"></select></label>
+        <button type="button" class="small" id="net-add">Add</button>
+      </span>
+      <button type="button" class="small" id="net-remove" disabled>Remove</button>
+    </div>
+    <div class="net-main">
+      <div class="net-map-host" id="net-map"></div>
+      <ol class="net-list" id="net-list" aria-label="The nodes of the network"></ol>
+    </div>
+    <p class="muted small net-about">Every node stands on a floor in metres; what one hears of another follows from the distance and the walls
+      (−40 dBm a metre away, then a path loss exponent of 2.5 and the walls' dB per metre), with frames lost more and more over the last
+      6 dB before −97 dBm, below which nothing is heard. A model to place nodes with, not a measurement of a house. Solid lines are in
+      reach, dashed ones at its edge, bright ones carried a frame in the last 20 s; an arrow points from a child to its parent. Drag a node
+      to move it; choose one to see its board or light, pins, current, ZCL panel and firmware log below.</p>
+    <p class="small net-speed" id="net-speed" role="status"></p>
+  </section>
+
+  <div class="emu-grid">
+    <section class="card emu-view" aria-labelledby="view-title">
+      <div class="card-head">
+        <h2 id="view-title">Board</h2>
+        <span class="muted small" id="view-note"></span>
+      </div>
+      <div id="view"></div>
+      <div class="emu-sleep" id="sleep" aria-label="The chip's sleep" role="group" hidden></div>
+      <fieldset class="emu-controls power" id="power" disabled></fieldset>
+      <fieldset class="emu-controls zcl" id="controls" disabled></fieldset>
+    </section>
+
+    <section class="card emu-pins" aria-labelledby="pins-title">
+      <div class="card-head" id="pins-head">
+        <h2 id="pins-title">Pins and PWM</h2>
+      </div>
+      <div id="pins"></div>
+    </section>
+
+    <section class="card emu-current" aria-labelledby="current-title">
+      <div class="card-head">
+        <h2 id="current-title">Estimated current</h2>
+        <span class="muted small">TLSR8258, from the datasheet</span>
+      </div>
+      <div id="current"></div>
+    </section>
+
+    <section class="card emu-ble" aria-labelledby="ble-title">
+      <div class="card-head">
+        <h2 id="ble-title">Bluetooth</h2>
+        <span class="muted small">the AwoX app on a phone, emulated</span>
+      </div>
+      <div id="ble"></div>
+    </section>
+
+    <section class="card emu-log" aria-labelledby="log-title">
+      <div class="card-head">
+        <h2 id="log-title">Log</h2>
+        <div class="log-tabs" role="tablist" aria-label="Which log">
+          <button type="button" role="tab" id="tab-frames" aria-selected="true" aria-controls="pane-frames">Frames</button>
+          <button type="button" role="tab" id="tab-fw" aria-selected="false" aria-controls="pane-fw" tabindex="-1">Firmware <span class="fw-badge" id="fw-badge"></span></button>
+        </div>
+      </div>
+      <div class="log-pane" id="pane-frames" role="tabpanel" aria-labelledby="tab-frames">
+      <div class="log-bar">
+        <span class="muted small" id="log-count"></span>
+        <label class="check small"><input type="checkbox" id="log-follow" checked> Follow</label>
+        <button type="button" class="small" id="log-copy" title="Copy the selected lines as text, or every line shown when none is selected">Copy</button>
+        <button type="button" class="small" id="log-clear">Clear</button>
+      </div>
+      <div class="log-filters" role="group" aria-label="Filters of the log">
+        <label class="field inline" for="log-from"><span>From</span><select id="log-from"></select></label>
+        <label class="field inline" for="log-layer"><span>Layer</span><select id="log-layer"></select></label>
+        <label class="field inline" for="log-cluster"><span>Cluster</span><select id="log-cluster"></select></label>
+        <label class="check small"><input type="checkbox" id="log-no-ack"> No ACKs</label>
+        <label class="check small"><input type="checkbox" id="log-no-ls"> No Link Status</label>
+        <input type="search" id="log-text" class="log-find" placeholder="Find in the log" aria-label="Find in the log">
+        <span class="log-hidden small" id="log-hidden" aria-live="polite"></span>
+        <button type="button" class="small" id="log-reset" hidden>Show all</button>
+      </div>
+      <div class="log-table">
+        <div class="log-row log-head" aria-hidden="true"><span class="c-t">Time (s)</span><span class="c-ch">Ch</span><span class="c-who">From → to</span><span class="c-layer">Layer</span><span class="c-text">What</span></div>
+        <div class="log" id="emu-log" role="listbox" aria-multiselectable="true" aria-label="Emulation log: radio frames and events" tabindex="0"></div>
+      </div>
+      <div class="log-export">
+        <div class="log-pcap">
+          <button type="button" id="pcap-download" disabled>Download pcap</button>
+          <span class="muted small" id="pcap-note">The last 10,000 frames on air, with their FCS, for Wireshark or tshark.</span>
+        </div>
+        <div class="log-key">
+          <span class="small">Network key</span>
+          <code id="nwk-key"></code>
+          <button type="button" class="small" id="key-copy">Copy</button>
+          <span class="muted small">The emulated coordinator's own test key, used by no real network: in Wireshark, Preferences → Protocols → ZigBee → Pre-configured Keys.</span>
+        </div>
+      </div>
+      </div>
+      <div class="log-pane" id="pane-fw" role="tabpanel" aria-labelledby="tab-fw" hidden>
+        <div class="fw-note" id="fw-note" hidden>
+          <p id="fw-note-text"></p>
+          <button type="button" class="small" id="fw-trace" hidden>Run the trace build</button>
+        </div>
+        <div class="log-bar">
+          <span class="muted small" id="fw-count"></span>
+          <label class="check small"><input type="checkbox" id="fw-follow" checked> Follow</label>
+          <button type="button" class="small" id="fw-copy" title="Copy every line shown as text">Copy</button>
+          <button type="button" class="small" id="fw-save" title="Save every line shown as a text file">Download .txt</button>
+          <button type="button" class="small" id="fw-clear">Clear</button>
+        </div>
+        <div class="log-filters" role="group" aria-label="Filters of the firmware log">
+          <label class="field inline" for="fw-level"><span>Level</span><select id="fw-level"></select></label>
+          <label class="field inline" for="fw-sub"><span>Subsystem</span><select id="fw-sub"></select></label>
+          <input type="search" id="fw-text" class="log-find" placeholder="Find in the firmware log" aria-label="Find in the firmware log">
+          <span class="log-hidden small" id="fw-hidden" aria-live="polite"></span>
+        </div>
+        <div class="log-table fw-table">
+          <div class="log-row fw-row log-head" aria-hidden="true"><span class="c-t">Time (s)</span><span class="c-level">Level</span><span class="c-sub">Subsystem</span><span class="c-text">What the firmware did</span></div>
+          <div class="log" id="fw-log" role="list" aria-label="Firmware log: what the firmware did, read from its ring in the emulated RAM" tabindex="0"></div>
+        </div>
+        <p class="muted small fw-about">Read from the ring <code>ZB_TRACE</code> in the emulated RAM, without a UART: the trace build writes small binary events there and this page prints them from a table generated from the firmware's source. Times are in seconds of emulated time, the same axis as the frame log. Only the trace build has the ring; no bulb image carries it.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="site">
+  <p class="emu-license" id="emu-license">The emulator and the images: <strong>GPL-3.0-or-later</strong>
+    (<a id="emu-license-text" href="https://github.com/outglow/outglow">the license</a>), built from
+    <a id="emu-source" href="https://github.com/outglow/outglow">the source</a><span id="emu-commit"></span>.
+    The Rust packages in the module and their licenses: <a href="emulator/licenses.json">licenses.json</a>.</p>
+  <details class="emu-packages"><summary>Packages in the module</summary><ul id="emu-packages"></ul></details>
+  Outglow is free software under the GNU GPL version 3 or later.
+  Telink, LILYGO, Espressif and Zigbee are trademarks of their owners; Outglow is not affiliated with or endorsed by them.
+</footer>
+<script type="module" src="/src/emulator/main.ts"></script>
+<script type="module" src="/src/nav.ts"></script>
+</body>
+</html>

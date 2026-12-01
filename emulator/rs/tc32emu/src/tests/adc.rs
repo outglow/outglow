@@ -1,7 +1,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use super::{digest_u32, rbg_machine};
-use crate::{Machine, ADC_VBAT_CODE, SRAM_BASE};
+use super::chips::{analog_read, analog_write, machine_of};
+use crate::{Chip, Machine, ADC_VBAT_CODE, SRAM_BASE, VDD_MV, VREF_1P2_MV};
 
 fn adc_digests() -> HashMap<&'static str, &'static str> {
     [
@@ -202,4 +203,101 @@ fn adc_modes() {
         assert_eq!(again, cs, "{}: setting it again does not start its sequence afresh", name);
     }
     assert!(adc_machine(-1, 0).reg_write(0xFFE8, 4, 9).is_err(), "an unknown mode is not refused");
+}
+
+fn polled(m: &mut Machine) -> u32 {
+    let lo = analog_read(m, 0xF7) as u32;
+    let hi = analog_read(m, 0xF8) as u32;
+    assert_eq!(hi & 0x80, 0x80, "the valid bit of 0xf8");
+    (hi & 0x7F) << 8 | lo
+}
+
+fn gpio_measuring(m: &mut Machine, port: usize, pin: usize) {
+    let b = 0x580 + 8 * port;
+    m.regs[b + 6] |= 1 << pin;
+    m.regs[b + 3] |= 1 << pin;
+    m.regs[b + 2] &= !(1 << pin);
+}
+
+fn misc_set_up(m: &mut Machine, input: u8, vref: u8, prescale: u8) {
+    analog_write(m, 0xE8, input << 4 | 0x0F);
+    analog_write(m, 0xE7, vref << 4);
+    analog_write(m, 0xFA, prescale << 6 | 0x3D);
+    analog_write(m, 0xFC, 0x00);
+}
+
+#[test]
+fn the_8258_selects_the_misc_input_in_0xe8_and_the_8278_in_0xeb() {
+    assert_eq!((Chip::Tlsr8258.adc_misc_input(), Chip::Tlsr8278.adc_misc_input()), (0xE8, 0xEB));
+    let mut m = machine_of(Chip::Tlsr8258);
+    m.reg_write(0xFFE8, 4, 1).unwrap();
+    analog_write(&mut m, 0xEB, 0xFF);
+    analog_write(&mut m, 0xE8, 0x4F);
+    analog_write(&mut m, 0xFC, 0x00);
+    assert_eq!(m.adc_input(), 4);
+    assert_eq!(polled(&mut m), m.adc_code, "0xeb is the resolution of the left and right channels on the 8258");
+    analog_write(&mut m, 0xE8, 0xFF);
+    assert_eq!(polled(&mut m), ADC_VBAT_CODE as u32, "VBAT through 0xe8");
+    let mut m = machine_of(Chip::Tlsr8278);
+    m.reg_write(0xFFE8, 4, 1).unwrap();
+    analog_write(&mut m, 0xE8, 0xFF);
+    analog_write(&mut m, 0xEB, 0x4F);
+    analog_write(&mut m, 0xFC, 0x00);
+    assert_eq!(polled(&mut m), m.adc_code, "the 8278 reads its input from 0xeb");
+}
+
+#[test]
+fn a_gpio_driven_high_reads_the_supply_through_the_reference_and_the_pre_scaling() {
+    let mut m = machine_of(Chip::Tlsr8258);
+    misc_set_up(&mut m, 7, 2, 3);
+    assert_eq!(polled(&mut m), m.adc_code, "PB6 neither an output nor high");
+    gpio_measuring(&mut m, 1, 6);
+    let code = polled(&mut m);
+    assert_eq!(code, 2876, "3.3 V / 8 against 1175 mV, rounded");
+    assert_eq!((code * 8 * VREF_1P2_MV) >> 13, VDD_MV, "the vendor's conversion gives the supply back");
+    m.vdd_mv = 2_000;
+    assert_eq!(polled(&mut m), 1743);
+    misc_set_up(&mut m, 7, 2, 2);
+    assert_eq!(polled(&mut m), 3486, "pre-scaling 1/4");
+    misc_set_up(&mut m, 7, 0, 3);
+    assert_eq!(polled(&mut m), 3413, "the 0.6 V reference");
+    misc_set_up(&mut m, 7, 1, 3);
+    assert_eq!(polled(&mut m), 2276, "the 0.9 V reference");
+    m.vdd_mv = 6_000;
+    misc_set_up(&mut m, 7, 2, 0);
+    assert_eq!(polled(&mut m), 0x1FFF, "above the reference the code is full scale");
+    misc_set_up(&mut m, 7, 3, 3);
+    assert_eq!(polled(&mut m), m.adc_code, "a reference of VBAT/N is not modelled");
+    m.vdd_mv = 3_000;
+    misc_set_up(&mut m, 7, 2, 3);
+    m.reg_write(0xFFE4, 4, 1 << 24 | 7 << 16 | 0x0123).unwrap();
+    assert_eq!(polled(&mut m), 0x0123, "a code set for the input wins");
+    m.reg_write(0xFFE4, 4, 0).unwrap();
+    assert_eq!(polled(&mut m), 2614);
+    misc_set_up(&mut m, 9, 2, 3);
+    assert_eq!(polled(&mut m), m.adc_code, "PC4 is not driven");
+    gpio_measuring(&mut m, 2, 4);
+    assert_eq!(polled(&mut m), 2614, "PC4 is input 9");
+    misc_set_up(&mut m, 10, 2, 3);
+    gpio_measuring(&mut m, 2, 5);
+    assert_eq!(polled(&mut m), 2614, "PC5 is input 10");
+    m.regs[0x58B] &= !(1 << 6);
+    misc_set_up(&mut m, 7, 2, 3);
+    assert_eq!(polled(&mut m), m.adc_code, "PB6 driven low");
+    misc_set_up(&mut m, 0, 2, 3);
+    assert_eq!(polled(&mut m), m.adc_code, "no input");
+}
+
+#[test]
+fn the_dfifo_of_a_gpio_driven_high_holds_the_supply() {
+    let mut m = machine_of(Chip::Tlsr8258);
+    misc_set_up(&mut m, 2, 2, 3);
+    gpio_measuring(&mut m, 1, 1);
+    adc_clear(&mut m);
+    m.regs[0xB08] = (ADC_BUF & 0xFF) as u8;
+    m.regs[0xB09] = ((ADC_BUF >> 8) & 0xFF) as u8;
+    m.regs[0xB0A] = 1;
+    m.regs[0xB10] |= 0x04;
+    adc_update(&mut m);
+    assert!((0..ADC_SLOTS).all(|i| adc_slot(&m, i) == 2876), "PB1 at 3.3 V in every slot");
 }

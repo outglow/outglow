@@ -192,11 +192,7 @@ fn fuzz_centrals_in_turn() {
 fn long_case(seed: u64) -> Result<usize, String> {
     let mut r = R(seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1);
     let mut rig = Rig::new(DIMMABLE);
-    let mut p = Params::default();
-    p.interval = 6;
-    p.timeout = 100;
-    p.map = channel_map(&mut r);
-    rig.central().params = p;
+    rig.central().params = Params { interval: 6, timeout: 100, map: channel_map(&mut r), ..Params::default() };
     rig.central().connect = true;
     rig.run(1500);
     if rig.state() != LinkState::Connected {

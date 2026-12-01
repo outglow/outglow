@@ -192,8 +192,8 @@ pub fn fetch_box<B: Bus>(b: &mut B, timeout: f64) -> Result<(Vec<u8>, Vec<usize>
             Msg::State(s) => page_of(&s),
             Msg::Subscribed | Msg::Failed(_) => None,
         }) {
-            if !pages.contains_key(&n) {
-                pages.insert(n, data);
+            if let std::collections::btree_map::Entry::Vacant(e) = pages.entry(n) {
+                e.insert(data);
                 last = b.clock();
             }
         }

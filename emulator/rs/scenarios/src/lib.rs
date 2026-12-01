@@ -4,6 +4,7 @@ pub mod chan;
 pub mod coord;
 pub mod crypto;
 pub mod frames;
+pub mod fwlog;
 pub mod image;
 mod par;
 pub mod pcap;

@@ -9,28 +9,71 @@ description = "Bare-metal bulb firmware for the Telink TLSR8258 (TC32 core): sta
 # llvm-tc32 clang/lld). It is not a member of the host workspace.
 [workspace]
 
+# The package is clean under clippy's default set (`cargo xtask clippy`, each
+# feature set of CI). A lint is switched off only here, with its reason, never
+# by an attribute in the code.
+[workspace.lints.clippy]
+# the index is a value as well (a register's offset, a byte to fill in), which the iterator form hides
+needless_range_loop = "allow"
+# TakeOnce hands out the one &'static mut of its static from &'static self; that is what it is for
+mut_from_ref = "allow"
+# a table's size is a limit of the stack's profile, 0 in the sensor's (no children, no pending frames): `len().min(SLOTS)` is 0 there by design
+unnecessary_min_or_max = "allow"
+
+[lints]
+workspace = true
+
 [lib]
 crate-type = ["staticlib"]
 
 [features]
-default = ["ble", "sense"]
+# What `cargo xtask build` makes of an image comes from its profile
+# (xtask/src/profiles.rs), which names these features and those of the stack
+# (zigbee/profile-router-light for the bulb); the build turns the default
+# off. The default is the bulb's, for the host tests of the drivers.
+default = ["ble", "sense", "zigbee/profile-router-light"]
 # Bluetooth LE next to Zigbee: the stock bulb's profile for the AwoX app and
-# for updates over BLE (`cargo xtask build --no-ble` leaves it out).
-ble = ["dep:ble"]
+# for updates over BLE (the profile bulb-noble leaves it out).
+ble = ["dep:ble", "zigbee/diagnostics"]
 # Diagnostics: a ring in SRAM (ZB_TRACE) with what became of every frame
-# the stack handled and what kept the radio from 802.15.4, for the
-# emulator's test harness (`cargo xtask build --trace`). Not for the bulbs.
-trace = []
+# the stack handled, what kept the radio from 802.15.4 and the events of the
+# firmware log (zigbee/fwlog: states, neighbours, routes, keys, NV, ZCL,
+# light, OTA, boot), for the emulator's test harness and the website's
+# emulator (the profile bulb-trace). Not for the bulbs.
+trace = ["zigbee/fwlog"]
 # Motion sensing from the RSSI of frames between bulbs (docs/rf-sensing.md):
-# probes, Occupancy Sensing and the manufacturer cluster 0xFC5E. In every
-# image, off until switched on from Zigbee; `cargo xtask build --no-sense`
-# leaves it out.
-sense = ["zigbee/sense"]
+# probes, Occupancy Sensing and the manufacturer cluster 0xFC5E, the
+# application of crates/zigbee-sense around the lamp. In every image, off
+# until switched on from Zigbee; the profile bulb-nosense leaves it out.
+sense = ["dep:zigbee-sense"]
+# The test image of a battery board (the profile sensor, on the LILYGO
+# T-Zigbee): the firmware sleeps through zigbee::stack::run, the TLSR8258's
+# suspend and deep sleep with retention (src/sleep.rs), and is a sleepy end
+# device instead of the bulb: the application of src/sensor.rs, with Basic
+# (on battery), Power Configuration, a Temperature Measurement reported
+# by the stack and Poll Control, and two wake inputs. Only this feature
+# compiles src/sensor.rs, so the bulb's images and tests know nothing of it;
+# the stack's features, power-config and poll-control among them, come from
+# its profile (profile-sleepy-sensor). The Temperature Measurement is the
+# block of zigbee-sensors (ZCL-11), its feature temperature only.
+sensor = ["dep:zigbee-sensors"]
+# The sensor with the client of the OTA Upgrade cluster (ZCL-10): the
+# endpoint lists the output cluster 0x0019 and the stack downloads with
+# OtaPolicy::SLEEPY, polling fast only from each request to its answer and
+# writing the staging area only while the supply holds (FlashSupply). Not in
+# the profile sensor: the LILYGO T-Zigbee's layout (BARE_512K) has no staging
+# area yet, so the client finds no room for an image (NO_ROOM) until the
+# board gets a second image bank, and it costs about 3.8 KB of flash.
+sensor-ota = ["sensor", "zigbee/ota-client"]
 
 [dependencies]
-bulb-core = { path = "../bulb-core" }
-zigbee = { path = "../zigbee" }
+bulb-core = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+zigbee = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d", default-features = false }
+zigbee-light = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+zigbee-bulb = { path = "../zigbee-bulb" }
 ble = { path = "../ble", optional = true }
+zigbee-sense = { path = "../zigbee-sense", optional = true }
+zigbee-sensors = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d", default-features = false, features = ["temperature"], optional = true }
 
 [profile.release]
 opt-level = "z"

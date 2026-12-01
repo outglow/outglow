@@ -407,7 +407,7 @@ fn group_spread(m: &Mesh, t: f64, want: Option<bool>, window: f64) -> (usize, Op
             continue;
         }
         let ch: Vec<&(f64, bool)> = m.light_log[i].iter().filter(|(x, _)| *x >= t && *x < t + window).collect();
-        let hit = ch.iter().find(|(_, on)| want.map_or(true, |w| *on == w));
+        let hit = ch.iter().find(|(_, on)| want.is_none_or(|w| *on == w));
         if let Some((x, _)) = hit {
             lat.push(*x - t);
         }

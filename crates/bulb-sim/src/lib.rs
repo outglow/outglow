@@ -214,6 +214,12 @@ impl Harness {
     }
 }
 
+impl Default for Harness {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FlashOp {
     Program { addr: usize, data: Vec<u8> },
@@ -299,7 +305,7 @@ impl NorFlash {
                 for k in 0..s {
                     let old = i.mem[addr + k - base];
                     let keep = undone(k, old) & !old;
-                    i.mem[addr + k - base] = 0xFF & !keep;
+                    i.mem[addr + k - base] = !keep;
                 }
             }
         }

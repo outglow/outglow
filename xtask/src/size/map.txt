@@ -1,0 +1,142 @@
+     VMA      LMA     Size Align Out     In      Symbol
+       0        0        0     1 . = 0x0
+       0        0      10c     4 .vectors
+       0        0      10c     4         /outglow/target/tc32/start.o:(.vectors)
+       0        0        0     1                 $t
+       1        1        0     1                 __start
+       2        2        0     1                 $d
+      10       10        0     1                 $t
+      12       12        0     1                 $d
+      20       20        0     1                 $t
+      21       21        0     1                 __reset
+      a8       a8        0     1                 $d
+      e4       e4        0     1                 $t
+     10c      10c      b2c     4 .ram_code
+     10c      10c      b2c     4         /outglow/target/tc32/rust.o:(.ram_code)
+     10c      10c        0     1                 $t
+     10d      10d      400     1                 irq_handler
+     4d4      4d4        0     1                 $d
+     50c      50c        0     1                 $t
+     50d      50d       8c     1                 bulb_tc32::radio::set_state
+     588      588        0     1                 $d
+     598      598        0     1                 $t
+     599      599       70     1                 bulb_tc32::ble_radio::set_channel
+     600      600        0     1                 $d
+     c38      c38        8     1 . = ALIGN(16)
+     c40      c40        0     1 _rstored_ = .
+     c40      c40        0     1 _ramcode_size_div_16_align_256_ = ((. + 255) / 256) * 16
+     c40      c40        0     1 _ramcode_size_align_256_ = ((. + 255) / 256) * 256
+     c40      c40    6a000     1 . = _rstored_ + FW_OFFSET
+   6ac40      c40    28d92     4 .text
+   6ac40      c40        e     4         /outglow/target/tc32/rust.o:(.text.__aeabi_idivmod)
+   6ac40      c40        0     1                 $t
+   6ac41      c41        e     1                 __aeabi_idivmod
+   6acfa      cfa       36     2         /outglow/target/tc32/rust.o:(.text._RINvNvNtCs1SGCbVjsdvo_4core3ptr25swap_nonoverlapping_bytes26swap_nonoverlapping_chunksKj4_ECskQ6lcSvD5u4_3ble)
+   6acfa      cfa        0     1                 $t
+   6acfb      cfb       36     1                 core::ptr::swap_nonoverlapping_bytes::swap_nonoverlapping_chunks::<4>
+   6ad78      d78       38     4         /outglow/target/tc32/rust.o:(.text._RNvCskQ6lcSvD5u4_3ble4kind)
+   6ad78      d78        0     1                 $t
+   6ad79      d79       38     1                 ble::kind
+   6ada8      da8        0     1                 $d
+   6add2      dd2       52     2         /outglow/target/tc32/rust.o:(.text._RNvMNtCskQ6lcSvD5u4_3ble2llNtB2_4Link5drift)
+   6add2      dd2        0     1                 $t
+   6add3      dd3       52     1                 <ble::ll::Link>::drift
+   6bfea     1fea        e     2         /outglow/target/tc32/rust.o:(.text._RNCNvNtCskQ6lcSvD5u4_3ble3pdu12next_channel0B5_)
+   6bfea     1fea        0     1                 $t
+   6bfeb     1feb        e     1                 ble::pdu::next_channel::{closure#0}
+   6d278     3278        8     2         /outglow/target/tc32/rust.o:(.text.main)
+   6d278     3278        0     1                 $t
+   6d279     3279        8     1                 main
+   71f08     7f08       34     4         /outglow/target/tc32/rust.o:(.text._RNvXs_NtCs4BCmEso0s9G_9bulb_tc322zbNtB4_7Tc32HalNtNtCsdKAHTBPaNMK_6zigbee3hal3Hal6now_ms)
+   71f08     7f08        0     1                 $t
+   71f09     7f09       34     1                 <bulb_tc32::zb::Tc32Hal as zigbee::hal::Hal>::now_ms
+   71f38     7f38        0     1                 $d
+   71f3c     7f3c      46e     4         /outglow/target/tc32/rust.o:(.text.unlikely._RNvNtCs4BCmEso0s9G_9bulb_tc322zb9start_ble)
+   71f3c     7f3c        0     1                 $t
+   71f3d     7f3d      468     1                 bulb_tc32::zb::start_ble
+   72310     8310        0     1                 $d
+   723a4     83a4        0     1                 $t
+   723e4     83e4       14     4         /outglow/target/tc32/rust.o:(.text._RNvYNCNvMs9_NtCsdKAHTBPaNMK_6zigbee5stackINtBa_5StackNtNtCs4BCmEso0s9G_9bulb_tc322zb7Tc32HalE9set_lights0_0INtNtNtCs1SGCbVjsdvo_4core3ops8function6FnOnceTRNtNtCs71V6raCYYoU_9bulb_core7command7CommandEE9call_onceBT_)
+   723e4     83e4        0     1                 $t
+   723e5     83e5       14     1                 <<zigbee::stack::Stack<bulb_tc32::zb::Tc32Hal>>::set_light::{closure#2} as core::ops::function::FnOnce<(&bulb_core::command::Command,)>>::call_once
+   723f4     83f4        0     1                 $d
+   7f9d4    159d4       60     4         /outglow/target/tc32/rust.o:(.text._RNvMNtNtCsdKAHTBPaNMK_6zigbee5stack3netINtB4_5StackNtNtCs4BCmEso0s9G_9bulb_tc322zb7Tc32HalE6ext_ofBR_)
+   7f9d4    159d4        0     1                 $t
+   7f9d5    159d5       60     1                 <zigbee::stack::Stack<bulb_tc32::zb::Tc32Hal>>::ext_of
+   7fa2c    15a2c        0     1                 $d
+   8aaa4    20aa4        8     2         /outglow/target/tc32/rust.o:(.text.unlikely._RNvNvNvXsZ_NtNtCs1SGCbVjsdvo_4core3cmp5implstNtBb_3Ord5clamp8do_panic7runtime.10)
+   8aaa4    20aa4        0     1                 $t
+   8aaa5    20aa5        8     1                 <u16 as core::cmp::Ord>::clamp::do_panic::runtime (.10)
+   8b40c    2140c       84     4         /outglow/target/tc32/rust.o:(.text._RNvNtNtCsdKAHTBPaNMK_6zigbee5stack3zcl8writable)
+   8b40c    2140c        0     1                 $t
+   8b40d    2140d       84     1                 zigbee::stack::zcl::writable
+   8b488    21488        0     1                 $d
+   92454    28454       78     2         /outglow/target/tc32/rust.o:(.text._RNvMs0_NtNtCsdKAHTBPaNMK_6zigbee5stack4diagNtB5_4Diag5event)
+   92454    28454        0     1                 $t
+   92455    28455       78     1                 <zigbee::stack::diag::Diag>::event
+   92fcc    28fcc      1f8     4         /outglow/target/tc32/rust.o:(.text._RNvNtNtCsdKAHTBPaNMK_6zigbee5stack2gp5parse)
+   92fcc    28fcc        0     1                 $t
+   92fcd    28fcd      1f8     1                 zigbee::stack::gp::parse
+   931bc    291bc        0     1                 $d
+   939d8    299d8     41fc     8 .rodata
+   939d8    299d8        c     1         /outglow/target/tc32/rust.o:(.rodata..Lalloc_58e252e80e2cf1f8ff089afe55663286)
+   93a44    29a44       28     4         <internal>:(.rodata.cst8)
+   943e0    2a3e0      398     4         /outglow/target/tc32/rust.o:(.rodata._RNvNtCskQ6lcSvD5u4_3ble3att5TABLE)
+   943e0    2a3e0      398     1                 ble::att::TABLE
+   969c4    2c9c4      100     1         /outglow/target/tc32/rust.o:(.rodata._RNvNtCs4UB2q0Y6qxh_9zb_crypto3aes4SBOX)
+   969c4    2c9c4      100     1                 zb_crypto::aes::SBOX
+   97bd4    2dbd4        0     1 . = ALIGN(4)
+   97bd4    2dbd4        0     1 _dstored_ = .
+   97bd4    2dbd4        0     1 _dstored_bin_ = . - FW_OFFSET
+   97bd4    2dbd4        0     1 _ictag_start_ = 0x840000 + _ramcode_size_align_256_
+   97bd4    2dbd4        0     1 _ictag_end_ = _ictag_start_ + 0x100
+   97bd4    2dbd4   7a9a2c     1 . = 0x840900 + _ramcode_size_align_256_
+  841600    2dbd4      118     4 .data
+  841600    2dbd4        0     1         . = ALIGN(4)
+  841600    2dbd4        0     1         _start_data_ = .
+  841600    2dbd4        1     1         /outglow/target/tc32/rust.o:(.data._RNvNtCs4BCmEso0s9G_9bulb_tc325radio11FREQ_OFFSET)
+  841600    2dbd4        1     1                 bulb_tc32::radio::FREQ_OFFSET
+  8416b4    2dc88       64     4         /outglow/target/tc32/rust.o:(.data..L_MergedGlobals)
+  8416b4    2dc88        1     1                 bulb_tc32::ble::TIDY
+  8416b5    2dc89        1     1                 bulb_tc32::ble_radio::SN_NESN
+  8416b6    2dc8a        2     1                 bulb_tc32::radio::PAN
+  8416b8    2dc8c        2     1                 bulb_tc32::radio::SHORT
+  8416ba    2dc8e        2     1                 bulb_tc32::radio::PROBE_PAN
+  8416bc    2dc90        8     1                 BULB_NET
+  8416c4    2dc98        8     1                 bulb_tc32::ble_radio::EMPTY
+  8416cc    2dca0        c     1                 bulb_tc32::radio::ACK_BUF
+  8416d8    2dcac       40     1                 bulb_tc32::radio::CHILDREN
+  841718    2dcec        0     1         . = ALIGN(4)
+  841718    2dcec        0     1         _end_data_ = .
+  841718    2dcec      1e4     4 .noinit
+  841718    2dcec        0     1         . = ALIGN(4)
+  841718    2dcec      1e4     4         /outglow/target/tc32/rust.o:(.noinit)
+  841718    2dcec      1e4     1                 bulb_tc32::zb::RETAINED
+  8418fc    2ded0        0     1         . = ALIGN(4)
+  841900    2ded4     684c     8 .bss
+  841900    2ded4        0     1         . = ALIGN(4)
+  841900    2ded4        0     1         _start_bss_ = .
+  841900    2ded4     42c0     8         /outglow/target/tc32/rust.o:(.bss._RNvNtCs4BCmEso0s9G_9bulb_tc322zb4LINK)
+  841900    2ded4     42c0     1                 bulb_tc32::zb::LINK
+  848088    3465c       64     8         /outglow/target/tc32/rust.o:(.bss..L_MergedGlobals.2)
+  848088    3465c        8     1                 bulb_tc32::radio::EXT
+  848090    34664        8     1                 bulb_tc32::radio::SAVED32
+  848098    3466c        9     1                 bulb_tc32::radio::SAVED8
+  8480a1    34675       10     1                 bulb_tc32::ble_radio::FIFO_KIND
+  8480b4    34688       1c     1                 BLE_RADIO
+  8480d0    346a4       1c     1                 bulb_tc32::zb::BLE_STATS
+  84814c    34720        0     1         . = ALIGN(4)
+  84814c    34720        0     1         _end_bss_ = .
+  84814c    34720        0     1 _bin_size_ = _dstored_bin_ + (_end_data_ - _start_data_)
+  84814c    34720        0     1 
+  84814c    34720        0     1 _irq_stack_top_ = 0x850000
+  84814c    34720        0     1 _stack_end_ = _irq_stack_top_ - 0x400
+  84814c    34720        0     1 
+  84814c    34720        0     1 
+  84814c    34720        0     1 
+       0        0       1e     1 .ARM.attributes
+       0        0       1e     1         /outglow/target/tc32/start.o:(.ARM.attributes)
+       0        0     8af0     4 .symtab
+       0        0     8af0     4         <internal>:(.symtab)
+       0        0       5f     1 .shstrtab
+       0        0    112ee     1 .strtab

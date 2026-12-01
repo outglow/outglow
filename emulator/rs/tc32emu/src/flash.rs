@@ -28,6 +28,15 @@ pub struct ProtectedAddrs {
     pub last: i64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FlashTally {
+    pub programs: u64,
+    pub program_bytes: u64,
+    pub program_us: i64,
+    pub erases: u64,
+    pub erase_us: i64,
+}
+
 pub struct Flash {
     pub mem: Vec<u8>,
     pub size: usize,
@@ -55,6 +64,7 @@ pub struct Flash {
     pub tse_us: i64,
     pub tbe32_us: i64,
     pub tbe64_us: i64,
+    pub tally: FlashTally,
     pub(crate) wrote_events: Vec<(&'static str, usize, usize)>,
 }
 
@@ -92,6 +102,7 @@ impl Flash {
             tse_us: cfg.flash_tse_us,
             tbe32_us: cfg.flash_tbe32_us,
             tbe64_us: cfg.flash_tbe64_us,
+            tally: FlashTally::default(),
             wrote_events: Vec::new(),
         };
         if size < FLASH_MEM && jedec[2] == 0x14 {
@@ -304,6 +315,7 @@ impl Flash {
             }
             let n = self.mem.len() as i64;
             self.log.push(FlashOp::new("chip erase", 0, n, String::new()));
+            self.tally.erases += 1;
             self.wel = false;
         } else if cmd == 0x06 {
             self.wel = true;
@@ -322,6 +334,9 @@ impl Flash {
                 }
                 self.wrote("program", addr, data.len());
                 let us = self.tpp_us;
+                self.tally.programs += 1;
+                self.tally.program_bytes += data.len() as u64;
+                self.tally.program_us += us;
                 self.start_busy(us);
             }
         } else if (cmd == 0x20 || cmd == 0x52 || cmd == 0xD8) && self.wel && has_addr {
@@ -345,6 +360,8 @@ impl Flash {
                     0x52 => self.tbe32_us,
                     _ => self.tbe64_us,
                 };
+                self.tally.erases += 1;
+                self.tally.erase_us += us;
                 self.start_busy(us);
             }
         }
@@ -366,7 +383,7 @@ impl Flash {
 
     pub fn protected(&self, addr: i64, n: i64) -> bool {
         let (r, protected, _) = self.protected_range();
-        protected && addr <= r.last && addr + n - 1 >= r.first
+        protected && addr <= r.last && addr + n > r.first
     }
 
     fn wrote(&mut self, op: &'static str, addr: usize, n: usize) {

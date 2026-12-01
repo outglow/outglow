@@ -1,0 +1,668 @@
+{
+ "schema": 1,
+ "id": "lilygo-t-zigbee",
+ "title": "LILYGO T-Zigbee V1.2",
+ "board": "LILYGO_T_ZigBee-1.00",
+ "size": [
+  750,
+  290
+ ],
+ "unit": "0.1 mm",
+ "silk": "T-ZIGBEE V1.2",
+ "note": "Drawn for this page from the vendor's V1.0 schematic and pin map (reference/boards/lilygo-t-zigbee-v1.2.md); not the manufacturer's artwork. Pin order, nets and labels follow the reference; the placement of the parts is approximate. The name LILYGO T-Zigbee only says which board this is; Outglow has no connection with LILYGO.",
+ "headers": [
+  {
+   "id": "one-side",
+   "y": 22,
+   "x0": 121,
+   "pitch": 25.4,
+   "label": 38,
+   "anchor": "end",
+   "pins": [
+    {
+     "name": "3V3",
+     "silk": "3V3",
+     "kind": "power",
+     "info": "VDD33, the ESP32-C3's always-on 3.3 V rail (U6). Not the TLSR8258's rail, which has no pin of its own.",
+     "mark": "E"
+    },
+    {
+     "name": "RST",
+     "silk": "RST",
+     "kind": "esp",
+     "esp": "CHIP_EN",
+     "info": "ESP32-C3 reset (CHIP_EN), the RST button; joined to the TLSR8258's RESETB only through DIP pole 5.",
+     "mark": "E"
+    },
+    {
+     "name": "MTMS(GPIO4)",
+     "silk": "MTMS",
+     "kind": "esp",
+     "esp": "GPIO4",
+     "info": "ESP32-C3 GPIO4 (JTAG MTMS).",
+     "mark": "E"
+    },
+    {
+     "name": "MTDI(GPIO5)",
+     "silk": "MTDI",
+     "kind": "esp",
+     "esp": "GPIO5",
+     "info": "ESP32-C3 GPIO5 (JTAG MTDI).",
+     "mark": "E"
+    },
+    {
+     "name": "MTCK(GPIO6)",
+     "silk": "MTCK",
+     "kind": "esp",
+     "esp": "GPIO6",
+     "info": "ESP32-C3 GPIO6 (JTAG MTCK).",
+     "mark": "E"
+    },
+    {
+     "name": "MTDO(GPIO7)",
+     "silk": "MTDO",
+     "kind": "esp",
+     "esp": "GPIO7",
+     "info": "ESP32-C3 GPIO7 (JTAG MTDO).",
+     "mark": "E"
+    },
+    {
+     "name": "IO08",
+     "silk": "IO08",
+     "kind": "esp",
+     "esp": "GPIO8",
+     "info": "ESP32-C3 GPIO8, 10 k pull-up (R12).",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "TLB4",
+     "silk": "TLB4",
+     "kind": "tlsr",
+     "pin": "PB4",
+     "info": "Free GPIO of the TLSR8258; ADC input; PWM4.",
+     "mark": "E"
+    },
+    {
+     "name": "TLB5",
+     "silk": "TLB5",
+     "kind": "tlsr",
+     "pin": "PB5",
+     "info": "Free GPIO of the TLSR8258; ADC input; PWM5.",
+     "mark": "E"
+    },
+    {
+     "name": "TLC0",
+     "silk": "TLC0",
+     "kind": "tlsr",
+     "pin": "PC0",
+     "info": "Free GPIO of the TLSR8258; PWM4_N.",
+     "mark": "E"
+    },
+    {
+     "name": "GND",
+     "silk": "GND",
+     "kind": "gnd",
+     "info": "Ground.",
+     "mark": "E"
+    },
+    {
+     "name": "TLC1",
+     "silk": "TLC1",
+     "kind": "tlsr",
+     "pin": "PC1",
+     "info": "Free GPIO of the TLSR8258; PWM1_N, also PWM0.",
+     "mark": "E"
+    },
+    {
+     "name": "TLC2",
+     "silk": "TLC2",
+     "kind": "tlsr",
+     "pin": "PC2",
+     "info": "Free GPIO of the TLSR8258; PWM0; 32KOUT, where a 32.768 kHz crystal would go (none is fitted).",
+     "mark": "E"
+    },
+    {
+     "name": "TLC3",
+     "silk": "TLC3",
+     "kind": "tlsr",
+     "pin": "PC3",
+     "info": "Free GPIO of the TLSR8258; PWM1; 32KIN. The vendor's hciDevice prints its debug log here.",
+     "mark": "E"
+    },
+    {
+     "name": "TLC4",
+     "silk": "TLC4",
+     "kind": "tlsr",
+     "pin": "PC4",
+     "info": "Free GPIO of the TLSR8258; ADC input; PWM2 or PWM0_N.",
+     "mark": "E"
+    },
+    {
+     "name": "5V",
+     "silk": "5V",
+     "kind": "power",
+     "info": "VBUS from the USB-C socket, present only with a cable in.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    }
+   ]
+  },
+  {
+   "id": "other-side",
+   "y": 268,
+   "x0": 121,
+   "pitch": 25.4,
+   "label": 252,
+   "anchor": "start",
+   "pins": [
+    {
+     "name": "GND",
+     "silk": "GND",
+     "kind": "gnd",
+     "info": "Ground.",
+     "mark": "E"
+    },
+    {
+     "name": "IO01",
+     "silk": "IO01",
+     "kind": "esp",
+     "esp": "GPIO1",
+     "info": "ESP32-C3 GPIO1.",
+     "mark": "E"
+    },
+    {
+     "name": "IO02",
+     "silk": "IO02",
+     "kind": "esp",
+     "esp": "GPIO2",
+     "info": "ESP32-C3 GPIO2, the KEY button to GND.",
+     "mark": "E"
+    },
+    {
+     "name": "TX(GPIO21)",
+     "silk": "TX",
+     "kind": "esp",
+     "esp": "GPIO21",
+     "info": "ESP32-C3 UART0 TX (GPIO21), also reached through DIP pole 4.",
+     "mark": "E"
+    },
+    {
+     "name": "RX(GPIO20)",
+     "silk": "RX",
+     "kind": "esp",
+     "esp": "GPIO20",
+     "info": "ESP32-C3 UART0 RX (GPIO20), also reached through DIP pole 3.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "GND",
+     "silk": "GND",
+     "kind": "gnd",
+     "info": "Ground.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "TLD7",
+     "silk": "TLD7",
+     "kind": "tlsr",
+     "pin": "PD7",
+     "info": "Free GPIO of the TLSR8258. The vendor firmware reads a button here (internal 10 k pull-up, active low); no button is fitted.",
+     "mark": "E"
+    },
+    {
+     "name": "TLA1",
+     "silk": "TLA1",
+     "kind": "tlsr",
+     "pin": "PA1",
+     "info": "Free GPIO of the TLSR8258. The vendor firmware reads a button here (internal 10 k pull-up, active low); no button is fitted.",
+     "mark": "E"
+    },
+    {
+     "name": "TLD2",
+     "silk": "TLD2",
+     "kind": "tlsr",
+     "pin": "PD2",
+     "info": "Free GPIO of the TLSR8258; PWM3.",
+     "mark": "E"
+    },
+    {
+     "name": "TLD3",
+     "silk": "TLD3",
+     "kind": "tlsr",
+     "pin": "PD3",
+     "info": "Free GPIO of the TLSR8258; PWM1_N.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    },
+    {
+     "name": "NC",
+     "silk": "NC",
+     "kind": "nc",
+     "info": "Not connected.",
+     "mark": "E"
+    }
+   ]
+  }
+ ],
+ "pads": {
+  "x0": 328,
+  "y": 186,
+  "pitch": 24,
+  "w": 17,
+  "h": 13,
+  "pins": [
+   {
+    "name": "+3.3V",
+    "kind": "power",
+    "info": "VDD33, the ESP32-C3's rail (not the TLSR8258's). Feeds an adapter's 3.3 V only when nothing else powers the board.",
+    "mark": "E"
+   },
+   {
+    "name": "SWM",
+    "kind": "tlsr",
+    "pin": "PA7",
+    "info": "PA7, the TLSR8258's SWS (single-wire debug and flashing), net TL_SWS. The silkscreen says SWM, which is the chip's name for PD4: check continuity once.",
+    "mark": "E"
+   },
+   {
+    "name": "GND",
+    "kind": "gnd",
+    "info": "Ground.",
+    "mark": "E"
+   },
+   {
+    "name": "TX",
+    "kind": "tlsr",
+    "pin": "PA7",
+    "info": "UTXD1: PA7 (SWS) through 1.5 k (R19). An adapter's TX here and RX on SWM give a readable SWS.",
+    "mark": "I"
+   },
+   {
+    "name": "RST",
+    "kind": "tlsr",
+    "pin": "RESETB",
+    "info": "RESETB of the TLSR8258: 10 k pull-up to VDD33 (R7), 1 µF to ground (C16). Pulled low and let go, the chip restarts with its supply and RAM.",
+    "mark": "E"
+   }
+  ]
+ },
+ "regions": [
+  {
+   "id": "esp-side",
+   "x": 104,
+   "y": 66,
+   "w": 208,
+   "h": 150,
+   "label": "ESP32-C3: not emulated"
+  }
+ ],
+ "parts": [
+  {
+   "id": "ant-esp",
+   "type": "antenna",
+   "x": 14,
+   "y": 34,
+   "w": 80,
+   "h": 222,
+   "side": "esp",
+   "label": "",
+   "info": "The ESP32-C3's PCB antenna.",
+   "mark": "E"
+  },
+  {
+   "id": "ufl-esp",
+   "type": "ufl",
+   "x": 134,
+   "y": 112,
+   "side": "esp",
+   "info": "u.FL footprint of the ESP32-C3's antenna.",
+   "mark": "E"
+  },
+  {
+   "id": "esp",
+   "type": "chip",
+   "x": 160,
+   "y": 88,
+   "w": 56,
+   "h": 56,
+   "side": "esp",
+   "label": "ESP32-C3",
+   "sub": "not emulated",
+   "info": "ESP32-C3, the board's second chip. Present on the board, not emulated here: it powers the TLSR8258's rail through GPIO0 and talks to it over PB1/PB7.",
+   "mark": "E"
+  },
+  {
+   "id": "flash",
+   "type": "soic",
+   "x": 236,
+   "y": 94,
+   "w": 36,
+   "h": 46,
+   "side": "esp",
+   "label": "W25Q32",
+   "info": "The ESP32-C3's 4 MB SPI flash.",
+   "mark": "E"
+  },
+  {
+   "id": "btn-rst",
+   "type": "button",
+   "x": 150,
+   "y": 168,
+   "w": 40,
+   "h": 28,
+   "side": "esp",
+   "label": "RST",
+   "info": "Button RST: the ESP32-C3's reset (CHIP_EN), not the TLSR8258's.",
+   "mark": "E"
+  },
+  {
+   "id": "btn-key",
+   "type": "button",
+   "x": 204,
+   "y": 168,
+   "w": 40,
+   "h": 28,
+   "side": "esp",
+   "label": "KEY",
+   "info": "Button KEY: ESP32-C3 GPIO2 to ground. The TLSR8258 has no button.",
+   "mark": "E"
+  },
+  {
+   "id": "led-blue",
+   "type": "led",
+   "x": 268,
+   "y": 176,
+   "color": "blue",
+   "side": "esp",
+   "label": "IO3",
+   "info": "Blue LED on ESP32-C3 GPIO3 through 1 k, active high. Not emulated.",
+   "mark": "E"
+  },
+  {
+   "id": "u6",
+   "type": "sot",
+   "x": 284,
+   "y": 104,
+   "w": 22,
+   "h": 16,
+   "side": "esp",
+   "label": "U6",
+   "info": "U6, RT9080-33: the ESP32-C3's 3.3 V (VDD33), always on.",
+   "mark": "E"
+  },
+  {
+   "id": "u4",
+   "type": "sot",
+   "x": 332,
+   "y": 104,
+   "w": 22,
+   "h": 16,
+   "side": "power",
+   "label": "U4",
+   "info": "U4, RT9080-33: the TLSR8258's own 3.3 V (VDD), switched on by ESP32-C3 GPIO0 (active high) through R8 100 k. In the emulator the switch GPIO0 below it turns the rail on and off.",
+   "mark": "E"
+  },
+  {
+   "id": "gpio0",
+   "type": "switch",
+   "x": 318,
+   "y": 140,
+   "w": 40,
+   "h": 16,
+   "side": "power",
+   "label": "GPIO0 → EN",
+   "info": "ESP32-C3 GPIO0, the enable of U4: high gives the TLSR8258 its supply, low takes it away (its RAM is lost, its flash keeps the network). The ESP32-C3 is not emulated, so this switch stands in for it; what U4 does while GPIO0 floats is not known.",
+   "mark": "E"
+  },
+  {
+   "id": "u5",
+   "type": "sot",
+   "x": 378,
+   "y": 104,
+   "w": 26,
+   "h": 18,
+   "side": "power",
+   "label": "U5",
+   "info": "U5, AP5054: the battery charger, fed from USB-C VBUS.",
+   "mark": "E"
+  },
+  {
+   "id": "bat",
+   "type": "back",
+   "x": 410,
+   "y": 148,
+   "w": 44,
+   "h": 28,
+   "side": "power",
+   "label": "BAT",
+   "info": "Battery connector P2 (on the back), for a 4.2 V lithium cell behind a 500 mA fuse. Check the polarity before connecting.",
+   "mark": "E"
+  },
+  {
+   "id": "tlsr",
+   "type": "chip",
+   "x": 462,
+   "y": 86,
+   "w": 56,
+   "h": 56,
+   "side": "tlsr",
+   "label": "TLSR8258",
+   "sub": "F512ET32",
+   "info": "TLSR8258F512ET32: 512 KB flash, the Zigbee chip. This is the one the page emulates, running the image above.",
+   "mark": "E"
+  },
+  {
+   "id": "xtal",
+   "type": "xtal",
+   "x": 534,
+   "y": 92,
+   "w": 32,
+   "h": 24,
+   "side": "tlsr",
+   "label": "24M",
+   "info": "Y1, the 24 MHz crystal of the TLSR8258. There is no 32.768 kHz crystal: the chip's 32 k clock is its internal RC.",
+   "mark": "E"
+  },
+  {
+   "id": "led-green",
+   "type": "led",
+   "x": 478,
+   "y": 170,
+   "color": "green",
+   "side": "tlsr",
+   "pin": "PA0",
+   "label": "PA0",
+   "info": "Green LED on PA0 (PWM0_N) through 1 k (R6), active high. Outglow drives it as its light, with PWM0 inverted.",
+   "mark": "E"
+  },
+  {
+   "id": "led-red",
+   "type": "led",
+   "x": 520,
+   "y": 170,
+   "color": "red",
+   "side": "tlsr",
+   "pin": "PD4",
+   "label": "PD4",
+   "info": "Red LED on PD4 (PWM2_N) through 1 k (R5), active high. The stock firmware lights it; Outglow leaves it alone.",
+   "mark": "E"
+  },
+  {
+   "id": "ufl-tlsr",
+   "type": "ufl",
+   "x": 612,
+   "y": 150,
+   "side": "tlsr",
+   "info": "u.FL footprint of the TLSR8258's antenna; used only after moving a 0 Ω part (R9 is not fitted).",
+   "mark": "E"
+  },
+  {
+   "id": "ant-tlsr",
+   "type": "antenna",
+   "x": 654,
+   "y": 20,
+   "w": 86,
+   "h": 100,
+   "side": "tlsr",
+   "info": "The TLSR8258's PCB antenna, through a matching network; no PA, LNA or RF switch.",
+   "mark": "E"
+  },
+  {
+   "id": "led-chg",
+   "type": "led",
+   "x": 664,
+   "y": 142,
+   "color": "blue",
+   "side": "power",
+   "label": "CHG",
+   "info": "Blue charge LED, lit by the charger only while USB-C power is in.",
+   "mark": "E"
+  },
+  {
+   "id": "dip",
+   "type": "dip",
+   "x": 600,
+   "y": 200,
+   "w": 72,
+   "h": 28,
+   "poles": 5,
+   "side": "power",
+   "label": "",
+   "info": "DIP switch, 5 poles: which chip the USB-C socket's UART reaches. Printed 1 and 2 on: the TLSR8258's SWS; 3 and 4 on: the ESP32-C3's UART0; 5: the ESP's reset to the TLSR8258's RESETB. Numbering inferred from the vendor's pictures, not measured.",
+   "mark": "I"
+  },
+  {
+   "id": "usb",
+   "type": "usbc",
+   "x": 686,
+   "y": 160,
+   "w": 64,
+   "h": 92,
+   "side": "power",
+   "label": "USB-C",
+   "info": "USB-C socket without USB: its data pins carry a UART (for the T-U2T adapter), SBU the reset, CC the ESP32-C3's boot pin. Power: VBUS charges the battery.",
+   "mark": "E"
+  }
+ ],
+ "nets": {
+  "PB1": {
+   "name": "UART TX",
+   "info": "PB1, the UART's TX, straight to ESP32-C3 GPIO19.",
+   "mark": "E"
+  },
+  "PB7": {
+   "name": "UART RX",
+   "info": "PB7, the UART's RX, straight from ESP32-C3 GPIO18 (the vendor's tables say the opposite pairing).",
+   "mark": "E"
+  },
+  "PB6": {
+   "name": "not connected",
+   "info": "PB6 reaches nothing on the board.",
+   "mark": "E",
+   "part": false
+  }
+ }
+}

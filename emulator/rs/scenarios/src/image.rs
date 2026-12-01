@@ -50,6 +50,9 @@ impl Image {
                 node.idle = vec![tc32emu::Range { lo: at & !1, hi: (at & !1) + size }];
             }
         }
+        if crate::fwlog::enabled() {
+            node.trace_ring = self.symbol("ZB_TRACE");
+        }
         Ok(node)
     }
 
@@ -58,10 +61,18 @@ impl Image {
     }
 
     pub fn symbol_sized(&self, name: &str) -> Option<(u32, u32)> {
+        self.symbol_where(|s| s == name.as_bytes())
+    }
+
+    pub fn symbol_ending(&self, suffix: &str) -> Option<u32> {
+        self.symbol_where(|s| s.ends_with(suffix.as_bytes())).map(|(v, _)| v)
+    }
+
+    fn symbol_where(&self, matches: impl Fn(&[u8]) -> bool) -> Option<(u32, u32)> {
         let s = self.path.to_string_lossy();
         let stem = s.strip_suffix(".bin").unwrap_or(&s).to_string();
         let cands = [format!("{stem}.elf"), format!("{}.elf", stem.strip_suffix("-ota").unwrap_or(&stem))];
-        cands.iter().find_map(|elf| std::fs::read(elf).ok().and_then(|d| elf_symbol_sized(&d, name)))
+        cands.iter().find_map(|elf| std::fs::read(elf).ok().and_then(|d| elf_symbol_where(&d, &matches)))
     }
 }
 
@@ -140,6 +151,10 @@ pub fn elf_symbol(d: &[u8], name: &str) -> Option<u32> {
 }
 
 pub fn elf_symbol_sized(d: &[u8], name: &str) -> Option<(u32, u32)> {
+    elf_symbol_where(d, |s| s == name.as_bytes())
+}
+
+pub fn elf_symbol_where(d: &[u8], matches: impl Fn(&[u8]) -> bool) -> Option<(u32, u32)> {
     if d.get(..4)? != b"\x7fELF" || *d.get(4)? != 1 || *d.get(5)? != 1 {
         return None;
     }
@@ -162,7 +177,7 @@ pub fn elf_symbol_sized(d: &[u8], name: &str) -> Option<(u32, u32)> {
             let nm = u32_at(s)? as usize;
             let start = str_off + nm;
             let end = start + d.get(start..)?.iter().position(|&c| c == 0)?;
-            if &d[start..end] == name.as_bytes() {
+            if matches(&d[start..end]) {
                 return Some((u32_at(s + 4)?, u32_at(s + 8)?));
             }
             s += 16;

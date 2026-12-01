@@ -1,5 +1,5 @@
 use memcap as _;
-use bulb_core::reset::{PowerCycles, WordStore};
+use bulb_core::reset::{count, PowerCycles, WordStore, COMMIT_MS, LONG_MS, SEQUENCE};
 
 #[derive(Clone)]
 struct Words {
@@ -167,3 +167,31 @@ fn the_words_are_erased_only_when_all_are_used() {
     assert_eq!(store.erases, 1);
 }
 
+
+#[test]
+fn the_published_sequence_resets_and_the_count_reads_each_power_on_of_it() {
+    let mut store = Words::new(64);
+    assert_eq!(count(&store), Some(0));
+    let mut seen = vec![];
+    for long in SEQUENCE {
+        let (next, factory) = power(store, if long { LONG_MS / 1000 + 1 } else { 1 });
+        assert!(!factory);
+        store = next;
+        seen.push(count(&store));
+    }
+    assert_eq!(seen, [Some(1), Some(2), Some(3), Some(5), Some(7)]);
+    let before = store.w.clone();
+    assert_eq!(count(&store), Some(7));
+    assert_eq!(store.w, before, "count only reads");
+    let (store, factory) = power(store, COMMIT_MS / 1000);
+    assert!(factory);
+    assert_eq!(count(&store), Some(0));
+    let mut bad = Words::new(16);
+    bad.w[0] = 0x1234;
+    assert_eq!(count(&bad), None);
+    let used = Words { w: vec![0; 16], erases: 0 };
+    assert_eq!(count(&used), Some(0), "every slot written and none open: the next power-on starts again from the first");
+    let (used, factory) = power(used, 1);
+    assert!(!factory);
+    assert_eq!(count(&used), Some(1));
+}

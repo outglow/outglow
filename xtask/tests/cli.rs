@@ -56,7 +56,7 @@ fn tasks_that_only_read() {
     assert_eq!(text(&o.stdout), "no comments in Rust sources\n");
     let o = xtask(&["mutants", "--list", "ble"], &[]);
     assert!(o.status.success());
-    assert!(text(&o.stdout).lines().last().unwrap().starts_with("ble: "));
+    assert!(text(&o.stdout).lines().last().unwrap().starts_with("ble with every feature: "));
     let t = Tmp::new("toolchain");
     let short = &include_str!("../llvm-tc32.ref").trim()[..7];
     let bin = t.path(&format!("outglow/llvm-tc32-{short}/bin"));
@@ -65,8 +65,15 @@ fn tasks_that_only_read() {
     let o = xtask(&["toolchain", "--print-path"], &[("XDG_CACHE_HOME", t.0.to_str().unwrap())]);
     assert!(o.status.success());
     assert_eq!(text(&o.stdout), format!("{}\n", bin.display()));
+    let o = xtask(&["clippy"], &[("CARGO", "true")]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    let waiting: Vec<&str> = out.lines().filter_map(|l| l.split_once(" is not checked yet: ")).map(|(name, _)| name).collect();
+    assert!(waiting.is_empty(), "{out}");
+    assert_eq!(out.lines().last(), Some("clippy: 12 clean under -D warnings"));
     let o = xtask(&["--help"], &[]);
     assert!(text(&o.stdout).contains("mutants-report"));
+    assert!(!text(&o.stdout).contains("test-profiles") && !text(&o.stdout).contains("check-profiles"), "the stack's repository has them");
 }
 
 #[test]
@@ -74,12 +81,23 @@ fn tasks_that_stop_before_any_tool() {
     let o = xtask(&["build", "--board", "Nope-4.60"], &[]);
     assert!(!o.status.success());
     assert!(text(&o.stderr).starts_with("Error: unknown board Nope-4.60;"), "{}", text(&o.stderr));
+    let o = xtask(&["image-hash", "--board", "Nope-4.60"], &[]);
+    assert!(!o.status.success());
+    assert!(text(&o.stderr).starts_with("Error: unknown board Nope-4.60;"), "{}", text(&o.stderr));
+    let o = xtask(&["size", "--dir", "/nonexistent"], &[]);
+    assert_eq!(text(&o.stderr).lines().next(), Some("Error: /nonexistent/size.json: no size report (`cargo xtask build` writes it)"));
     let o = xtask(&["compare", "--no-build"], &[]);
     assert!(text(&o.stderr).starts_with("Error: OUTGLOW_STOCK_DIR: "), "{}", text(&o.stderr));
     let t = Tmp::new("coverage");
     let target = t.path("target");
     let o = xtask(&["coverage", "--no-run"], &[("CARGO", "/nonexistent/cargo"), ("CARGO_TARGET_DIR", target.to_str().unwrap())]);
     assert!(text(&o.stderr).starts_with("Error: starting cargo llvm-cov"), "{}", text(&o.stderr));
+    let o = xtask(&["clippy"], &[("CARGO", "/nonexistent/cargo")]);
+    assert!(text(&o.stderr).starts_with("Error: starting cargo clippy for bulb-sim"), "{}", text(&o.stderr));
+    let o = xtask(&["web"], &[("CARGO", "/nonexistent/cargo")]);
+    assert!(text(&o.stderr).starts_with("Error: building webemu for wasm32-unknown-unknown"), "{}", text(&o.stderr));
+    let o = xtask(&["web-assets", "--check", "/nonexistent", "--commit", "0123456789abcdef0123456789abcdef01234567"], &[]);
+    assert!(text(&o.stderr).starts_with("Error: /nonexistent\n"), "{}", text(&o.stderr));
 }
 
 #[test]

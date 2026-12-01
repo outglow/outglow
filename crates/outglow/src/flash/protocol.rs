@@ -34,7 +34,7 @@ pub fn hex(b: &[u8]) -> String {
 
 pub fn unhex(s: &str) -> Result<Vec<u8>> {
     let s = s.trim();
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         bail!("odd number of hex digits");
     }
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|e| anyhow!("{s}: {e}"))).collect()
@@ -348,7 +348,7 @@ pub async fn run_ota<T: Transport>(t: &mut T, img: &[u8], o: &OtaOptions, log: &
             }
             t.write(OTA, &data_packet(img, i, d)).await?;
             since_read += 1;
-            if i % 2000 == 0 && attempt == 0 {
+            if i.is_multiple_of(2000) && attempt == 0 {
                 log(&format!("packet {i}/{total}"));
             }
             i += 1;

@@ -10,7 +10,13 @@ pub const TCLK_DEFAULT: Key = *b"ZigBeeAlliance09";
 pub const NWK_KEY: Key = [0x01, 0x03, 0x05, 0x07, 0x09, 0x0b, 0x0d, 0x0f, 0x00, 0x02, 0x04, 0x06, 0x08, 0x0a, 0x0c, 0x0d];
 const UPPER_RETRIES: u32 = 2;
 const APS_ACK_WAIT_MS: f64 = 1600.0;
+const PERSISTENCE_MS: f64 = 7500.0;
+const ASSOCIATION_PAN_AT_CAPACITY: u8 = 0x01;
 const APS_MAX_FRAME_RETRIES: u32 = 3;
+pub const POLL_CONTROL: u16 = 0x0020;
+const CHECK_IN: u8 = 0x00;
+const CHECK_IN_RSP: u8 = 0x00;
+const FAST_POLL_STOP: u8 = 0x01;
 
 pub enum CoordEv {
     LinkStatusTick,
@@ -88,6 +94,14 @@ pub struct Coord {
     pub ota_images: Vec<((u16, u16), (u32, Vec<u8>))>,
     pub ota_log: Vec<(f64, String, String)>,
     pub nwk_discover: u8,
+    pub holds_for_sleepy: bool,
+    pub answers_rejoin: bool,
+    pub timeout_rsp: Option<(u8, u8)>,
+    pub refuse_associations: u32,
+    pub binds: Vec<(u8, u16)>,
+    pub check_in_rsp: Option<(bool, u16)>,
+    bound: HashSet<u64>,
+    indirect: Vec<(f64, u16, Vec<u8>)>,
 }
 
 fn u16_at(p: &[u8], i: usize) -> Option<u16> {
@@ -158,6 +172,14 @@ impl Coord {
             ota_images: Vec::new(),
             ota_log: Vec::new(),
             nwk_discover: 0,
+            holds_for_sleepy: false,
+            answers_rejoin: false,
+            timeout_rsp: None,
+            refuse_associations: 0,
+            binds: Vec::new(),
+            check_in_rsp: None,
+            bound: HashSet::new(),
+            indirect: Vec::new(),
         }
     }
 
@@ -330,6 +352,20 @@ impl Coord {
             self.fc_in_ext.remove(&ext);
             self.pending.insert(ext);
             self.ev(air, "association-request", format!("ext={}, cap={cap:#04x}", fmt_ext(ext)));
+        } else if cmd == 0x04 && to_us && f.smode == 2 {
+            let now = air.now();
+            self.indirect.retain(|h| now - h.0 < PERSISTENCE_MS);
+            let short = f.src.map(|s| s as u16);
+            let held = self.indirect.iter().position(|h| Some(h.1) == short);
+            if f.ar {
+                self.mac_ack(air, f.seq, t_end, held.is_some());
+            }
+            if let Some(i) = held {
+                let (_, dst, mut mpdu) = self.indirect.remove(i);
+                mpdu[0] |= if self.indirect.iter().any(|h| h.1 == dst) { 0x10 } else { 0 };
+                self.ev(air, "indirect-handed", format!("dst={dst:#06x}, pending={}", mpdu[0] & 0x10 != 0));
+                self.send_psdu(air, mpdu, 1.0, Some(3), None);
+            }
         } else if cmd == 0x04 && to_us {
             let ext = if f.smode == 3 { f.src } else { None };
             let pend = ext.is_some_and(|e| self.pending.contains(&e));
@@ -356,14 +392,22 @@ impl Coord {
     }
 
     fn send_assoc_response(&mut self, air: &mut Air, ext: u64) {
-        let short = self.dev_mut(ext).map(|d| d.short).unwrap_or(0xFFFF);
+        let refused = self.refuse_associations > 0;
+        self.refuse_associations = self.refuse_associations.saturating_sub(1);
+        let (short, status) = match refused {
+            true => (0xFFFF, ASSOCIATION_PAN_AT_CAPACITY),
+            false => (self.dev_mut(ext).map(|d| d.short).unwrap_or(0xFFFF), 0x00),
+        };
         let mut payload = vec![0x02];
         payload.extend_from_slice(&short.to_le_bytes());
-        payload.push(0x00);
+        payload.push(status);
         let seq = nx(&mut self.st.mac_seq);
         let mpdu = mac_build(3, seq, &payload, self.st.pan, ext, 3, self.ext, 3, Some(self.st.pan), true, false);
         self.send_psdu(air, mpdu, 0.5, Some(3), None);
-        self.ev(air, "association-response", format!("short={short:#06x}"));
+        self.ev(air, "association-response", format!("short={short:#06x}, status={status:#04x}"));
+        if refused {
+            return;
+        }
         let t = air.now() + 30.0;
         air.at(t, self.cev(CoordEv::TransportKey { ext }));
     }
@@ -372,10 +416,14 @@ impl Coord {
         let ar = ar && dst < 0xFFF8;
         let seq = nx(&mut self.st.mac_seq);
         let mpdu = mac_build(1, seq, &nwk_frame, self.st.pan, dst as u64, 2, self.short as u64, 2, Some(self.st.pan), ar, false);
+        let sleeps = self.dev_by_short(dst).is_some_and(|d| d.cap & 0x08 == 0 && d.parent.is_none());
+        if self.holds_for_sleepy && sleeps {
+            self.indirect.push((air.now(), dst, mpdu));
+            return;
+        }
         self.send_psdu(air, mpdu, 0.4, if ar { Some(3) } else { None }, None);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn nwk_header(&mut self, ftype: u8, dst: u16, radius: u8, secure: bool, src_ieee: bool, dst_ieee: Option<u64>,
                   discover: u8, relays: Option<&Vec<u16>>) -> Vec<u8> {
         let mut fcf: u16 = ftype as u16 | (2 << 2) | (discover as u16) << 6;
@@ -418,7 +466,6 @@ impl Coord {
         secure(header, payload, &self.st.nwk_key, self.ext, fc, 1, Some(self.st.key_seq), true)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn nwk_send(&mut self, air: &mut Air, dst: u16, aps: &[u8], ftype: u8, secure: bool, radius: u8,
                     mac_dst: Option<u16>, src_ieee: bool) {
         let relays = if ftype == 0 { self.source_routes.get(&dst).cloned() } else { None };
@@ -557,6 +604,17 @@ impl Coord {
                     rep.push(1);
                     self.nwk_send(air, hop, &rep, 1, true, 30, Some(hop), true);
                 }
+            }
+            0x06 if self.answers_rejoin && self.dev_by_short(src).is_some() => {
+                self.ev(air, "rejoin-request", format!("src={src:#06x}, cap={:#04x}", p.get(1).copied().unwrap_or(0)));
+                let s = src.to_le_bytes();
+                self.nwk_send(air, src, &[0x07, s[0], s[1], 0x00], 1, true, 1, Some(src), true);
+            }
+            0x0B if self.timeout_rsp.is_some() && self.dev_by_short(src).is_some() => {
+                let (status, info) = self.timeout_rsp.unwrap();
+                let ext = self.dev_by_short(src).unwrap().ext;
+                self.ev(air, "end-device-timeout-request", format!("src={src:#06x}, data={}", hex(&p[1..])));
+                self.hold_nwk(air, crate::frames::NWK_CMD, src, &[0x0C, status, info], &Tx::new().radius(1).dst_ieee(ext));
             }
             0x05 => {
                 let n = p.get(1).copied().unwrap_or(0) as usize;
@@ -723,7 +781,6 @@ impl Coord {
         *key
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn send_network_key(&mut self, air: &mut Air, dev_short: u16, dev_ext: u64, key: &Key, seq: u8,
                             link_key: Option<Key>, broadcast: bool, src_field: Option<u64>) {
         let src_field = src_field.unwrap_or(self.ext);
@@ -801,8 +858,7 @@ impl Coord {
             return;
         }
         let dev = self.dev_by_short(src).cloned();
-        if cmd == 0x08 && b.get(1) == Some(&0x04) && dev.is_some() && self.tclk_key_load {
-            let dev = dev.unwrap();
+        if let (0x08, Some(&0x04), Some(dev), true) = (cmd, b.get(1), dev.as_ref(), self.tclk_key_load) {
             self.ev(air, "request-key", format!("src={src:#06x}, key_type=4"));
             self.tclk_gen = self.tclk_gen.wrapping_add(1);
             let mut m = ext_bytes(dev.ext).to_vec();
@@ -926,6 +982,9 @@ impl Coord {
                     d.cap = cap;
                 }
                 self.ev(air, "device-announce", format!("short={short:#06x}, ext={}, cap={cap:#04x}", fmt_ext(ext)));
+                if !self.binds.is_empty() && cap & 0x02 == 0 && self.bound.insert(ext) {
+                    self.bind(air, short, ext);
+                }
             }
             0x0002 => {
                 let server_mask: u16 = 0x0001 | (self.stack_revision << 9);
@@ -995,6 +1054,10 @@ impl Coord {
             self.on_ota(air, src, ep, seq, cmd, &body);
             return;
         }
+        if cluster == POLL_CONTROL && fc & 0x0F == 0x09 && cmd == CHECK_IN {
+            self.on_check_in(air, src, ep, seq);
+            return;
+        }
         let kind = if fc & 1 != 0 {
             format!("cluster-cmd{cmd:#04x}")
         } else {
@@ -1009,7 +1072,20 @@ impl Coord {
         self.ev(air, "zcl", format!("src={src:#06x}, ep={ep}, cluster={cluster:#06x}, kind={kind}, data={}", hex(&body)));
     }
 
-    #[allow(clippy::too_many_arguments)]
+    fn on_check_in(&mut self, air: &mut Air, src: u16, ep: u8, seq: u8) {
+        let answer = self.check_in_rsp;
+        self.ev(air, "check-in", format!("src={src:#06x}, ep={ep}, answer={answer:?}"));
+        if let Some((start, timeout_qs)) = answer {
+            let t = timeout_qs.to_le_bytes();
+            self.zcl_send_with(air, src, ep, POLL_CONTROL, CHECK_IN_RSP, &[start as u8, t[0], t[1]], HA, true, false, Some(seq), false);
+        }
+    }
+
+    pub fn fast_poll_stop(&mut self, air: &mut Air, dst: u16, ep: u8) -> u8 {
+        self.ev(air, "fast-poll-stop", format!("dst={dst:#06x}"));
+        self.zcl_send_with(air, dst, ep, POLL_CONTROL, FAST_POLL_STOP, &[], HA, true, false, None, false)
+    }
+
     pub fn zcl_send_with(&mut self, air: &mut Air, dst: u16, ep: u8, cluster: u16, cmd: u8, payload: &[u8], profile: u16,
                          specific: bool, ddr: bool, seq: Option<u8>, server_to_client: bool) -> u8 {
         let seq = seq.unwrap_or_else(|| nx(&mut self.st.zcl_seq));
@@ -1052,6 +1128,19 @@ impl Coord {
     pub fn read_attrs(&mut self, air: &mut Air, dst: u16, ep: u8, cluster: u16, attrs: &[u16]) -> u8 {
         let pl: Vec<u8> = attrs.iter().flat_map(|a| a.to_le_bytes()).collect();
         self.zcl_send_with(air, dst, ep, cluster, 0x00, &pl, HA, false, false, None, false)
+    }
+
+    fn bind(&mut self, air: &mut Air, short: u16, ext: u64) {
+        for (ep, cluster) in self.binds.clone() {
+            let mut p = ext_bytes(ext).to_vec();
+            p.push(ep);
+            p.extend_from_slice(&cluster.to_le_bytes());
+            p.push(0x03);
+            p.extend_from_slice(&ext_bytes(self.ext));
+            p.push(0x01);
+            self.ev(air, "bind-request", format!("dst={short:#06x}, ep={ep}, cluster={cluster:#06x}"));
+            self.zdo_send(air, short, 0x0021, &p);
+        }
     }
 
     pub fn zdo_send(&mut self, air: &mut Air, dst: u16, cluster: u16, payload: &[u8]) -> u8 {
@@ -1158,6 +1247,20 @@ impl Coord {
         self.nwk_send(air, BCAST_ROUTERS, &body, 1, true, 1, Some(0xFFFF), true);
         let t = air.now() + self.ls_period_ms;
         air.at(t, self.cev(CoordEv::LinkStatusTick));
+    }
+
+    pub fn hold_nwk(&mut self, air: &mut Air, ftype: u8, dst: u16, payload: &[u8], o: &Tx) -> Sent {
+        let (frame, mac_dst, sent) = self.st.nwk_frame(ftype, dst, payload, o);
+        self.mac_data(air, mac_dst, frame, true);
+        sent
+    }
+
+    pub fn readdress(&mut self, ext: u64, short: u16) {
+        let Some(d) = self.dev_mut(ext) else { return };
+        let old = d.short;
+        d.short = short;
+        self.by_short.remove(&old);
+        self.by_short.insert(short, ext);
     }
 
     pub fn tx_nwk(&mut self, air: &mut Air, dst: u16, payload: &[u8], o: &Tx) -> Sent {

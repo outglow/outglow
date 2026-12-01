@@ -1,11 +1,14 @@
 use bulb_core::command::{Command, StateReport};
 use bulb_core::hal::Radio;
-use zigbee::hal::{HalCounters, NvItem, ResetCause};
-use zigbee::stack::OtaState;
-use zigbee::stack::Identity;
 #[cfg(feature = "ble")]
-use zigbee::stack::BleMode;
-use zigbee::{Hal, RxMeta, Stack, TxStatus};
+use zigbee::hal::Clock as _;
+use zigbee::hal::{Entropy as _, HalCounters, NvId, NvItem, ResetCause};
+use zigbee::stack::OtaState;
+use zigbee_bulb::ProductApp;
+#[cfg(feature = "ble")]
+use zigbee_bulb::{BleCounters, BleMode, ProductStackExt};
+use zigbee_light::{Identity, LightApp};
+use zigbee::{RxMeta, Stack, TxStatus};
 
 use crate::board::BOARD;
 use crate::cell::{Shared, SharedBuf, TakeOnce};
@@ -15,6 +18,7 @@ use crate::nv::{self, Nv};
 use crate::radio;
 use crate::reg;
 use crate::staging::{self, Owner};
+use zigbee_light::LightStackExt;
 
 pub static LOOP_MAX_US: Shared<u32> = Shared::new(0);
 pub static BLE_NEXT: Shared<Option<u32>> = Shared::new(None);
@@ -22,8 +26,10 @@ pub static BLE_NEXT: Shared<Option<u32>> = Shared::new(None);
 const ADV_GUARD: u32 = 4_000 * reg::TICKS_PER_US;
 #[cfg(feature = "ble")]
 const DIAG_ROOM: u32 = 6_000 * reg::TICKS_PER_US;
-#[cfg(feature = "ble")]
-static BLE_STATS: Shared<ble::Stats> = Shared::new(ble::Stats { adv_events: 0, connections: 0, events: 0, events_heard: 0, events_skipped: 0, disconnects: 0, links_lost: 0 });
+const RETAIN_EVERY_MS: Option<u32> = match cfg!(feature = "sensor") {
+    true => None,
+    false => Some(1_000),
+};
 
 pub(crate) const IDENTITY: Identity = Identity {
     manufacturer: "Outglow",
@@ -40,10 +46,45 @@ pub(crate) const IDENTITY: Identity = Identity {
     file_version: FILE_VERSION,
     touchlink_master_key: MASTER_KEY,
     install_code: None,
-    ble: cfg!(feature = "ble"),
-    #[cfg(feature = "sense")]
-    sense: true,
+    role: match zigbee::mac::Role::ROUTER {
+        Some(router) => router,
+        None => zigbee::mac::Role::EndDevice { rx_on_when_idle: true },
+    },
+    mains_powered: true,
 };
+
+const BLE: bool = cfg!(feature = "ble");
+
+#[cfg(feature = "sense")]
+pub(crate) type Lamp = zigbee_sense::Sensing<LightApp>;
+#[cfg(not(feature = "sense"))]
+pub(crate) type Lamp = LightApp;
+pub(crate) type App = ProductApp<Lamp>;
+pub(crate) type Bulb = Stack<Tc32Hal, App>;
+
+const LAMP_CLUSTERS: &[u16] = LightApp::clusters(&IDENTITY);
+#[cfg(feature = "sense")]
+const SENSE_CLUSTERS: &[u16] = &zigbee_sense::CLUSTERS;
+#[cfg(not(feature = "sense"))]
+const SENSE_CLUSTERS: &[u16] = &[];
+static ENDPOINT_1: [u16; zigbee_bulb::endpoint_clusters_len(LAMP_CLUSTERS, BLE, SENSE_CLUSTERS)] = zigbee_bulb::endpoint_clusters(LAMP_CLUSTERS, BLE, SENSE_CLUSTERS);
+
+#[cfg(feature = "sense")]
+#[inline(always)]
+fn lamp(now: u32) -> Lamp {
+    zigbee_sense::Sensing::new(now, LightApp::new(now, &IDENTITY), IDENTITY.manufacturer_code, &ENDPOINT_1)
+}
+
+#[cfg(not(feature = "sense"))]
+#[inline(always)]
+fn lamp(now: u32) -> Lamp {
+    LightApp::new(now, &IDENTITY)
+}
+
+#[inline(always)]
+pub(crate) fn stack_in(slot: &mut Option<Bulb>, hal: Tc32Hal) -> &mut Bulb {
+    Stack::with_in(slot, hal, IDENTITY.node(), |now| ProductApp::new(lamp(now), IDENTITY.manufacturer_code, BLE, &ENDPOINT_1))
+}
 
 const MASTER_KEY: Option<[u8; 16]> = match option_env!("TOUCHLINK_MASTER_KEY") {
     Some(s) => Some(parse_key(s)),
@@ -135,11 +176,24 @@ pub struct Tc32Hal {
     ms: u32,
     rng: [u32; 2],
     black_box: Option<&'static mut zigbee::BlackBox>,
+    #[cfg(feature = "sensor")]
+    supply: crate::sensor::FlashSupply,
 }
 
 impl Tc32Hal {
     pub fn new() -> Self {
-        let mut hal = Tc32Hal { staging_erased: 0, nv: nv::open(), ext: 0, last_tick: reg::tick(), rest: 0, ms: 0, rng: [0; 2], black_box: BLACK_BOX.take_with(|| zigbee::BlackBox::EMPTY) };
+        let mut hal = Tc32Hal {
+            staging_erased: 0,
+            nv: nv::open(),
+            ext: 0,
+            last_tick: reg::tick(),
+            rest: 0,
+            ms: 0,
+            rng: [0; 2],
+            black_box: BLACK_BOX.take_with(|| zigbee::BlackBox::EMPTY),
+            #[cfg(feature = "sensor")]
+            supply: crate::sensor::FlashSupply::new(),
+        };
         let mut seed = [0u8; 8];
         flash::read(MAC_SECTOR, &mut seed);
         hal.rng = [
@@ -172,9 +226,7 @@ impl Tc32Hal {
     }
 }
 
-impl Hal for Tc32Hal {
-    const AES: Option<zigbee::aes::Engine> = Some(crate::aes::encrypt);
-
+impl zigbee::hal::Clock for Tc32Hal {
     fn now_ms(&mut self) -> u32 {
         let tick = reg::tick();
         let ticks = self.rest + tick.wrapping_sub(self.last_tick);
@@ -183,13 +235,17 @@ impl Hal for Tc32Hal {
         self.ms = self.ms.wrapping_add(ticks / TICKS_PER_MS);
         self.ms
     }
+}
 
+impl zigbee::hal::Entropy for Tc32Hal {
     fn random(&mut self) -> u32 {
         self.rng[0] = 18000 * (self.rng[0] & 0xffff) + (self.rng[0] >> 16);
         self.rng[1] = 36969 * (self.rng[1] & 0xffff) + (self.rng[1] >> 16);
         ((self.rng[1] << 16).wrapping_add(self.rng[0])) ^ reg::tick()
     }
+}
 
+impl zigbee::hal::Radio for Tc32Hal {
     fn ieee(&mut self) -> u64 {
         self.ext
     }
@@ -206,10 +262,21 @@ impl Hal for Tc32Hal {
         radio::transmit(mpdu, &mut || self.random())
     }
 
-    fn transmit_at(&mut self, mpdu: &[u8], at_us: u32) {
-        radio::transmit_at(mpdu, at_us.wrapping_mul(reg::TICKS_PER_US));
+    fn receive(&mut self, buf: &mut [u8; 127]) -> Option<RxMeta> {
+        let (len, rssi, end_tick) = radio::receive(buf)?;
+        Some(RxMeta { len, lqi: lqi_from_rssi(rssi), rssi: rssi.clamp(-128, 127) as i8, end_us: end_tick / reg::TICKS_PER_US })
     }
 
+    fn tx_attempts(&mut self) -> u8 {
+        radio::counters().3
+    }
+
+    fn energy_detect(&mut self, channel: u8) -> u8 {
+        lqi_from_rssi(radio::energy_detect(channel, 8))
+    }
+}
+
+impl zigbee::hal::ParentRadio for Tc32Hal {
     fn indirect_pending(&mut self, short: &[u16], ext: &[u64]) {
         radio::set_pending(short, ext);
     }
@@ -217,28 +284,71 @@ impl Hal for Tc32Hal {
     fn poll_children(&mut self, short: &[u16]) {
         radio::set_children(short);
     }
+}
 
-    fn energy_detect(&mut self, channel: u8) -> u8 {
-        lqi_from_rssi(radio::energy_detect(channel, 8))
+impl zigbee::hal::SleepyRadio for Tc32Hal {
+    fn receiver(&mut self, on: bool) {
+        radio::receiver(on);
+    }
+}
+
+impl zigbee::hal::TimedRadio for Tc32Hal {
+    fn transmit_at(&mut self, mpdu: &[u8], at_us: u32) {
+        radio::transmit_at(mpdu, at_us.wrapping_mul(reg::TICKS_PER_US));
+    }
+}
+
+impl zigbee::hal::NoiseRadio for Tc32Hal {
+    fn noise_dbm(&mut self) -> Option<i8> {
+        radio::noise_dbm().map(|d| d.clamp(-128, 127) as i8)
+    }
+}
+
+impl zigbee::hal::ExtraPanRadio for Tc32Hal {
+    fn extra_pan(&mut self, pan: u16) {
+        radio::set_probe_pan(pan);
+    }
+}
+
+impl zigbee::hal::Nv for Tc32Hal {
+    #[cfg(feature = "sensor")]
+    const NV_GATED: bool = true;
+
+    fn nv_load(&mut self, item: NvId, buf: &mut [u8]) -> Option<usize> {
+        self.nv.load(item.get(), buf)
     }
 
-    fn receive(&mut self, buf: &mut [u8; 127]) -> Option<RxMeta> {
-        let (len, rssi, end_tick) = radio::receive(buf)?;
-        Some(RxMeta { len, lqi: lqi_from_rssi(rssi), rssi: rssi.clamp(-128, 127) as i8, end_us: end_tick / reg::TICKS_PER_US })
+    fn nv_store(&mut self, item: NvId, data: &[u8]) {
+        self.nv.store(item.get(), data); zigbee::fwlog!(self, nv_store(item.get(), data.len() as u16));
     }
 
-    fn nv_load(&mut self, item: NvItem, buf: &mut [u8]) -> Option<usize> {
-        self.nv.load(item as u8, buf)
-    }
-
-    fn nv_store(&mut self, item: NvItem, data: &[u8]) {
-        self.nv.store(item as u8, data);
+    fn nv_store_pair(&mut self, a: NvId, a_data: &[u8], b: NvId, b_data: &[u8]) {
+        self.nv.store_pair((a.get(), a_data), (b.get(), b_data)); zigbee::fwlog!(self, nv_pair(a.get(), b.get(), (a_data.len() + b_data.len()) as u16));
     }
 
     fn nv_erase(&mut self) {
-        self.nv.forget_all_but(NvItem::Counters as u8);
+        self.nv.forget_all_but(NvItem::Counters as u8); zigbee::fwlog!(self, nv_erase());
     }
 
+    #[cfg(feature = "sensor")]
+    fn nv_ready(&mut self) -> bool {
+        self.supply.ready(crate::sensor::supply_mv())
+    }
+
+    #[cfg(feature = "sensor")]
+    fn nv_fits(&mut self, records: usize, octets: usize) -> bool {
+        self.nv.fits(records, octets)
+    }
+
+    #[cfg(feature = "sensor")]
+    fn nv_housekeep(&mut self) {
+        if self.nv.untidy() && zigbee::hal::Nv::nv_ready(self) {
+            self.nv.compact();
+        }
+    }
+}
+
+impl zigbee::hal::OtaStorage for Tc32Hal {
     fn ota_begin(&mut self, size: u32) -> bool {
         if size > staging::SIZE || !staging::claim(Owner::Zigbee) {
             return false;
@@ -246,7 +356,7 @@ impl Hal for Tc32Hal {
         self.staging_erased = 0;
         true
     }
-
+    fn ota_busy(&self) -> bool { staging::holds(Owner::Ble) }
     fn ota_resume(&mut self, image_len: u32) -> bool {
         if image_len > staging::SIZE || !staging::claim(Owner::Zigbee) {
             return false;
@@ -270,6 +380,41 @@ impl Hal for Tc32Hal {
         flash::write(staging::BASE + offset as usize, data);
     }
 
+    fn ota_activate(&mut self) {
+        staging::activate();
+        staging::release(Owner::Zigbee);
+    }
+}
+
+impl zigbee::hal::Platform for Tc32Hal {
+    const AES: Option<zigbee::aes::Engine> = Some(crate::aes::encrypt);
+    #[cfg(not(feature = "sensor"))]
+    const ROLE: Option<zigbee::mac::Role> = Some(IDENTITY.role);
+    #[cfg(feature = "sensor")]
+    const ROLE: Option<zigbee::mac::Role> = Some(crate::sensor::ROLE);
+
+    fn reset_cause(&mut self) -> ResetCause {
+        crate::board::reset_cause()
+    }
+
+    fn counters(&mut self) -> HalCounters {
+        let (cca_busy, rx_queue_full, rx_queue_peak, _) = radio::counters();
+        let (flash_erases, flash_stores, flash_busy_max_us, loop_max_us) =
+            (flash::ERASES.get(), flash::STORES.get(), flash::ERASE_MAX_US.get(), LOOP_MAX_US.get());
+        let (stack_free, irq_stack_free) = crate::stack::free();
+        HalCounters {
+            cca_busy,
+            rx_queue_full,
+            rx_queue_peak: rx_queue_peak as u32,
+            flash_erases,
+            flash_stores,
+            loop_max_us,
+            flash_busy_max_us,
+            stack_free,
+            irq_stack_free,
+        }
+    }
+
     #[cfg(feature = "trace")]
     fn trace(&mut self, mut ev: zigbee::hal::Trace) {
         if ev.kind == zigbee::hal::trace::TX && ev.detail <= zigbee::hal::trace::TX_BUSY {
@@ -277,68 +422,9 @@ impl Hal for Tc32Hal {
         }
         crate::trace::record(ev);
     }
+}
 
-    fn nv_store_pair(&mut self, a: NvItem, a_data: &[u8], b: NvItem, b_data: &[u8]) {
-        self.nv.store_pair((a as u8, a_data), (b as u8, b_data));
-    }
-
-    fn tx_attempts(&mut self) -> u8 {
-        radio::counters().3
-    }
-
-    fn noise_dbm(&mut self) -> Option<i8> {
-        radio::noise_dbm().map(|d| d.clamp(-128, 127) as i8)
-    }
-
-    fn counters(&mut self) -> HalCounters {
-        let (cca_busy, rx_queue_full, rx_queue_peak, _) = radio::counters();
-        #[cfg(feature = "ble")]
-        let (ble_lends, ble_ms, ble_lend_max_us) = {
-            let (l, m) = crate::ble_radio::lent();
-            (l, m, crate::ble_radio::lent_max_us())
-        };
-        #[cfg(not(feature = "ble"))]
-        let (ble_lends, ble_ms, ble_lend_max_us) = (0, 0, 0);
-        let (flash_erases, flash_stores, flash_busy_max_us, loop_max_us) =
-            (flash::ERASES.get(), flash::STORES.get(), flash::ERASE_MAX_US.get(), LOOP_MAX_US.get());
-        #[cfg(feature = "ble")]
-        let b = BLE_STATS.get();
-        let (stack_free, irq_stack_free) = crate::stack::free();
-        HalCounters {
-            cca_busy,
-            rx_queue_full,
-            rx_queue_peak: rx_queue_peak as u32,
-            ble_lends,
-            ble_ms,
-            flash_erases,
-            flash_stores,
-            loop_max_us,
-            ble_lend_max_us,
-            flash_busy_max_us,
-            stack_free,
-            irq_stack_free,
-            #[cfg(feature = "ble")]
-            ble_connections: b.connections,
-            #[cfg(feature = "ble")]
-            ble_disconnects: b.disconnects,
-            #[cfg(feature = "ble")]
-            ble_links_lost: b.links_lost,
-            #[cfg(feature = "ble")]
-            ble_events: b.events,
-            #[cfg(feature = "ble")]
-            ble_events_skipped: b.events_skipped,
-            ..HalCounters::default()
-        }
-    }
-
-    fn reset_cause(&mut self) -> ResetCause {
-        crate::board::reset_cause()
-    }
-
-    fn black_box(&mut self) -> Option<&mut zigbee::BlackBox> {
-        self.black_box.as_deref_mut()
-    }
-
+impl zigbee::hal::Retain for Tc32Hal {
     fn retain(&mut self, data: &[u8]) {
         let n = data.len().min(zigbee::stack::RETAIN_MAX);
         let r = &RETAINED;
@@ -347,6 +433,10 @@ impl Hal for Tc32Hal {
         r.write32(4, n as u32);
         r.write32(8, retained_sum(n as u32, &data[..n]));
         r.write32(0, RETAINED_MAGIC);
+    }
+
+    fn retain_every_ms(&self) -> Option<u32> {
+        RETAIN_EVERY_MS
     }
 
     fn retained(&mut self, buf: &mut [u8]) -> Option<usize> {
@@ -362,26 +452,31 @@ impl Hal for Tc32Hal {
         r.write32(0, 0);
         Some(n)
     }
+}
 
-    fn ota_activate(&mut self) {
-        staging::activate();
-        staging::release(Owner::Zigbee);
+impl zigbee::hal::BlackBoxStore for Tc32Hal {
+    fn black_box(&mut self) -> Option<&mut zigbee::BlackBox> {
+        self.black_box.as_deref_mut()
     }
 
+    fn black_box_ref(&self) -> Option<&zigbee::BlackBox> {
+        self.black_box.as_deref()
+    }
+}
+
+impl zigbee::hal::ZclObserver for Tc32Hal {
     #[cfg(feature = "ble")]
     fn zcl_received(&mut self, src: u16, cluster: u16, cmd: u8, frame_control: u8, lqi: u8, rssi: i8) {
         let t = self.now_ms() / 1000;
         crate::diag::frame(t, src, cluster, cmd, frame_control, lqi, rssi);
     }
 
-    #[cfg(feature = "sense")]
-    fn sense_listen(&mut self, pan: u16) {
-        radio::set_probe_pan(pan);
-    }
+    #[cfg(not(feature = "ble"))]
+    fn zcl_received(&mut self, _src: u16, _cluster: u16, _cmd: u8, _frame_control: u8, _lqi: u8, _rssi: i8) {}
 }
 
 pub struct Link {
-    stack: Option<Stack<Tc32Hal>>,
+    stack: Option<Bulb>,
     #[cfg(feature = "ble")]
     ble: Option<ble::Ble<crate::ble::BleHal>>,
     #[cfg(feature = "ble")]
@@ -422,14 +517,14 @@ impl Link {
     #[cold]
     fn start(&mut self) {
         radio::init();
-        Stack::new_in(&mut self.stack, Tc32Hal::new(), IDENTITY);
+        stack_in(&mut self.stack, Tc32Hal::new());
     }
 }
 
 #[cfg(feature = "ble")]
 #[inline(never)]
 #[cold]
-fn start_ble(stack: &mut Stack<Tc32Hal>, slot: &mut Option<ble::Ble<crate::ble::BleHal>>, diag: &mut crate::diag::Glue, light: &Option<StateReport>) {
+fn start_ble(stack: &mut Bulb, slot: &mut Option<ble::Ble<crate::ble::BleHal>>, diag: &mut crate::diag::Glue, light: &Option<StateReport>) {
     let ble = slot.insert(ble::Ble::new(crate::ble::BleHal::new(), crate::ble::IDENTITY));
     if let Some(light) = light {
         ble.set_light(light);
@@ -438,7 +533,22 @@ fn start_ble(stack: &mut Stack<Tc32Hal>, slot: &mut Option<ble::Ble<crate::ble::
 }
 
 #[cfg(feature = "ble")]
-fn ble_wanted(stack: &mut Stack<Tc32Hal>, window_over: &mut bool) -> bool {
+fn ble_counters(st: &ble::Stats) -> BleCounters {
+    let (lends, ms) = crate::ble_radio::lent();
+    BleCounters {
+        lends,
+        ms,
+        lend_max_us: crate::ble_radio::lent_max_us(),
+        connections: st.connections,
+        disconnects: st.disconnects,
+        links_lost: st.links_lost,
+        events: st.events,
+        events_skipped: st.events_skipped,
+    }
+}
+
+#[cfg(feature = "ble")]
+fn ble_wanted(stack: &mut Bulb, window_over: &mut bool) -> bool {
     match stack.ble_mode() {
         BleMode::On => true,
         BleMode::Off => false,
@@ -513,7 +623,7 @@ impl Radio for Link {
         }
         #[cfg(feature = "ble")]
         if let Some(ble) = self.ble.as_mut() {
-            BLE_STATS.set(ble.stats);
+            stack.set_ble_counters(ble_counters(&ble.stats));
             if !ble.ota_active() {
                 staging::release(Owner::Ble);
             }
@@ -541,13 +651,15 @@ impl Radio for Link {
             staging::release(Owner::Zigbee);
         }
         #[cfg(all(feature = "sense", feature = "ble"))]
-        stack.sense_pause(self.ble.as_ref().is_some_and(|b| b.ota_busy()));
+        stack.app_mut().app_mut().pause(self.ble.as_ref().is_some_and(|b| b.ota_busy()));
         let c = stack.poll();
         crate::link::publish_network(stack.state() as u8, stack.short_address(), stack.channel());
         c
     }
 
     fn report(&mut self, state: &StateReport) {
+        #[cfg(feature = "trace")]
+        crate::trace::light(state);
         self.light = Some(*state);
         self.debug.report(state);
     }
@@ -567,3 +679,15 @@ impl Radio for Link {
 #[cfg(test)]
 #[path = "tests/zb.rs"]
 mod tests;
+
+impl zigbee::hal::Hal for Tc32Hal {
+    type ParentRadio = zigbee::hal::Present;
+    type TimedRadio = zigbee::hal::Present;
+    type NoiseRadio = zigbee::hal::Present;
+    type SleepyRadio = zigbee::hal::Present;
+    type ExtraPanRadio = zigbee::hal::Present;
+    type OtaStorage = zigbee::hal::Present;
+    type Retain = zigbee::hal::Present;
+    type BlackBoxStore = zigbee::hal::Present;
+    type ZclObserver = zigbee::hal::Present;
+}

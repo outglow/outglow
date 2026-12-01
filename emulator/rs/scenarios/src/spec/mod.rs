@@ -1,5 +1,6 @@
 pub mod aps_data;
 pub mod bdb_join;
+pub mod end_device_role;
 pub mod misc_ota_gp;
 pub mod nwk_network;
 pub mod nwk_routing;
@@ -62,10 +63,11 @@ pub struct SessionDef {
     pub baseline: bool,
     pub alive_check: bool,
     pub tc: Option<fn(&mut Coord)>,
+    pub end_device: bool,
 }
 
 impl SessionDef {
-    pub const D: SessionDef = SessionDef { join: true, baseline: true, alive_check: true, tc: None };
+    pub const D: SessionDef = SessionDef { join: true, baseline: true, alive_check: true, tc: None, end_device: false };
 }
 
 impl Default for SessionDef {
@@ -78,6 +80,7 @@ pub fn modules() -> Vec<(&'static str, Vec<Test>)> {
     vec![
         ("aps_data", aps_data::tests()),
         ("bdb_join", bdb_join::tests()),
+        ("end_device_role", end_device_role::tests()),
         ("misc_ota_gp", misc_ota_gp::tests()),
         ("nwk_network", nwk_network::tests()),
         ("nwk_routing", nwk_routing::tests()),

@@ -71,7 +71,7 @@ pub fn default_images() -> Vec<Image> {
     let r = repo_root();
     [("stock", "stock/stock-dimm.bin"), ("rust", "target/tc32/bulb-tc32.bin")]
         .iter()
-        .map(|(l, p)| Image { label: l.to_string(), path: if p.starts_with("stock/") { crate::sims::image_path(p) } else { r.join(p) }, link_shift: None })
+        .map(|(l, p)| Image { label: l.to_string(), path: if p.starts_with("stock/") || crate::sims::trace_images() { crate::sims::image_path(p) } else { r.join(p) }, link_shift: None })
         .collect()
 }
 
@@ -193,6 +193,23 @@ fn run_group(image: &Image, session: &str, tests: &[&Test], cpi: i64, verbose: u
         }
         let _ = out.send(Outcome { image: image.label.clone(), id, verdict, obs, sim_s });
     };
+    crate::fwlog::set_case(&format!("{}-{session}", image.label));
+    let ed;
+    let image = match def.end_device {
+        false => image,
+        true => match spec::end_device_role::subject(image) {
+            Ok(i) => {
+                ed = i;
+                &ed
+            }
+            Err(why) => {
+                for t in tests {
+                    send(t.id, Verdict::NotApplicable, why.clone(), 0.0);
+                }
+                return;
+            }
+        },
+    };
     let mut s = match Session::new(image, SessionOpts { cpi, join: def.join, log, tc: def.tc, ..Default::default() }) {
         Ok(mut s) => {
             s.set_note(spec::misc_ota_gp::IMAGE_PATH, image.path.clone());
@@ -297,10 +314,7 @@ pub fn run(a: &Args, on: &mut dyn FnMut(&Outcome)) -> Vec<Outcome> {
             });
         }
         drop(tx);
-        rx.iter().map(|o| {
-            on(&o);
-            o
-        }).collect::<Vec<_>>()
+        rx.iter().inspect(|o| on(o)).collect::<Vec<_>>()
     });
     let mut out = out;
     let img_pos = |l: &str| a.images.iter().position(|i| i.label == l).unwrap_or(usize::MAX);

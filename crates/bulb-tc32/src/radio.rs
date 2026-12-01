@@ -105,15 +105,17 @@ static EXT: Shared<[u8; 8]> = Shared::new([0; 8]);
 static ACK_WANTED: Shared<u8> = Shared::new(0);
 static ACK_SEQ: Shared<u8> = Shared::new(0);
 static ACK_SEEN: Shared<u8> = Shared::new(0);
+static ACK_PENDING: Shared<u8> = Shared::new(0);
+static IDLE: Shared<u8> = Shared::new(STATE_RX);
 
-const PENDING_SHORT_SLOTS: usize = zigbee::stack::PENDING_SHORTS;
-const PENDING_EXT_SLOTS: usize = zigbee::stack::INDIRECT;
+const PENDING_SHORT_SLOTS: usize = zigbee::stack::limits::PENDING_SHORTS;
+const PENDING_EXT_SLOTS: usize = zigbee::stack::limits::INDIRECT;
 static PENDING_SHORT: Shared<[u16; PENDING_SHORT_SLOTS]> = Shared::new([0xffff; PENDING_SHORT_SLOTS]);
 static PENDING_EXT: Shared<[u8; 8 * PENDING_EXT_SLOTS]> = Shared::new([0; 8 * PENDING_EXT_SLOTS]);
 static N_PENDING_SHORT: Shared<u8> = Shared::new(0);
 static N_PENDING_EXT: Shared<u8> = Shared::new(0);
 
-const CHILD_SLOTS: usize = zigbee::stack::CHILDREN;
+const CHILD_SLOTS: usize = zigbee::stack::limits::CHILDREN;
 static CHILDREN: Shared<[u16; CHILD_SLOTS]> = Shared::new([0xffff; CHILD_SLOTS]);
 static N_CHILDREN: Shared<u8> = Shared::new(0);
 
@@ -194,7 +196,7 @@ pub fn init() {
     set8(DMA_CHANNEL_ENABLE, DMA_CHANNEL_RF_TX);
     set8(0x430, 0x02);
 
-    set_state(STATE_RX);
+    set_state(IDLE.get());
     write8(reg::IRQ_ENABLE, 1);
 }
 
@@ -205,8 +207,7 @@ static SAVED8: Shared<[u8; 9]> = Shared::new([0; 9]);
 static SAVED16: Shared<[u16; 2]> = Shared::new([0; 2]);
 static SAVED32: Shared<[u32; 2]> = Shared::new([0; 2]);
 
-pub fn suspend() -> u8 {
-    let s = reg::irq_disable();
+fn halt() {
     loop {
         set_state(STATE_OFF);
         if !rx_pending() {
@@ -214,6 +215,34 @@ pub fn suspend() -> u8 {
         }
         irq_handler();
     }
+}
+
+#[inline(always)]
+pub fn listening() -> bool {
+    IDLE.get() == STATE_RX
+}
+
+fn rest() {
+    if !listening() {
+        set_state(STATE_OFF);
+    }
+}
+
+pub fn receiver(on: bool) {
+    let s = reg::irq_disable();
+    if on {
+        IDLE.set(STATE_RX);
+        set_state(STATE_RX);
+    } else {
+        IDLE.set(STATE_OFF);
+        halt();
+    }
+    reg::irq_restore(s);
+}
+
+pub fn suspend() -> u8 {
+    let s = reg::irq_disable();
+    halt();
     let mut saved8 = [0u8; 9];
     for (v, addr) in saved8.iter_mut().zip(LENT8) {
         *v = read8(addr as usize);
@@ -255,7 +284,7 @@ pub fn resume(s: u8) {
     modify16(RF_IRQ_MASK, !0x1fff, RF_IRQ_RX as u16);
     reg::modify32(reg::IRQ_MASK, !0, reg::IRQ_MASK_RF);
     set8(DMA_CHANNEL_ENABLE, DMA_CHANNEL_RF);
-    set_state(STATE_RX);
+    set_state(IDLE.get());
     reg::irq_restore(s);
 }
 
@@ -286,6 +315,7 @@ pub fn noise_dbm() -> Option<i32> {
         sum += rssi_dbm();
         count += 1;
     }
+    rest();
     reg::irq_restore(s);
     Some(sum / count)
 }
@@ -300,18 +330,22 @@ pub fn set_channel(channel: u8) {
     }
     let s = reg::irq_disable();
     FREQ_OFFSET.set((channel - 10) * 5);
-    set_state(STATE_RX);
+    set_state(IDLE.get());
     reg::irq_restore(s);
 }
 
 pub fn energy_detect(channel: u8, ms: u32) -> i32 {
     set_channel(channel);
+    if !listening() {
+        set_state(STATE_RX);
+    }
     reg::delay_us(RX_SETTLE_US);
     let mut peak = -110;
     let t = tick();
     while tick().wrapping_sub(t) <= ms * 1000 * reg::TICKS_PER_US {
         peak = peak.max(rssi_dbm());
     }
+    rest();
     peak
 }
 
@@ -323,7 +357,6 @@ pub fn set_filter(pan: u16, short: u16, ext: u64) {
     reg::irq_restore(s);
 }
 
-#[cfg(feature = "sense")]
 pub fn set_probe_pan(pan: u16) {
     PROBE_PAN.set(pan);
 }
@@ -334,7 +367,7 @@ pub fn set_pending(shorts: &[u16], exts: &[u64]) {
     let ns = shorts.len().min(PENDING_SHORT_SLOTS);
     let ne = exts.len().min(PENDING_EXT_SLOTS);
     short_table[..ns].copy_from_slice(&shorts[..ns]);
-    for (slot, e) in ext_table.chunks_exact_mut(8).zip(&exts[..ne]) {
+    for (slot, e) in ext_table.as_chunks_mut::<8>().0.iter_mut().zip(&exts[..ne]) {
         slot.copy_from_slice(&e.to_le_bytes());
     }
     let s = reg::irq_disable();
@@ -377,7 +410,7 @@ fn on_frame() {
     let at = |i: usize| RX_BUF.read(i);
     let dma_len = at(0) as usize;
     let phr = at(4) as usize;
-    if dma_len != phr + 9 || phr < 5 || phr > 127 || at(dma_len + 3) & 0x51 != 0x10 {
+    if dma_len != phr + 9 || !matches!(phr, 5..=127) || at(dma_len + 3) & 0x51 != 0x10 {
         return;
     }
     let now = tick();
@@ -391,6 +424,7 @@ fn on_frame() {
     let frame_type = fcf0 & 7;
     if frame_type == 2 {
         if phr == 5 && ACK_WANTED.get() != 0 && seq == ACK_SEQ.get() {
+            ACK_PENDING.set(fcf0 & 0x10);
             ACK_SEEN.set(1);
         }
         return;
@@ -521,7 +555,7 @@ fn on_frame() {
         let t = tick();
         while read8(RF_IRQ_STATUS) & RF_IRQ_TX == 0 && tick().wrapping_sub(t) <= 1000 * reg::TICKS_PER_US {}
         write8(RF_IRQ_STATUS, RF_IRQ_TX);
-        set_state(STATE_RX);
+        set_state(IDLE.get());
     }
 }
 
@@ -561,7 +595,7 @@ fn rx_pending() -> bool {
 }
 
 fn channel_clear() -> bool {
-    if receiving() {
+    if listening() && receiving() {
         return false;
     }
     let t = tick();
@@ -596,7 +630,7 @@ fn csma_transmit(random: &mut dyn FnMut() -> u32) -> bool {
         }
         reg::delay_us((random() % (1 << be)) * BACKOFF_US);
         be = (be + 1).min(MAX_BE);
-        let quiet = rx_gap_heard();
+        let quiet = !listening() || rx_gap_heard();
         let s = reg::irq_disable();
         if quiet && channel_clear() && !rx_pending() {
             ACK_SEEN.set(0);
@@ -615,6 +649,7 @@ fn csma_transmit(random: &mut dyn FnMut() -> u32) -> bool {
             return true;
         }
         reg::irq_restore(s);
+        rest();
         let busy = CCA_BUSY.get();
         CCA_BUSY.set(busy.wrapping_add(1));
     }
@@ -639,7 +674,7 @@ pub fn transmit_at(mpdu: &[u8], at: u32) {
     let t = tick();
     while read8(RF_IRQ_STATUS) & RF_IRQ_TX == 0 && tick().wrapping_sub(t) <= 10_000 * reg::TICKS_PER_US {}
     write8(RF_IRQ_STATUS, RF_IRQ_TX);
-    set_state(STATE_RX);
+    set_state(IDLE.get());
     reg::irq_restore(s);
 }
 
@@ -650,7 +685,7 @@ pub fn transmit(mpdu: &[u8], random: &mut dyn FnMut() -> u32) -> TxStatus {
         let dst = if mpdu.len() >= 7 { u16::from_le_bytes([mpdu[5], mpdu[6]]) } else { 0xffff };
         crate::trace::record(zigbee::hal::Trace {
             kind: crate::trace::MAC,
-            detail: status as u8,
+            detail: status.code(),
             seq: mpdu.get(2).copied().unwrap_or(0),
             src: mpdu.len() as u16,
             peer: dst,
@@ -664,7 +699,7 @@ pub fn transmit(mpdu: &[u8], random: &mut dyn FnMut() -> u32) -> TxStatus {
 fn transmit_frame(mpdu: &[u8], random: &mut dyn FnMut() -> u32) -> TxStatus {
     let len = mpdu.len();
     if !(3..=125).contains(&len) {
-        return TxStatus::Ok;
+        return TxStatus::Sent;
     }
     TX_BUF.write32(0, len as u32 + 1);
     TX_BUF.write(4, len as u8 + 2);
@@ -684,15 +719,18 @@ fn transmit_frame(mpdu: &[u8], random: &mut dyn FnMut() -> u32) -> TxStatus {
             break;
         }
         if !wants_ack {
-            return TxStatus::Ok;
+            rest();
+            return TxStatus::Sent;
         }
         let t = tick();
         while tick().wrapping_sub(t) <= ACK_WAIT_US * reg::TICKS_PER_US {
             if ACK_SEEN.get() != 0 {
                 ACK_WANTED.set(0);
-                return TxStatus::Ok;
+                rest();
+                return TxStatus::Acked { frame_pending: ACK_PENDING.get() != 0 };
             }
         }
+        rest();
     }
     ACK_WANTED.set(0);
     if busy {

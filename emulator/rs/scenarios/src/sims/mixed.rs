@@ -19,7 +19,7 @@ pub fn defs() -> Vec<SimDef> {
     ]
 }
 
-pub const QUANTUM: f64 = 0.25;
+pub const QUANTUM: f64 = 0.05;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Fw {
@@ -166,7 +166,7 @@ pub fn relayed(s: &Sim, by: u16, of: u16, since: f64, to: Option<u16>) -> usize 
         if m.ty == 1 && m.src == Some(by as u64) && m.payload.len() >= 8 {
             let dst = u16::from_le_bytes([m.payload[2], m.payload[3]]);
             let src = u16::from_le_bytes([m.payload[4], m.payload[5]]);
-            if src == of && to.map_or(true, |t| t == dst) {
+            if src == of && to.is_none_or(|t| t == dst) {
                 n += 1;
             }
         }
@@ -647,7 +647,7 @@ fn chain_setup(cx: &mut SimCtx) -> R<(Sim, Vec<Bulb>, Option<Vec<u16>>)> {
             s.w.coord.st.via.insert(d, s1_short);
         }
         if std::env::var_os("MIXED_DEBUG").is_some() && (29300.0..29320.0).contains(&s.now()) {
-            let t_off = s.w.air.bulbs.get(0).map(|x| x.t_off).unwrap_or(0.0);
+            let t_off = s.w.air.bulbs.first().map(|x| x.t_off).unwrap_or(0.0);
             for r in super::stress::account::ring_records(s.w.node(b[1].id), &b[1].img, t_off) {
                 if r.t > 29000.0 {
                     cx.say(&format!("   R trace {:.4}: {} seq={} src={:#06x} peer={:#06x} aux={}", r.t / 1000.0, super::stress::account::describe(&r), r.seq, r.src, r.peer, r.aux));
@@ -858,7 +858,7 @@ fn group(cx: &mut SimCtx) -> R<()> {
     for k in 0..2 {
         add.push(ask(&mut s, sh[k], 0x0004, 0x00, &[G as u8, (G >> 8) as u8, 0x00], 0x00)?);
     }
-    let want = vec![0x00, G as u8, (G >> 8) as u8];
+    let want = [0x00, G as u8, (G >> 8) as u8];
     cx.check(s.now(), "Add Group: both answer SUCCESS with the group (ZCL 8 3.6.2.3.2)", add.iter().all(|r| r.as_deref() == Some(&want[..])),
              &add.iter().map(|r| r.as_deref().map(hx).unwrap_or_else(|| "none".into())).collect::<Vec<_>>().join(", "));
     let mut mem = Vec::new();
@@ -882,7 +882,7 @@ fn group(cx: &mut SimCtx) -> R<()> {
     for k in 0..2 {
         st.push(ask(&mut s, sh[k], 0x0005, 0x04, &[G as u8, (G >> 8) as u8, 0x01], 0x04)?);
     }
-    let want = vec![0x00, G as u8, (G >> 8) as u8, 0x01];
+    let want = [0x00, G as u8, (G >> 8) as u8, 0x01];
     cx.check(s.now(), "Store Scene 1 of the group: both SUCCESS (ZCL 8 3.7.2.4.4)", st.iter().all(|r| r.as_deref() == Some(&want[..])),
              &st.iter().map(|r| r.as_deref().map(hx).unwrap_or_else(|| "none".into())).collect::<Vec<_>>().join(", "));
     groupcast(&mut s, G, 0x0008, 0x04, &[254, 0, 0]);
@@ -950,7 +950,7 @@ fn ota_relay(cx: &mut SimCtx) -> R<()> {
     let resets0 = s.w.bulb_resets(rid);
     s.w.coord.image_notify(&mut s.w.air, rs, 1);
     let wall = std::time::Instant::now();
-    let done = s.run_until(1500.0 * 1000.0, 200.0, |s| s.events("ota-upgrade-end").len() > 0 || s.w.bulb_resets(rid) > resets0)?;
+    let done = s.run_until(1500.0 * 1000.0, 200.0, |s| !s.events("ota-upgrade-end").is_empty() || s.w.bulb_resets(rid) > resets0)?;
     let q = s.events("ota-query");
     cx.check(s.now(), "Query Next Image from the Rust bulb, through the stock router", q.iter().any(|e| e.get("src") == Some(format!("{rs:#06x}").as_str())),
              &q.last().map(|e| e.details.clone()).unwrap_or_default());

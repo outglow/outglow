@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use memcap as _;
 
 use sense::{Core, Line, F_CHG, F_ON, F_RULE, HOUR_MS, NO_SRC};

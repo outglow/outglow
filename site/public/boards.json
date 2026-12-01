@@ -1,6 +1,14 @@
 [
   {
     "ble_product": 8359,
+    "channels": [
+      {
+        "invert": false,
+        "pin": "PC1",
+        "pwm": 0,
+        "role": "warm"
+      }
+    ],
     "hw_revision": "4.63",
     "image_type": 912,
     "kind": "outglow-dimm",
@@ -9,6 +17,24 @@
   },
   {
     "ble_product": 8358,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 454,
+        "pin": "PC1",
+        "pwm": 0,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PB5",
+        "pwm": 5,
+        "role": "cold"
+      }
+    ],
+    "ct_max": 454,
+    "ct_min": 153,
     "hw_revision": "4.63",
     "image_type": 913,
     "kind": "outglow-tw",
@@ -17,6 +43,14 @@
   },
   {
     "ble_product": 8344,
+    "channels": [
+      {
+        "invert": false,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      }
+    ],
     "hw_revision": "4.60",
     "image_type": 914,
     "kind": "outglow-dimm",
@@ -25,6 +59,14 @@
   },
   {
     "ble_product": 8344,
+    "channels": [
+      {
+        "invert": false,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      }
+    ],
     "hw_revision": "4.62",
     "image_type": 915,
     "kind": "outglow-dimm",
@@ -33,6 +75,24 @@
   },
   {
     "ble_product": 8343,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC2",
+        "pwm": 0,
+        "role": "cold"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.60",
     "image_type": 916,
     "kind": "outglow-tw",
@@ -41,6 +101,24 @@
   },
   {
     "ble_product": 8343,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "cold"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.62",
     "image_type": 917,
     "kind": "outglow-tw",
@@ -49,6 +127,24 @@
   },
   {
     "ble_product": 8343,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC2",
+        "pwm": 0,
+        "role": "cold"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.69",
     "image_type": 918,
     "kind": "outglow-tw",
@@ -57,6 +153,24 @@
   },
   {
     "ble_product": 8356,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC2",
+        "pwm": 0,
+        "role": "cold"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.60",
     "image_type": 919,
     "kind": "outglow-tw",
@@ -65,6 +179,24 @@
   },
   {
     "ble_product": 8254,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC1",
+        "pwm": 0,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PB5",
+        "pwm": 5,
+        "role": "cold"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.63",
     "image_type": 920,
     "kind": "outglow-tw",
@@ -73,6 +205,42 @@
   },
   {
     "ble_product": 8342,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC2",
+        "pwm": 0,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PD2",
+        "pwm": 3,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB1",
+        "pwm": 4,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.60",
     "image_type": 921,
     "kind": "outglow-rgbtw",
@@ -81,6 +249,42 @@
   },
   {
     "ble_product": 8342,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PB4",
+        "pwm": 4,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB5",
+        "pwm": 5,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC1",
+        "pwm": 0,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.62",
     "image_type": 922,
     "kind": "outglow-rgbtw",
@@ -89,6 +293,42 @@
   },
   {
     "ble_product": 8342,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC2",
+        "pwm": 0,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PD2",
+        "pwm": 3,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB1",
+        "pwm": 4,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.69",
     "image_type": 923,
     "kind": "outglow-rgbtw",
@@ -97,6 +337,42 @@
   },
   {
     "ble_product": 8354,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC2",
+        "pwm": 0,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PD2",
+        "pwm": 3,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB1",
+        "pwm": 4,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.60",
     "image_type": 924,
     "kind": "outglow-rgbtw",
@@ -105,6 +381,42 @@
   },
   {
     "ble_product": 8253,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PB4",
+        "pwm": 4,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB5",
+        "pwm": 5,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC1",
+        "pwm": 0,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.62",
     "image_type": 925,
     "kind": "outglow-rgbtw",
@@ -113,6 +425,42 @@
   },
   {
     "ble_product": 8252,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PB4",
+        "pwm": 4,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB5",
+        "pwm": 5,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC1",
+        "pwm": 0,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.62",
     "image_type": 926,
     "kind": "outglow-rgbtw",
@@ -121,6 +469,42 @@
   },
   {
     "ble_product": 8227,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PB4",
+        "pwm": 4,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB5",
+        "pwm": 5,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC1",
+        "pwm": 0,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.62",
     "image_type": 927,
     "kind": "outglow-rgbtw",
@@ -129,6 +513,42 @@
   },
   {
     "ble_product": 8282,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PB4",
+        "pwm": 4,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB5",
+        "pwm": 5,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC1",
+        "pwm": 0,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.62",
     "image_type": 928,
     "kind": "outglow-rgbtw",
@@ -137,6 +557,35 @@
   },
   {
     "ble_product": 8384,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 333,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "pin": "PB4",
+        "pwm": 4,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB5",
+        "pwm": 5,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC1",
+        "pwm": 0,
+        "role": "b"
+      }
+    ],
+    "ct_max": 333,
+    "ct_min": 333,
     "hw_revision": "4.62",
     "image_type": 929,
     "kind": "outglow-rgbw",
@@ -145,6 +594,42 @@
   },
   {
     "ble_product": 8368,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC2",
+        "pwm": 0,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PD2",
+        "pwm": 3,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB1",
+        "pwm": 4,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.60",
     "image_type": 930,
     "kind": "outglow-ebf",
@@ -153,6 +638,42 @@
   },
   {
     "ble_product": 8368,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC2",
+        "pwm": 0,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PD2",
+        "pwm": 3,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB1",
+        "pwm": 4,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.69",
     "image_type": 931,
     "kind": "outglow-ebf",
@@ -161,6 +682,42 @@
   },
   {
     "ble_product": 8370,
+    "channels": [
+      {
+        "invert": false,
+        "mireds": 370,
+        "pin": "PC4",
+        "pwm": 2,
+        "role": "warm"
+      },
+      {
+        "invert": false,
+        "mireds": 153,
+        "pin": "PC2",
+        "pwm": 0,
+        "role": "cold"
+      },
+      {
+        "invert": false,
+        "pin": "PD2",
+        "pwm": 3,
+        "role": "r"
+      },
+      {
+        "invert": false,
+        "pin": "PB1",
+        "pwm": 4,
+        "role": "g"
+      },
+      {
+        "invert": false,
+        "pin": "PC3",
+        "pwm": 1,
+        "role": "b"
+      }
+    ],
+    "ct_max": 370,
+    "ct_min": 153,
     "hw_revision": "4.60",
     "image_type": 932,
     "kind": "outglow-ebf",

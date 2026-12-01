@@ -158,7 +158,7 @@ fn the_led_pwm_starts_every_channel_of_the_board_and_clamps_the_duty() {
     assert_eq!(w[0], Op::W8(reg::PWM_CLK_DIV, 0));
     assert_eq!(w[1], Op::W16(reg::pwm_max(warm.pwm), BOARD.period));
     assert_eq!(w[2], Op::W16(reg::pwm_cmp(warm.pwm), 0));
-    assert_eq!(w[3], Op::W8(warm.mux, (0xff & !(3 << warm.shift)) | warm.value << warm.shift));
+    assert_eq!(w[3], Op::W8(warm.mux, !(3 << warm.shift) | warm.value << warm.shift));
     sim::with(|c| c.log.clear());
     led.set_duty(u16::MAX);
     led.set_cold_duty(10);
@@ -299,7 +299,7 @@ fn a_bulb_keeps_the_awox_flash_map_and_a_bare_512k_module_keeps_the_telink_facto
     assert_eq!((CONFIG_SECTORS, COLOUR_SECTORS, RESET_SECTOR), ([0xf_0000, 0xf_4000], [0xf_5000, 0xf_6000], 0xc_f000));
     assert_eq!(BOARD.flash.store, AWOX_1M.store);
     assert_eq!(board_named("LILYGO_T_ZigBee-1.00").flash.store, BARE_512K.store);
-    assert!(BARE_512K.store + 0x7000 <= BARE_512K.reset && BARE_512K.store > BARE_512K.cap_trim);
+    const { assert!(BARE_512K.store + 0x7000 <= BARE_512K.reset && BARE_512K.store > BARE_512K.cap_trim) };
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn the_wakeup_flag_of_a_deep_sleep_is_cleared_only_when_it_is_set() {
         init();
         let w: Vec<u8> = sim::with(|c| c.analog_writes()).iter().filter(|(a, _)| *a == 0x3c).map(|(_, v)| *v).collect();
         assert_eq!(w, cleared.into_iter().collect::<Vec<_>>(), "{a7f:#x} {a3c:#x}");
-        let read_3c = sim::with(|c| c.log.iter().any(|o| *o == Op::AnaR(0x3c, a3c)));
+        let read_3c = sim::with(|c| c.log.contains(&Op::AnaR(0x3c, a3c)));
         assert_eq!(read_3c, a7f & 1 != 0);
     }
 }
@@ -413,4 +413,45 @@ fn the_light_logs_prepare_their_spare_sectors_one_erase_at_a_time() {
     white.prepare();
     white.prepare();
     assert_eq!(erases(), [CONFIG_SECTORS[0], COLOUR_SECTORS[0], CONFIG_SECTORS[0]]);
+}
+
+#[test]
+fn a_start_after_a_deep_sleep_that_kept_nothing_is_a_wake_and_a_power_on_stays_one() {
+    let _s = sim::session();
+    sim::with(|c| {
+        c.set_analog(0x7f, 0x01);
+        c.set_analog(0x3c, 0x0f);
+    });
+    init();
+    assert!(!warm_reset());
+    assert_eq!(reset_cause(), ResetCause::PowerOn);
+    assert_eq!(sim::with(|c| c.analog(0x3c)), 0x0d);
+    sim::with(|c| c.set_analog(0x3c, 0x02));
+    init();
+    assert!(warm_reset());
+    assert_eq!(reset_cause(), ResetCause::Wake);
+    assert_eq!(sim::with(|c| c.analog(0x3c)), 0x00);
+}
+
+#[test]
+fn the_start_after_a_deep_sleep_with_retention_sets_the_clock_from_the_32k_count_and_skips_the_calibrations() {
+    let _s = sim::session();
+    sim::with(|c| {
+        c.set_analog(0x7f, 0x00);
+        c.set_analog(0x3c, 0x02);
+    });
+    init_retained();
+    let w: Vec<Op> = sim::with(|c| c.writes())
+        .into_iter()
+        .filter(|o| !matches!(o, Op::W8(a, _) if [reg::ANA_ADDR, reg::ANA_DATA, reg::ANA_CTRL, reg::IRQ_ENABLE].contains(a)))
+        .collect();
+    let tick = w.iter().position(|o| matches!(o, Op::W32(reg::SYSTEM_TICK, _))).unwrap();
+    assert_eq!(w[tick - 1], Op::W16(0x750, 0));
+    assert_eq!(
+        w[tick + 1..].to_vec(),
+        [Op::W8(reg::SYSTEM_TICK_MODE, 0x00), Op::W8(reg::SYSTEM_TICK_MODE, 0x92), Op::W8(reg::SYSTEM_TICK_CTRL, 0x01), Op::W8(0xc20, 0x00), Op::W8(0xc21, 0x00), Op::W8(0x66, 0x20)]
+    );
+    let a = sim::with(|c| c.analog_writes());
+    assert!(a.iter().all(|(r, _)| ![0xc7, 0x86, 0x87, 0x33, 0x3c].contains(r)), "no calibration and the deep-sleep flag left: {a:x?}");
+    assert_eq!(a.last(), Some(&(0x0c, 0xc6)));
 }

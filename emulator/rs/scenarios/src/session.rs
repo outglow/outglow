@@ -182,18 +182,18 @@ pub fn is_mac_cmd(cmd: u8) -> impl Fn(&CapFrame) -> bool {
 }
 
 pub fn is_zdo(cluster: u16, seq: Option<u8>) -> impl Fn(&CapFrame) -> bool {
-    move |f| f.zdo().is_some_and(|z| z.cluster == cluster && seq.map_or(true, |s| z.seq == s))
+    move |f| f.zdo().is_some_and(|z| z.cluster == cluster && seq.is_none_or(|s| z.seq == s))
 }
 
 pub fn is_zcl(cluster: Option<u16>, cmd: Option<u8>, seq: Option<u8>, specific: Option<bool>, to_client: Option<bool>)
               -> impl Fn(&CapFrame) -> bool {
     move |f| {
         let Some(z) = f.zcl() else { return false };
-        cluster.map_or(true, |c| f.aps.as_ref().and_then(|a| a.cluster) == Some(c))
-            && cmd.map_or(true, |c| z.cmd == c)
-            && seq.map_or(true, |s| z.seq == s)
-            && specific.map_or(true, |s| z.specific == s)
-            && to_client.map_or(true, |t| z.to_client == t)
+        cluster.is_none_or(|c| f.aps.as_ref().and_then(|a| a.cluster) == Some(c))
+            && cmd.is_none_or(|c| z.cmd == c)
+            && seq.is_none_or(|s| z.seq == s)
+            && specific.is_none_or(|s| z.specific == s)
+            && to_client.is_none_or(|t| z.to_client == t)
     }
 }
 
@@ -388,7 +388,7 @@ impl Session {
         self.sync();
         self.cap[since.min(self.cap.len())..]
             .iter()
-            .filter(|f| who.map_or(true, |w| f.who == w) && pred(f))
+            .filter(|f| who.is_none_or(|w| f.who == w) && pred(f))
             .cloned()
             .collect()
     }
@@ -402,7 +402,7 @@ impl Session {
         let end = self.now() + max_ms;
         loop {
             self.sync();
-            if let Some(f) = self.cap[i.min(self.cap.len())..].iter().find(|f| who.map_or(true, |w| f.who == w) && pred(f)) {
+            if let Some(f) = self.cap[i.min(self.cap.len())..].iter().find(|f| who.is_none_or(|w| f.who == w) && pred(f)) {
                 return Ok(Some(f.clone()));
             }
             i = self.cap.len();

@@ -110,7 +110,7 @@ fn main() {
                         RunEvent::SramBoot { pc, ram_code } => {
                             let _ = writeln!(o, "RESET {} sram_boot {:#x} ram_code={:#x}", ff(node.m.ms(), 6), pc, ram_code);
                         }
-                        RunEvent::Reset { cause, pc } => {
+                        RunEvent::Reset { cause, pc, .. } => {
                             let _ = writeln!(o, "RESET {} {} {:#x} slot={:#x}", ff(node.m.ms(), 6), cause.replace(' ', "_"), pc, node.m.boot_slot);
                         }
                         RunEvent::Error(e) => {
@@ -141,7 +141,7 @@ fn main() {
                 let ch = atoi(&f[3]);
                 let aa = parse_uint_lossy(&f[4], 16, 32);
                 let (pdu, _) = unhex(&f[5]);
-                node.ble_radio.air_rx(&mut node.m, pdu, ch as u8, aa as u32, t0, t1);
+                node.ble_radio.air_rx(&node.m, pdu, ch as u8, aa as u32, t0, t1);
                 o.push_str("OK\n");
             }
             "BLEAIR" => {

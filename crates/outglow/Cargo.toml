@@ -6,13 +6,17 @@ license = "GPL-3.0-or-later"
 description = "Outglow command line: flash a bulb over Bluetooth, read its diagnostics and black box, inspect images"
 publish = false
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "outglow"
 path = "src/main.rs"
 
 [dependencies]
 outglow-image = { path = "../outglow-image" }
-zigbee = { path = "../zigbee" }
+# the layout of the black box it decodes
+zigbee = { workspace = true, features = ["blackbox"] }
 libc = "0.2"
 anyhow = "1"
 clap = { version = "4.5", features = ["derive"] }
@@ -28,5 +32,5 @@ uuid = "1"
 getrandom = "0.2"
 
 [dev-dependencies]
-memcap = { path = "../memcap" }
+memcap = { workspace = true }
 tokio = { version = "1", features = ["test-util"] }

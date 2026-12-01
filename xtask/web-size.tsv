@@ -1,0 +1,5 @@
+# cargo xtask web: the website's emulator module (emulator/rs/web) after wasm-opt -O3 and gzipped (octets)
+# may not exceed its line. A commit that needs more rewrites it with `cargo xtask web --write-budget`
+# and says why.
+module	wasm_opt	gzip
+webemu	761455	319229

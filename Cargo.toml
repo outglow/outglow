@@ -1,6 +1,20 @@
 [workspace]
 resolver = "2"
-members = ["crates/memcap", "crates/bulb-core", "crates/bulb-sim", "crates/zigbee", "crates/ble", "crates/sense", "crates/outglow-image", "crates/outglow", "xtask"]
+members = ["crates/bulb-sim", "crates/ble", "crates/sense", "crates/zigbee-sense", "crates/zigbee-bulb", "crates/outglow-image", "crates/outglow", "xtask"]
+
+# The Zigbee stack, the lamp on it, its simulated network, the bulb's core and
+# the capped allocator of the host tests live in their own repository,
+# https://github.com/outglow/zigbee, taken at one revision. Every crate of this
+# workspace names them through these lines; crates/bulb-tc32 and the
+# emulator's workspaces (emulator/rs, emulator/rs/web), workspaces of their
+# own, name the same revision, as xtask's tests check.
+[workspace.dependencies]
+zigbee = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d", default-features = false }
+zigbee-light = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+zigbee-sim = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+zb-crypto = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+bulb-core = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+memcap = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
 
 # Alternative firmware for the EGLO/AwoX Connect.Z bulb (Telink TLSR825x chip,
 # TC32 core). Written as a portable `no_std` logic core + a hardware emulator
@@ -16,6 +30,33 @@ members = ["crates/memcap", "crates/bulb-core", "crates/bulb-sim", "crates/zigbe
 # rustc emits LLVM bitcode and the llvm-tc32 fork generates the TC32 code
 # (docs/rust-tc32.md).
 
+# Every crate that has `[lints] workspace = true` is clean under clippy's
+# default set (`cargo clippy --all-targets -- -D warnings`). A lint is switched off
+# only here, with its reason, never by an attribute in the code.
+[workspace.lints.clippy]
+# a frame or a record is built from its fields in one call; a struct to carry them would only move the list
+too_many_arguments = "allow"
+# test rigs keep tuples of plain values in their logs; a named alias for each would say nothing more
+type_complexity = "allow"
+# the index is a value as well (an item id, a byte to fill in), which the iterator form hides
+needless_range_loop = "allow"
+# the coefficients of published approximations stay digit for digit as printed
+excessive_precision = "allow"
+# the generators of the tests have a `next` that always returns a value: they are not iterators
+should_implement_trait = "allow"
+# `len` of a header is its size in octets, never zero: an `is_empty` would be dead code
+len_without_is_empty = "allow"
+# the large errors are those of rumqttc and btleplug, passed on as they come
+result_large_err = "allow"
+# a guard `if d != 0` also keeps the dividend from being computed (and from overflowing); `checked_div` would compute it first
+manual_checked_ops = "allow"
+# `(level + 1) / 2` of the BLE profile is the text a hand-written mutation of `cargo xtask mutants` replaces
+manual_div_ceil = "allow"
+# IEEE addresses are grouped as OUI and serial (0x00124B00_0000_1000), as in the emulator's workspace
+unusual_byte_groupings = "allow"
+# `to_` names where the stack sends a frame (`to_parent`, `to_bindings`, a test's `to_group`), not a conversion of `self`
+wrong_self_convention = "allow"
+
 [profile.release]
 opt-level = "z"
 lto = true
@@ -29,6 +70,16 @@ panic = "abort"
 [profile.dev.package.sense]
 opt-level = 3
 [profile.dev.package.zigbee]
+opt-level = 3
+[profile.dev.package.zigbee-light]
+opt-level = 3
+[profile.dev.package.zigbee-sim]
+opt-level = 3
+[profile.dev.package.zigbee-sense]
+opt-level = 3
+[profile.dev.package.zigbee-bulb]
+opt-level = 3
+[profile.dev.package.zb-crypto]
 opt-level = 3
 [profile.dev.package.bulb-core]
 opt-level = 3

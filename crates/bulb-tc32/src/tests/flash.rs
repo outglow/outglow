@@ -157,3 +157,16 @@ fn the_longest_erase_is_kept_in_microseconds() {
     erase_sector(0xf_7000);
     assert_eq!(ERASE_MAX_US.get(), 50);
 }
+
+#[test]
+fn the_flash_woken_from_deep_power_down_is_given_16_polls_of_the_controller_before_anything_else() {
+    let _s = sim::session();
+    power_down();
+    release();
+    let log = sim::with(|c| c.log.clone());
+    let wake = log.iter().position(|o| *o == Op::W8(0x0c, 0xab)).unwrap();
+    let deselected = wake + log[wake..].iter().position(|o| *o == Op::W8(0x0d, 0x01)).unwrap();
+    assert!(log[..wake].contains(&Op::W8(0x0c, 0xb9)));
+    assert_eq!(log[deselected + 1..].iter().filter(|o| matches!(o, Op::R8(0x0d, _))).count(), 16, "tRES1 of the flash, a few microseconds");
+    assert!(log[deselected + 1..].iter().all(|o| !o.is_write()));
+}

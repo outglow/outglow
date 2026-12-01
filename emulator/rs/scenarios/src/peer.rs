@@ -272,7 +272,6 @@ impl Session {
         Ok(None)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn ed_mac_cmd(&mut self, p: NodeId, payload: &[u8], dst: Option<u16>, src_ext: bool, span: Option<u16>, ar: bool,
                       dpan: Option<u16>, dmode: u8) -> u8 {
         let (st, air) = self.w.st(p);

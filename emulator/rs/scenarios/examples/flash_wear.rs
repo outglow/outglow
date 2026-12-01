@@ -44,7 +44,7 @@ fn main() {
     let mut k = 0u32;
     while s.now() - t0 < 3_600_000.0 {
         k += 1;
-        if k % 30 == 0 {
+        if k.is_multiple_of(30) {
             s.reboot().unwrap();
             cycles += 1;
             s.run(5000.0).unwrap();

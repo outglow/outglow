@@ -42,9 +42,10 @@ Written from scratch in Rust, with no vendor code: the chip start-up, the
 
 | Path | What |
 |---|---|
-| `crates/zigbee` | Zigbee PRO stack, `no_std`, no allocation, no `unsafe` |
+| [outglow/zigbee](https://github.com/outglow/zigbee) | its own repository, a git dependency at one revision (`[workspace.dependencies]` of `Cargo.toml`): the Zigbee PRO stack (`zigbee`, `no_std`, no allocation, generic over its HAL and its application), the lamp on it (`zigbee-light`), the sensor clusters (`zigbee-sensors`), its simulated network (`zigbee-sim`), the light core (`bulb-core`: curves, colour, persistence, factory reset), `zb-crypto` and `memcap` |
+| `crates/zigbee-sense` | the bulb's motion sensing on the stack, an application around the lamp |
+| `crates/zigbee-bulb` | the Outglow bulb's application around the lamp: the BLE settings (0xFC5F), the diagnostic objects on endpoints 2 to 8, the BLE counters of Diagnostics |
 | `crates/ble` | BLE link layer, ATT and the vendor mesh/OTA profile |
-| `crates/bulb-core` | the light: curves, colour, persistence, factory reset |
 | `crates/bulb-tc32` | the firmware for the chip: start-up, radio drivers, flash |
 | `crates/bulb-sim` | host-side model of the bulb for tests |
 | `emulator/rs` | TC32/TLSR8258 emulator and the scenario tests (whole bulbs on a simulated air) |
@@ -64,7 +65,12 @@ fork. `cargo xtask toolchain` downloads a build of it from this repository's
 releases; elsewhere, build it yourself and set `TC32_LLVM` to its `bin`.
 Build in the Nix shell of `flake.nix` (`nix develop`), as CI does: rustc's
 LLVM shapes the code, so only that pinned rustc gives the same image byte for
-byte (`cargo xtask build` warns under any other).
+byte (`cargo xtask build` warns under any other). Give the flake as the
+checkout's directory (`nix develop`, or `nix develop /path/to/outglow` from
+elsewhere, a git worktree too), never as `path:/path/to/outglow`: a git flake
+copies only the tracked files into the Nix store, a `path:` flake copies the
+whole directory with `target/` (gigabytes) and keeps a new copy each time
+`target/` has changed, until `nix store gc`.
 
 ```sh
 nix develop                                    # the pinned rustc, cargo and std sources
@@ -72,12 +78,79 @@ cargo xtask toolchain                          # downloads llvm-tc32 (Linux x86-
 cargo xtask build                              # dimmable filament bulb
 cargo xtask build --board EGLO_ZM_TW-4.62      # any board of crates/bulb-tc32/boards.tsv
 cargo xtask build --all                        # every board
-cargo xtask build --no-sense                   # without motion sensing (target/tc32-nosense)
+cargo xtask build --profile bulb-nosense       # without motion sensing (target/tc32-nosense)
 ```
+
+An image is built in a profile of `xtask/src/profiles.rs` (`IMAGES`), which
+names the firmware's features and the profile of the Zigbee stack it is
+built on: `bulb`, the default (`ble`, `sense`, `zigbee/profile-router-light`,
+in `target/tc32`, `target/tc32-tw`, ...), `bulb-noble` (no Bluetooth LE,
+`-noble`), `bulb-nosense` (no motion sensing, `-nosense`) and `bulb-trace`
+(the emulator's diagnostics, `-trace`; not for bulbs); another profile builds
+in `target/<board>-<profile>`. The profile of a build is the product, the
+stack's profile its role in the network. `--no-ble`, `--no-sense` and
+`--trace` stay for one release with a warning, also combined
+(`--no-ble --trace` builds `target/tc32-noble-trace` as before).
 
 Other tasks: `cargo xtask boards` (the board table from the stock profiles),
 `cargo xtask index` (the Zigbee2MQTT OTA index), `cargo xtask coverage`
 and `cargo xtask mutants` (coverage and mutation tests, under Testing).
+
+`cargo xtask clippy` runs clippy with warnings as errors (`--all-targets
+--no-deps -- -D warnings`) over the workspace crate by crate (the Zigbee
+stack and the lamp bare, with every feature and with each profile), over the firmware
+(`crates/bulb-tc32`) with each feature set its tests run with in CI, the
+sensor's for its board, over the emulator's workspace and over the
+website's emulator (`emulator/rs/web`, a workspace of its own), and CI runs
+it; the table is in `xtask/src/clippy.rs`. A lint is switched off only in
+`[workspace.lints.clippy]` of `Cargo.toml`, `crates/bulb-tc32/Cargo.toml`
+and `emulator/rs/Cargo.toml`, with its reason, never by an attribute in the
+code.
+
+The Zigbee stack, the lamp, bulb-core and their simulator come from
+https://github.com/outglow/zigbee at the revision of `Cargo.toml` (the same
+in `crates/bulb-tc32` and the emulator's workspaces, as xtask's tests check;
+`Cargo.lock` holds it, and `cargo update -p zigbee` after changing it). Their
+own tests, profiles (`cargo xtask test-profiles`, `check-profiles`), clippy,
+coverage and mutants run in that repository. Here `cargo test --workspace`
+runs the bulb's crates on the stack with the bulb's features
+(`profile-router-light`, which `bulb-sim` names); the images' profiles are
+`xtask/src/profiles.rs`, held to the stack's features by xtask's tests. The
+tests of zigbee-bulb and zigbee-sense run the lamp with its model of the
+hardware (`crates/zigbee-bulb/tests/sim.rs`, the model of the stack's
+`crates/zigbee-light/tests/sim.rs`). The nightly job `stack-main` of CI runs
+the bulb on the stack's main branch (`tools/stack-main.sh`), so a regression
+of the stack shows before the pin moves to it.
+
+`cargo xtask image-hash` prints the SHA-256 of an image built with a fixed
+file version and no touchlink key. `xtask/image.lock` holds it for the
+dimmable and the tunable white bulb and for the emulator's `bulb-trace` image,
+and CI runs `cargo xtask image-hash --check`: a change that only adds a Cargo
+feature or a `#[cfg]` leaves these images byte for byte the same, and a
+change meant to alter them commits the new lines of
+`cargo xtask image-hash --update` and says why (`Image: changed (R), <reason>`
+in the commit message, `Image: unchanged` otherwise).
+
+Every build leaves `size.json` and `size.tsv` beside the image: its flash,
+the code it copies to RAM and its static RAM, by crate and by module of the
+Zigbee stack, read from the linker map. `cargo xtask size` prints the table,
+`--against <another size.json>` what differs between two builds, and
+`--budget` (in CI) fails when the image needs more than its lines of
+`xtask/size.tsv` allow (64 octets of flash, 16 of RAM to spare);
+`cargo xtask size --update` rewrites them, with the reason in the commit.
+A function inlined into another counts for its caller, so a bucket is exact
+only as the difference between two images.
+
+`cargo xtask web` builds the website's emulator (`emulator/rs/web`, its own
+workspace) for `wasm32-unknown-unknown` with `wasm-ld` and runs `wasm-opt -O3`
+(both in `nix develop`) into `emulator/rs/web/pkg/webemu.wasm`, printing its
+size linked, optimized and gzipped and its SHA-256. The paths of the checkout
+are remapped and the crates' metadata named after them, so every checkout
+builds the same module. It fails when the module imports anything (some part
+of `std` that needs a system got onto the page's path) and when it is larger
+after `wasm-opt` or gzipped than `xtask/web-size.tsv` allows;
+`--write-budget` rewrites that line, with the reason in the commit.
+`--no-opt` skips `wasm-opt` and the budget.
 
 Output in `target/tc32*/`: `bulb-tc32-ota.bin` (BLE update image) and
 `bulb-tc32.ota` (Zigbee OTA file). Only `bulb-tc32` reads the board, so the
@@ -117,6 +190,9 @@ nix develop .#coverage --command cargo xtask coverage --check     # and fail bel
 nix develop .#coverage --command cargo xtask coverage --update    # raise the baseline after adding tests
 ```
 
+Unit-test modules (`src/**/tests.rs`, `*_tests.rs`, `src/tests/`) are
+test code and not counted, as `tests/` is not.
+
 The HTML report is in `target/coverage/host/html/index.html`. CI runs
 `--emulator --check` on every push and pull request: the table goes to the
 job summary, the HTML report is the artifact `coverage-html`, and a crate
@@ -137,12 +213,15 @@ same `reg.rs` primitives are volatile MMIO. What only the emulator reaches:
 `boot/start.S` (the assembly start-up before `main`), the linker's memory
 layout (`.ram_code` placement, `.noinit`, the stack measured by
 `stack.rs`) and real time (interrupt latency, what the radio does on air).
-Its mutants run with every feature (`all_features` in its
-`.cargo/mutants.toml`), so the trace code is mutated too.
+Its mutants run as the bulb with the trace ring (`features` in its
+`.cargo/mutants.toml`), so the trace code is mutated too; the code only the
+sensor compiles (`src/sensor.rs`, `held_output`, the NV gating of `zb.rs`)
+runs with the sensor's features, by `.cargo/mutants-sensor.toml`.
 
 ```sh
 cargo test --manifest-path crates/bulb-tc32/Cargo.toml      # the drivers on the simulated chip
 cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml -j 2
+cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml --config crates/bulb-tc32/.cargo/mutants-sensor.toml -j 2
 ```
 
 Mutation testing: [cargo-mutants](https://mutants.rs) (in `nix develop`;
@@ -158,20 +237,16 @@ cargo xtask mutants                               # the hand-written mutations o
 
 On a pull request CI runs the mutants of the changed lines (workflow
 `mutants.yml`; a missed one fails it). Every mutant of the workspace runs
-weekly in 16 parts, with the table per crate in the summary of the job
+weekly in 11 parts, with the table per crate in the summary of the job
 `report`. The hand-written mutations of `cargo xtask mutants` stay: they
 break behaviour the specifications describe (a counter not counted, a frame
 not relayed, a timeout of the wrong length) across whole statements and
 constants, which cargo-mutants' operator and return-value mutants do not
-reach. The test infrastructure (bulb-sim, memcap) is not mutated, nor is
+reach. The test infrastructure (bulb-sim) is not mutated, nor is
 the outglow command's glue to the Bluetooth adapter and the MQTT broker
 (`flash/bt.rs`, `diag/mqtt.rs`, left out of the coverage too: it needs a
-bulb or a broker; the logic behind it runs on fakes in the tests), and
-bulb-core's mutants run bulb-sim's tests too:
-
-```sh
-cargo mutants -p bulb-core --test-package bulb-core,bulb-sim --timeout 120 -j 2
-```
+bulb or a broker; the logic behind it runs on fakes in the tests). The
+stack and bulb-core are mutated in their own repository.
 
 Every host test binary runs on memcap's capped allocator (4 GiB,
 `OUTGLOW_TEST_MEM_LIMIT_MB`): a mutant that makes a test allocate without

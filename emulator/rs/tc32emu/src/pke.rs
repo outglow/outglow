@@ -50,19 +50,18 @@ pub(crate) fn ec_add(p: &BigUint, a: &BigUint, pp: Option<&EcPoint>, q: Option<&
         None => return Some(pp.clone()),
         Some(v) => v,
     };
-    let lam;
-    if pp.x.cmp(&q.x) == Ordering::Equal {
+    let lam = if pp.x.cmp(&q.x) == Ordering::Equal {
         if pp.y.add(&q.y).rem(p).is_zero() {
             return None;
         }
         let num = pp.x.mul(&pp.x).mul(&BigUint::from_u64(3)).add(a);
         let d = pp.y.shl(1);
-        lam = num.mul(&modinv(&d, p)).rem(p);
+        num.mul(&modinv(&d, p)).rem(p)
     } else {
         let d = BigUint::mod_sub(&q.x, &pp.x, p);
         let num = BigUint::mod_sub(&q.y, &pp.y, p);
-        lam = num.mul(&modinv(&d, p)).rem(p);
-    }
+        num.mul(&modinv(&d, p)).rem(p)
+    };
     let x3 = BigUint::mod_sub(&BigUint::mod_sub(&lam.mul(&lam), &pp.x, p), &q.x, p);
     let y3 = BigUint::mod_sub(&BigUint::mod_sub(&pp.x, &x3, p).mul(&lam), &pp.y, p);
     Some(EcPoint { x: x3, y: y3 })

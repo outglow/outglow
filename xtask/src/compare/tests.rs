@@ -210,7 +210,7 @@ fn the_comparison_of_both_boards() {
     assert_eq!(onoff["withheld"], Value::Null);
     let tw = &onoff["results"]["tw"];
     assert_eq!(tw["stock"], "FAIL");
-    assert_eq!(tw["stock_note"], format!("~/oss/x failed at outglow"));
+    assert_eq!(tw["stock_note"], "~/oss/x failed at outglow");
     assert_eq!(tw["outglow"], "NOTE");
     assert!(tw.get("outglow_note").is_none());
     let ll = &tests[2]["results"]["tw"];

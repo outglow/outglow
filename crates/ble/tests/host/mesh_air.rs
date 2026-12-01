@@ -69,7 +69,7 @@ fn a_command_goes_on_air_as_often_as_every_other_while_the_app_is_answered() {
     let sent = ether.borrow().sent_by(0, |_| true) - before;
     assert!(sent >= 64 * 4, "every burst of the train on all four channels: {sent}");
     let bursts = ether.borrow().bursts_of(0);
-    let gap_end = bursts.windows(2).filter(|w| w[1] - w[0] > 30 * MS).map(|w| w[1]).last();
+    let gap_end = bursts.windows(2).filter(|w| w[1] - w[0] > 30 * MS).map(|w| w[1]).next_back();
     let gap_end = gap_end.expect("the answer to the app held the radio");
     let last = *bursts.last().unwrap();
     assert!(last - gap_end >= 310 * MS, "the train ended {} ms after the gap", (last - gap_end) / MS);
@@ -597,7 +597,7 @@ fn a_burst_the_radio_refuses_is_tried_every_millisecond_a_hundred_more_times() {
 
 fn after_the_last_gap(ether: &Rc<RefCell<Ether>>) -> (u64, u64) {
     let bursts = ether.borrow().bursts_of(0);
-    let last_gap = bursts.windows(2).filter(|w| w[1] - w[0] > 11 * MS).map(|w| w[1]).last().expect("a gap");
+    let last_gap = bursts.windows(2).filter(|w| w[1] - w[0] > 11 * MS).map(|w| w[1]).next_back().expect("a gap");
     (last_gap - bursts[0], bursts.last().unwrap() - last_gap)
 }
 
@@ -624,7 +624,7 @@ fn a_train_held_up_by_the_connection_runs_on_a_listening_period_and_a_window_aft
         rigs[0].world.borrow_mut().refuse_sends = false;
         rigs[0].run(1200);
         let bursts = ether.borrow().bursts_of(0);
-        let gap = bursts.windows(2).map(|w| w[1] - w[0]).filter(|g| *g > 11 * MS).last().unwrap();
+        let gap = bursts.windows(2).map(|w| w[1] - w[0]).rfind(|g| *g > 11 * MS).unwrap();
         if !(11 * MS..13 * MS).contains(&gap) {
             continue;
         }

@@ -1,23 +1,53 @@
 # cargo mutants for crates/bulb-tc32, its own workspace (README, "Coverage and
 # mutation testing"): cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml
-# Its mutants run its host tests, on the simulated chip of src/sim.rs, with every
-# feature: the trace ring and the radio's trace of each transmission are code too.
-all_features = true
+# Its mutants run its host tests, on the simulated chip of src/sim.rs, as the
+# bulb (the default features) with the trace ring: the radio's trace of each
+# transmission is code too. Not with every feature: the feature sensor makes
+# the firmware a sleepy end device instead of the bulb, and needs the stack's
+# profile-sleepy-sensor. The code only the sensor compiles is mutated with the
+# sensor's features, by its own configuration (mutants-sensor.toml):
+#   cargo mutants --manifest-path crates/bulb-tc32/Cargo.toml --config crates/bulb-tc32/.cargo/mutants-sensor.toml
+features = ["trace"]
 
 exclude_globs = [
   # the simulated chip: test infrastructure
   "src/sim.rs",
+  # the sensor's application, only in the sensor's build (mutants-sensor.toml)
+  "src/sensor.rs",
   # the free stack below the linker's symbols: only on the chip; the host's free() is a stub
   "src/stack.rs",
 ]
 
 exclude_re = [
+  # the sensor's own code outside src/sensor.rs, compiled only with the feature sensor (mutants-sensor.toml)
+  "^src/sleep\\.rs:.* in held_output$|replace held_output with ",
+  "^src/zb\\.rs:.*<impl zigbee::hal::Nv for Tc32Hal>::nv_(ready|fits|housekeep)",
+  "^src/nv\\.rs:9:",
+  # the lamp of an image without the feature sense (the profile bulb-nosense): the host tests are built with
+  # the default features, sense among them, so they never compile it; the emulator runs that image
+  "^src/zb\\.rs:\\d+:\\d+: replace lamp -> Lamp with Default::default\\(\\)$",
+  # main: the entry from boot/start.S, only in the image (cfg(not(test))); the emulator runs it
+  "^src/lib\\.rs:.* in main$",
   # the register primitives themselves: on the chip volatile MMIO, which host tests
   # cannot reach; on the host one-line calls into the simulated chip
   "^src/reg\\.rs:.*(replace (read|write)(8|16|32) |in (read|write)(8|16|32)$)",
   # flash::read: on the chip the volatile read of the mapped flash
   "^src/flash\\.rs:.*(replace read with |in read$)",
   "<impl (fmt::|std::fmt::)?(Display|Debug) for ",
+  # equivalent: the operands of these | have no bit in common (MISC_ONLY 0x04 and 0x20, DIFFERENTIAL_14_BIT
+  # 0x40 and 0x03, the ADC input's number in the high nibble of AIN_MISC and GROUND in the low one), so ^ gives the same
+  "^src/adc\\.rs:(64:32|67:42): replace \\| with \\^$",
+  "^src/adc\\.rs:\\d+:\\d+: replace \\| with \\^ in set_up$",
+  # equivalent: the power bits of both modes (SUSPEND 0x96, RETENTION 0x56) have neither COMPARATOR_OFF (0x08) nor
+  # RC_32K_OFF (0x01), and those two none in common
+  "^src/sleep\\.rs:\\d+:\\d+: replace \\| with \\^ in power_down$",
+  # equivalent: the 10 k pull-up (0b11) sets both bits of a wake pin's pull field, so a mask that clears none of
+  # them (0b11 >> shift is 0 for both pins) leaves the same octet
+  "^src/sleep\\.rs:146:40: replace << with >> in pins$",
+  # equivalent: ms * 1 000 is whole milliseconds, and the shortest sleep with its early wake (3 130 and 2 865 us) is not
+  "^src/sleep\\.rs:\\d+:\\d+: replace < with <= in Tc32Hal::rest$",
+  # equivalent: of two equal record numbers, > and >= pick the same (the NV_LAST of the bulb with sense)
+  "^src/nv\\.rs:11:\\d+: replace > with >=$",
   # equivalent on the board the tests are built for (the dimmable filament bulb, no cold or colour
   # channel): the setters do nothing there and the questions answer false; the setters' bodies,
   # set_cold and set_colour, and Board::tunable are tested on every board

@@ -4,8 +4,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "ESMLFzm_w6_Dimm-4.63",
         tag: "outglow-board:ESMLFzm_w6_Dimm-4.63",
+        #[cfg(feature = "ble")]
         model: "ESMLFzm_w6_Dimm",
+        #[cfg(feature = "ble")]
         ble_product: 0x20a7,
+        #[cfg(feature = "ble")]
         hw_revision: "4.63",
         hw_version: 63,
         warm: Out { pwm: 0, gpio: 0x596, bit: 0x02, mux: 0x5ac, shift: 2, value: 2, invert: false },
@@ -23,8 +26,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "ESMLFzm_w6_TW-4.63",
         tag: "outglow-board:ESMLFzm_w6_TW-4.63",
+        #[cfg(feature = "ble")]
         model: "ESMLFzm_w6_TW",
+        #[cfg(feature = "ble")]
         ble_product: 0x20a6,
+        #[cfg(feature = "ble")]
         hw_revision: "4.63",
         hw_version: 63,
         warm: Out { pwm: 0, gpio: 0x596, bit: 0x02, mux: 0x5ac, shift: 2, value: 2, invert: false },
@@ -42,8 +48,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_Dimmable-4.60",
         tag: "outglow-board:EGLO_ZM_Dimmable-4.60",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_Dimmable",
+        #[cfg(feature = "ble")]
         ble_product: 0x2098,
+        #[cfg(feature = "ble")]
         hw_revision: "4.60",
         hw_version: 60,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -61,8 +70,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_Dimmable-4.62",
         tag: "outglow-board:EGLO_ZM_Dimmable-4.62",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_Dimmable",
+        #[cfg(feature = "ble")]
         ble_product: 0x2098,
+        #[cfg(feature = "ble")]
         hw_revision: "4.62",
         hw_version: 62,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -80,8 +92,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_TW-4.60",
         tag: "outglow-board:EGLO_ZM_TW-4.60",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_TW",
+        #[cfg(feature = "ble")]
         ble_product: 0x2097,
+        #[cfg(feature = "ble")]
         hw_revision: "4.60",
         hw_version: 60,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -99,8 +114,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_TW-4.62",
         tag: "outglow-board:EGLO_ZM_TW-4.62",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_TW",
+        #[cfg(feature = "ble")]
         ble_product: 0x2097,
+        #[cfg(feature = "ble")]
         hw_revision: "4.62",
         hw_version: 62,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -118,8 +136,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_TW-4.69",
         tag: "outglow-board:EGLO_ZM_TW-4.69",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_TW",
+        #[cfg(feature = "ble")]
         ble_product: 0x2097,
+        #[cfg(feature = "ble")]
         hw_revision: "4.69",
         hw_version: 69,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -137,8 +158,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_TW_CLP-4.60",
         tag: "outglow-board:EGLO_ZM_TW_CLP-4.60",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_TW_CLP",
+        #[cfg(feature = "ble")]
         ble_product: 0x20a4,
+        #[cfg(feature = "ble")]
         hw_revision: "4.60",
         hw_version: 60,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -156,8 +180,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "ESMLzm_TW_GU10-4.63",
         tag: "outglow-board:ESMLzm_TW_GU10-4.63",
+        #[cfg(feature = "ble")]
         model: "ESMLzm_TW_GU10",
+        #[cfg(feature = "ble")]
         ble_product: 0x203e,
+        #[cfg(feature = "ble")]
         hw_revision: "4.63",
         hw_version: 63,
         warm: Out { pwm: 0, gpio: 0x596, bit: 0x02, mux: 0x5ac, shift: 2, value: 2, invert: false },
@@ -175,8 +202,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_RGB_TW-4.60",
         tag: "outglow-board:EGLO_ZM_RGB_TW-4.60",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_RGB_TW",
+        #[cfg(feature = "ble")]
         ble_product: 0x2096,
+        #[cfg(feature = "ble")]
         hw_revision: "4.60",
         hw_version: 60,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -194,8 +224,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_RGB_TW-4.62",
         tag: "outglow-board:EGLO_ZM_RGB_TW-4.62",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_RGB_TW",
+        #[cfg(feature = "ble")]
         ble_product: 0x2096,
+        #[cfg(feature = "ble")]
         hw_revision: "4.62",
         hw_version: 62,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -213,8 +246,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_RGB_TW-4.69",
         tag: "outglow-board:EGLO_ZM_RGB_TW-4.69",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_RGB_TW",
+        #[cfg(feature = "ble")]
         ble_product: 0x2096,
+        #[cfg(feature = "ble")]
         hw_revision: "4.69",
         hw_version: 69,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -232,8 +268,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_RGBTW_CLP-4.60",
         tag: "outglow-board:EGLO_ZM_RGBTW_CLP-4.60",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_RGBTW_CLP",
+        #[cfg(feature = "ble")]
         ble_product: 0x20a2,
+        #[cfg(feature = "ble")]
         hw_revision: "4.60",
         hw_version: 60,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -251,8 +290,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "ESMLzm_c5_E14-4.62",
         tag: "outglow-board:ESMLzm_c5_E14-4.62",
+        #[cfg(feature = "ble")]
         model: "ESMLzm_c5_E14",
+        #[cfg(feature = "ble")]
         ble_product: 0x203d,
+        #[cfg(feature = "ble")]
         hw_revision: "4.62",
         hw_version: 62,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -270,8 +312,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "ESMLzm_c5_GU10-4.62",
         tag: "outglow-board:ESMLzm_c5_GU10-4.62",
+        #[cfg(feature = "ble")]
         model: "ESMLzm_c5_GU10",
+        #[cfg(feature = "ble")]
         ble_product: 0x203c,
+        #[cfg(feature = "ble")]
         hw_revision: "4.62",
         hw_version: 62,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -289,8 +334,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "ESMLzm_c9-4.62",
         tag: "outglow-board:ESMLzm_c9-4.62",
+        #[cfg(feature = "ble")]
         model: "ESMLzm_c9",
+        #[cfg(feature = "ble")]
         ble_product: 0x2023,
+        #[cfg(feature = "ble")]
         hw_revision: "4.62",
         hw_version: 62,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -308,8 +356,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "ESMLzm_c13g-4.62",
         tag: "outglow-board:ESMLzm_c13g-4.62",
+        #[cfg(feature = "ble")]
         model: "ESMLzm_c13g",
+        #[cfg(feature = "ble")]
         ble_product: 0x205a,
+        #[cfg(feature = "ble")]
         hw_revision: "4.62",
         hw_version: 62,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -327,8 +378,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EGLO_ZM_RGB_W-4.62",
         tag: "outglow-board:EGLO_ZM_RGB_W-4.62",
+        #[cfg(feature = "ble")]
         model: "EGLO_ZM_RGB_W",
+        #[cfg(feature = "ble")]
         ble_product: 0x20c0,
+        #[cfg(feature = "ble")]
         hw_revision: "4.62",
         hw_version: 62,
         warm: Out { pwm: 1, gpio: 0x596, bit: 0x08, mux: 0x5ac, shift: 6, value: 0, invert: false },
@@ -346,8 +400,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EBF_RGB_Zm-4.60",
         tag: "outglow-board:EBF_RGB_Zm-4.60",
+        #[cfg(feature = "ble")]
         model: "EBF_RGB_Zm",
+        #[cfg(feature = "ble")]
         ble_product: 0x20b0,
+        #[cfg(feature = "ble")]
         hw_revision: "4.60",
         hw_version: 60,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -365,8 +422,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EBF_RGB_Zm-4.69",
         tag: "outglow-board:EBF_RGB_Zm-4.69",
+        #[cfg(feature = "ble")]
         model: "EBF_RGB_Zm",
+        #[cfg(feature = "ble")]
         ble_product: 0x20b0,
+        #[cfg(feature = "ble")]
         hw_revision: "4.69",
         hw_version: 69,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -384,8 +444,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "EBF_RGB_Zm_CLP-4.60",
         tag: "outglow-board:EBF_RGB_Zm_CLP-4.60",
+        #[cfg(feature = "ble")]
         model: "EBF_RGB_Zm_CLP",
+        #[cfg(feature = "ble")]
         ble_product: 0x20b2,
+        #[cfg(feature = "ble")]
         hw_revision: "4.60",
         hw_version: 60,
         warm: Out { pwm: 2, gpio: 0x596, bit: 0x10, mux: 0x5ad, shift: 0, value: 0, invert: false },
@@ -403,8 +466,11 @@ pub const BOARDS: [Board; 22] = [
     Board {
         name: "LILYGO_T_ZigBee-1.00",
         tag: "outglow-board:LILYGO_T_ZigBee-1.00",
+        #[cfg(feature = "ble")]
         model: "LILYGO_T_ZigBee",
+        #[cfg(feature = "ble")]
         ble_product: 0x0f58,
+        #[cfg(feature = "ble")]
         hw_revision: "1.00",
         hw_version: 0,
         warm: Out { pwm: 0, gpio: 0x586, bit: 0x01, mux: 0x5a8, shift: 0, value: 1, invert: true },

@@ -1,11 +1,14 @@
 use crate::cell::Shared;
-use ble::diag::{zigbee_event, DiagCommand, FrameLog, Info, LogEntry, State, TIME_PREVIOUS};
+use ble::diag::{code, Config, DiagCommand, FrameLog, Info, LogEntry, State, COUNTERS_MAX, TIME_PREVIOUS};
 use bulb_core::Command;
-use zigbee::stack::DIAG_COUNTERS_MAX;
-use zigbee::{Hal as _, Stack};
+use zigbee::stack::{ev, DIAG_COUNTERS_MAX};
+use zigbee_bulb::ble_ev;
+use zigbee_light::LightSettings;
+use zigbee::hal::{Clock as _, Radio as _, Retain as _};
 
 use crate::ble::IDENTITY;
-use crate::zb::Tc32Hal;
+use crate::zb::Bulb;
+use zigbee_light::LightStackExt;
 
 static FRAMES: Shared<FrameLog> = Shared::new(FrameLog::EMPTY);
 static FRAMES_IN: Shared<u32> = Shared::new(0);
@@ -21,6 +24,39 @@ pub fn frame(time_s: u32, src: u16, cluster: u16, cmd: u8, frame_control: u8, lq
     FRAMES_IN.update(|n| n.wrapping_add(1));
 }
 
+const _: () = assert!(COUNTERS_MAX == DIAG_COUNTERS_MAX, "the device page holds the stack's counters whole");
+
+pub fn zigbee_event(kind: u8, a: u16, b: u16, channel: u8) -> (u8, u8) {
+    match kind {
+        ev::START => (code::START, a as u8),
+        ev::UP => (code::JOINED, channel),
+        ev::LEFT => (code::LEFT, 0),
+        ble_ev::CONNECT => (code::BLE_CONNECT, 0),
+        ble_ev::DISCONNECT => (code::BLE_DISCONNECT, 0),
+        ev::IDENTIFY => (code::IDENTIFY, 0),
+        ev::NEIGHBOR_ADDED | ev::NEIGHBOR_STALE | ev::NEIGHBOR_REMOVED | ev::TX_FAIL => (code::RUST + kind, b as u8),
+        _ => (code::RUST + kind, a as u8),
+    }
+}
+
+pub fn config(c: &LightSettings) -> Config {
+    Config {
+        start_up_on_off: c.start_up_on_off,
+        start_up_level: c.start_up_level,
+        level_options: c.level_options,
+        color_options: c.color_options,
+        start_up_color_temperature: c.start_up_color_temperature,
+        ct_min: c.ct_min,
+        ct_max: c.ct_max,
+        global_scene_control: c.global_scene_control,
+        on_time: c.on_time,
+        off_wait_time: c.off_wait_time,
+        remaining_tenths: c.remaining_tenths,
+        min_level: c.min_level,
+        max_level: c.max_level,
+    }
+}
+
 fn reached(now: u32, t: u32) -> bool {
     now.wrapping_sub(t) as i32 >= 0
 }
@@ -29,16 +65,15 @@ pub struct Glue {
     pub(crate) refresh_at: u32,
     frames_seen: u32,
     log_seq: Option<u16>,
-    links: (u32, u32, u32),
     restart: Option<(u32, bool)>,
 }
 
 impl Glue {
     pub const fn new() -> Glue {
-        Glue { refresh_at: 0, frames_seen: 0, log_seq: None, links: (0, 0, 0), restart: None }
+        Glue { refresh_at: 0, frames_seen: 0, log_seq: None, restart: None }
     }
 
-    pub fn start(&mut self, ble: &mut ble::Ble<crate::ble::BleHal>, stack: &mut Stack<Tc32Hal>) {
+    pub fn start(&mut self, ble: &mut ble::Ble<crate::ble::BleHal>, stack: &mut Bulb) {
         ble.set_diag_info(&Info {
             tunable: IDENTITY.tunable,
             watchdog: true,
@@ -54,17 +89,11 @@ impl Glue {
         self.refresh(ble, stack);
     }
 
-    pub fn refresh(&mut self, ble: &mut ble::Ble<crate::ble::BleHal>, stack: &mut Stack<Tc32Hal>) {
+    pub fn refresh(&mut self, ble: &mut ble::Ble<crate::ble::BleHal>, stack: &mut Bulb) {
         let frames_in = FRAMES_IN.get();
         if frames_in != self.frames_seen {
             self.frames_seen = frames_in;
             ble.set_diag_frames(&FRAMES.get());
-        }
-        let st = ble.stats;
-        let links = (st.connections, st.disconnects, st.links_lost);
-        if links != self.links {
-            self.links = links;
-            stack.sync_hardware_counters();
         }
         if self.log_seq != Some(stack.event_seq()) {
             self.log_seq = Some(stack.event_seq());
@@ -104,13 +133,13 @@ impl Glue {
             mac_failures: mac.tx_ucast_failures as u16,
             ..State::default()
         });
-        ble.set_diag_config(&stack.light_settings());
+        ble.set_diag_config(&config(&stack.light_settings()));
         let mut counters = [0u8; DIAG_COUNTERS_MAX];
         let len = stack.diag_counters(&mut counters);
         ble.set_diag_counters(&counters[..len]);
     }
 
-    pub fn execute(&mut self, c: DiagCommand, stack: &mut Stack<Tc32Hal>) -> Option<Command> {
+    pub fn execute(&mut self, c: DiagCommand, stack: &mut Bulb) -> Option<Command> {
         let now = stack.hal.now_ms();
         let at = now.wrapping_add(RESTART_MS);
         self.refresh_at = now;
@@ -132,7 +161,7 @@ impl Glue {
         None
     }
 
-    pub fn restart_due(&mut self, stack: &mut Stack<Tc32Hal>) {
+    pub fn restart_due(&mut self, stack: &mut Bulb) {
         let Some((at, factory)) = self.restart else { return };
         if !reached(stack.hal.now_ms(), at) {
             return;

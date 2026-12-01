@@ -10,12 +10,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "power"
+version = "0.1.0"
+
+[[package]]
 name = "scenarios"
 version = "0.1.0"
 dependencies = [
  "ble",
+ "power",
  "tc32emu",
  "zbnode",
+ "zigbee",
 ]
 
 [[package]]
@@ -30,9 +36,22 @@ name = "tc32emu"
 version = "0.1.0"
 
 [[package]]
+name = "zb-crypto"
+version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
+
+[[package]]
 name = "zbnode"
 version = "0.1.0"
 dependencies = [
  "ble",
  "tc32emu",
+]
+
+[[package]]
+name = "zigbee"
+version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
+dependencies = [
+ "zb-crypto",
 ]

@@ -116,7 +116,6 @@ fn state(s: &BleSession) -> String {
     s.lk().st.state().to_string()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn update(s: &mut BleSession, old: i64, new: i64, off: i64, size: i64, pos: f64, lead: i64, timeout: i64,
           new_timeout: Option<i64>) -> R<(i64, Option<f64>)> {
     s.connect(
@@ -153,7 +152,7 @@ fn conn_update(s: &mut BleSession) -> R<String> {
             py::float(pos)
         );
         let want = old as f64 * 1.25 + off as f64 * 1.25 + pos;
-        if gap.map_or(true, |g| (g - want).abs() > 0.01) {
+        if gap.is_none_or(|g| (g - want).abs() > 0.01) {
             return Err(Stop::Inconclusive(format!(
                 "{name}: the central's packets around the instant are {} ms apart, the clause gives {}",
                 gap.map(py::float).unwrap_or_else(|| "None".into()),

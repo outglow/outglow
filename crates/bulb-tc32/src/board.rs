@@ -28,18 +28,22 @@ pub struct Flash {
     pub mac: usize,
     pub cap_trim: usize,
     pub staging: u32,
+    #[cfg(feature = "ble")]
     pub mesh_spare: usize,
 }
 
-pub const AWOX_1M: Flash = Flash { store: 0xf_0000, reset: 0xc_f000, mac: 0xf_f000, cap_trim: 0xf_e000, staging: 0x6_4000, mesh_spare: 0xf_7000 };
-pub const BARE_512K: Flash = Flash { store: 0x7_8000, reset: 0x7_f000, mac: 0x7_6000, cap_trim: 0x7_7000, staging: 0, mesh_spare: 0x7_5000 };
+pub const AWOX_1M: Flash = Flash { store: 0xf_0000, reset: 0xc_f000, mac: 0xf_f000, cap_trim: 0xf_e000, staging: 0x6_4000, #[cfg(feature = "ble")] mesh_spare: 0xf_7000 };
+pub const BARE_512K: Flash = Flash { store: 0x7_8000, reset: 0x7_f000, mac: 0x7_6000, cap_trim: 0x7_7000, staging: 0, #[cfg(feature = "ble")] mesh_spare: 0x7_5000 };
 
 #[derive(Clone, Copy)]
 pub struct Board {
     pub name: &'static str,
     pub tag: &'static str,
+    #[cfg(feature = "ble")]
     pub model: &'static str,
+    #[cfg(feature = "ble")]
     pub ble_product: u16,
+    #[cfg(feature = "ble")]
     pub hw_revision: &'static str,
     pub hw_version: u8,
     pub warm: Out,
@@ -81,7 +85,7 @@ const fn board_named(name: &str) -> Board {
     panic!("BULB_BOARD names no board of boards.rs")
 }
 
-const fn str_eq(a: &str, b: &str) -> bool {
+pub(crate) const fn str_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
         return false;
@@ -97,6 +101,32 @@ const fn str_eq(a: &str, b: &str) -> bool {
 }
 
 pub fn init() {
+    prepare();
+    reg::write8(reg::SYSTEM_TICK_CTRL, 0x01);
+    wait_for_crystal();
+    calibrate_rc_24m();
+    calibrate_doubler();
+    clocks();
+}
+
+#[cfg(any(test, feature = "sensor"))]
+pub fn init_retained() {
+    prepare();
+    crate::sleep::restore_tick();
+    wait_for_crystal();
+    clocks();
+}
+
+fn clocks() {
+    reg::write8(0xc20, 0x00);
+    reg::write8(0xc21, 0x00);
+    reg::write8(reg::CLK_SEL, reg::CLK_SEL_48M_CRYSTAL);
+    analog_write(0x0c, 0xc6);
+}
+
+static DEEP_BACK: Shared<bool> = Shared::new(false);
+
+fn prepare() {
     reg::write8(reg::IRQ_ENABLE, 0);
     reg::write32(reg::IRQ_MASK, 0);
     reg::write8(0x60, 0x00);
@@ -121,21 +151,16 @@ pub fn init() {
     analog_write(0x01, if reg::read8(0x7d) == 1 { 0x3c } else { 0x4c });
     if analog_read(0x7f) & 0x01 != 0 {
         let status = analog_read(0x3c);
-        if status & 0x02 != 0 {
-            analog_write(0x3c, status & !0x02);
+        if status & DEEP_FLAG != 0 {
+            DEEP_BACK.set(true);
+            analog_write(0x3c, status & !DEEP_FLAG);
         }
     }
-    reg::write8(reg::SYSTEM_TICK_CTRL, 0x01);
-    wait_for_crystal();
-    calibrate_rc_24m();
-    calibrate_doubler();
-    reg::write8(0xc20, 0x00);
-    reg::write8(0xc21, 0x00);
-    reg::write8(reg::CLK_SEL, reg::CLK_SEL_48M_CRYSTAL);
-    analog_write(0x0c, 0xc6);
 }
 
-fn wait_for_crystal() {
+const DEEP_FLAG: u8 = 0x02;
+
+pub(crate) fn wait_for_crystal() {
     let ticking = |_| {
         let t0 = reg::tick();
         (0..2000).any(|_| reg::tick().wrapping_sub(t0) > 320)
@@ -184,6 +209,8 @@ pub fn warm_reset() -> bool {
         ResetCause::PowerOn
     } else if wd {
         ResetCause::Watchdog
+    } else if DEEP_BACK.get() {
+        ResetCause::Wake
     } else {
         ResetCause::Software
     };

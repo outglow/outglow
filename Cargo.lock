@@ -93,7 +93,7 @@ dependencies = [
  "bulb-core",
  "bulb-sim",
  "memcap",
- "zigbee",
+ "zb-crypto",
 ]
 
 [[package]]
@@ -174,9 +174,7 @@ dependencies = [
 [[package]]
 name = "bulb-core"
 version = "0.1.0"
-dependencies = [
- "memcap",
-]
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
 
 [[package]]
 name = "bulb-sim"
@@ -186,6 +184,7 @@ dependencies = [
  "memcap",
  "outglow-image",
  "zigbee",
+ "zigbee-sense",
 ]
 
 [[package]]
@@ -665,6 +664,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "memcap"
 version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
 
 [[package]]
 name = "memchr"
@@ -1566,6 +1566,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "zb-crypto"
+version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
+
+[[package]]
 name = "zeroize"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1574,10 +1579,49 @@ checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
 [[package]]
 name = "zigbee"
 version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
+dependencies = [
+ "zb-crypto",
+]
+
+[[package]]
+name = "zigbee-bulb"
+version = "0.1.0"
+dependencies = [
+ "bulb-core",
+ "memcap",
+ "zigbee",
+ "zigbee-light",
+ "zigbee-sense",
+ "zigbee-sim",
+]
+
+[[package]]
+name = "zigbee-light"
+version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
+dependencies = [
+ "bulb-core",
+ "zigbee",
+]
+
+[[package]]
+name = "zigbee-sense"
+version = "0.1.0"
 dependencies = [
  "bulb-core",
  "memcap",
  "sense",
+ "zigbee",
+ "zigbee-light",
+ "zigbee-sim",
+]
+
+[[package]]
+name = "zigbee-sim"
+version = "0.1.0"
+source = "git+https://github.com/outglow/zigbee?rev=61a90bb37afa73c5cc2cd674f55f7f67be47756d#61a90bb37afa73c5cc2cd674f55f7f67be47756d"
+dependencies = [
  "zigbee",
 ]
 

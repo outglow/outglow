@@ -61,6 +61,8 @@ pub struct Chip {
     aes_words: usize,
     busy_left: u8,
     mspi_busy: u8,
+    pub interrupts: bool,
+    in_interrupt: bool,
 }
 
 pub type Hook = Box<dyn FnMut(&mut Chip, Op)>;
@@ -94,6 +96,8 @@ impl Chip {
             aes_words: 0,
             busy_left: 0,
             mspi_busy: 0,
+            interrupts: false,
+            in_interrupt: false,
         }
     }
 
@@ -353,8 +357,23 @@ const TX_FIFO_PUSH: usize = 0xc2c;
 const DMA_TX_READY: usize = 0xc24;
 const W1C: [usize; 2] = [0xf20, 0xf21];
 
+pub type Undo = Box<dyn FnOnce()>;
+
 thread_local! {
     static CHIP: RefCell<Option<Chip>> = const { RefCell::new(None) };
+    static JOURNAL: RefCell<Option<HashMap<usize, Undo>>> = const { RefCell::new(None) };
+}
+
+pub const OUTSIDE: &str = "the simulated chip or the driver's state was touched by a thread that holds no session";
+
+pub fn touch() {
+    assert!(JOURNAL.with(|j| j.borrow().is_some()), "{OUTSIDE}");
+}
+
+pub fn keep(addr: usize, undo: impl FnOnce() -> Undo) {
+    JOURNAL.with(|j| {
+        j.borrow_mut().as_mut().expect(OUTSIDE).entry(addr).or_insert_with(undo);
+    });
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -363,18 +382,44 @@ pub struct Session {
     _guard: MutexGuard<'static, ()>,
 }
 
-pub const SESSION_MAX: std::time::Duration = std::time::Duration::from_secs(10);
+pub const QUIET_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 
-static STARTED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static RUNNING: Mutex<Option<String>> = Mutex::new(None);
+pub static ACCESSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static WATCHDOG: std::sync::Once = std::sync::Once::new();
 
+fn test_name() -> String {
+    std::thread::current().name().unwrap_or("a thread with no name").to_string()
+}
+
+pub fn stuck_report(test: &str, why: &str) -> String {
+    format!("\nthe test {test} is aborted: {why}\n")
+}
+
+fn stuck(test: &str, why: &str) -> ! {
+    use std::io::Write;
+    let _ = std::io::stderr().write_all(stuck_report(test, why).as_bytes());
+    std::process::abort()
+}
+
+pub type Seen = (Option<String>, usize, std::time::Instant);
+
+pub fn quiet_too_long(seen: &mut Seen, test: Option<String>, accesses: usize, at: std::time::Instant) -> Option<String> {
+    if (&seen.0, seen.1) != (&test, accesses) {
+        *seen = (test, accesses, at);
+        return None;
+    }
+    test.filter(|_| at.duration_since(seen.2) > QUIET_MAX)
+}
+
 fn watch() {
+    let mut seen: Seen = (None, 0, std::time::Instant::now());
     loop {
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let started = *STARTED.lock().unwrap_or_else(|e| e.into_inner());
-        if started.is_some_and(|t| t.elapsed() > SESSION_MAX) {
-            eprintln!("a test ran {SESSION_MAX:?} on the simulated chip: a loop that never ends without touching a register");
-            std::process::abort();
+        let test = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let accesses = ACCESSES.load(std::sync::atomic::Ordering::Relaxed);
+        if let Some(test) = quiet_too_long(&mut seen, test, accesses, std::time::Instant::now()) {
+            stuck(&test, &format!("it accessed no register of the simulated chip for {QUIET_MAX:?}, a loop that never ends without touching one"));
         }
     }
 }
@@ -384,24 +429,26 @@ pub fn session() -> Session {
     WATCHDOG.call_once(|| {
         std::thread::spawn(watch);
     });
-    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+    ACCESSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = Some(test_name());
     CHIP.with(|c| *c.borrow_mut() = Some(Chip::new()));
-    #[cfg(test)]
-    crate::tests::reset_statics();
+    JOURNAL.with(|j| *j.borrow_mut() = Some(HashMap::new()));
     Session { _guard: guard }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = None;
         CHIP.with(|c| *c.borrow_mut() = None);
+        let journal = JOURNAL.with(|j| j.borrow_mut().take());
+        journal.into_iter().flatten().for_each(|(_, undo)| undo());
     }
 }
 
 pub fn with<R>(f: impl FnOnce(&mut Chip) -> R) -> R {
     let (r, reset) = CHIP.with(|c| {
         let mut c = c.borrow_mut();
-        let chip = c.get_or_insert_with(Chip::new);
+        let chip = c.as_mut().expect(OUTSIDE);
         let r = f(chip);
         let reset = std::mem::take(&mut chip.reset_requested);
         (r, reset)
@@ -415,17 +462,30 @@ pub fn with<R>(f: impl FnOnce(&mut Chip) -> R) -> R {
 pub const REBOOT: &str = "the chip was reset (0x6f = 0x20)";
 
 pub const LOG_MAX: usize = 1_000_000;
+const LOG_SHOWN: usize = 8;
 
 fn bounded() {
-    if with(|c| c.log.len() >= LOG_MAX) {
-        eprintln!("more than {LOG_MAX} register accesses in one test: a driver loop that never ends");
-        std::process::abort();
+    ACCESSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Some(last) = with(|c| c.log.len().checked_sub(LOG_MAX).map(|_| c.log[LOG_MAX - LOG_SHOWN..].to_vec())) {
+        stuck(&test_name(), &format!("more than {LOG_MAX} register accesses in one test, a driver loop that never ends; the last of them were {last:x?}"));
+    }
+}
+
+fn interrupt() {
+    let due = with(|c| {
+        let due = c.interrupts && !c.in_interrupt && c.peek8(reg::IRQ_ENABLE) != 0 && c.peek8(RF_IRQ_STATUS) & 0x01 != 0;
+        c.in_interrupt |= due;
+        due
+    });
+    if due {
+        crate::radio::irq_handler();
+        with(|c| c.in_interrupt = false);
     }
 }
 
 pub fn read(off: usize, width: usize) -> u32 {
     bounded();
-    with(|c| {
+    let v = with(|c| {
         let v = c.read(off, width);
         let op = match width {
             1 => Op::R8(off, v as u8),
@@ -435,7 +495,9 @@ pub fn read(off: usize, width: usize) -> u32 {
         c.log.push(op);
         c.run_hook(op);
         v
-    })
+    });
+    interrupt();
+    v
 }
 
 pub fn write(off: usize, width: usize, v: u32) {
@@ -449,7 +511,8 @@ pub fn write(off: usize, width: usize, v: u32) {
         c.log.push(op);
         c.write(off, width, v);
         c.run_hook(op);
-    })
+    });
+    interrupt();
 }
 
 pub fn flash8(addr: usize) -> u8 {

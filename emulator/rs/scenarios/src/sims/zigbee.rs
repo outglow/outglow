@@ -16,9 +16,7 @@ const EP: u8 = 1;
 
 pub fn write_pcap(path: &std::path::Path, frames: &[AirFrame]) -> std::io::Result<()> {
     let mut b = Vec::new();
-    for v in [0xA1B2C3D4u32] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
+    b.extend_from_slice(&0xA1B2C3D4u32.to_le_bytes());
     b.extend_from_slice(&2u16.to_le_bytes());
     b.extend_from_slice(&4u16.to_le_bytes());
     for v in [0i32 as u32, 0, 256, 195] {

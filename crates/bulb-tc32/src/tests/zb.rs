@@ -1,5 +1,10 @@
 use super::*;
 use crate::sim::{self, Op};
+#[cfg(feature = "ble")]
+use zigbee::hal::ZclObserver as _;
+#[cfg(not(feature = "ble"))]
+use zigbee::hal::Clock as _;
+use zigbee::hal::{BlackBoxStore as _, ExtraPanRadio as _, NoiseRadio as _, Nv as _, OtaStorage as _, ParentRadio as _, Platform as _, Radio as _, Retain as _, TimedRadio as _};
 
 #[test]
 fn lqi_is_a_linear_map_of_rssi_from_minus_99_to_minus_15() {
@@ -72,6 +77,7 @@ fn the_milliseconds_keep_the_remainder_of_the_ticks() {
     assert_ne!(hal.random(), hal.random());
 }
 
+#[cfg(not(feature = "sensor"))]
 #[test]
 fn retained_data_survives_once_and_only_intact() {
     let _s = sim::session();
@@ -87,6 +93,13 @@ fn retained_data_survives_once_and_only_intact() {
     hal.retain(&[1, 2, 3]);
     assert_eq!(hal.retained(&mut [0u8; 2]), None);
     assert_ne!(retained_sum(3, &[1, 2, 3]), retained_sum(4, &[1, 2, 3]));
+}
+
+#[test]
+fn the_bulb_asks_for_its_diagnostics_in_ram_every_second_against_a_reset_by_the_watchdog_and_the_sensor_never() {
+    let _s = sim::session();
+    let every = if cfg!(feature = "sensor") { None } else { Some(1_000) };
+    assert_eq!(Tc32Hal::new().retain_every_ms(), every);
 }
 
 #[test]
@@ -115,11 +128,11 @@ fn an_ota_download_erases_each_staging_sector_once_before_writing() {
 fn the_nv_items_are_stored_in_flash() {
     let _s = sim::session();
     let mut hal = Tc32Hal::new();
-    hal.nv_store(NvItem::Network, &[1, 2, 3]);
+    hal.nv_store(NvItem::Network.into(), &[1, 2, 3]);
     let mut buf = [0u8; 8];
-    assert_eq!(Tc32Hal::new().nv_load(NvItem::Network, &mut buf), Some(3));
+    assert_eq!(Tc32Hal::new().nv_load(NvItem::Network.into(), &mut buf), Some(3));
     hal.nv_erase();
-    assert_eq!(Tc32Hal::new().nv_load(NvItem::Network, &mut buf), None);
+    assert_eq!(Tc32Hal::new().nv_load(NvItem::Network.into(), &mut buf), None);
     let c = hal.counters();
     assert_eq!((c.stack_free, c.irq_stack_free), crate::stack::free());
     assert_ne!(crate::stack::free(), (0, 0));
@@ -146,7 +159,7 @@ fn a_bulb_on_the_simulated_chip_starts_zigbee_and_bluetooth() {
         assert!(link.ble.is_some());
         assert!(crate::ble_radio::lent().0 > 0, "no BLE event in {polls} polls");
     }
-    assert_eq!(crate::link::BULB_NET.read(1) >= 11, true);
+    assert!(crate::link::BULB_NET.read(1) >= 11);
 }
 
 #[test]
@@ -199,6 +212,17 @@ fn a_new_address_is_stored_in_ble_order_and_read_back_in_zigbee_order() {
 }
 
 #[test]
+fn the_hal_switches_the_receiver_of_the_radio_driver() {
+    use zigbee::hal::SleepyRadio as _;
+    let _s = sim::session();
+    let mut hal = Tc32Hal::new();
+    hal.receiver(false);
+    assert_eq!(sim::with(|c| (c.peek8(0xf02), c.peek8(0x428) & 0x01)), (0x45, 0));
+    hal.receiver(true);
+    assert_eq!(sim::with(|c| (c.peek8(0xf02), c.peek8(0x428) & 0x01)), (0x65, 1));
+}
+
+#[test]
 fn the_hal_hands_frames_and_tables_to_the_radio_driver() {
     let _s = sim::session();
     let mut hal = Tc32Hal::new();
@@ -213,20 +237,20 @@ fn the_hal_hands_frames_and_tables_to_the_radio_driver() {
         _ => None,
     });
     assert_eq!(t, Some(at * 16));
-    hal.indirect_pending(&[0x1234], &[0x99]);
-    hal.poll_children(&[0x4321]);
-    assert_eq!(crate::radio::tests::tables(), (vec![0x1234], vec![0x99], vec![0x4321]));
-    assert_eq!(hal.transmit(&[0x41, 0x88, 0x01, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00]), TxStatus::Ok);
+    #[cfg(not(feature = "sensor"))]
+    {
+        hal.indirect_pending(&[0x1234], &[0x99]);
+        hal.poll_children(&[0x4321]);
+        assert_eq!(crate::radio::tests::tables(), (vec![0x1234], vec![0x99], vec![0x4321]));
+    }
+    assert_eq!(hal.transmit(&[0x41, 0x88, 0x01, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00]), TxStatus::Sent);
     assert_eq!(hal.tx_attempts(), 1);
     hal.set_channel(20);
     assert!(sim::with(|c| c.writes()).contains(&Op::W8(0x1244, 0x49)));
     hal.set_filter(0x1a62, 0x0001);
     assert_eq!(crate::radio::tests::filter(), (0x1a62, 0x0001, hal.ieee()));
-    #[cfg(feature = "sense")]
-    {
-        hal.sense_listen(0x5e55);
-        assert_eq!(crate::radio::tests::probe_pan(), 0x5e55);
-    }
+    hal.extra_pan(0x5e55);
+    assert_eq!(crate::radio::tests::probe_pan(), 0x5e55);
 }
 
 #[test]
@@ -265,6 +289,8 @@ fn only_the_first_hal_gets_the_black_box() {
     let mut b = Tc32Hal::new();
     assert!(a.black_box().is_some());
     assert!(b.black_box().is_none());
+    assert!(a.black_box_ref().is_some());
+    assert!(b.black_box_ref().is_none());
 }
 
 #[test]
@@ -279,8 +305,10 @@ fn an_ota_resume_starts_erasing_at_the_next_whole_sector() {
     assert!(hal.ota_begin(staging::SIZE));
     assert_eq!(hal.staging_erased, 0);
     staging::release(Owner::Zigbee);
+    assert!(!hal.ota_busy());
     assert!(staging::claim(Owner::Ble));
     assert!(!hal.ota_begin(1));
+    assert!(hal.ota_busy(), "the image fits, BLE holds the staging area");
     assert!(!hal.ota_resume(1));
     hal.ota_write(0, &[1]);
     assert_eq!(sim::flash8(staging::BASE), 0xff);
@@ -319,6 +347,7 @@ fn activating_a_zigbee_download_releases_the_staging_area_or_restarts_into_it() 
     staging::release(Owner::Zigbee);
 }
 
+#[cfg(not(feature = "sensor"))]
 #[test]
 fn retained_data_is_cut_to_its_maximum_and_refused_when_longer_than_the_buffer() {
     let _s = sim::session();
@@ -364,12 +393,10 @@ fn the_counters_gather_the_radio_flash_and_ble_figures() {
     assert_eq!((c.flash_erases, c.flash_stores, c.flash_busy_max_us, c.loop_max_us), (21, 22, 23, 77));
     #[cfg(feature = "ble")]
     {
-        let (l, m) = crate::ble_radio::lent();
-        assert_eq!((c.ble_lends, c.ble_ms, c.ble_lend_max_us), (l, m, crate::ble_radio::lent_max_us()));
-        assert_eq!((l, m, crate::ble_radio::lent_max_us()), (31, 32, 33));
-        BLE_STATS.set(ble::Stats { adv_events: 1, connections: 2, events: 3, events_heard: 4, events_skipped: 5, disconnects: 6, links_lost: 7 });
-        let c = hal.counters();
-        assert_eq!((c.ble_connections, c.ble_disconnects, c.ble_links_lost, c.ble_events, c.ble_events_skipped), (2, 6, 7, 3, 5));
+        let stats = ble::Stats { adv_events: 1, connections: 2, events: 3, events_heard: 4, events_skipped: 5, disconnects: 6, links_lost: 7 };
+        let b = ble_counters(&stats);
+        assert_eq!((b.lends, b.ms, b.lend_max_us), (31, 32, 33), "the radio lent to BLE, for the lamp and not the HAL");
+        assert_eq!((b.connections, b.disconnects, b.links_lost, b.events, b.events_skipped), (2, 6, 7, 3, 5));
     }
 }
 
@@ -414,7 +441,7 @@ mod over_ble {
     fn read_long(link: &mut Link, air: &Central, handle: u16) -> Vec<u8> {
         let h = handle.to_le_bytes();
         let mut v = request(link, air, &[0x0a, h[0], h[1]])[1..].to_vec();
-        while v.len() % 22 == 0 {
+        while v.len().is_multiple_of(22) {
             let o = (v.len() as u16).to_le_bytes();
             let more = request(link, air, &[0x0c, h[0], h[1], o[0], o[1]]);
             if more[0] != 0x0d || more.len() == 1 {
@@ -640,9 +667,9 @@ mod over_ble {
         assert!(staging::claim(Owner::Zigbee));
         let _ = link.poll();
         assert!(!staging::holds(Owner::Zigbee));
-        let c = link.stack.as_mut().map(|s| s.hal.counters()).unwrap_or_default();
-        assert_eq!(c.ble_connections, 1);
-        assert!(c.ble_events > 0);
+        let c = link.stack.as_ref().map(|s| s.ble_counters()).unwrap_or_default();
+        assert_eq!(c.connections, 1);
+        assert!(c.events > 0);
     }
 
     #[test]
@@ -696,7 +723,7 @@ mod ble_switch {
 
     fn settings(mode: u8, minutes: u16) {
         let m = minutes.to_le_bytes();
-        nv::open().store(NvItem::Settings as u8, &[1, mode, m[0], m[1]]);
+        nv::open().store(zigbee_bulb::RECORD.get(), &[1, mode, m[0], m[1]]);
     }
 
     fn polls(link: &mut Link, n: usize, step_ms: u32) {

@@ -27,7 +27,7 @@ fn block(key: &[u8; 16], data: &mut [u8; 16]) -> bool {
     if fed != 4 {
         return false;
     }
-    for word in data.chunks_exact_mut(4) {
+    for word in data.as_chunks_mut::<4>().0.iter_mut() {
         word.copy_from_slice(&read32(AES_DATA).to_le_bytes());
     }
     true

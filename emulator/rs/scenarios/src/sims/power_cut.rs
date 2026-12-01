@@ -141,7 +141,7 @@ impl Run<'_> {
 
     fn change(&mut self, may_off: bool) -> R<bool> {
         self.k += 1;
-        let ok = if may_off && self.k % 7 == 0 {
+        let ok = if may_off && self.k.is_multiple_of(7) {
             self.b.cmd1(&[OP_OFF])?
         } else {
             let mut level = 10 + (self.k * 37 % 231) as u8;

@@ -235,7 +235,6 @@ impl Gp {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn pairing(&mut self, gpd_id: u32, ieee: Option<u64>, endpoint: u8, add: bool, remove_gpd: bool, mode: u32, group: u16,
                security: u32, key_type: u32, counter: Option<u32>, key: Option<Key>, alias: Option<u16>, radius: Option<u8>,
                seq_cap: bool) -> R<()> {
@@ -312,7 +311,6 @@ impl Gp {
         self.notifications(cx, what, cmd, since, want, want, "")
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn notifications(&mut self, cx: &mut SimCtx, what: &str, cmd: u8, since: f64, want: usize, stock: usize, why: &str) {
         let gr: Vec<Notif> = self.gp_from(self.short["R"], cmd, since).iter().map(|b| notification(b)).collect();
         let gt: Vec<Notif> = self.gp_from(self.short["T"], cmd, since).iter().map(|b| notification(b)).collect();

@@ -11,7 +11,7 @@ const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path: string) => readFileSync(join(site, path), "utf8");
 const page = read("home-assistant.html");
 const home = read("index.html");
-const PAGES = ["index.html", "why.html", "bulbs.html", "sensing.html", "install.html", "home-assistant.html", "flasher/index.html", "console/index.html"];
+const PAGES = ["index.html", "why.html", "bulbs.html", "sensing.html", "install.html", "home-assistant.html", "flasher/index.html", "console/index.html", "emulator.html"];
 const shotsDir = join(site, "public", "home-assistant");
 const shots = (html: string) => [...html.matchAll(/(?:src|srcset)="\/home-assistant\/([^"]+)"/g)].map((m) => m[1]!);
 

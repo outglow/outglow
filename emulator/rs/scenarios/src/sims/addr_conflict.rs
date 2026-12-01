@@ -287,7 +287,7 @@ impl Net {
 
     pub fn set_truth(&mut self, ext: u64, short: u16, name: &str) {
         match self.truth.iter_mut().find(|t| t.0 == ext) {
-            Some(t) if t.1 == short => return,
+            Some(t) if t.1 == short => (),
             Some(t) => {
                 let old = t.1;
                 t.1 = short;
@@ -902,7 +902,7 @@ impl Net {
 
 fn show_from(cx: &mut SimCtx, net: &Net, mark: usize, who: Option<NodeId>, skip_ls: bool) {
     let lines = net.dump(mark, net.cap.len(), |f| {
-        who.map_or(true, |w| f.who == w) && !(skip_ls && f.nwk_cmd() == Some(0x08)) && f.mac.as_ref().is_some_and(|m| m.ty != 2)
+        who.is_none_or(|w| f.who == w) && !(skip_ls && f.nwk_cmd() == Some(0x08)) && f.mac.as_ref().is_some_and(|m| m.ty != 2)
     });
     for l in lines {
         cx.say(&l);
@@ -1658,7 +1658,7 @@ fn run_house(cx: &mut SimCtx) -> R<()> {
         if now >= next_cmd {
             next_cmd = now + 5000.0;
             let targets: Vec<u16> = net.bulbs.iter().filter_map(|b| net.short_of_bulb(&b.name)).collect();
-            let t = if k % 3 == 0 { net.ember_short() } else { targets[k % targets.len()] };
+            let t = if k.is_multiple_of(3) { net.ember_short() } else { targets[k % targets.len()] };
             k += 1;
             net.coord_cmd(t, None);
         }

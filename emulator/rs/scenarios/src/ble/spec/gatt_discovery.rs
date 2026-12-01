@@ -123,7 +123,6 @@ fn hexes(it: impl IntoIterator<Item = u16>) -> String {
     py::list(it.into_iter().map(|h| py::hexq(h as u64)))
 }
 
-#[allow(clippy::type_complexity)]
 fn primary(s: &mut BleSession) -> R<(Vec<(u16, u16, Vec<u8>)>, Vec<String>)> {
     let (mut out, mut bad, mut start): (Vec<(u16, u16, Vec<u8>)>, Vec<String>, u32) = (Vec::new(), Vec::new(), 1);
     for _ in 0..100 {
@@ -342,7 +341,7 @@ fn char_definition(s: &mut BleSession) -> R<String> {
                 hx(&rev(&g.attrs[&c.value]))
             ));
         }
-        if sv.map_or(true, |sv| c.value > sv.end) {
+        if sv.is_none_or(|sv| c.value > sv.end) {
             bad.push(format!("characteristic {:#06x}-{:#06x} is not inside one service definition", c.decl, c.value));
         }
     }

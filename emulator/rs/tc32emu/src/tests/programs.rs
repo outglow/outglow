@@ -360,7 +360,7 @@ fn array_sum_through_register_offset_loads() {
 fn bl_and_pop_pc_call_and_return_through_the_stack() {
     let f = 8u32;
     let mut code = vec![0u16; 12];
-    let off = f as i32 - (0 + 2);
+    let off = f as i32 - 2;
     code[0] = 0xF000 | ((off >> 11) as u16 & 0x7FF);
     code[1] = 0xF800 | (off as u16 & 0x7FF);
     code[2] = add_imm(0, 1);

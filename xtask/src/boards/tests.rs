@@ -197,13 +197,46 @@ fn a_development_board_drives_a_pin_inverted_only_when_it_carries_nothing_else()
 }
 
 #[test]
+fn every_board_lists_its_channels_with_their_light_pin_and_white() {
+    let pins = [("PA2", "PWM0"), ("PA3", "PWM1"), ("PA4", "PWM2"), ("PB0", "PWM3"), ("PB1", "PWM4")];
+    let b = board(&coloured(tunable(profile("RGBTW", &pins, &[0, 1, 2, 3, 4]), 0, 1), [2, 3, 4], None), 1).unwrap();
+    assert_eq!(
+        channels_ts(&b),
+        "[{ role: \"warm\", pwm: 0, pin: \"PA2\", invert: false, mireds: 370 }, { role: \"cold\", pwm: 1, pin: \"PA3\", invert: false, mireds: 153 }, \
+         { role: \"r\", pwm: 2, pin: \"PA4\", invert: false }, { role: \"g\", pwm: 3, pin: \"PB0\", invert: false }, { role: \"b\", pwm: 4, pin: \"PB1\", invert: false }]"
+    );
+    let j = site_json(std::slice::from_ref(&b));
+    let v: Value = serde_json::from_str(&j).unwrap();
+    assert_eq!(v[0]["channels"][1], json!({ "role": "cold", "pwm": 1, "pin": "PA3", "invert": false, "mireds": 153 }));
+    assert_eq!(v[0]["channels"][4]["role"], "b");
+    assert_eq!((v[0]["ct_min"].as_i64(), v[0]["ct_max"].as_i64()), (Some(153), Some(370)));
+    let rgbw = board(&coloured(profile("RGBW", &pins[..4], &[0, 1, 2, 3]), [1, 2, 3], Some(0)), 1).unwrap();
+    assert!(channels_ts(&rgbw).starts_with("[{ role: \"warm\", pwm: 0, pin: \"PA2\", invert: false, mireds: 370 }, { role: \"r\", pwm: 1,"), "{}", channels_ts(&rgbw));
+    let d = board(&profile("ESMLFzm_w6_Dimm", &[("PC1", "PWM0")], &[0]), 0x0390).unwrap();
+    assert_eq!(channels_ts(&d), "[{ role: \"warm\", pwm: 0, pin: \"PC1\", invert: false }]", "a dimmable bulb's white is not in its profile");
+    let v: Value = serde_json::from_str(&site_json(std::slice::from_ref(&d))).unwrap();
+    assert!(v[0].get("ct_min").is_none() && v[0]["channels"].as_array().unwrap().len() == 1);
+    let l = devboard("LILYGO_T_ZigBee-1.00", 0x03a5, 0x0f58, "PA0").unwrap();
+    let ts = emulator_ts(std::slice::from_ref(&l));
+    assert!(ts.contains("ct: [153, 454], beside: false, channels: [{ role: \"warm\", pwm: 0, pin: \"PA0\", invert: true }] },\n"), "{ts}");
+    let pd = devboard("D-1.00", 1, 2, "PD4").unwrap();
+    assert_eq!(pin_name(&pd.warm), "PD4");
+}
+
+#[test]
 fn a_bare_module_is_built_at_zero_and_left_out_of_the_bulb_site() {
     let b = devboard("D-1.00", 0x03a5, 2, "PA0").unwrap();
     assert!(firmware_table(std::slice::from_ref(&b)).contains("        flash: crate::board::BARE_512K,\n"));
     assert!(tools_table(std::slice::from_ref(&b)).contains("image_type: 0x03a5, fw_offset: 0x00000 }"));
     assert_eq!(site_json(std::slice::from_ref(&b)), "[]\n");
+    let ts = emulator_ts(std::slice::from_ref(&b));
+    assert!(ts.contains("  { name: \"D-1.00\", kind: \"outglow-dimm\", layout: \"BARE_512K\", devboard: null, ct: [153, 454], beside: false, channels: [{ role: \"warm\", pwm: 0, pin: \"PA0\", invert: true }] },\n"), "{ts}");
+    assert!(ts.contains("  AWOX_1M: 0x6a000,\n  BARE_512K: 0x0,\n"), "{ts}");
+    assert!(ts.contains("export const RESET_SECTORS: Record<FlashLayout, number> = {\n  AWOX_1M: 0xcf000,\n  BARE_512K: 0x7f000,\n};\n"), "{ts}");
+    assert!(ts.contains("export const MAC_SECTORS: Record<FlashLayout, number> = {\n  AWOX_1M: 0xff000,\n  BARE_512K: 0x76000,\n};\n"), "{ts}");
     let d = board(&profile("ESMLFzm_w6_Dimm", &[("PC1", "PWM0")], &[0]), 0x0390).unwrap();
     assert!(firmware_table(std::slice::from_ref(&d)).contains("        flash: crate::board::AWOX_1M,\n"));
+    assert!(firmware_table(std::slice::from_ref(&d)).contains("        #[cfg(feature = \"ble\")]\n        model: \"ESMLFzm_w6_Dimm\",\n        #[cfg(feature = \"ble\")]\n        ble_product: "), "the identity of BLE only in an image with BLE");
     assert!(tools_table(std::slice::from_ref(&d)).contains("fw_offset: 0x6a000 }"));
     assert!(site_json(std::slice::from_ref(&d)).contains("ESMLFzm_w6_Dimm-4.62"));
 }
@@ -214,19 +247,19 @@ fn the_generated_files_are_up_to_date() {
 }
 
 #[test]
-fn generating_writes_the_four_files() {
+fn generating_writes_the_five_files() {
     let t = Tmp::new("boards");
-    for d in ["crates/bulb-tc32/src", "crates/outglow-image/src", "site/public"] {
+    for d in ["crates/bulb-tc32/src", "crates/outglow-image/src", "site/public", "site/src/emulator"] {
         std::fs::create_dir_all(t.path(d)).unwrap();
     }
     let profiles = crate::root().join("analysis/profiles");
     let e = run_in(&t.0, Args { check: true, profiles: Some(profiles.clone()) }).unwrap_err().to_string();
     assert_eq!(
         e,
-        "out of date (run `cargo xtask boards`): crates/bulb-tc32/src/boards.rs, crates/bulb-tc32/boards.tsv, crates/outglow-image/src/boards_table.rs, site/public/boards.json"
+        "out of date (run `cargo xtask boards`): crates/bulb-tc32/src/boards.rs, crates/bulb-tc32/boards.tsv, crates/outglow-image/src/boards_table.rs, site/public/boards.json, site/src/emulator/boards.gen.ts"
     );
     run_in(&t.0, Args { check: false, profiles: Some(profiles.clone()) }).unwrap();
-    for f in ["crates/bulb-tc32/src/boards.rs", "crates/bulb-tc32/boards.tsv", "crates/outglow-image/src/boards_table.rs", "site/public/boards.json"] {
+    for f in ["crates/bulb-tc32/src/boards.rs", "crates/bulb-tc32/boards.tsv", "crates/outglow-image/src/boards_table.rs", "site/public/boards.json", "site/src/emulator/boards.gen.ts"] {
         assert_eq!(std::fs::read_to_string(t.path(f)).unwrap(), std::fs::read_to_string(crate::root().join(f)).unwrap(), "{f}");
     }
     run_in(&t.0, Args { check: true, profiles: Some(profiles) }).unwrap();
@@ -247,4 +280,19 @@ fn a_missing_or_unjoined_profile() {
     assert_eq!(format!("{e:#}"), format!("{}: no model", p.display()));
     t.put("ESMLFzm_w6_Dimm__4.63.json", "not json");
     assert!(run_in(&t.0, Args { check: true, profiles: Some(t.0.clone()) }).is_err());
+}
+
+#[test]
+fn the_reset_and_mac_sectors_of_each_layout_are_the_firmware_s() {
+    let src = std::fs::read_to_string(crate::root().join("crates/bulb-tc32/src/board.rs")).unwrap();
+    for l in Layout::ALL {
+        let name = l.firmware().rsplit("::").next().unwrap();
+        let line = src.lines().find(|x| x.starts_with(&format!("pub const {name}: Flash = "))).unwrap_or_else(|| panic!("{name} in board.rs"));
+        let field = |f: &str| {
+            let v = line.split(&format!(" {f}: ")).nth(1).and_then(|r| r.split([',', ' ']).next()).unwrap().replace('_', "");
+            u32::from_str_radix(v.trim_start_matches("0x"), 16).unwrap()
+        };
+        assert_eq!(field("reset"), l.reset_sector(), "{line}");
+        assert_eq!(field("mac"), l.mac_sector(), "{line}");
+    }
 }

@@ -36,14 +36,22 @@
             nodejs_22 # the website, the Zigbee2MQTT converter check
             pkg-config
             cargo-mutants
+            sccache # RUSTC_WRAPPER=sccache shares compiled dependencies between checkouts
           ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus ] # btleplug
             ++ lib.optionals stdenv.hostPlatform.isDarwin [ libiconv ];
+          # the emulator for the website (emulator/rs/web, `cargo xtask web`):
+          # wasm-ld of rustc's own LLVM, for nixpkgs' rustc has no rust-lld,
+          # and wasm-opt
+          web = [ pkgs.rustc.llvmPackages.lld pkgs.binaryen ];
         in
         {
           default = pkgs.mkShell {
-            packages = with pkgs; [ rustc cargo ] ++ common;
+            # clippy of the same rustc (cargo xtask clippy): without it cargo
+            # finds rustup's cargo-clippy proxy, if any, on PATH
+            packages = with pkgs; [ rustc cargo clippy ] ++ common ++ web;
             # build-std's sources: the standard library of this very rustc
             RUST_LIB_SRC = "${pkgs.rustPlatform.rustLibSrc}";
+            CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER = "wasm-ld";
           };
           coverage = pkgs.mkShell {
             packages = [

@@ -16,6 +16,7 @@ one. No external dependencies.
 | `zbnode/` | one emulated bulb: an image on the chip with the 802.15.4 radio model, as a library (`zbnode::Node`) and a binary speaking a line protocol on stdin/stdout |
 | `steptrace/` | prints a digest of the machine state every N instructions, to find where two emulator builds diverge |
 | `scenarios/` | the tests: conformance suites (Zigbee, BLE) and integration scenarios |
+| `power/` | `currents.toml`, the currents of the TLSR8258's states and the LILYGO T-Zigbee's parts with their sources, and the charge of times spent in them (below) |
 
 ```sh
 cargo test                       # the emulator's own tests (tc32emu, ble)
@@ -48,6 +49,17 @@ checkout of the private repository outglow/original-firmware named by
 `SCENARIOS_IMAGE_DIRS` (separated as `PATH`) lists more directories where
 default images are looked for.
 
+The firmware log of the trace build (`cargo xtask build --profile bulb-trace`,
+also with `--board`): `SCENARIOS_TRACE=1` puts its image,
+`target/<dir>-trace/`, wherever a scenario of `cargo sims` or `cargo spec`
+would take the bulb of `target/<dir>/` and the trace image is there, and
+`OUTGLOW_FWLOG_DIR=<dir>` writes what each emulated bulb with a ring
+`ZB_TRACE` logged, in the words of the firmware's table
+(`crates/zigbee/src/fwlog.rs`, as the website prints it), to
+`<dir>/<scenario>/<node>.txt`: `cargo sims` names the scenario, `cargo spec`
+the image and the session. Bulbs a scenario builds from flash bytes of its
+own rather than an image (the power cycles of `rust_fw`) keep no log.
+
 ### The emulator against independent ground truth (`cargo test -p tc32emu`)
 
 Unit tests in `tc32emu/src/tests/` drive the chip model directly (hand-encoded
@@ -64,6 +76,7 @@ check it against values worked out another way:
 | `pke` | P-256 point multiplication and verification | Bluetooth Core P-256 test keys |
 | `flash_spi`, `flash_lock`, `flash_busy` | the SPI NOR flash: JEDEC ID, WEL, program can only clear bits, page wrap, sector erase scope, deep power-down, protection, busy times | SPI NOR flash behaviour |
 | `irq`, `sleep`, `timers`, `stall`, `gpio`, `pwm`, `serial` | interrupt entry and return, suspend and deep-sleep wakes, timers, watchdog, system timer, pads, PWM duty and IR FIFO, UART, I2C, quadrature decoder, audio FIFO, PGA | the chip's documented behaviour, stated in our words |
+| `adc` | the SAR ADC's Misc channel: the input selected in analog 0xe8 (8258) or 0xeb (8278), conversions into DFIFO2 and through 0xf7/0xf8, the noise models of VBAT, a GPIO driven high reading the supply | the SDK's `adc.h` register map and conversion `code * pre-scale * vref >> 13` |
 
 ### Conformance suites (`cargo spec`, `cargo ble-spec`)
 
@@ -71,6 +84,15 @@ Tests with the clause and requirement of the specification they check (R22,
 ZCL 8, BDB 3.0.1, Green Power, Bluetooth Core). A test drives the bulb as a
 black box: radio frames, the PWM registers of the light, the BLE central.
 Any image works.
+
+The end device tests (`ED-*`, `scenarios/src/spec/end_device_role.rs`) run
+the sensor image (`cargo xtask build --profile sensor`,
+`target/tc32-lilygo_t_zigbee-1.00-sensor/bulb-tc32.bin`) instead of the bulb
+of the run, under the scripted coordinator as its parent (frames held for
+the poll, End Device Timeout Response, Rejoin Response, a Leave of either
+form, an unsolicited Rejoin Response); a sensor image given with `--image`
+is taken as it is. On the original firmware and the C firmware they are N/A:
+neither has an end device image here.
 
 ```sh
 cargo spec -- 'ZCL-ONOFF-01|NWK-RREQ' -v         # some tests (substring of the ID, | = or), observations too
@@ -142,7 +164,8 @@ whole name, and then always with the original firmware.
 
 The weekly ones (`WEEKLY` in `scenarios/src/sims/mod.rs`: `addr_conflict`,
 `_child`, `_victim`, `_channel`, `_echo`, `_multihop`, `_house`,
-`enddev_wallswitch`, `_edinit`) measured the original firmware for the
+`enddev_wallswitch`, `_edinit`, and `sensor_day_full`, the energy budget's
+whole day) measured the original firmware for the
 address conflict study, so CI runs them once a week, not every night: on the
 Rust firmware, and with `--firmware stock` as measured. What Outglow does in
 child, victim and channel the host tests of `crates/zigbee/tests/conflicts.rs`
@@ -157,7 +180,17 @@ diagnostics (`rust_diag`, `stress_diag`; the device page's BLE service,
 `ble_diag`, with `BLE_DIAG_DUMP=<file>` for the values it read), every board against its original
 firmware (`board_check`), frames read by Wireshark (`wireshark`,
 `ble_wireshark`, need `tshark`), address conflicts and sleepy end devices
-behind a wall switch (`addr_conflict*`, `enddev_wallswitch*`).
+behind a wall switch (`addr_conflict*`, `enddev_wallswitch*`), a node that
+sleeps (`sleepy_node`: a hand-assembled program, no image needed; see Sleep
+below) and the sensor image on it (`sleepy_sensor`, after `cargo xtask build
+--profile sensor`), the sensor's energy budget (`sensor_day`, see Currents
+below), and the sensor image as the child of a bulb (`ed_join`, `ed_poll`,
+`ed_parent_lost`, `ed_forgotten`, ED-13: the Rust bulb by default, the original
+with `--firmware stock`, the C firmware with `--firmware c`; each measures what
+the end device needs to know of its parent: its Parent Information, how long
+after the ACK with frame pending it hands a frame over, whether it takes a Rejoin
+Request without the destination's IEEE address, and how it tells a poller it
+does not know to rejoin).
 
 Scenarios defined outside this crate can run next to these:
 `scenarios::sims::runner::main_with_extra(argv, defs)`.
@@ -263,7 +296,7 @@ Seen in the Rust firmware and not yet explained: with the third bulb of
 0.4 ms later its Device_annce; the Rust bulb's radio takes both, but the Rust
 bulb does not pass the announcement on (its receive queue lost nothing). The
 default (20 s) does not hit it. `MIXED_DEBUG=1` prints the frames, the radio's
-fate of every dropped frame and, for a `--trace` image, the firmware's record.
+fate of every dropped frame and, for a `bulb-trace` image, the firmware's record.
 
 These scenarios took over from ones that compared the Rust firmware with a C
 firmware on Telink's SDK, which is not public:
@@ -313,7 +346,7 @@ relayed frame a bulb acknowledged and never passed on, and for each MAC
 retransmission: why the attempt before it got no acknowledgement. Sources:
 every bulb radio's fate log (each frame that reached the radio and what became
 of it: "collision", "off at start: transmitting", "BLE mode", ...) and, for a
-Rust image built with `cargo xtask build --trace` (`target/tc32-trace`,
+Rust image built with `cargo xtask build --profile bulb-trace` (`target/tc32-trace`,
 not for real bulbs), the firmware's own record of every frame, flash write and
 BLE event.
 
@@ -425,8 +458,181 @@ starts acting on another register must add it to the mask.**
   watchdog, PWM and the radio go on; an interrupt source in the wake mask at
   `0x78` wakes it. Time jumps to the next event that may wake it (at most
   1 ms per jump).
+- The ADC's Misc channel takes its input from the high nibble of analog
+  0xe8 on the 8258 and of 0xeb on the 8278 (`Chip::adc_misc_input`; the SDK's
+  `adc.h` of each chip). VBAT (input 0xf) gives the codes of `TC32EMU_ADC`,
+  the noise models of the random seed. A GPIO input (1..8 PB0..PB7, 9 PC4,
+  10 PC5) gives the code set for it at 0xffe4 if there is one; otherwise, when
+  the pin is a GPIO output driven high, the supply `Machine::vdd_mv` (3300 mV,
+  the LILYGO T-Zigbee's regulator, by default) through the reference of analog
+  0xe7 (0.6, 0.9 or 1.2 V, the last taken as 1175 mV, the vendor's typical
+  value) and the pre-scaling of 0xfa, rounded to the nearest code, as the
+  vendor's way of measuring the supply wants it (handbook 5.2.1.1); any other
+  pin reads `Machine::adc_code`.
 - Not modelled: analog front-end details beyond what the firmware reads,
-  the USB block.
+  the USB block, the ADC's settling after power-up and its noise on a GPIO
+  input.
+
+### Sleep
+
+What a sleeping chip does comes from public sources (the datasheet, the SDK
+headers, a disassembly of the vendor's power management library); none of
+it is measured on a board. Of the Outglow images only the sensor's sleeps
+(`cargo xtask build --profile sensor`, a sleepy end device on the LILYGO
+T-Zigbee: `crates/bulb-tc32/src/sleep.rs`).
+
+The chip is a setting: `Config::chip`, `Chip::Tlsr8258` by default,
+`Chip::Tlsr8278` for the register block the model was first written after
+(`TC32EMU_CHIP=8258|8278`, `Config::with_chip`, `Node::with_config`). Every
+image here is an 8258 image; the bulbs' Rust image and the original
+firmware read none of the registers that differ, so they run the same on
+either; the sensor image sleeps as an 8258 does and needs the default.
+
+| | 8258 | 8278 |
+|---|---|---|
+| wake enables in analog 0x26 | pins 0x10, core 0x20 (suspend only), 32 k alarm 0x40, comparator 0x80; 0x08 is the pin filter and wakes nothing | pins 0x08, core 0x10, alarm 0x20, comparator 0x80 |
+| 32 k alarm | the word at 0x754, latched by bit 3 of 0x74f (reads back clear) while the tick mode at 0x74c has bits 3 and 2 set (the library writes 0x2c) | the word at 0x74c, set by bit 3 of 0x74b |
+| 32 k counter | analog 0x40..0x43 | the word at 0x750; bit 5 of 0x74b follows the clock |
+| calibration | 0x750 (16 bits): system timer ticks in 16 cycles of 32 k, 7812; a new result 16 cycles after the reset or a write to it, while bit 7 of 0x74c is set (0x74c resets to 0x90) | the word at 0x754 |
+| analog 0x44 | the wake status, cleared by writing ones; a wake source that is enabled and due shows there before the sleep too | the wake status, set by a wake only |
+| deep sleep keeps of the SRAM | `Config::retention`: analog 0x7e = 0x61 8 KB, 0x43 16 KB, 0x07 32 KB, 0x80 and any other value nothing | 32 KB for every value |
+| deep sleep wake | a reset; with retention (0x7e & 0x7f != 0) the image is not loaded from flash again | a reset, the image loaded again |
+| analog registers kept through a deep sleep | `Config::analog_kept`: 0x0e..0x15, 0x1f..0x20, 0x21..0x24, 0x26..0x2a, 0x35..0x39, and through retention also 0x0c, 0x33, 0x7e..0x7f, 0x87 | none |
+| suspend | with bit 0 of analog 0x34 set (the library writes 0x87) the registers of `Config::suspend_lost` read 0 after the wake: 0x400..0x4ff, 0xf00..0xfff, 0x1200..0x12ff | all registers kept |
+
+Analog 0x3a..0x3c outlive every reset on both. Settings that stand for what
+the sources only let one infer, or do not say: the SRAM the 8 KB and 16 KB
+modes keep (the lowest blocks), the rows 0x21..0x24, 0x26..0x2a, 0x7e..0x7f,
+0x0c, 0x33 and 0x87 of `analog_kept`, the extent of the register blocks in
+`suspend_lost`, and `Config::alarm_reads_back` (what a read of 0x754 gives:
+the word written, or 0).
+
+On both chips:
+
+- Suspend (0x81 written to 0x6f with analog 0x7e = 0) and deep sleep (analog
+  0x7e != 0): the CPU, the system timer, the timers and the watchdog stand,
+  the 32 k counter goes on. The firmware sets the system timer again from the
+  32 k difference. Pins wake by the masks in analog 0x27..0x2a and the
+  polarity in 0x21..0x24; the status is left in analog 0x44 and in `m.wakes`.
+- The machine's clock (`m.ms()`) and the 32 k counter run through the reset
+  of a deep sleep wake, so a scenario world follows a node through a deep
+  sleep; any other reset starts both at 0. A run to a time ends there when
+  the machine wakes from a deep sleep on the way.
+- The 802.15.4 model: a frame that starts or ends while the node sleeps is
+  lost (`rx_log` fate and `dropped` reason `node asleep`), so no
+  acknowledgement can follow; a transmission from a sleeping node is an
+  assertion failure. The BLE model does not know about sleep.
+- `m.sleep_hook` is called on every step of a sleep (at most 1 ms each) and
+  may shorten it; the radio and the pressed pins hang on it. A sleeping
+  machine run to a time stops at the first cycle at or after it, so a sleeping
+  node never holds a lockstep up and its state at a step does not depend on
+  how the steps were cut (`ZB_PARALLEL=1` gives the same totals and capture).
+- Totals since the start or the last `reset_activity`: `m.activity()` (awake
+  cycles and time, that is everything but sleep and stall, time in suspend,
+  deep sleep and stall, `slept`: the time in each kind of sleep, `Sleep`
+  (suspend, deep sleep keeping nothing, at most 8, 16 or 32 KB of SRAM, by
+  what the mode keeps in `Config`), split by whether the 32 k clock runs
+  (`k32_ms`: a timer or comparator wake is enabled in analog 0x26, the
+  library's rule for keeping the 32 k RC on, power management reference 4.1)
+  or not (`pad_ms`: pads alone), wakes per source, flash programs and erases
+  with the busy time of `TC32EMU_FLASH_T*_US`), `radio.activity(&m)` (`rx_on_ms`: the
+  receiver on and the node awake; `tx_ms`: air time of its own frames;
+  `tx_mode_ms`: time in TX mode by the registers), both in
+  `Node::activity()` and `World::activity(id)`. Times, not charge: the
+  currents are in `power/currents.toml` (next section).
+- `Node::press(pin, level, at_ms, for_ms)` / `World::press(id, …)` hold a pin
+  at a level for a while; a sleeping node wakes on the first cycle of the
+  press. `World::wakes(id)` lists the wakes in world time.
+
+`sleepy_node` runs the vendor library's suspend sequence for the 8258 in a
+hand-assembled program (calibration wait, counter read, the analog and timer
+writes in the library's order, the system timer set again after the wake, the
+radio set up again), and a node that wakes from a deep sleep with retention
+into its reset vector.
+`sleepy_sensor` runs the sensor image, our firmware, through the same: it
+joins the scenario's coordinator, which holds every frame for it until it
+polls (`Coord::holds_for_sleepy`: a MAC Data Request from its short address
+takes one, with the frame pending bit in the acknowledgement and in the frame
+while more wait, for 7.5 s), then sleeps deep with 32 KB of retention
+between the deadlines of its stack and suspends through the 20 ms of each
+conversion, polls its parent every 5 s once the three minutes of fast polling
+after the join are over (`ED-08`), wakes on PD7 and reports in that wake, and
+goes on from its reset vector after every deep sleep with its stack in SRAM
+(no new association or Device_annce, one NWK frame counter after another).
+Its reports are the stack's, made from the changes its application
+announces and sent to its bindings: on the Device_annce of an end device the
+coordinator of this scenario (and of the website's emulator) binds what
+`Coord::binds` names to its own endpoint 1, Temperature Measurement, Power
+Configuration and Poll Control of endpoint 1 here, once per device, as a coordinator binds
+what it configures when it interviews a device; every other scenario's
+coordinator binds nothing. Read Attributes, held until the sensor polls,
+gives its battery and Basic's power source, battery. The battery is the
+chip's supply as its ADC reads it from PB6 driven high (`Machine::vdd_mv`,
+the T-Zigbee's regulated 3.3 V: 3.3 V and 100 % of one cell behind the
+regulator); the scenario times each reading (`adc::millivolts` from its entry
+to its return, 0.29 ms, one per sample), then lowers the supply to 3.1 V and
+reads 3.1 V and 66 % after the next sample. Poll Control (ZCL8 3.16): the
+coordinator writes a Check-inInterval of a minute and answers the Check-in
+it gets a minute later with a Check-in Response that starts fast polling for
+10 s (`Coord::check_in_rsp`); the sensor polls every 0.5 s while it waits and
+for those 10 s, then every 5 s again, checks in again one interval after the
+first, and a Fast Poll Stop of the coordinator (`Coord::fast_poll_stop`) is
+answered SUCCESS and ends its fast polling at once; the interval is written
+back to an hour.
+Asleep 0.9984 of the time with its polls. Then the
+scenario puts the coordinator out of its reach (`Air::block`): the third
+frame in a row that is not acknowledged (two polls and a report in the run)
+makes the sensor take its parent for lost and scan the channels (`ED-09`); with the coordinator back, which answers the
+secured Rejoin Request of a device it knows only in this scenario
+(`Coord::answers_rejoin`, held for the sleepy child like any frame), its
+next session after the 30 s back-off rejoins it, polls for the Rejoin
+Response, announces itself and goes on polling every 5 s. Last, an hour of
+its steady state, past the half hour after the start at which a device that
+listens stores its first diagnostics snapshot, programs and erases nothing in
+its flash (`PWR-08`: a sleepy end device writes NV on events and for the
+bounds of its frame counters only, the flash tally of `Machine::activity`).
+
+Not modelled: the time a wake takes (the delays of analog 0x1f and 0x20, the
+crystal start), what a suspend does to the DFIFO and PWM registers, the flash
+in power-down, the reset values the radio registers return to (they read 0),
+the need for bit 2 of 0x6e beside the core wake enable, the pin filter, the
+8278's own comparator bit (0x40 in its header; the model keeps 0x80 for it).
+The system timer's start bit and interrupt mask keep their 8278 places (0x74a,
+0x748) inside the machine on both chips; `zbnode` maps the 8258's 0x74f and
+0x74c onto them.
+
+### Currents (`power/`)
+
+`currents.toml` is the one file of currents for the emulator page's estimate
+(`site/src/emulator/power/`, generated into `currents.gen.ts` by the crate's
+test, `POWER_WRITE_TS=1` rewrites it) and for an energy budget in Rust. Each
+entry is a state with any of min, typ and max, its unit, the condition the
+figure holds for and the source that prints it: the datasheet (DS-TLSR8258-E18
+1.0.1, Tables 15-3 and 15-7), the SDK handbook (AN-21112300-E2 1.0.1, 4.1.1,
+4.2.8.1) or the board's schematic. A state no source gives stays with its
+numbers empty (TX at +10.46 dBm, the stall, every sleep with the 32 k RC
+running, the board beside the chip) and `parse` refuses a number without a
+source. `charge(&[(entry, ms)])` sums time by current as an interval in mA·ms
+(the lowest figure given to the highest) and names, apart from the sum, every
+state that took time and has no current.
+
+`power::budget` turns the emulator's times (`budget::Times`: awake, stall,
+each sleep with pads alone and with the 32 k clock, RX on, TX mode and air
+time, the TX level, flash program and erase) into the rows the page's
+estimate has, plus the board's two regulators and the rest of the board, each
+with its interval and its charge (`Budget::of`, `table`, `summary`). A sleep
+with the 32 k clock that has no figure gets the same sleep's pad-wake figure as
+a floor, marked as an inference and kept out of the sourced sum. `life(mAh,
+floor)` gives the longest life the sourced figures allow, and a shortest one
+only when no state is missing. `sensor_day` runs the sensor image for an hour
+in each of three settings: as built (poll 5 s, report 30 s), and the ticket's
+two, a report every 5 minutes with a poll every 7.5 s or every hour, which the
+coordinator configures by Configure Reporting and Set Long Poll Interval. It
+prints the budget per day and holds the times, wakes, frame counts, flash
+writes and the chip's sourced mean current per hour to limits, the hourly poll
+to a tenth of the 7.5 s poll's receiver time or less. `sensor_day_full`
+(weekly) runs a day of each, in about a minute. The results, the battery life
+per mAh and the unknowns are in `power/energy.md`.
 
 ### zbnode
 

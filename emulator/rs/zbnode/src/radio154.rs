@@ -4,6 +4,8 @@ use std::rc::Rc;
 
 use tc32emu::{stop_err, Error, Machine, RegReadHook, RegWriteHook};
 
+pub const ASLEEP: &str = "node asleep";
+
 const US_PER_BYTE: i64 = 32;
 const SHR_PHR: i64 = 6;
 const TICKS_PER_US: f64 = 16.0;
@@ -45,10 +47,6 @@ pub fn install_8258(next: Option<RegWriteHook>) -> RegWriteHook {
                 cur &= !2;
             }
             m.reg_write(0x74A, 1, cur)?;
-            if size == 1 {
-                m.regs[0x74F] = b;
-                return Ok(true);
-            }
         }
         if o <= 0x74C && 0x74C < o + size {
             let b = (val >> (8 * (0x74C - o) as u32)) as u8;
@@ -83,7 +81,42 @@ struct RxAir {
     t1: f64,
     ok: bool,
     collided: bool,
+    asleep: bool,
     off: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Span {
+    since: Option<f64>,
+    total: f64,
+}
+
+impl Span {
+    fn set(&mut self, on: bool, at: f64) {
+        match (self.since, on) {
+            (None, true) => self.since = Some(at),
+            (Some(t), false) => {
+                self.total += at - t;
+                self.since = None;
+            }
+            (None, false) | (Some(_), true) => {}
+        }
+    }
+
+    fn total(&self, at: f64) -> f64 {
+        self.total + self.since.map_or(0.0, |t| at - t)
+    }
+
+    fn restart(&mut self, at: f64) {
+        *self = Span { since: self.since.map(|_| at), total: 0.0 };
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RadioActivity {
+    pub rx_on_ms: f64,
+    pub tx_ms: f64,
+    pub tx_mode_ms: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -160,6 +193,9 @@ pub struct Radio154State {
     rx_off_at: Option<f64>,
     ble_span: Option<(f64, f64)>,
     lends: VecDeque<Lend>,
+    rx_span: Span,
+    tx_mode_span: Span,
+    tx_air_ms: f64,
 }
 
 impl Radio154State {
@@ -230,6 +266,10 @@ fn zigbee_mode(m: &Machine) -> bool {
     m.regs[0x404] & 0x03 == 0
 }
 
+fn tx_mode(m: &Machine) -> bool {
+    zigbee_mode(m) && m.regs[0xF02] & 0x10 != 0
+}
+
 fn rx_on(m: &Machine) -> bool {
     let g = &m.regs;
     zigbee_mode(m) && g[0xF02] & 0x20 != 0 && g[0x428] & 0x01 != 0 && g[0xF02] & 0x10 == 0
@@ -280,6 +320,9 @@ impl Radio154 {
             rx_off_at: None,
             ble_span: None,
             lends: VecDeque::new(),
+            rx_span: Span::default(),
+            tx_mode_span: Span::default(),
+            tx_air_ms: 0.0,
         })));
         let prev_w = m.reg_write_hook.clone();
         let r1 = r.clone();
@@ -334,17 +377,63 @@ impl Radio154 {
         }));
         m.level_sources.push(Rc::new(irq_level));
         let r5 = r.clone();
-        m.reset_hooks.push(Rc::new(move |_m: &mut Machine| {
-            let mut s = r5.b();
-            s.tx_busy = false;
-            s.rx.clear();
-            s.rssi_now = 0;
-            s.sched.clear();
-            s.rx_off_at = None;
-            s.ble_span = None;
-            s.lends.clear();
+        m.reset_hooks.push(Rc::new(move |m: &mut Machine| {
+            {
+                let mut s = r5.b();
+                s.tx_busy = false;
+                s.rx.clear();
+                s.rssi_now = 0;
+                s.sched.clear();
+                s.rx_off_at = None;
+                s.ble_span = None;
+                s.lends.clear();
+            }
+            r5.track(m);
+        }));
+        let prev_s = m.sleep_hook.clone();
+        let r6 = r.clone();
+        m.sleep_hook = Some(Rc::new(move |m: &mut Machine, left: i64| {
+            let left = prev_s.as_ref().map_or(left, |p| p(m, left));
+            r6.asleep_tick(m);
+            left
+        }));
+        let prev_k = m.on_wake.clone();
+        let r7 = r.clone();
+        m.on_wake = Some(Rc::new(move |m: &mut Machine, status: u8| {
+            if let Some(p) = &prev_k {
+                p(m, status);
+            }
+            r7.track(m);
         }));
         r
+    }
+
+    fn asleep_tick(&self, m: &mut Machine) {
+        self.b().rx.values_mut().for_each(|a| a.asleep = true);
+        self.track(m);
+        self.tick(m);
+    }
+
+    fn track(&self, m: &Machine) {
+        let at = m.elapsed_ms();
+        let mut s = self.b();
+        let listening = rx_on(m) && !s.tx_busy && m.asleep.is_none();
+        s.rx_span.set(listening, at);
+        s.tx_mode_span.set(tx_mode(m), at);
+    }
+
+    pub fn activity(&self, m: &Machine) -> RadioActivity {
+        let at = m.elapsed_ms();
+        let s = self.b();
+        RadioActivity { rx_on_ms: s.rx_span.total(at), tx_ms: s.tx_air_ms, tx_mode_ms: s.tx_mode_span.total(at) }
+    }
+
+    pub fn reset_activity(&self, m: &Machine) {
+        let at = m.elapsed_ms();
+        let mut s = self.b();
+        s.rx_span.restart(at);
+        s.tx_mode_span.restart(at);
+        s.tx_air_ms = 0.0;
     }
 
     pub fn at(&self, t: f64, f: EvFn) {
@@ -379,7 +468,7 @@ impl Radio154 {
     }
 
     pub fn hooked_regs() -> (&'static [usize], &'static [usize]) {
-        (&[0x441, 0x448], &[0xF20, 0xF21, 0xC24])
+        (&[0x441, 0x448], &[0xF20, 0xF21, 0xC24, 0xF02, 0x428, 0x404])
     }
 
     fn reg_read(&self, m: &mut Machine, o: usize, size: usize, next: &Option<RegReadHook>) -> Result<Option<u32>, Error> {
@@ -440,10 +529,12 @@ impl Radio154 {
         if o <= 0xC24 && 0xC24 < o + size && (val >> (8 * (0xC24 - o) as u32)) & 0x08 != 0 {
             self.tx_start(m);
         }
+        self.track(m);
         Ok(true)
     }
 
     fn tx_start(&self, m: &mut Machine) {
+        assert!(m.asleep.is_none(), "a transmission from a sleeping node");
         let now = m.ms();
         let off = m.regs[0xC0C] as usize | (m.regs[0xC0D] as usize) << 8;
         let phr = m.sram[off + 4] as usize;
@@ -470,6 +561,7 @@ impl Radio154 {
                 s.tx_leads.push(lead);
             }
             s.tx_busy = true;
+            s.tx_air_ms += airtime_ms(psdu.len());
             s.sent += 1;
             s.tx_pending.push_back(Frame { t0: now, t1, channel: ch, psdu });
         }
@@ -480,6 +572,7 @@ impl Radio154 {
                 m.regs[0xC24] &= !0x08;
                 me.b().tx_busy = false;
                 m.regs[0xF20] |= STATUS_TX;
+                me.track(m);
             }),
         );
     }
@@ -506,6 +599,14 @@ impl Radio154 {
     }
 
     fn frame_start(&self, m: &mut Machine, id: i64, f: &Frame, rssi: i64) {
+        if m.asleep.is_some() {
+            let mut s = self.b();
+            *s.dropped.entry(ASLEEP.into()).or_insert(0) += 1;
+            if let Some(log) = &mut s.rx_log {
+                log.push(RxFate { t0: f.t0, t1: f.t1, fcs: fcs_of(&f.psdu), len: f.psdu.len(), fate: ASLEEP, cleared: None });
+            }
+            return;
+        }
         if f.channel != channel(m) {
             let mut s = self.b();
             let switching = zigbee_mode(m) && s.switching_ble(f.t0);
@@ -537,7 +638,7 @@ impl Radio154 {
         }
         let air_ok = ok && on && !s.tx_busy;
         let off = if s.rx_log.is_some() { off_reason(m, s.tx_busy) } else { None };
-        s.rx.insert(id, RxAir { t0: f.t0, t1: f.t1, ok: air_ok, collided: !ok, off });
+        s.rx.insert(id, RxAir { t0: f.t0, t1: f.t1, ok: air_ok, collided: !ok, asleep: false, off });
         let v = (rssi + 110).max(0);
         s.rssi_now = v as u8;
     }
@@ -554,7 +655,9 @@ impl Radio154 {
         let Some(st) = st else {
             return;
         };
-        let drop_why = if !st.ok {
+        let drop_why = if st.asleep {
+            Some(ASLEEP)
+        } else if !st.ok {
             Some("collision or receiver off at start")
         } else if !rx_on(m) {
             Some("receiver off")
@@ -576,7 +679,9 @@ impl Radio154 {
                     let s = self.b();
                     (s.tx_busy, s.switching_ble(f.t0))
                 };
-                let fate = if st.collided {
+                let fate = if st.asleep {
+                    ASLEEP
+                } else if st.collided {
                     "collision"
                 } else if let Some(why) = st.off {
                     match why {
@@ -647,7 +752,248 @@ impl Radio154 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tc32emu::{Config, Flash};
+    use tc32emu::{Chip, Config, Flash, WakeSource};
+
+    const RX_BUF: usize = 0x2000;
+    const TX_BUF: usize = 0x2100;
+    const DATA: [u8; 5] = [0x02, 0x00, 0x01, 0x00, 0x00];
+
+    fn radio_node() -> (Machine, Radio154) {
+        let mut fl = Flash::new(Config::env().flash_size);
+        fl.mem[8] = 0x4B;
+        let mut m = Machine::new(fl, -1, 1).unwrap();
+        let r = Radio154::new(&mut m);
+        r.b().rx_log = Some(Vec::new());
+        m.regs[0x1245] = 37;
+        m.regs[0x1244] = 37 << 2;
+        m.regs[0xC08] = RX_BUF as u8;
+        m.regs[0xC09] = (RX_BUF >> 8) as u8;
+        m.regs[0xC0A] = 16;
+        m.regs[0xC20] = 0x04;
+        (m, r)
+    }
+
+    fn receiver(m: &mut Machine, on: bool) {
+        m.reg_write(0x428, 1, 0x01).unwrap();
+        m.reg_write(0xF02, 1, if on { 0x20 } else { 0x00 }).unwrap();
+    }
+
+    fn advance(m: &mut Machine, ms: f64) {
+        let end = m.cycles + (ms * m.cpu_hz as f64 / 1000.0).round() as i64;
+        while m.cycles < end {
+            if m.asleep.is_some() {
+                m.sleep_until(end);
+            } else {
+                m.cycles = end.min(m.cycles + 240);
+                let _ = m.update_time();
+            }
+        }
+    }
+
+    fn sleep_for(m: &mut Machine, ticks_32k: u32) {
+        assert_eq!(m.cfg.chip, Chip::Tlsr8258);
+        let at = m.k32_now().wrapping_add(ticks_32k);
+        for (o, size, val) in [(0x74C, 1, 0x2C), (0x754, 4, at), (0x74F, 1, 0x08), (0x74C, 1, 0x20)] {
+            m.reg_write(o, size, val).unwrap();
+        }
+        m.analog[0x26] = Chip::Tlsr8258.wake_enable(WakeSource::Timer);
+        m.reg_write(0x6F, 1, 0x81).unwrap();
+        assert!(m.asleep.is_some());
+    }
+
+    fn frame(t0: f64, psdu: &[u8]) -> Frame {
+        Frame { t0, t1: t0 + airtime_ms(psdu.len()), channel: 11, psdu: psdu.to_vec() }
+    }
+
+    fn fates(r: &Radio154) -> Vec<(f64, &'static str)> {
+        r.b().rx_log.as_ref().unwrap().iter().map(|e| (e.t0, e.fate)).collect()
+    }
+
+    fn close(a: f64, b: f64, tolerance: f64) -> bool {
+        (a - b).abs() <= tolerance
+    }
+
+    #[test]
+    fn a_frame_to_a_sleeping_node_is_lost_and_the_next_one_after_the_wake_is_received() {
+        let (mut m, r) = radio_node();
+        receiver(&mut m, true);
+        sleep_for(&mut m, 655);
+        let before = m.sram[RX_BUF..RX_BUF + 32].to_vec();
+        r.inject(frame(5.0, &DATA), -40);
+        r.inject(frame(30.0, &DATA), -40);
+        advance(&mut m, 15.0);
+        assert!(m.asleep.is_some());
+        assert_eq!(fates(&r), [(5.0, ASLEEP)]);
+        assert_eq!(m.regs[0xF20] & STATUS_RX, 0);
+        assert_eq!(m.sram[RX_BUF..RX_BUF + 32], before[..], "the DMA buffer of a sleeping node");
+        assert_eq!(m.reg_read(0x441, 1).unwrap(), 0, "no signal seen asleep");
+        advance(&mut m, 25.0);
+        assert!(m.asleep.is_none());
+        assert_eq!(fates(&r), [(5.0, ASLEEP), (30.0, "received")]);
+        assert_eq!(m.regs[0xF20] & STATUS_RX, STATUS_RX);
+        assert_eq!(m.sram[RX_BUF + 4..RX_BUF + 10], [5, 0x02, 0x00, 0x01, 0x00, 0x00]);
+        let s = r.b();
+        assert_eq!((s.received, s.dropped.get(ASLEEP)), (1, Some(&1)));
+        assert_eq!(s.dropped.len(), 1);
+    }
+
+    #[test]
+    fn a_frame_cut_by_the_start_or_the_end_of_a_sleep_is_lost_too() {
+        let (mut m, r) = radio_node();
+        receiver(&mut m, true);
+        r.inject(frame(1.0, &DATA), -40);
+        r.inject(frame(4.0, &[0x41; 100]), -40);
+        advance(&mut m, 1.1);
+        sleep_for(&mut m, 98);
+        advance(&mut m, 9.0);
+        assert!(m.asleep.is_none() && m.wakes.len() == 1 && m.wakes[0].ms < 4.2);
+        assert_eq!(fates(&r), [(1.0, ASLEEP), (4.0, ASLEEP)]);
+        let s = r.b();
+        assert_eq!((s.received, s.dropped.get(ASLEEP), s.dropped.len()), (0, Some(&2), 1));
+        assert_eq!(m.regs[0xF20] & STATUS_RX, 0);
+    }
+
+    #[test]
+    fn a_deep_sleep_loses_frames_like_a_suspend() {
+        let (mut m, r) = radio_node();
+        receiver(&mut m, true);
+        m.analog[0x7E] = 0x80;
+        sleep_for(&mut m, 655);
+        r.inject(frame(5.0, &DATA), -40);
+        advance(&mut m, 25.0);
+        assert!(m.asleep.is_none() && m.reset_count == 2);
+        assert_eq!(fates(&r), [(5.0, ASLEEP)]);
+        assert_eq!(r.b().received, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "a transmission from a sleeping node")]
+    fn a_sleeping_node_cannot_transmit() {
+        let (mut m, _r) = radio_node();
+        sleep_for(&mut m, 655);
+        let _ = m.reg_write(0xC24, 1, 0x08);
+    }
+
+    #[test]
+    fn the_receiver_counts_as_on_only_while_the_node_listens_awake() {
+        let (mut m, r) = radio_node();
+        advance(&mut m, 2.0);
+        assert_eq!(r.activity(&m), RadioActivity::default());
+        receiver(&mut m, true);
+        advance(&mut m, 10.0);
+        assert!(close(r.activity(&m).rx_on_ms, 10.0, 1e-9), "{:?}", r.activity(&m));
+        sleep_for(&mut m, 655);
+        advance(&mut m, 25.0);
+        let woke = m.wakes[0].ms;
+        assert!(m.asleep.is_none() && close(woke, 32.0, 0.05), "woke at {} ms", woke);
+        assert!(close(r.activity(&m).rx_on_ms, 10.0 + 37.0 - woke, 1e-9), "{:?}", r.activity(&m));
+        receiver(&mut m, false);
+        advance(&mut m, 5.0);
+        let a = r.activity(&m);
+        assert!(close(a.rx_on_ms, 10.0 + 37.0 - woke, 1e-9), "{:?}", a);
+        assert_eq!((a.tx_ms, a.tx_mode_ms), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_suspend_with_the_baseband_powered_down_leaves_the_receiver_off_until_it_is_set_up_again() {
+        let (mut m, r) = radio_node();
+        receiver(&mut m, true);
+        advance(&mut m, 10.0);
+        m.analog[0x34] = 0x87;
+        sleep_for(&mut m, 655);
+        r.inject(frame(40.0, &DATA), -40);
+        r.inject(frame(50.0, &DATA), -40);
+        advance(&mut m, 35.0);
+        let woke = m.wakes[0].ms;
+        assert!(m.asleep.is_none() && close(woke, 30.0, 0.05), "woke at {} ms", woke);
+        assert_eq!((m.regs[0xF02], m.regs[0x428], m.regs[0xC0A]), (0, 0, 16), "the radio registers are lost, the DMA ones kept");
+        assert!(close(r.activity(&m).rx_on_ms, 10.0, 1e-9), "{:?}", r.activity(&m));
+        m.regs[0x1245] = 37;
+        m.regs[0x1244] = 37 << 2;
+        receiver(&mut m, true);
+        advance(&mut m, 20.0);
+        assert_eq!(fates(&r).last(), Some(&(50.0, "received")));
+        assert_eq!(r.b().received, 1);
+        assert!(close(r.activity(&m).rx_on_ms, 30.0, 1e-9), "{:?}", r.activity(&m));
+    }
+
+    #[test]
+    fn a_radio_left_off_has_no_receive_time_whatever_the_node_does() {
+        let (mut m, r) = radio_node();
+        advance(&mut m, 3.0);
+        sleep_for(&mut m, 328);
+        advance(&mut m, 20.0);
+        assert!(m.asleep.is_none());
+        assert_eq!(r.activity(&m), RadioActivity::default());
+    }
+
+    #[test]
+    fn a_transmission_counts_its_time_on_air_and_the_time_in_tx_mode() {
+        let (mut m, r) = radio_node();
+        receiver(&mut m, true);
+        advance(&mut m, 4.0);
+        m.regs[0xC0C] = TX_BUF as u8;
+        m.regs[0xC0D] = (TX_BUF >> 8) as u8;
+        m.sram[TX_BUF + 4] = 12;
+        m.reg_write(0xF02, 1, 0x10).unwrap();
+        advance(&mut m, 0.5);
+        m.reg_write(0xC24, 1, 0x08).unwrap();
+        assert_eq!(r.b().tx_pending.pop_front().unwrap().psdu.len(), 12);
+        advance(&mut m, 1.5);
+        assert_eq!(m.regs[0xF20] & STATUS_TX, STATUS_TX);
+        receiver(&mut m, true);
+        advance(&mut m, 3.0);
+        let a = r.activity(&m);
+        assert_eq!(a.tx_ms, airtime_ms(12));
+        assert!(close(a.tx_mode_ms, 2.0, 1e-9) && close(a.rx_on_ms, 7.0, 1e-9), "{:?}", a);
+    }
+
+    #[test]
+    fn the_receiver_does_not_count_while_the_node_transmits_in_rx_mode() {
+        let (mut m, r) = radio_node();
+        receiver(&mut m, true);
+        r.b().tx_busy = true;
+        r.track(&m);
+        advance(&mut m, 2.0);
+        r.b().tx_busy = false;
+        r.track(&m);
+        advance(&mut m, 1.0);
+        assert!(close(r.activity(&m).rx_on_ms, 1.0, 1e-9), "{:?}", r.activity(&m));
+    }
+
+    #[test]
+    fn the_totals_restart_on_demand_and_close_at_a_reset() {
+        let (mut m, r) = radio_node();
+        receiver(&mut m, true);
+        advance(&mut m, 4.0);
+        r.reset_activity(&m);
+        assert_eq!(r.activity(&m), RadioActivity::default());
+        advance(&mut m, 3.0);
+        assert!(close(r.activity(&m).rx_on_ms, 3.0, 1e-9));
+        m.reset(-1, false).unwrap();
+        advance(&mut m, 5.0);
+        assert!(close(r.activity(&m).rx_on_ms, 3.0, 1e-9), "{:?}", r.activity(&m));
+        assert!(close(m.elapsed_ms(), 12.0, 1e-9));
+    }
+
+    #[test]
+    fn a_span_adds_up_the_time_it_is_on() {
+        let mut s = Span::default();
+        s.set(false, 1.0);
+        assert_eq!(s.total(2.0), 0.0);
+        s.set(true, 2.0);
+        s.set(true, 3.0);
+        assert_eq!(s.total(5.0), 3.0);
+        s.set(false, 6.0);
+        s.set(false, 7.0);
+        assert_eq!(s.total(9.0), 4.0);
+        s.set(true, 10.0);
+        s.restart(11.0);
+        assert_eq!((s.total(11.0), s.total(13.0)), (0.0, 2.0));
+        s.set(false, 14.0);
+        s.restart(15.0);
+        assert_eq!(s, Span::default());
+    }
 
     #[test]
     fn reset_mid_frame_forgets_the_frame() {

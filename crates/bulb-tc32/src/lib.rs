@@ -1,6 +1,10 @@
 #![cfg_attr(target_os = "none", no_std)]
 #![deny(unsafe_code)]
+#![cfg_attr(feature = "sensor", allow(dead_code, unused_imports))]
 
+#[cfg(any(test, feature = "sensor"))]
+#[doc = include_str!("../docs/adc.md")]
+mod adc;
 mod aes;
 mod board;
 mod boards;
@@ -19,8 +23,12 @@ mod nv;
 mod radio;
 #[allow(unsafe_code)]
 mod reg;
+#[cfg(feature = "sensor")]
+mod sensor;
 #[cfg(not(target_os = "none"))]
 pub mod sim;
+#[cfg_attr(not(any(test, feature = "sensor")), allow(dead_code))]
+mod sleep;
 #[allow(unsafe_code)]
 mod stack;
 mod staging;
@@ -31,7 +39,7 @@ use bulb_core::hal::Clock;
 use bulb_core::reset::PowerCycles;
 use bulb_core::{Bulb, Command};
 
-const WATCHDOG_MS: u32 = 2_000;
+pub(crate) const WATCHDOG_MS: u32 = 2_000;
 const IDLE_MAX: u32 = 1_000 * reg::TICKS_PER_US;
 const IDLE_BLE_MARGIN: u32 = 300 * reg::TICKS_PER_US;
 const IDLE_MIN: u32 = 50 * reg::TICKS_PER_US;
@@ -39,8 +47,14 @@ const IDLE_MIN: u32 = 50 * reg::TICKS_PER_US;
 #[cfg(not(test))]
 #[allow(unsafe_code)]
 #[cfg_attr(target_os = "none", no_mangle)]
-pub extern "C" fn main() -> ! {
-    run()
+pub extern "C" fn main(retained: u32) -> ! {
+    #[cfg(feature = "sensor")]
+    sensor::image::main(retained != 0);
+    #[cfg(not(feature = "sensor"))]
+    {
+        let _ = retained;
+        run()
+    }
 }
 
 fn run() -> ! {
@@ -52,6 +66,8 @@ fn run() -> ! {
         PowerCycles::power_on(board::FlashWords, self::factory_reset)
     };
     link::publish_start(cycles.step(), factory_reset, warm);
+    #[cfg(feature = "trace")]
+    trace::record(zigbee::fwlog::ev::boot(board::reset_cause(), warm, cycles.step(), factory_reset));
     let mut bulb = Bulb::boot(board::LedPwm::new(), board::SystemClock::new(), board::FlashStore::new(), zb::Link::take());
     if factory_reset {
         bulb.handle(Command::Identify { times: 3 });
@@ -67,6 +83,8 @@ fn run() -> ! {
         link::publish_reset_step(cycles.step());
         let end = reg::tick();
         zb::LOOP_MAX_US.update(|m| m.max(end.wrapping_sub(start) / reg::TICKS_PER_US));
+        #[cfg(feature = "trace")]
+        trace::loop_time(end.wrapping_sub(start), WATCHDOG_MS);
         if let Some(until) = idle_until(end, zb::BLE_NEXT.get()) {
             bulb_idle(until);
         }

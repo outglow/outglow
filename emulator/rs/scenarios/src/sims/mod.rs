@@ -3,6 +3,7 @@ pub mod ble_central;
 pub mod ble_diag;
 pub mod board_check;
 pub mod ble_mesh;
+pub mod ed_parents;
 pub mod enddev_wallswitch;
 pub mod interop;
 pub mod app_colour;
@@ -21,6 +22,10 @@ pub mod rust_diag;
 pub mod rust_fw;
 pub mod rust_sense;
 pub mod sense_zcl;
+pub mod sensor_day;
+pub mod sleepy_node;
+pub mod sleepy_sensor;
+pub mod rust_self_reset;
 pub mod rust_staging;
 pub mod rust_touchlink;
 pub mod stress;
@@ -67,14 +72,19 @@ pub fn sims() -> Vec<SimDef> {
         rust_radio::def_slow_ack(),
         rust_sense::def(),
         rust_touchlink::def(),
+        rust_self_reset::def(),
         rust_staging::def(),
+        sleepy_node::def(),
+        sleepy_sensor::def(),
         wireshark::def(),
         wireshark::def_ble(),
         zcl_audit::def(),
         zigbee::def(),
     ];
+    v.extend(sensor_day::defs());
     v.extend(addr_conflict::defs());
     v.extend(enddev_wallswitch::defs());
+    v.extend(ed_parents::defs());
     v.extend(ota::defs());
     v.extend(mixed::defs());
     v.extend(transfer::defs());
@@ -92,6 +102,7 @@ pub const WEEKLY: &[&str] = &[
     "addr_conflict_house",
     "enddev_wallswitch",
     "enddev_wallswitch_edinit",
+    "sensor_day_full",
 ];
 
 pub fn is_weekly(name: &str) -> bool {
@@ -174,7 +185,23 @@ pub fn is_bulb_image(path: &std::path::Path) -> bool {
     p.ends_with(".bin") && !p.ends_with("-ota.bin")
 }
 
+pub const TRACE_VAR: &str = "SCENARIOS_TRACE";
+
+pub fn trace_images() -> bool {
+    std::env::var_os(TRACE_VAR).is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+pub fn trace_of(rel: &str) -> Option<String> {
+    let (dir, file) = rel.strip_prefix("target/")?.split_once('/')?;
+    (!dir.ends_with("-trace")).then(|| format!("target/{dir}-trace/{file}"))
+}
+
 pub fn image_path(rel: &str) -> std::path::PathBuf {
+    if let Some(t) = trace_images().then(|| trace_of(rel)).flatten().map(|t| crate::runner::repo_root().join(t)) {
+        if t.exists() {
+            return t;
+        }
+    }
     let here = crate::runner::repo_root().join(rel);
     if here.exists() {
         return here;
@@ -237,7 +264,7 @@ impl SimCtx {
             let rel = self.firmware.instead_of_stock(default);
             let path = image_path(&rel);
             let mut missing = self.missing.borrow_mut();
-            if !path.exists() && !missing.iter().any(|m| *m == rel) {
+            if !path.exists() && !missing.contains(&rel) {
                 missing.push(rel);
             }
             Image { label: label.into(), path, link_shift: None }

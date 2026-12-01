@@ -443,7 +443,7 @@ fn the_sequence_bits_are_read_from_their_own_register_bits() {
                 air(c, op);
                 if let Op::W16(RF_IRQ_STATUS, STATUS_RX) = op {
                     c.poke8(RF_SN, sn);
-                    c.poke8(RF_NESN, nesn << 4 | nesn >> 4);
+                    c.poke8(RF_NESN, nesn.rotate_left(4));
                 }
             })
         });

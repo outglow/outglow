@@ -9,7 +9,7 @@ fn set_pob(h: &mut Harness, b: PowerOnBehavior) {
 
 #[test]
 fn first_boot_on_blank_flash_is_on_at_full_brightness() {
-    let h = Harness::new();
+    let h = Harness::default();
     assert!(h.is_on());
     assert_eq!(h.level(), 254);
     assert_eq!(h.state().power_on_behavior, PowerOnBehavior::On);

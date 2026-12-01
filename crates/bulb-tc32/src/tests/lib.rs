@@ -77,6 +77,42 @@ fn a_factory_reset_keeps_only_the_frame_counters() {
     assert_eq!(::ble::hal::Hal::nv_load(&mut crate::ble::BleHal::new(), &mut buf), None);
 }
 
+#[test]
+fn an_aborted_test_is_named_with_the_reason() {
+    assert_eq!(sim::stuck_report("radio::tests::a_test", "a loop that never ends"), "\nthe test radio::tests::a_test is aborted: a loop that never ends\n");
+}
+
+#[test]
+fn a_test_is_stuck_after_10_s_in_which_it_accessed_no_register() {
+    let t0 = std::time::Instant::now();
+    let at = |ms: u64| t0 + std::time::Duration::from_millis(ms);
+    let test = || Some("a::test".to_string());
+    let mut seen: sim::Seen = (None, 0, t0);
+    assert_eq!(sim::quiet_too_long(&mut seen, None, 0, at(60_000)), None, "no test holds a session");
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 0, at(60_100)), None);
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 0, at(70_100)), None);
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 0, at(70_101)), test());
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 1, at(70_200)), None, "a register access is progress");
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 1, at(80_200)), None);
+    assert_eq!(sim::quiet_too_long(&mut seen, test(), 1, at(80_201)), test());
+    assert_eq!(sim::quiet_too_long(&mut seen, Some("b::test".to_string()), 1, at(80_300)), None, "another test starts anew");
+    assert_eq!(sim::quiet_too_long(&mut seen, Some("b::test".to_string()), 1, at(90_301)), Some("b::test".to_string()));
+    assert_eq!(sim::quiet_too_long(&mut seen, None, 1, at(90_400)), None);
+    assert_eq!(sim::quiet_too_long(&mut seen, None, 1, at(190_400)), None);
+}
+
+#[test]
+fn every_register_access_and_every_session_counts_as_progress() {
+    let count = || sim::ACCESSES.load(std::sync::atomic::Ordering::Relaxed);
+    let before = count();
+    let _s = sim::session();
+    let n = count();
+    assert!(n > before);
+    reg::read8(0x100);
+    reg::write8(0x100, 1);
+    assert_eq!(count(), n + 2);
+}
+
 const STOP: &str = "the test stops the main loop";
 
 fn run_main(loops: usize) -> Vec<sim::Op> {
@@ -96,7 +132,7 @@ fn run_main(loops: usize) -> Vec<sim::Op> {
     std::panic::set_hook(Box::new(|_| {}));
     let r = std::panic::catch_unwind(|| run());
     std::panic::set_hook(hook);
-    let e = r.err().expect("the main loop never returns");
+    let e = r.expect_err("the main loop never returns");
     assert_eq!(e.downcast_ref::<String>().map(String::as_str), Some(STOP));
     sim::with(|c| {
         c.hook = None;
@@ -215,7 +251,7 @@ fn idling_ends_on_the_tick_or_as_soon_as_a_frame_is_waiting() {
 #[test]
 fn every_zigbee_item_up_to_the_last_is_kept_in_flash() {
     let _s = sim::session();
-    for id in 1..=NvItem::MAX_ID {
+    for id in 1..=crate::nv::NV_LAST {
         nv::open().store(id, &[id, 0x5a]);
     }
     for _ in 0..60 {
@@ -223,7 +259,7 @@ fn every_zigbee_item_up_to_the_last_is_kept_in_flash() {
     }
     let nv = nv::open();
     let mut buf = [0u8; 4];
-    for id in 2..=NvItem::MAX_ID {
+    for id in 2..=crate::nv::NV_LAST {
         assert_eq!(nv.load(id, &mut buf), Some(2), "item {id}");
         assert_eq!(buf[..2], [id, 0x5a]);
     }

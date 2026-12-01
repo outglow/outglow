@@ -5,10 +5,19 @@ use std::process::Command;
 use anyhow::{anyhow, bail, Context, Result};
 use outglow_image::{board, elf, ota, telink};
 
+use crate::profiles::{Image, IMAGES, LIMITS, PROFILES};
 use crate::sh::{self, Env, Sh};
 
-const TARGET: &str = "thumbv4t-none-eabi";
+pub const TARGET: &str = "thumbv4t-none-eabi";
+pub const WASM_TARGET: &str = "wasm32-unknown-unknown";
+const WRAPPED_TARGETS: [&str; 2] = [TARGET, WASM_TARGET];
+
+pub const BUILD_STD: [&str; 2] = ["-Zbuild-std=core", "-Zbuild-std-features=compiler-builtins-mem"];
 const MANUFACTURER: u16 = 0x1141;
+pub const DEFAULT_BOARD: &str = "ESMLFzm_w6_Dimm-4.63";
+pub const BATTERY_BOARD: &str = "LILYGO_T_ZigBee-1.00";
+pub const RETAINED_END: u32 = 0x84_8000;
+pub const SRAM_END: u32 = 0x85_0000;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -18,22 +27,114 @@ pub struct Args {
     #[doc = " all boards of boards.tsv: the crates they share compiled once, the boards side by side"]
     #[arg(long, conflicts_with = "board")]
     all: bool,
-    #[doc = " Zigbee only: no Bluetooth LE (output directory suffix -noble)"]
-    #[arg(long)]
-    no_ble: bool,
-    #[doc = " diagnostics for the emulator's test harness (suffix -trace); not for bulbs"]
-    #[arg(long)]
-    trace: bool,
-    #[doc = " no motion sensing (suffix -nosense): every image has it otherwise, off"]
-    #[doc = " until switched on (Occupancy Sensing 0x0406, manufacturer cluster 0xFC5E)"]
-    #[arg(long)]
-    no_sense: bool,
+    #[command(flatten)]
+    choice: Choice,
     #[doc = " OTA file version, hexadecimal: MAJOR, MINOR (a byte each), PATCH (16 bits); default $BULB_FILE_VERSION or 01000000 (1.0.0)"]
     #[arg(long)]
     file_version: Option<String>,
     #[doc = " output directory (one board only)"]
     #[arg(long, conflicts_with = "all")]
     out_dir: Option<PathBuf>,
+}
+
+#[derive(clap::Args, Clone, Default)]
+pub struct Choice {
+    #[doc = " the image's profile (xtask/src/profiles.rs): bulb (the default), bulb-noble (no Bluetooth LE, suffix -noble), bulb-nosense"]
+    #[doc = " (no motion sensing, -nosense), bulb-trace (diagnostics for the emulator's test harness, -trace; not for bulbs)"]
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["no_ble", "trace", "no_sense"])]
+    profile: Option<String>,
+    #[doc = " the profile bulb-noble, for one release"]
+    #[arg(long)]
+    no_ble: bool,
+    #[doc = " the profile bulb-trace, for one release"]
+    #[arg(long)]
+    trace: bool,
+    #[doc = " the profile bulb-nosense, for one release"]
+    #[arg(long)]
+    no_sense: bool,
+}
+
+impl Choice {
+    pub fn variant(&self) -> Result<Variant> {
+        let Some(name) = &self.profile else { return Ok(self.aliased().0) };
+        Variant::named(name)
+    }
+
+    pub fn aliased(&self) -> (Variant, Option<String>) {
+        let flags = [(self.no_ble, "--no-ble", "noble", "ble", ""), (self.no_sense, "--no-sense", "nosense", "sense", ""), (self.trace, "--trace", "trace", "", "trace")];
+        let on: Vec<_> = flags.iter().filter(|f| f.0).collect();
+        let bulb = Variant::from(&IMAGES[0]);
+        let profile = std::iter::once(bulb.profile.as_str()).chain(on.iter().map(|f| f.2)).collect::<Vec<_>>().join("-");
+        let firmware = bulb.firmware.iter().copied().filter(|f| !on.iter().any(|o| o.3 == *f)).chain(on.iter().map(|f| f.4).filter(|f| !f.is_empty())).collect();
+        let named = IMAGES.iter().any(|i| i.name == profile);
+        let flags: Vec<&str> = on.iter().map(|f| f.1).collect();
+        let warning = (!on.is_empty()).then(|| match named {
+            true => format!("WARNING: {} stays for one release: say --profile {profile}", flags.join(" ")),
+            false => format!("WARNING: {} stay for one release, and no profile is this image ({profile})", flags.join(" ")),
+        });
+        (Variant { profile, firmware, ..bulb }, warning)
+    }
+
+    pub fn warn(&self, to: &mut dyn std::io::Write) {
+        if let (None, (_, Some(w))) = (&self.profile, self.aliased()) {
+            let _ = writeln!(to, "{w}");
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Variant {
+    pub profile: String,
+    pub stack: &'static str,
+    pub firmware: Vec<&'static str>,
+    pub lamp: bool,
+    pub limits: Vec<(&'static str, usize)>,
+}
+
+impl From<&Image> for Variant {
+    fn from(i: &Image) -> Variant {
+        let profile = PROFILES.iter().find(|p| p.zigbee[0] == i.stack);
+        let limits = profile.map_or(Vec::new(), |p| p.limits.iter().chain(p.image_limits).copied().collect());
+        Variant { profile: i.name.into(), stack: i.stack, firmware: i.firmware.to_vec(), lamp: i.lamp, limits }
+    }
+}
+
+pub fn with_limits<'a>(cmd: &'a mut Command, limits: &[(&str, usize)]) -> &'a mut Command {
+    for name in LIMITS {
+        cmd.env_remove(format!("ZIGBEE_{name}"));
+    }
+    for (name, n) in limits {
+        cmd.env(format!("ZIGBEE_{name}"), n.to_string());
+    }
+    cmd
+}
+
+impl Variant {
+    pub fn of(images: &[Image], name: &str) -> Result<Variant> {
+        images.iter().find(|i| i.name == name).map(Variant::from).ok_or_else(|| {
+            let names: Vec<&str> = images.iter().map(|i| i.name).collect();
+            anyhow!("unknown profile {name}; the profiles: {}", names.join(", "))
+        })
+    }
+
+    pub fn named(name: &str) -> Result<Variant> {
+        Variant::of(IMAGES, name)
+    }
+
+    pub fn bulb() -> Variant {
+        Variant::from(&IMAGES[0])
+    }
+
+    pub fn suffix(&self) -> String {
+        match self.profile.strip_prefix(IMAGES[0].name) {
+            Some(rest) if rest.is_empty() || rest.starts_with('-') => rest.into(),
+            _ => format!("-{}", self.profile),
+        }
+    }
+
+    pub fn features(&self) -> Vec<String> {
+        self.firmware.iter().map(|f| f.to_string()).chain([format!("zigbee/{}", self.stack)]).collect()
+    }
 }
 
 pub struct Ctx<'a> {
@@ -94,6 +195,10 @@ pub fn unpinned(vv: &str) -> Vec<String> {
         .collect()
 }
 
+pub fn other_rustc(c: &mut Ctx) -> Result<Vec<String>> {
+    Ok(unpinned(&c.output(Command::new(c.rustc()).arg("-vV"))?))
+}
+
 fn check_rustc(c: &mut Ctx) -> Result<String> {
     let vv = c.output(Command::new(c.rustc()).arg("-vV"))?;
     let path = c.output(Command::new("sh").arg("-c").arg("command -v \"$0\"").arg(c.rustc())).unwrap_or_default();
@@ -121,7 +226,7 @@ fn locked_nixpkgs(root: &Path) -> Result<String> {
     lock["nodes"]["nixpkgs"]["locked"]["rev"].as_str().map(String::from).ok_or_else(|| anyhow!("no nixpkgs revision in flake.lock"))
 }
 
-fn rust_lib_src(c: &mut Ctx) -> Result<PathBuf> {
+pub fn rust_lib_src(c: &mut Ctx) -> Result<PathBuf> {
     if let Some(p) = (c.env)("RUST_LIB_SRC") {
         return Ok(p.into());
     }
@@ -137,11 +242,15 @@ fn rust_lib_src(c: &mut Ctx) -> Result<PathBuf> {
     Ok(PathBuf::from(p.trim()))
 }
 
+pub fn for_target<'a>(cmd: &'a mut Command, rust_src: &Path) -> &'a mut Command {
+    cmd.env("RUSTC_BOOTSTRAP", "1").env("__CARGO_TESTS_ONLY_SRC_ROOT", rust_src)
+}
+
 pub const WRAPPER_ENV: &str = "OUTGLOW_RUSTC_WRAPPER";
 
 pub fn wrapped(args: Vec<OsString>) -> Vec<OsString> {
     let s: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-    let target = s.windows(2).any(|w| w[0] == "--target" && w[1] == TARGET) || s.contains(&format!("--target={TARGET}"));
+    let target = WRAPPED_TARGETS.iter().any(|t| s.windows(2).any(|w| w[0] == "--target" && w[1] == *t) || s.contains(&format!("--target={t}")));
     let Some(name) = s.windows(2).find(|w| w[0] == "--crate-name").map(|w| w[1].clone()).filter(|_| target) else {
         return args;
     };
@@ -183,17 +292,30 @@ pub fn run(a: Args) -> Result<()> {
 }
 
 pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
-    let boards = match a.all {
-        true => boards_tsv(&c.root)?,
-        false => vec![a.board.clone().unwrap_or_else(|| "ESMLFzm_w6_Dimm-4.63".into())],
-    };
-    build(c, &boards, a)
+    let v = a.choice.variant()?;
+    a.choice.warn(&mut std::io::stderr());
+    let boards = boards(c, a, &v)?;
+    build(c, &boards, a, &v)
+}
+
+pub fn boards(c: &Ctx, a: &Args, v: &Variant) -> Result<Vec<String>> {
+    match (a.all, v.lamp) {
+        (true, true) => boards_tsv(&c.root),
+        (true, false) => bail!("the profile {} is not a lamp's, and --all builds the lamps of crates/bulb-tc32/boards.tsv", v.profile),
+        (false, true) => Ok(vec![a.board.clone().unwrap_or_else(|| DEFAULT_BOARD.into())]),
+        (false, false) => Ok(vec![a.board.clone().unwrap_or_else(|| BATTERY_BOARD.into())]),
+    }
 }
 
 pub fn board_default(c: &mut Ctx, board_name: &str) -> Result<PathBuf> {
-    let a = Args { board: Some(board_name.into()), all: false, no_ble: false, trace: false, no_sense: false, file_version: None, out_dir: None };
-    build(c, &[board_name.into()], &a)?;
+    let a = Args { board: Some(board_name.into()), all: false, choice: Choice::default(), file_version: None, out_dir: None };
+    build(c, &[board_name.into()], &a, &Variant::bulb())?;
     Ok(default_dir(&c.root, board_name))
+}
+
+pub fn image(c: &mut Ctx, board_name: &str, variant: &Variant, file_version: &str, out: &Path) -> Result<()> {
+    let a = Args { board: Some(board_name.into()), all: false, choice: Choice::default(), file_version: Some(file_version.into()), out_dir: Some(out.into()) };
+    build(c, &[board_name.into()], &a, variant)
 }
 
 pub fn dir_name(board_name: &str) -> String {
@@ -206,12 +328,6 @@ pub fn dir_name(board_name: &str) -> String {
 
 pub fn default_dir(root: &Path, board_name: &str) -> PathBuf {
     root.join("target").join(dir_name(board_name))
-}
-
-pub fn features(a: &Args) -> (Vec<&'static str>, String) {
-    let flags = [(!a.no_ble, "ble", ""), (a.no_ble, "", "-noble"), (!a.no_sense, "sense", ""), (a.no_sense, "", "-nosense"), (a.trace, "trace", "-trace")];
-    let on: Vec<_> = flags.iter().filter(|f| f.0).collect();
-    (on.iter().map(|f| f.1).filter(|f| !f.is_empty()).collect(), on.iter().map(|f| f.2).collect())
 }
 
 pub fn file_version(a: &Args, env: Env) -> Result<u32> {
@@ -272,11 +388,15 @@ struct Plan {
     file_version: u32,
     version: String,
     release: String,
-    features: Vec<&'static str>,
+    features: Vec<String>,
+    firmware: Vec<&'static str>,
+    limits: Vec<(&'static str, usize)>,
     suffix: String,
+    profile: String,
     rust_src: PathBuf,
     key: Option<String>,
     cargo_dir: PathBuf,
+    source: crate::emu::Source,
 }
 
 struct Unit<'a> {
@@ -288,11 +408,11 @@ struct Unit<'a> {
 
 impl Plan {
     fn tag(&self, k: &board::Known) -> String {
-        format!("board {} [{}]", k.name, self.features.join(","))
+        format!("board {} {} [{}]", k.name, self.profile, self.features.join(","))
     }
 }
 
-fn plan(c: &mut Ctx, a: &Args) -> Result<Plan> {
+fn plan(c: &mut Ctx, a: &Args, v: &Variant) -> Result<Plan> {
     let llvm = (c.env)("TC32_LLVM").map(PathBuf::from).unwrap_or_else(|| {
         if c.toolchain.join("clang").exists() { c.toolchain.clone() } else { c.home().join("oss/llvm-tc32/build/bin") }
     });
@@ -300,7 +420,7 @@ fn plan(c: &mut Ctx, a: &Args) -> Result<Plan> {
         bail!("no clang in {}: run `cargo xtask toolchain` (downloads llvm-tc32) or set TC32_LLVM", llvm.display());
     }
     let file_version = file_version(a, c.env)?;
-    let (features, suffix) = features(a);
+    let suffix = v.suffix();
     let vv = check_rustc(c)?;
     let rust_src = rust_lib_src(c)?;
     let key = c.var("TOUCHLINK_MASTER_KEY").filter(|k| !k.is_empty());
@@ -316,15 +436,19 @@ fn plan(c: &mut Ctx, a: &Args) -> Result<Plan> {
         file_version,
         version: format!("{file_version:08x}"),
         release: format!("{}.{}.{}", file_version >> 24, (file_version >> 16) & 0xff, file_version & 0xffff),
-        features,
+        features: v.features(),
+        firmware: v.firmware.clone(),
+        limits: v.limits.clone(),
         suffix,
+        profile: v.profile.clone(),
         rust_src,
         key,
         cargo_dir,
+        source: crate::emu::Source::of(c.sh, &c.root),
     })
 }
 
-fn build(c: &mut Ctx, boards: &[String], a: &Args) -> Result<()> {
+fn build(c: &mut Ctx, boards: &[String], a: &Args, v: &Variant) -> Result<()> {
     let known = boards
         .iter()
         .map(|b| {
@@ -334,7 +458,7 @@ fn build(c: &mut Ctx, boards: &[String], a: &Args) -> Result<()> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let p = plan(c, a)?;
+    let p = plan(c, a, v)?;
     let Some((first, rest)) = known.split_first() else { return Ok(()) };
     let target = c.root.join("target");
     let out_of = |k: &board::Known| a.out_dir.clone().unwrap_or_else(|| target.join(format!("{}{}", dir_name(k.name), p.suffix)));
@@ -384,9 +508,8 @@ fn compile<'a>(c: &mut Ctx, p: &Plan, jobs: &[Job<'a>]) -> Result<Vec<Unit<'a>>>
     let exe = c.exe.clone();
     c.run_all(jobs.iter().map(|j| {
         let mut cargo = Command::new(&cargo_bin);
-        cargo.current_dir(root.join("crates/bulb-tc32"))
-            .env("RUSTC_BOOTSTRAP", "1")
-            .env("__CARGO_TESTS_ONLY_SRC_ROOT", &p.rust_src)
+        with_limits(for_target(&mut cargo, &p.rust_src), &p.limits)
+            .current_dir(root.join("crates/bulb-tc32"))
             .env("BULB_FILE_VERSION", &p.version)
             .env("BULB_VERSION", &p.release)
             .env("BULB_BOARD", j.known.name)
@@ -398,7 +521,7 @@ fn compile<'a>(c: &mut Ctx, p: &Plan, jobs: &[Job<'a>]) -> Result<Vec<Unit<'a>>>
             .env_remove("CARGO_ENCODED_RUSTFLAGS")
             .args(["build", "--release", "--target", TARGET, "--no-default-features"])
             .arg(format!("--features={}", p.features.join(",")))
-            .args(["-Zbuild-std=core", "-Zbuild-std-features=compiler-builtins-mem"]);
+            .args(BUILD_STD);
         match &p.key {
             Some(k) => cargo.env("TOUCHLINK_MASTER_KEY", k),
             None => cargo.env_remove("TOUCHLINK_MASTER_KEY"),
@@ -472,16 +595,28 @@ fn link(c: &mut Ctx, p: &Plan, units: &[Unit]) -> Result<()> {
     c.run_all(units.iter().map(|u| {
         let mut cmd = Command::new(llvm.join("ld.lld"));
         cmd.arg("-T").arg(here.join("boot/link.ld")).arg(format!("--defsym=FW_OFFSET={:#x}", u.known.fw_offset))
-            .arg(format!("--defsym=IMAGE_LIMIT={:#x}", ota::IMAGE_LIMIT)).arg("--gc-sections")
+            .arg(format!("--defsym=IMAGE_LIMIT={:#x}", ota::IMAGE_LIMIT))
+            .arg(format!("--defsym=RETAINED_END={:#x}", retained_end(&p.firmware))).arg("--gc-sections")
             .arg(format!("-Map={}", u.out.join("bulb-tc32.map").display()))
             .arg(u.out.join("start.o")).arg(u.out.join("rust.o")).arg("-o").arg(u.out.join("bulb-tc32.elf"));
         (u.tag.clone(), cmd)
     }))?;
     let images = units.iter().map(|u| bin_file(u).context(u.tag.clone())).collect::<Result<Vec<_>>>()?;
+    units.iter().zip(&images).try_for_each(|(u, image)| emu_file(p, u, image).context(u.tag.clone()))?;
     c.run(Command::new(llvm.join("llvm-size")).args(units.iter().map(|u| u.out.join("bulb-tc32.elf"))))?;
 
     println!("== OTA image");
-    units.iter().zip(images).try_for_each(|(u, image)| ota_file(p, u, &image).context(u.tag.clone()))
+    units.iter().zip(images).try_for_each(|(u, image)| ota_file(p, u, &image).context(u.tag.clone()))?;
+
+    println!("== size");
+    units.iter().try_for_each(|u| crate::size::write(c, llvm, u.known.name, &p.profile, &u.out).context(u.tag.clone()))
+}
+
+pub fn retained_end(firmware: &[&str]) -> u32 {
+    match firmware.contains(&crate::profiles::SLEEPS_DEEP) {
+        true => RETAINED_END,
+        false => SRAM_END,
+    }
 }
 
 fn ll_file(u: &Unit) -> Result<()> {
@@ -495,6 +630,15 @@ fn bin_file(u: &Unit) -> Result<Vec<u8>> {
     std::fs::write(u.out.join("bulb-tc32.bin"), &image)?;
     println!("{}: {} bytes from {segments} segment(s)", u.out.join("bulb-tc32.bin").display(), image.len());
     Ok(image)
+}
+
+fn emu_file(p: &Plan, u: &Unit, image: &[u8]) -> Result<()> {
+    let elf_bytes = std::fs::read(u.out.join("bulb-tc32.elf"))?;
+    let m = crate::emu::manifest(&elf_bytes, image, u.known, &p.firmware, &p.source)?;
+    let at = crate::emu::path_of(&u.out.join("bulb-tc32.bin"));
+    std::fs::write(&at, serde_json::to_string_pretty(&m)? + "\n")?;
+    println!("{}: flash offset {:#x}, idle loop {}", at.display(), u.known.fw_offset, m["idle"]);
+    Ok(())
 }
 
 fn ota_file(p: &Plan, u: &Unit, image: &[u8]) -> Result<()> {
@@ -550,4 +694,4 @@ fn retarget_module_asm(ll: &str) -> Result<String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

@@ -253,6 +253,11 @@ mod tests {
 
     #[test]
     fn the_rust_sources_have_no_comments() {
-        run_in(&crate::root(), &Args { fix: false }).unwrap();
+        let root = crate::root();
+        let files = rust_files(&root);
+        for own_workspace in ["emulator/rs/tc32emu/src/lib.rs", "emulator/rs/web/src/lib.rs", "emulator/rs/web/examples/bench.rs", "crates/bulb-tc32/src/lib.rs"] {
+            assert!(files.contains(&root.join(own_workspace)), "{own_workspace}");
+        }
+        run_in(&root, &Args { fix: false }).unwrap();
     }
 }

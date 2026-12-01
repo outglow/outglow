@@ -1,0 +1,7 @@
+# cargo xtask image-hash --check: the SHA-256 of bulb-tc32.bin of these images, built in the Nix shell
+# with file version 01000000 and no touchlink master key. A commit that changes an image on purpose
+# rewrites its line with `cargo xtask image-hash --update` and says why.
+board	profile	sha256
+ESMLFzm_w6_Dimm-4.63	bulb	d0f5eb8528dff53c793b3e7ceb99bcfefef88610a646a8c1c0c7d193e8ee077a
+ESMLFzm_w6_Dimm-4.63	bulb-trace	2e6d4fe9e4394556d8faaf66a8e45eeb766744029085356731eb75a50eb12d89
+ESMLFzm_w6_TW-4.63	bulb	8e2e517d29b1fdfe85af497421518c04b6e82fdd5760def67d30ecd1a817f679
