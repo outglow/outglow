@@ -37,7 +37,8 @@ jobs:
     name: Mutants in the changed code
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # a large change (a pull request that moves a crate) has hundreds of mutants in its lines over three passes
+    timeout-minutes: 240
     steps:
       # the pull request's head, not the merge commit: the diff's lines are its lines
       - uses: actions/checkout@v4

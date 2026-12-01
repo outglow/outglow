@@ -302,6 +302,18 @@ fn the_wake_from_retention_is_told_from_the_status_the_marks_cleared_and_the_clo
 }
 
 #[test]
+fn a_timer_wake_with_the_deadline_settle_ms_away_waits_for_it_awake_and_one_further_is_a_wake_without_a_reason() {
+    let _s = sim::session();
+    chip(Woken::AtAlarm, 0);
+    let mut hal = hal();
+    let until = hal.now_ms().wrapping_add(SETTLE_MS);
+    assert_eq!(hal.woke(ST_TIMER, Some(until)), Some(Wake::Timer));
+    assert!(due(hal.now_ms(), until));
+    let until = hal.now_ms().wrapping_add(SETTLE_MS + 2);
+    assert_eq!(hal.woke(ST_TIMER, Some(until)), None);
+}
+
+#[test]
 fn a_wake_from_retention_on_the_way_to_a_far_deadline_is_a_wake_without_a_reason() {
     let _s = sim::session();
     chip(Woken::AtAlarm, 0);
@@ -420,11 +432,11 @@ fn the_cold_start_trims_the_32k_rc_and_sets_the_wake_pins_up_with_their_pull_ups
         c.set_analog(0xcf, 0xbf);
         c.on(|c, op| {
             if let Op::W8(reg::ANA_CTRL, 0x40) = op {
-                if c.peek8(reg::ANA_ADDR) == 0xcf {
-                    if CAL_POLLS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) == 2 {
-                        c.set_analog(0xcf, 0x40);
-                        c.poke8(reg::ANA_DATA, 0x40);
-                    }
+                if c.peek8(reg::ANA_ADDR) == 0xcf
+                    && CAL_POLLS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) == 2
+                {
+                    c.set_analog(0xcf, 0x40);
+                    c.poke8(reg::ANA_DATA, 0x40);
                 }
             }
         });

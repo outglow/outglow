@@ -23,6 +23,9 @@ exclude_re = [
   "^src/sleep\\.rs:.* in held_output$|replace held_output with ",
   "^src/zb\\.rs:.*<impl zigbee::hal::Nv for Tc32Hal>::nv_(ready|fits|housekeep)",
   "^src/nv\\.rs:9:",
+  # the lamp of an image without the feature sense (the profile bulb-nosense): the host tests are built with
+  # the default features, sense among them, so they never compile it; the emulator runs that image
+  "^src/zb\\.rs:\\d+:\\d+: replace lamp -> Lamp with Default::default\\(\\)$",
   # main: the entry from boot/start.S, only in the image (cfg(not(test))); the emulator runs it
   "^src/lib\\.rs:.* in main$",
   # the register primitives themselves: on the chip volatile MMIO, which host tests
