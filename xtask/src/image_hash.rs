@@ -104,7 +104,7 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
     let (wanted, other_rustc): (Vec<(String, Variant)>, Vec<String>) = match locked_set {
         true => (LOCKED.iter().map(|(b, p)| Ok((b.to_string(), Variant::named(p)?))).collect::<Result<_>>()?, build::other_rustc(c)?),
         false => {
-            a.choice.warn();
+            a.choice.warn(&mut std::io::stderr());
             (vec![(a.board.clone().unwrap_or_else(|| build::DEFAULT_BOARD.into()), a.choice.variant()?)], Vec::new())
         }
     };

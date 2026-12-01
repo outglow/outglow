@@ -75,9 +75,9 @@ impl Choice {
         (Variant { profile, firmware, ..bulb }, warning)
     }
 
-    pub fn warn(&self) {
+    pub fn warn(&self, to: &mut dyn std::io::Write) {
         if let (None, (_, Some(w))) = (&self.profile, self.aliased()) {
-            eprintln!("{w}");
+            let _ = writeln!(to, "{w}");
         }
     }
 }
@@ -293,7 +293,7 @@ pub fn run(a: Args) -> Result<()> {
 
 pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
     let v = a.choice.variant()?;
-    a.choice.warn();
+    a.choice.warn(&mut std::io::stderr());
     let boards = boards(c, a, &v)?;
     build(c, &boards, a, &v)
 }

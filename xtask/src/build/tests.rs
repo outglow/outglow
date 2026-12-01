@@ -802,8 +802,14 @@ fn the_old_flags_are_aliases_of_the_profiles_with_a_warning() {
     assert_eq!(cargo_features(&v).1, "-nosense-trace");
     let a = args(&["--profile", "nope"]);
     assert_eq!(a.choice.variant().unwrap_err().to_string(), "unknown profile nope; the profiles: bulb, bulb-noble, bulb-nosense, bulb-trace, sensor");
-    a.choice.warn();
-    args(&["--no-ble"]).choice.warn();
+    let warned = |a: &Args| {
+        let mut to = Vec::new();
+        a.choice.warn(&mut to);
+        String::from_utf8(to).unwrap()
+    };
+    assert_eq!(warned(&a), "");
+    assert_eq!(warned(&args(&[])), "");
+    assert_eq!(warned(&args(&["--no-ble"])), "WARNING: --no-ble stays for one release: say --profile bulb-noble\n");
     for bad in [&["--profile", "bulb", "--no-ble"][..], &["--profile", "bulb", "--trace"], &["--profile", "bulb", "--no-sense"]] {
         use clap::Parser;
         #[derive(Parser)]
