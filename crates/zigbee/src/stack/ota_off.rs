@@ -51,7 +51,9 @@ impl<H: Hal> Core<H> {
         None
     }
 
-    pub(crate) fn ota_read(&mut self, _src: u16, _src_ep: u8, _to: Endpoint, _seq: u8, _r: Reader) {}
+    pub(crate) fn ota_read(&mut self, _src: u16, _src_ep: u8, _to: Endpoint, _seq: u8, _r: Reader) -> bool {
+        false
+    }
 
     pub(crate) fn ota_deadline(&self, _now: u32) -> Option<u32> {
         None

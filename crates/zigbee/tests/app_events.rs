@@ -183,9 +183,15 @@ fn the_client_side_of_a_cluster_the_core_serves_is_the_application_s() {
 }
 
 #[test]
-fn a_frame_of_a_server_for_no_client_of_the_endpoint_is_unsupported_and_a_global_one_dropped() {
+fn a_frame_of_a_server_for_no_client_of_the_endpoint_is_unsupported_and_a_response_is_not() {
     let mut rig = Rig::joined(Remote::default());
-    for (cluster, fc, answer, case) in [(CLUSTER, 0x09, Some(0xC3), "a cluster the endpoint serves, not a client of it"), (SCENES, 0x09, Some(0xC3), "a cluster it does not have"), (ON_OFF, 0x08, None, "a global command")] {
+    let cases = [
+        (CLUSTER, 0x09, Some(0xC3), "a cluster the endpoint serves, not a client of it"),
+        (SCENES, 0x09, Some(0xC3), "a cluster it does not have"),
+        (SCENES, 0x08, Some(0x00), "a Read Attributes Response asking for a Default Response"),
+        (SCENES, 0x18, None, "one with Disable Default Response set"),
+    ];
+    for (cluster, fc, answer, case) in cases {
         let seq = rig.send(EP, cluster, &[fc], 0x01, &[]);
         rig.run(100);
         let expected: Vec<(u8, Vec<u8>)> = answer.into_iter().map(|status| (EP, vec![0x10, seq, 0x0B, 0x01, status])).collect();

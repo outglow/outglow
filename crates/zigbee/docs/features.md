@@ -474,9 +474,14 @@ is the product's choice, so no profile of a sensor has the feature and
 - the lamp's endpoint lists no output cluster, so its `Simple_Desc_rsp`
   announces no client of 0x0019 (R22 2.3.2.5); an application that lists
   0x0019 among its output clusters itself gets no client of the core either;
-- an Image Notify and every other frame of a server of the OTA cluster is
-  dropped without an answer, a Default Response included, as with the
-  feature outside a transaction; a `Match_Desc_rsp` finds no server;
+- an Image Notify and every other cluster-specific frame of a server of
+  the OTA cluster is dropped without an answer, a Default Response
+  included, as with the feature outside a transaction; its global frames
+  are answered as those to any client side (the `Application` page,
+  "Commands"): a Read Attributes of the client too is `UNSUP_COMMAND`
+  where an application lists 0x0019 among its output clusters and
+  `UNSUPPORTED_CLUSTER` where none does; a `Match_Desc_rsp` finds no
+  server;
 - nothing is queried, downloaded or activated: `Hal::ota_begin` and
   `ota_activate` are never called, the state is always `Idle` (so the
   firmware's staging area is always free and `sense` never waits for a

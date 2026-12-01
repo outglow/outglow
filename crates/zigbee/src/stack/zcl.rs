@@ -37,8 +37,11 @@ const REPORT_ATTRIBUTES: u8 = 0x0A;
 const DEFAULT_RSP: u8 = 0x0B;
 const DISCOVER_ATTRIBUTES: u8 = 0x0C;
 const DISCOVER_ATTRIBUTES_RSP: u8 = 0x0D;
+const WRITE_ATTRIBUTES_STRUCTURED_RSP: u8 = 0x10;
 const DISCOVER_COMMANDS_RECEIVED: u8 = 0x11;
+const DISCOVER_COMMANDS_RECEIVED_RSP: u8 = 0x12;
 const DISCOVER_COMMANDS_GENERATED: u8 = 0x13;
+const DISCOVER_COMMANDS_GENERATED_RSP: u8 = 0x14;
 const DISCOVER_ATTRIBUTES_EXTENDED: u8 = 0x15;
 const DISCOVER_ATTRIBUTES_EXTENDED_RSP: u8 = 0x16;
 
@@ -96,6 +99,13 @@ fn value_len(ty: u8, r: &Reader) -> Option<usize> {
         }
         _ => None,
     }
+}
+
+fn is_response(cmd: u8) -> bool {
+    matches!(
+        cmd,
+        READ_ATTRIBUTES_RSP | WRITE_ATTRIBUTES_RSP | CONFIGURE_REPORTING_RSP | READ_REPORTING_CONFIG_RSP | REPORT_ATTRIBUTES | DEFAULT_RSP | DISCOVER_ATTRIBUTES_RSP | WRITE_ATTRIBUTES_STRUCTURED_RSP | DISCOVER_COMMANDS_RECEIVED_RSP | DISCOVER_COMMANDS_GENERATED_RSP | DISCOVER_ATTRIBUTES_EXTENDED_RSP
+    )
 }
 
 fn is_analog(ty: u8) -> bool {
@@ -166,14 +176,13 @@ impl<H: Hal> Core<H> {
         }
         let to_client = fc & TO_CLIENT != 0;
         if to_client && cluster == super::ota::OTA {
-            match (fc & 0x07, cmd) {
-                (0x01, _) => {
-                    let _ = self.on_ota(&*app, src, src_ep, unicast, cmd, r);
-                }
-                (0x00, READ_ATTRIBUTES) if unicast => self.ota_read(src, src_ep, to, seq, r),
-                _ => {}
+            if fc & 0x07 == 0x01 {
+                let _ = self.on_ota(&*app, src, src_ep, unicast, cmd, r);
+                return;
             }
-            return;
+            if fc & 0x07 == 0x00 && cmd == READ_ATTRIBUTES && unicast && self.ota_read(src, src_ep, to, seq, r) {
+                return;
+            }
         }
         let side = if to_client { to.out_clusters } else { to.in_clusters };
         let answered = super::client::ANSWERS && fc & 0x02 == 0 && side.contains(&cluster) && {
@@ -181,26 +190,29 @@ impl<H: Hal> Core<H> {
             let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, to_client, global: fc & 0x03 == 0, payload: payload.rest() };
             self.client_answer(app, &c)
         };
-        if to_client && fc & 0x03 != 0x01 && !answered {
+        if to_client && fc & 0x02 != 0 {
             return;
         }
-        if to_client && !answered && (cluster, cmd, manufacturer) == (IDENTIFY, identify::CMD_IDENTIFY_QUERY_RESPONSE, None) && self.fb_respondent(ep, seq, src, src_ep) {
+        if to_client && !answered && fc & 0x03 == 0x01 && (cluster, cmd, manufacturer) == (IDENTIFY, identify::CMD_IDENTIFY_QUERY_RESPONSE, None) && self.fb_respondent(ep, seq, src, src_ep) {
             return;
         }
         let mut rsp = Long::new();
         let mut held = false;
         let diag_mfr = !to_client && manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);
         let ours = diag_mfr || manufacturer.is_some_and(|code| app.manufacturer(ep, cluster, code));
-        let status = if answered {
-            (fc & 0x03 == 0x01 || cmd != DEFAULT_RSP).then_some(SUCCESS)
+        let status = if answered || to_client && fc & 0x03 == 0 && (is_response(cmd) || cmd == WRITE_ATTRIBUTES_NO_RSP) {
+            (fc & 0x03 == 0x01 || !matches!(cmd, DEFAULT_RSP | WRITE_ATTRIBUTES_NO_RSP)).then_some(SUCCESS)
         } else if manufacturer.is_some() && !ours {
             Some(UNSUP_COMMAND)
-        } else if !if to_client { to.out_clusters } else { to.in_clusters }.contains(&cluster) {
+        } else if !side.contains(&cluster) {
             Some(UNSUPPORTED_CLUSTER)
         } else if !to_client && !self.accepted(app, ep, cluster, if fc & 3 == 0 { Request::Global(cmd) } else { Request::Command(cmd) }, src, src_ep) {
             Some(NOT_AUTHORIZED)
         } else if fc & 3 == 0 {
-            self.zcl_global(app, Ctx { ep, mfr: manufacturer }, cluster, cmd, r, seq, &mut rsp)
+            match to_client {
+                true => Some(UNSUP_COMMAND),
+                false => self.zcl_global(app, Ctx { ep, mfr: manufacturer }, cluster, cmd, r, seq, &mut rsp),
+            }
         } else if diag_mfr {
             if cmd == diag::CMD_CLEAR {
                 self.diag_clear();

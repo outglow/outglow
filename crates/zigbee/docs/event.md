@@ -20,9 +20,12 @@ What the core tells the application of, through
 For one send the order is `Sent`, then at most one of `DefaultResponse`,
 `Response` and `Unanswered`; an answer that comes before `Sent` was told
 has `Sent` told first. A command of a server to the application's
-client side without a transaction of the application is not an event: it
+client side without a transaction of the application is not an event: a
+cluster-specific one
 reaches [`Application::command`](crate::stack::Application::command) with
-[`ZclCommand::to_client`](crate::stack::ZclCommand::to_client) set.
+[`ZclCommand::to_client`](crate::stack::ZclCommand::to_client) set, a
+global one is answered by the core (the
+[`Application`](crate::stack::Application) page, "Commands").
 
 `Response` borrows the received frame, so the event is made while the frame
 is handled, and the application may not keep it beyond the call. That a

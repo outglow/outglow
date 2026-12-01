@@ -507,10 +507,25 @@ also to a response), and never to a Default Response. The other
 cluster-specific commands for an output cluster reach the application, by
 the rules above. A cluster-specific command for a cluster the endpoint has
 no client of is answered `UNSUPPORTED_CLUSTER` (ZCL8 2.5.12.2), client to
-server, when unicast, and dropped when broadcast. Global frames of a server
-outside a transaction (a report, a response come too late, a Default
-Response) are dropped without an answer, and so are those of the OTA
-Upgrade cluster, which the core's OTA client takes.
+server, when unicast, and dropped when broadcast.
+
+A global command in the server-to-client direction outside a transaction
+is answered by the core, the application is not called:
+
+| Received toward the client side | Answer, client to server, to a unicast only |
+|---|---|
+| a response a client hears (Read Attributes, Write Attributes, Configure Reporting, Read Reporting Configuration, Discover Attributes, Discover Attributes Extended, Discover Commands Received and Generated and Write Attributes Structured Responses) or Report Attributes, for any cluster, under any manufacturer code | as in a transaction: a Default Response `SUCCESS` when the frame asks for one, nothing when it set "disable default response" as responses do (ZCL8 2.4.1.1.4); never an error |
+| a Default Response; Write Attributes No Response | nothing (ZCL8 2.5.12.2, 2.5.6.3) |
+| any other global command (a Read, Write or Discover of the client's attributes, Configure Reporting, a number Table 2-3 does not have) under a manufacturer code the application does not take | `UNSUP_COMMAND`, as on the server side |
+| the same, for a cluster not among the output clusters of the endpoint | `UNSUPPORTED_CLUSTER` |
+| the same, for one of its output clusters | `UNSUP_COMMAND`: the core serves no attribute of a client side, not even its ClusterRevision, and asks no application for one |
+
+Errors are answered whatever "disable default response" says (ZCL8
+2.4.1.1.4, 2.5.12.2). The OTA Upgrade cluster is the exception where the
+core has a client: its cluster-specific commands go to the core's OTA
+client, and a unicast Read Attributes to the endpoint of that client is
+answered with its attributes; every other frame of a server of the
+cluster follows the table.
 
 A command whose effect is not complete when `command` returns (the lamp
 queues it for the device) can call [`Cx::hold_reply`]: the Default

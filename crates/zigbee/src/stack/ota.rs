@@ -502,9 +502,9 @@ impl<H: Hal> Core<H> {
         Some(())
     }
 
-    pub(crate) fn ota_read(&mut self, src: u16, src_ep: u8, to: Endpoint, seq: u8, mut r: Reader) {
+    pub(crate) fn ota_read(&mut self, src: u16, src_ep: u8, to: Endpoint, seq: u8, mut r: Reader) -> bool {
         if self.ota_client.map(|c| c.0) != Some(to.id) {
-            return;
+            return false;
         }
         let mut f = Buf::new();
         f.bytes(&[FC_CLIENT_RSP, seq, READ_ATTRIBUTES_RSP]);
@@ -541,6 +541,7 @@ impl<H: Hal> Core<H> {
             }
         }
         self.aps_data(src, src_ep, OTA, to.profile, to.id, f.as_slice());
+        true
     }
 
     fn ota_progress(&self) -> Buf {

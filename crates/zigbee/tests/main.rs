@@ -9,6 +9,7 @@ mod application;
 mod aps;
 mod basic;
 mod battery;
+mod client_side;
 mod commissioning;
 mod conflicts;
 mod end_device_keys;

@@ -4846,25 +4846,43 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: no command of a server reaches the application's client",
         file: "stack/zcl.rs",
-        old: "        if to_client && fc & 0x03 != 0x01 && !answered {\n            return;\n        }",
+        old: "        if to_client && fc & 0x02 != 0 {\n            return;\n        }",
         new: "        if to_client {\n            return;\n        }",
     },
     Mutation {
         name: "ZCL: a command of a server reaches a cluster the endpoint has no client of",
         file: "stack/zcl.rs",
-        old: "} else if !if to_client { to.out_clusters } else { to.in_clusters }.contains(&cluster) {",
+        old: "} else if !side.contains(&cluster) {",
         new: "} else if !to_client && !to.in_clusters.contains(&cluster) {",
     },
     Mutation {
-        name: "ZCL: a global frame of a server reaches the application",
+        name: "ZCL: a frame of the reserved type 0b10 of a server reaches the application",
         file: "stack/zcl.rs",
-        old: "        if to_client && fc & 0x03 != 0x01 && !answered {",
-        new: "        if to_client && fc & 0x03 == 0x02 && !answered {",
+        old: "        if to_client && fc & 0x02 != 0 {",
+        new: "        if to_client && fc & 0x03 == 0x03 {",
+    },
+    Mutation {
+        name: "ZCL: a global request to a client side is served from the attributes of the server side",
+        file: "stack/zcl.rs",
+        old: "            match to_client {\n                true => Some(UNSUP_COMMAND),",
+        new: "            match false {\n                true => Some(UNSUP_COMMAND),",
+    },
+    Mutation {
+        name: "ZCL: a response to a client side outside a transaction is answered UNSUP_COMMAND",
+        file: "stack/zcl.rs",
+        old: "if answered || to_client && fc & 0x03 == 0 && (is_response(cmd) || cmd == WRITE_ATTRIBUTES_NO_RSP) {",
+        new: "if answered {",
+    },
+    Mutation {
+        name: "ZCL: Write Attributes No Response to a client side gets a Default Response",
+        file: "stack/zcl.rs",
+        old: "!matches!(cmd, DEFAULT_RSP | WRITE_ATTRIBUTES_NO_RSP)",
+        new: "cmd != DEFAULT_RSP",
     },
     Mutation {
         name: "ZCL: a command to the client side refused as an unsupported cluster",
         file: "stack/zcl.rs",
-        old: "} else if !if to_client { to.out_clusters } else { to.in_clusters }.contains(&cluster) {",
+        old: "} else if !side.contains(&cluster) {",
         new: "} else if !to.in_clusters.contains(&cluster) {",
     },
     Mutation {
@@ -5872,8 +5890,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: the OTA cluster of a server goes the way of the application's clients",
         file: "stack/zcl.rs",
-        old: "        if to_client && cluster == super::ota::OTA {\n            match (fc & 0x07, cmd)",
-        new: "        if false {\n            match (fc & 0x07, cmd)",
+        old: "        if to_client && cluster == super::ota::OTA {\n            if fc & 0x07 == 0x01",
+        new: "        if false {\n            if fc & 0x07 == 0x01",
     },
     Mutation {
         name: "ZCL-05: no answer of a server ends a transaction",
@@ -5902,13 +5920,13 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: a Default Response answers a Default Response of a transaction",
         file: "stack/zcl.rs",
-        old: "(fc & 0x03 == 0x01 || cmd != DEFAULT_RSP).then_some(SUCCESS)",
+        old: "(fc & 0x03 == 0x01 || !matches!(cmd, DEFAULT_RSP | WRITE_ATTRIBUTES_NO_RSP)).then_some(SUCCESS)",
         new: "Some(SUCCESS)",
     },
     Mutation {
         name: "ZCL-05: a response that asks for a Default Response gets none",
         file: "stack/zcl.rs",
-        old: "(fc & 0x03 == 0x01 || cmd != DEFAULT_RSP).then_some(SUCCESS)",
+        old: "(fc & 0x03 == 0x01 || !matches!(cmd, DEFAULT_RSP | WRITE_ATTRIBUTES_NO_RSP)).then_some(SUCCESS)",
         new: "None",
     },
     Mutation {
@@ -7468,7 +7486,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-10: the attributes of the OTA client are not answered",
         file: "stack/zcl.rs",
-        old: "                (0x00, READ_ATTRIBUTES) if unicast => self.ota_read(src, src_ep, to, seq, r),\n",
+        old: "            if fc & 0x07 == 0x00 && cmd == READ_ATTRIBUTES && unicast && self.ota_read(src, src_ep, to, seq, r) {\n                return;\n            }\n",
         new: "",
     },
     Mutation {
