@@ -296,6 +296,48 @@ fn an_image_without_our_board_tag_or_not_matching_its_manifest_is_never_publishe
     t.put("target/tc32/bulb-tc32.emu.json", serde_json::to_string(&manifest(&elf, &stock, dimm(), &[], &clean()).unwrap()).unwrap());
     let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
     assert!(e.contains("carries no Outglow board tag of \"ESMLFzm_w6_Dimm-4.63\": only our own images go on the site"), "{e}");
+    let mut stranger = b"dimm".to_vec();
+    stranger.extend_from_slice(b"outglow-board:Nobody-1.00\0");
+    let mut m = manifest(&elf, &stranger, dimm(), &[], &clean()).unwrap();
+    m["board"] = json!("Nobody-1.00");
+    t.put("target/tc32/bulb-tc32.bin", &stranger);
+    t.put("target/tc32/bulb-tc32.emu.json", serde_json::to_string(&m).unwrap());
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
+    assert!(e.contains("carries no Outglow board tag of \"Nobody-1.00\": only our own images go on the site"), "{e}");
+}
+
+#[test]
+fn an_image_without_its_manifest_or_a_manifest_without_its_image_is_not_built() {
+    let t = Tmp::new("emu-half");
+    let module = site(&t);
+    let r = t.0.display().to_string();
+    put_image(&t, "tc32-lilygo_t_zigbee-1.00", "LILYGO_T_ZigBee-1.00", &["ble", "sense"], b"lily", &clean());
+    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense"], b"dimm", &clean());
+    put_image(&t, "tc32-eglo_zm_tw-4.60", "EGLO_ZM_TW-4.60", &["ble", "sense"], b"tw", &clean());
+    std::fs::remove_file(t.path("target/tc32/bulb-tc32.emu.json")).unwrap();
+    std::fs::remove_file(t.path("target/tc32-eglo_zm_tw-4.60/bulb-tc32.bin")).unwrap();
+    let report = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap();
+    assert!(report.contains(&format!("{r}/target/tc32: not built (cargo xtask build --board ESMLFzm_w6_Dimm-4.63), left out\n")), "{report}");
+    assert!(report.contains(&format!("{r}/target/tc32-eglo_zm_tw-4.60: not built (cargo xtask build --board EGLO_ZM_TW-4.60), left out\n")), "{report}");
+    assert!(report.ends_with(&format!("1 image(s) and the module in {r}/out")), "{report}");
+}
+
+#[test]
+fn the_page_opens_on_the_first_image_of_the_default_board_that_is_no_trace_build() {
+    let t = Tmp::new("emu-default");
+    let module = site(&t);
+    put_image(&t, "tc32-lilygo_t_zigbee-1.00-trace", "LILYGO_T_ZigBee-1.00", &["ble", "sense", "trace"], b"lilt", &clean());
+    put_image(&t, "tc32-lilygo_t_zigbee-1.00-sensor", "LILYGO_T_ZigBee-1.00", &["sensor"], b"sens", &clean());
+    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble", "sense"], b"dimm", &clean());
+    publish(&t.0, &module, &t.path("out"), &publishing()).unwrap();
+    let index: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/index.json")).unwrap()).unwrap();
+    let ids: Vec<&str> = index["images"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["LILYGO_T_ZigBee-1.00-trace", "LILYGO_T_ZigBee-1.00-sensor", "ESMLFzm_w6_Dimm-4.63"]);
+    assert_eq!(index["default"], "LILYGO_T_ZigBee-1.00-sensor");
+    std::fs::remove_dir_all(t.path("target/tc32-lilygo_t_zigbee-1.00-sensor")).unwrap();
+    publish(&t.0, &module, &t.path("out"), &publishing()).unwrap();
+    let index: Value = serde_json::from_str(&std::fs::read_to_string(t.path("out/index.json")).unwrap()).unwrap();
+    assert_eq!(index["default"], "LILYGO_T_ZigBee-1.00-trace", "none but a trace build: the first image");
 }
 
 #[test]
