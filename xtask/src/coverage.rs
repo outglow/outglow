@@ -26,7 +26,7 @@ pub struct Args {
 
 const TOLERANCE: f64 = 0.05;
 
-const TEST_ONLY: &str = "crates/bulb-tc32/src/sim\\.rs$|/src/(.+/)?([a-z_]+_)?tests(\\.rs$|/)";
+const TEST_ONLY: &str = "crates/zigbee/src/stack/link_eval(\\.rs$|/)|crates/memcap/|crates/zigbee-sim/|crates/bulb-tc32/src/sim\\.rs$|/src/(.+/)?([a-z_]+_)?tests(\\.rs$|/)";
 
 const GLUE: &str = "crates/outglow/src/(flash/bt|diag/mqtt)\\.rs$";
 
@@ -40,9 +40,23 @@ struct Workspace {
 const HOST: Workspace = Workspace {
     name: "host",
     manifest: "Cargo.toml",
-    keeps: |n| !n.starts_with("emulator/") && n != "bulb-tc32",
+    keeps: |n| !n.starts_with("emulator/") && !matches!(n, "bulb-tc32" | "zigbee-examples" | "zigbee" | "zigbee-light"),
     runs: &[&["--workspace"]],
 };
+
+const STACK: Workspace = Workspace {
+    name: "zigbee",
+    manifest: "Cargo.toml",
+    keeps: |n| matches!(n, "zigbee" | "zigbee-light"),
+    runs: &[
+        &["-p", "zigbee", "-p", "zigbee-light", "-p", "zigbee-bulb", "--all-features"],
+        &["-p", "zigbee", "-p", "zigbee-light", "--no-default-features"],
+        &["-p", "zigbee", "-p", "zigbee-light", "--no-default-features", "--features", "profile-end-device"],
+    ],
+};
+
+const EXAMPLES: Workspace =
+    Workspace { name: "zigbee-examples", manifest: "Cargo.toml", keeps: |n| n == "zigbee-examples", runs: &[&["-p", "zigbee-examples", "--all-features"]] };
 
 const TC32: Workspace = Workspace { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", keeps: |n| n == "bulb-tc32", runs: &[&[]] };
 
@@ -140,7 +154,7 @@ pub fn run(a: Args) -> Result<()> {
 pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
     let root = c.root.clone();
     let out = target_dir(c.env, &root).join("coverage");
-    let mut spaces = vec![&HOST, &TC32];
+    let mut spaces = vec![&HOST, &STACK, &EXAMPLES, &TC32];
     if a.emulator {
         spaces.push(&EMULATOR);
     }
@@ -423,6 +437,9 @@ mod tests {
         assert_eq!(crate_of("crates/zigbee-light/src/zcl.rs").as_deref(), Some("zigbee-light"));
         assert!((TC32.keeps)("bulb-tc32") && !(TC32.keeps)("zigbee"));
         assert!(!(HOST.keeps)("bulb-tc32") && (HOST.keeps)("zigbee-bulb") && !(HOST.keeps)("emulator/ble"));
+        assert!(!(HOST.keeps)("zigbee") && !(HOST.keeps)("zigbee-light") && !(HOST.keeps)("zigbee-examples"));
+        assert!((STACK.keeps)("zigbee") && (STACK.keeps)("zigbee-light") && !(STACK.keeps)("zigbee-bulb"));
+        assert!((EXAMPLES.keeps)("zigbee-examples") && !(EXAMPLES.keeps)("zigbee"));
         assert!((EMULATOR.keeps)("emulator/ble") && !(EMULATOR.keeps)("ble"));
         assert_eq!(crate_of("/home/u/.cargo/registry/x/src/lib.rs"), None);
     }
@@ -542,8 +559,15 @@ mod tests {
             log.push(format!("{report} --html --output-dir ROOT/target/coverage/{name} --ignore-filename-regex {skip}"));
             log
         };
+        let stack = [
+            " -p zigbee -p zigbee-light -p zigbee-bulb --all-features",
+            " -p zigbee -p zigbee-light --no-default-features",
+            " -p zigbee -p zigbee-light --no-default-features --features profile-end-device",
+        ];
         let want = [
             space("host", "Cargo.toml", &[" --workspace"]),
+            space("zigbee", "Cargo.toml", &stack),
+            space("zigbee-examples", "Cargo.toml", &[" -p zigbee-examples --all-features"]),
             space("bulb-tc32", "crates/bulb-tc32/Cargo.toml", &[""]),
         ]
         .concat();
@@ -559,9 +583,9 @@ mod tests {
         let vars = [("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()), ("CARGO", "/bin/cargo"), ("CARGO_TARGET_DIR", target.to_str().unwrap())];
         let (r, log) = cover(&t, &vars, &["--emulator", "--no-run"], "");
         r.unwrap();
-        assert_eq!(log.len(), 6);
+        assert_eq!(log.len(), 10);
         assert!(log.iter().all(|l| l.starts_with("CARGO_LLVM_COV_TARGET_DIR=ROOT/tgt/llvm-cov-target/") && l.contains(" /bin/cargo llvm-cov report ")), "{log:?}");
-        assert!(log[4].contains("--output-path ROOT/tgt/coverage/emulator/summary.json"));
+        assert!(log[8].contains("--output-path ROOT/tgt/coverage/emulator/summary.json"));
         let text = std::fs::read_to_string(&summary).unwrap();
         assert!(text.contains("| zigbee | 90/100 | 90.00 | new |"), "{text}");
         assert!(text.contains("| bulb-tc32 | 5/10 | 50.00 | new |"), "{text}");

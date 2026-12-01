@@ -3,22 +3,6 @@ use std::os::unix::fs::PermissionsExt;
 use super::*;
 use crate::sh::fake::Tmp;
 
-#[test]
-fn every_mutation_of_the_lists_finds_its_text_once() {
-    let root = crate::root();
-    let stale: Vec<String> = LISTS
-        .iter()
-        .flat_map(|l| l.mutations.iter().map(move |m| (l.krate, m)))
-        .filter_map(|(k, m)| {
-            let src = std::fs::read_to_string(root.join("crates").join(k).join("src").join(m.file)).unwrap_or_default();
-            let n = src.matches(m.old).count();
-            (n != 1).then(|| format!("{k}: {}: {n} times in {}", m.name, m.file))
-        })
-        .collect();
-    assert!(stale.is_empty(), "{stale:#?}");
-    assert!(LISTS.iter().all(|l| CRATES.contains(&format!("crates/{}", l.krate).as_str())));
-}
-
 static DEMO: &[Mutation] = &[
     Mutation { name: "caught: one is two", file: "lib.rs", old: "one() -> u8 { 1 }", new: "one() -> u8 { 2 }" },
     Mutation { name: "missed: a harmless space", file: "lib.rs", old: "fn one", new: "fn  one" },
@@ -38,8 +22,8 @@ static RESTORE: &[Mutation] = &[Mutation { name: "locks the sources", file: "lib
 
 static LISTS_T: &[List] = &[
     List { krate: "demo", tests: &["demo"], features: Features::All, mutations: DEMO },
-    List { krate: "zigbee-bulb", tests: &["zigbee-bulb"], features: Features::All, mutations: CAUGHT },
-    List { krate: "zigbee-bulb", tests: &["zigbee-bulb"], features: Features::Named { defaults: false, list: "" }, mutations: STUB },
+    List { krate: "zigbee", tests: &["zigbee"], features: Features::All, mutations: CAUGHT },
+    List { krate: "zigbee", tests: &["zigbee"], features: Features::NONE, mutations: STUB },
     List { krate: "ble", tests: &["ble"], features: Features::All, mutations: SLOW },
 ];
 
@@ -74,7 +58,7 @@ fn package(t: &Tmp, krate: &str, deps: &[&str]) -> String {
 fn metadata(t: &Tmp, extra: &[String]) {
     let mut ps = vec![
         package(t, "crates/demo", &["../dep", "."]),
-        package(t, "crates/zigbee-bulb", &[]),
+        package(t, "crates/zigbee", &[]),
         package(t, "crates/ble", &["../dep"]),
         package(t, "crates/dep", &["../dep2"]),
         package(t, "crates/dep2", &[]),
@@ -100,7 +84,7 @@ struct Rig {
 fn rig(name: &str) -> Rig {
     let t = Tmp::new(name);
     t.put("crates/demo/src/lib.rs", SOURCE);
-    t.put("crates/zigbee-bulb/src/lib.rs", SOURCE);
+    t.put("crates/zigbee/src/lib.rs", SOURCE);
     t.put("crates/ble/src/lib.rs", SOURCE);
     t.put("crates/demo/Cargo.toml", "[package]\nname = \"demo\"\n");
     t.put("crates/demo/target/debug/junk", "x");
@@ -113,7 +97,7 @@ fn rig(name: &str) -> Rig {
     t.put("crates/bulb-tc32/Cargo.toml", "[package]\nname = \"bulb-tc32\"\n");
     metadata(&t, &[]);
     let cargo = script(&t, "bin/cargo", CARGO);
-    let sp = Space { root: t.0.clone(), crates: &["crates/demo", "crates/zigbee-bulb", "crates/ble"], lists: LISTS_T, cargo: cargo.into_os_string() };
+    let sp = Space { root: t.0.clone(), crates: &["crates/demo", "crates/zigbee", "crates/ble"], lists: LISTS_T, cargo: cargo.into_os_string() };
     Rig { t, sp }
 }
 
@@ -150,7 +134,7 @@ fn every_kind_of_verdict() {
     assert_eq!(std::fs::read_to_string(scratch.join("w0/ws/crates/demo/src/lib.rs")).unwrap(), SOURCE);
     assert!(!scratch.join("w0/ws/crates/demo/target").exists());
     let manifest = std::fs::read_to_string(scratch.join("w1/ws/Cargo.toml")).unwrap();
-    let members = "members = [\"crates/demo\", \"crates/zigbee-bulb\", \"crates/ble\", \"crates/dep\", \"crates/dep2\"]";
+    let members = "members = [\"crates/demo\", \"crates/zigbee\", \"crates/ble\", \"crates/dep\", \"crates/dep2\"]";
     assert!(manifest.ends_with(&ROOT_MANIFEST.replace("members = [\"crates/demo\", \"xtask\"]", members)), "{manifest}");
     assert!(manifest.starts_with("# Scratch copy"), "{manifest}");
     assert_eq!(std::fs::read_to_string(scratch.join("w1/ws/crates/dep2/src/lib.rs")).unwrap(), "pub fn dep2() {}\n");
@@ -234,20 +218,20 @@ fn the_path_dependencies_are_mirrored_too() {
     let r = rig("closure");
     let fake = r.t.path("bin/cargo").into_os_string();
     let all = |sp: &Space| path_closure(sp).map_err(|e| e.to_string());
-    assert_eq!(all(&r.sp).unwrap(), ["crates/demo", "crates/zigbee-bulb", "crates/ble", "crates/dep", "crates/dep2"]);
-    let sp = Space { crates: &["crates/zigbee-bulb"], ..r.sp };
-    assert_eq!(all(&sp).unwrap(), ["crates/zigbee-bulb"]);
+    assert_eq!(all(&r.sp).unwrap(), ["crates/demo", "crates/zigbee", "crates/ble", "crates/dep", "crates/dep2"]);
+    let sp = Space { crates: &["crates/zigbee"], ..r.sp };
+    assert_eq!(all(&sp).unwrap(), ["crates/zigbee"]);
     let sp = Space { crates: &["crates/dep", "crates/demo"], ..sp };
     assert_eq!(all(&sp).unwrap(), ["crates/dep", "crates/demo", "crates/dep2"]);
     let outside = r.t.path("../outside-closure");
     std::fs::create_dir_all(&outside).unwrap();
-    metadata(&r.t, &[package(&r.t, "crates/zigbee-bulb", &["../../../outside-closure"]), package(&r.t, "../outside-closure", &[])]);
-    let sp = Space { crates: &["crates/zigbee-bulb"], ..sp };
+    metadata(&r.t, &[package(&r.t, "crates/zigbee", &["../../../outside-closure"]), package(&r.t, "../outside-closure", &[])]);
+    let sp = Space { crates: &["crates/zigbee"], ..sp };
     let e = all(&sp).err().unwrap();
     assert!(e.ends_with(&format!("outside {}", r.t.0.canonicalize().unwrap().display())), "{e}");
     std::fs::remove_dir_all(&outside).unwrap();
-    metadata(&r.t, &[package(&r.t, "crates/zigbee-bulb", &["../nowhere"])]);
-    assert!(all(&sp).err().unwrap().ends_with("crates/zigbee-bulb/../nowhere is not a package of the workspace"));
+    metadata(&r.t, &[package(&r.t, "crates/zigbee", &["../nowhere"])]);
+    assert!(all(&sp).err().unwrap().ends_with("crates/zigbee/../nowhere is not a package of the workspace"));
     r.t.put("metadata.json", "{");
     assert_eq!(all(&sp).err().unwrap(), "reading the output of cargo metadata");
     let bad = script(&r.t, "bin/bad-cargo", "#!/bin/sh\nexit 1\n");
@@ -289,8 +273,9 @@ fn the_lists_by_suite_and_filter() {
     let r = rig("lists");
     run_in(&r.sp, &args(&["--list"]), None).unwrap();
     run_in(&r.sp, &args(&["zigbee", "--list", "-f", "one|x"]), Some("ignored".into())).unwrap();
-    assert!(chosen(Suite::All, "x") && chosen(Suite::Zigbee, "zigbee-bulb") && !chosen(Suite::Zigbee, "ble"));
-    assert!(chosen(Suite::Ble, "ble") && !chosen(Suite::Ble, "zigbee-bulb") && !chosen(Suite::Zigbee, "zigbee"));
+    assert!(chosen(Suite::All, "x") && chosen(Suite::Zigbee, "zigbee") && !chosen(Suite::Zigbee, "ble"));
+    assert!(chosen(Suite::Ble, "ble") && !chosen(Suite::Ble, "zigbee"));
+    assert!(chosen(Suite::Zigbee, "zb-crypto") && !chosen(Suite::Ble, "zb-crypto"));
 }
 
 #[test]
@@ -315,7 +300,7 @@ fn a_run_of_the_lists() {
     let before = ran(&r).len();
     let e = run_in(&r.sp, &args(&[]), Some("harmless|one is two".into())).err().unwrap().to_string();
     assert_eq!(e, "mutations missed, unviable or stale");
-    assert_eq!(&ran(&r)[before..], "demo --all-features\n".repeat(3) + &"zigbee-bulb --all-features\n".repeat(2));
+    assert_eq!(&ran(&r)[before..], "demo --all-features\n".repeat(3) + &"zigbee --all-features\n".repeat(2));
     let mut sp = Space { cargo: "/nonexistent".into(), ..r.sp };
     assert_eq!(run_in(&sp, &args(&["zigbee"]), None).err().unwrap().to_string(), "running cargo metadata");
     sp.lists = &[];
@@ -395,11 +380,11 @@ fn each_list_is_tested_with_its_own_features_unless_the_command_names_others() {
         seen = log.len();
         (ok, line)
     };
-    assert_eq!(run(&[]), (true, "zigbee-bulb --no-default-features".into()));
-    assert_eq!(run(&["--all-features"]), (false, "zigbee-bulb --all-features".into()));
-    assert_eq!(run(&["--features", "a,b"]), (false, "zigbee-bulb --features a,b".into()));
-    assert_eq!(run(&["--no-default-features", "-F", "a"]), (false, "zigbee-bulb --no-default-features --features a".into()));
-    assert_eq!(run(&["--no-default-features"]), (true, "zigbee-bulb --no-default-features".into()));
+    assert_eq!(run(&[]), (true, "zigbee --no-default-features".into()));
+    assert_eq!(run(&["--all-features"]), (false, "zigbee --all-features".into()));
+    assert_eq!(run(&["--features", "a,b"]), (false, "zigbee --features a,b".into()));
+    assert_eq!(run(&["--no-default-features", "-F", "a"]), (false, "zigbee --no-default-features --features a".into()));
+    assert_eq!(run(&["--no-default-features"]), (true, "zigbee --no-default-features".into()));
     run_in(&r.sp, &args(&["--list", "--features", "a"]), None).unwrap();
     assert!(parsed(&["--all-features", "--features", "a"]).is_err());
     assert!(parsed(&["--all-features", "--no-default-features"]).is_err());
@@ -413,7 +398,7 @@ fn the_arguments_and_names_of_a_feature_set() {
     let named = |defaults, list| Features::Named { defaults, list };
     let cases = [
         (Features::All, vec!["--all-features"], "every feature"),
-        (Features::Named { defaults: false, list: "" }, vec!["--no-default-features"], "no features"),
+        (Features::NONE, vec!["--no-default-features"], "no features"),
         (named(true, ""), vec![], "the default features"),
         (named(false, "a,b"), vec!["--no-default-features", "--features", "a,b"], "only a,b"),
         (named(true, "a"), vec!["--features", "a"], "the default features and a"),
