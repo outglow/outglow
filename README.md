@@ -268,10 +268,11 @@ cargo xtask mutants-report mutants.out            # the table per crate, the mis
 cargo xtask mutants                               # the hand-written mutations of xtask/src/mutants/
 ```
 
-On a pull request CI runs the mutants of the changed lines (workflow
-`mutants.yml`; a missed one fails it). Every mutant of the workspace runs
-weekly in 21 parts, with the table per crate in the summary of the job
-`report`. The hand-written mutations of `cargo xtask mutants` stay: they
+Mutation testing is a tool, not a check: no pull request, push or schedule
+runs it, and a missed mutant fails nothing. `.github/mutants-diff.sh <diff>
+<output dir>` runs the mutants of a change's lines locally; the workflow
+`mutants.yml`, started by hand, runs every mutant of the workspace in 21
+parts, with the table per crate in the summary of the job `report`. The hand-written mutations of `cargo xtask mutants` stay: they
 break behaviour the specifications describe (a counter not counted, a frame
 not relayed, a timeout of the wrong length) across whole statements and
 constants, which cargo-mutants' operator and return-value mutants do not

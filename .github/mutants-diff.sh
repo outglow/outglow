@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The mutants in the lines a diff changes (workflow mutants.yml, job diff):
+# The mutants in the lines a diff changes, a local tool (no CI job runs it):
 #   .github/mutants-diff.sh <diff> <output dir> [jobs]
 # bulb-core apart: its behaviour is tested in bulb-sim (the simulated bulb),
 # so its mutants run bulb-sim's tests too, with a timeout of their own (the

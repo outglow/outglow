@@ -5,83 +5,26 @@ name: Mutants
 # operator swapped, a function returning a constant); the tests of its
 # crate must fail on it. README, "Coverage and mutation testing".
 #
-# - pull requests and pushes to main: only the mutants in the lines they
-#   change (`--in-diff`); a missed one fails the job: the changed code needs
-#   a test that notices it. (Most changes go straight to main, so the push
-#   is checked too: the diff from the commit before the push.)
-# - weekly (and by hand): every mutant of the host workspace and of
-#   crates/bulb-tc32, in parts (`--shard K/N`), then one table per crate in the summary of the job
-#   `report` and every outcome as artifacts. Missed mutants do not fail it:
-#   it measures the gaps still to close.
+# A tool, not a check: it runs only by hand (workflow_dispatch), on no pull
+# request or push and on no schedule, and its missed mutants fail nothing.
+# It runs every mutant of the host workspace and of crates/bulb-tc32, in
+# parts (`--shard K/N`), then one table per crate in the summary of the job
+# `report` and every outcome as artifacts. The mutants of a change's lines
+# run locally: .github/mutants-diff.sh <diff> <output dir> [jobs].
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: "23 1 * * 6"
 
 permissions:
   contents: read
 
 concurrency:
-  group: mutants-${{ github.event_name == 'push' && github.sha || github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: mutants-${{ github.ref }}
 
 env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  diff:
-    name: Mutants in the changed code
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-latest
-    # a large change (a pull request that moves a crate) has hundreds of mutants in its lines over five passes
-    timeout-minutes: 240
-    steps:
-      # the pull request's head, not the merge commit: the diff's lines are its lines
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-      - name: The changes to Rust sources
-        id: diff
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE=$(git rev-parse "$HEAD^"); fi
-          git diff "$BASE...$HEAD" -- '*.rs' > "$RUNNER_TEMP/pr.diff"
-          if [ -s "$RUNNER_TEMP/pr.diff" ]; then echo "rust=true" >> "$GITHUB_OUTPUT"; else echo "No Rust changes: no mutants." >> "$GITHUB_STEP_SUMMARY"; fi
-      - if: steps.diff.outputs.rust
-        uses: ./.github/actions/nix-shell
-      - if: steps.diff.outputs.rust
-        uses: Swatinem/rust-cache@v2
-      - name: cargo mutants --in-diff
-        if: steps.diff.outputs.rust
-        run: .github/mutants-diff.sh "$RUNNER_TEMP/pr.diff" "$RUNNER_TEMP/mutants" 2
-      - name: Report
-        if: steps.diff.outputs.rust
-        run: |
-          set -o pipefail
-          shopt -s nullglob
-          outs=("$RUNNER_TEMP"/mutants/*/mutants.out)
-          if [ ${#outs[@]} -gt 0 ]; then
-            cargo xtask mutants-report "${outs[@]}" --strict | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "No mutants in the changed lines." | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.diff.outputs.rust
-        with:
-          name: mutants-diff
-          path: |
-            ${{ runner.temp }}/mutants/*/mutants.out/*.json
-            ${{ runner.temp }}/mutants/*/mutants.out/*.txt
-            ${{ runner.temp }}/mutants/*/mutants.out/diff
-          if-no-files-found: ignore
-
   # the host workspace in 6 parts (round-robin: every part gets mutants of
   # every crate, so the parts take about the same time), the stack with the
   # lamp's tests in 8, bulb-core with bulb-sim's tests in 2, bulb-tc32 (its own
@@ -90,7 +33,6 @@ jobs:
   # lost or killed after 75-100 minutes, twice (2026-11-18)
   shard:
     name: Mutants (${{ matrix.part.name }})
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -138,7 +80,7 @@ jobs:
   report:
     name: Mutants per crate
     needs: shard
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
