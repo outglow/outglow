@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use memcap as _;
 
+#[path = "../../zigbee-light/tests/sim.rs"]
 mod sim;
 
 mod airtime;

@@ -17,10 +17,10 @@ tc32emu = { path = "../tc32emu" }
 zbnode = { path = "../zbnode" }
 scenarios = { path = "../scenarios" }
 # the firmware log's ring layout and its table of events, generated into the page's fwlog.gen.ts
-zigbee = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d", default-features = false, features = ["fwlog"] }
+zigbee = { path = "../../../crates/zigbee", default-features = false, features = ["fwlog"] }
 # the factory reset's power-on sequence and its counter, as the firmware has them; in tests also what the
 # firmware computes for a colour, held against the PWM of the emulated colour bulb
-bulb-core = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d" }
+bulb-core = { path = "../../../crates/bulb-core" }
 
 # The emulator core is far too slow unoptimised, also in `cargo test`.
 [profile.dev.package.tc32emu]

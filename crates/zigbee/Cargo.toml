@@ -1,0 +1,110 @@
+[package]
+name = "zigbee"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Portable Zigbee PRO stack (no_std, no allocation): 802.15.4 MAC framing, NWK with security and mesh routing, APS, ZDO, the ZCL foundation and the clusters of the core, generic over its HAL and its application"
+autotests = false
+
+# Every feature adds code and none takes any away: the stack without features
+# is an end device, a consumer names a profile (default is empty, so nothing
+# reaches an image through feature unification unasked). What each feature
+# gates and the clause of the specification behind it: docs/zigbee-crate/features.md
+# of the lab. Declared ahead of the code: a feature without a `cfg` in src/
+# changes nothing yet.
+[features]
+default = []
+
+# Mesh routing, route discovery, Link Status, rebroadcasting. A router has
+# to be a Green Power proxy (BDB 6.10).
+router = ["green-power-proxy"]
+# End device children, indirect frames, their rejoin, Parent_annce.
+parent = ["router"]
+# Green Power proxy basic, endpoint 242.
+green-power-proxy = []
+# Touchlink target (inter-PAN).
+touchlink-target = []
+# Reserved name: there is no touchlink initiator in the stack.
+touchlink-initiator = []
+# Client of the OTA Upgrade cluster 0x0019.
+ota-client = []
+# APS fragmentation, both directions.
+fragmentation = []
+# Group table, the APS group filter, the Groups cluster.
+groups = []
+# Counters, the event log, the snapshot in NV.
+diagnostics = []
+# Recorder of frames and rows.
+blackbox = ["diagnostics"]
+# Polling the parent and sleeping.
+sleepy = []
+# Power Configuration cluster.
+power-config = []
+# Poll Control cluster: it manages the polling of sleepy and sends its
+# Check-in through the client's Cx::send.
+poll-control = ["sleepy", "zcl-client"]
+# Commands of the application in the client role (Cx::send) and the
+# transactions that wait for their answers.
+zcl-client = []
+# Finding & binding as an initiator (BDB 3.0.1 8.5): Identify Query,
+# Simple_Desc_req and IEEE_addr_req, bindings to the respondents; with
+# groups also group bindings and the Add Group to the respondent.
+finding-binding = []
+# The ZCL data type EUI64 (0xF0, 8 octets) of an application's attribute:
+# Write Attributes and Configure Reporting take its value (ZCL8 2.6.2,
+# Table 2-11); a discrete type, so no reportable change. IAS_CIE_Address of
+# the IAS Zone server (ZCL8 8.2.2.1.2) is one.
+eui64 = []
+# Application::accepts, asked before the core acts on a ZCL command toward
+# a server cluster of the application or on a ZDO Bind_req/Unbind_req for a
+# cluster (refused with NOT_AUTHORIZED), and Cx::sender, the node of the
+# frame being handled: the IAS Zone server acts only on its CIE
+# (ZCL8 8.2.2.1.3).
+sender-check = []
+# Default reports past the three with entries of their own: each takes an
+# entry of the configured reports, as if a coordinator had configured it
+# (docs/app-default-reports.md). Without it an application gives three at
+# most; the three keep the layout of the Tables record either way.
+extra-default-reports = []
+
+# The firmware log for the website's emulator (src/fwlog.rs): the events of
+# the stack written through Platform::trace by the macro fwlog!, which
+# compiles to nothing without it. Only the image profile bulb-trace, never a
+# bulb.
+fwlog = []
+
+# Profiles: aliases without code of their own.
+profile-end-device = ["groups", "zcl-client"]
+profile-sleepy-sensor = ["sleepy", "power-config", "poll-control", "zcl-client"]
+profile-router = ["router", "parent", "green-power-proxy", "groups", "fragmentation"]
+# The bulb as it is today; the lamp (the crate zigbee-light), motion sensing
+# (the crate zigbee-sense) and BLE are the product's to add.
+profile-router-light = ["profile-router", "touchlink-target", "ota-client", "diagnostics", "blackbox"]
+
+[dependencies]
+zb-crypto = { path = "../zb-crypto" }
+
+# The tests build the stack with the features the command names: bare
+# `cargo test -p zigbee` tests the stack without any, `--all-features` every
+# feature at once, `cargo xtask test-profiles` each profile of
+# xtask/src/profiles.rs. `cargo test --workspace` gets the bulb's set
+# (profile-router-light) through zigbee-examples' dev-dependency, and the lamp
+# (zigbee-light, whose features are these under the same names) the same set.
+# The tests run on the simulated network of crates/zigbee-sim with its node
+# without a device (zigbee_sim::plain); the lamp is tested in
+# crates/zigbee-light, on the same simulator.
+[dev-dependencies]
+memcap = { path = "../memcap" }
+zigbee-sim = { path = "../zigbee-sim" }
+
+# One test binary for every file of tests/ (autotests is off): the stack is
+# generic over its HAL, so each binary compiles all of it again for the
+# simulated one; one binary instead of fifteen makes a rebuild after a change
+# (and each cargo-mutants mutant) several times cheaper. tests/main.rs checks
+# that it declares every file.
+[[test]]
+name = "stack"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

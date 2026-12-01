@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 outglow-image = { path = "../outglow-image" }
 # the layout of the black box it decodes
-zigbee = { workspace = true, features = ["blackbox"] }
+zigbee = { path = "../zigbee", default-features = false, features = ["blackbox"] }
 libc = "0.2"
 anyhow = "1"
 clap = { version = "4.5", features = ["derive"] }
@@ -32,5 +32,5 @@ uuid = "1"
 getrandom = "0.2"
 
 [dev-dependencies]
-memcap = { workspace = true }
+memcap = { path = "../memcap" }
 tokio = { version = "1", features = ["test-util"] }

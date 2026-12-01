@@ -1,0 +1,60 @@
+[package]
+name = "zigbee-light"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The lamp on the Zigbee stack (no_std, no allocation): an application with the ZCL light clusters On/Off, Level Control, Color Control and Scenes, the light side of Identify and Groups, the lamp's model of its transitions and its attribute tables"
+autotests = false
+
+# The stack's features under the same names, each turning on the stack's own
+# and implying what it implies there, the profiles the same lists
+# (crates/zigbee/Cargo.toml says what each gates): the lamp's tests
+# are built with the features the command names, as the stack's are
+# (`cargo test -p zigbee-light --all-features`, `cargo xtask test-profiles`).
+# The lamp itself has no feature of its own; a product turns on the stack's
+# features through its dependency on zigbee.
+[features]
+default = []
+router = ["zigbee/router", "green-power-proxy"]
+parent = ["zigbee/parent", "router"]
+green-power-proxy = ["zigbee/green-power-proxy"]
+touchlink-target = ["zigbee/touchlink-target"]
+touchlink-initiator = ["zigbee/touchlink-initiator"]
+ota-client = ["zigbee/ota-client"]
+fragmentation = ["zigbee/fragmentation"]
+groups = ["zigbee/groups"]
+diagnostics = ["zigbee/diagnostics"]
+blackbox = ["zigbee/blackbox", "diagnostics"]
+sleepy = ["zigbee/sleepy"]
+power-config = ["zigbee/power-config"]
+poll-control = ["zigbee/poll-control", "sleepy", "zcl-client"]
+zcl-client = ["zigbee/zcl-client"]
+finding-binding = ["zigbee/finding-binding"]
+eui64 = ["zigbee/eui64"]
+sender-check = ["zigbee/sender-check"]
+extra-default-reports = ["zigbee/extra-default-reports"]
+fwlog = ["zigbee/fwlog"]
+profile-end-device = ["groups", "zcl-client"]
+profile-sleepy-sensor = ["sleepy", "power-config", "poll-control", "zcl-client"]
+profile-router = ["router", "parent", "green-power-proxy", "groups", "fragmentation"]
+profile-router-light = ["profile-router", "touchlink-target", "ota-client", "diagnostics", "blackbox"]
+
+[lints]
+workspace = true
+
+[dependencies]
+bulb-core = { path = "../bulb-core" }
+zigbee = { path = "../zigbee", default-features = false }
+
+# The tests run the lamp on the simulated network of crates/zigbee-sim, with
+# the lamp's model of the hardware around it (tests/sim.rs).
+[dev-dependencies]
+memcap = { path = "../memcap" }
+static_assertions = "1.1.0"
+zigbee-sim = { path = "../zigbee-sim" }
+
+# One test binary for every file of tests/, as for the stack: tests/main.rs
+# declares every file.
+[[test]]
+name = "light"
+path = "tests/main.rs"

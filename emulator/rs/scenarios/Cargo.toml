@@ -16,7 +16,7 @@ ble = { path = "../ble" }
 # the currents of currents.toml and the charge of the emulator's times in each state (sims::sensor_day)
 power = { path = "../power" }
 # the firmware log's ring layout and its table of events, for OUTGLOW_FWLOG_DIR (src/fwlog.rs)
-zigbee = { git = "https://github.com/outglow/zigbee", rev = "61a90bb37afa73c5cc2cd674f55f7f67be47756d", default-features = false, features = ["fwlog"] }
+zigbee = { path = "../../../crates/zigbee", default-features = false, features = ["fwlog"] }
 
 # The image x scenario matrix; its own runner (harness = false), no external crates.
 [[test]]
