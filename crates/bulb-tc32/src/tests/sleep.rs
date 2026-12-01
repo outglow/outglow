@@ -405,23 +405,37 @@ fn the_32k_counter_is_read_until_two_reads_agree_within_one_count() {
     assert_eq!(k32(), 0x0102_030f);
 }
 
+static CAL_POLLS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 #[test]
 fn the_cold_start_trims_the_32k_rc_and_sets_the_wake_pins_up_with_their_pull_ups() {
     let _s = sim::session();
     sim::with(|c| {
-        c.set_analog(0x05, 0x02);
+        c.set_analog(0x05, 0xfd);
         c.set_analog(0x2d, 0x95);
         c.set_analog(0xc9, 0x12);
         c.set_analog(0xca, 0x34);
         c.set_analog(0x15, 0x6a);
         c.set_analog(0x0e, 0x47);
-        c.set_analog(0xcf, 0x40);
+        c.set_analog(0xcf, 0xbf);
+        c.on(|c, op| {
+            if let Op::W8(reg::ANA_CTRL, 0x40) = op {
+                if c.peek8(reg::ANA_ADDR) == 0xcf {
+                    if CAL_POLLS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) == 2 {
+                        c.set_analog(0xcf, 0x40);
+                        c.poke8(reg::ANA_DATA, 0x40);
+                    }
+                }
+            }
+        });
     });
+    CAL_POLLS.store(0, core::sync::atomic::Ordering::Relaxed);
     start();
+    assert_eq!(CAL_POLLS.load(core::sync::atomic::Ordering::Relaxed), 3, "the calibration's done bit polled until it is set");
     let a = sim::with(|c| c.analog_writes());
     assert_eq!(
         a,
-        [(0x2d, 0x15), (0x05, 0x02), (0x30, 0x60), (0xc6, 0xf6), (0xc6, 0xf7), (0x32, 0x12), (0x31, 0x34), (0xc6, 0xf6), (0x30, 0x20), (0x15, 0xea), (0x0e, 0x4f)],
+        [(0x2d, 0x15), (0x05, 0xfe), (0x30, 0x60), (0xc6, 0xf6), (0xc6, 0xf7), (0x32, 0x12), (0x31, 0x34), (0xc6, 0xf6), (0x30, 0x20), (0x15, 0xea), (0x0e, 0x4f)],
         "the pulls of PD7 and PA1 set to the 10 k pull-up, those of PD4 to PD6 and PA0, PA2 and PA3 beside them kept"
     );
     let gpio: Vec<(usize, u8)> = [0x59e, 0x599, 0x59a, 0x586, 0x581, 0x582].iter().map(|r| (*r, sim::with(|c| c.peek8(*r)))).collect();
