@@ -158,12 +158,14 @@ fn an_image_without_a_manifest_or_not_listed_is_refused() {
     t.put("a/images/ESMLFzm_w6_Dimm-4.63-1234.bin", ours("ESMLFzm_w6_Dimm-4.63", b"older"));
     let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: images/ESMLFzm_w6_Dimm-4.63-1234.emu.json does not describe it"), "{e}");
-    let t = good("assets-other-schema");
-    let mut m: Value = serde_json::from_str(&std::fs::read_to_string(t.path("a/images/ESMLFzm_w6_Dimm-4.63-1234.emu.json")).unwrap()).unwrap();
-    m["schema"] = json!(99);
-    t.put("a/images/ESMLFzm_w6_Dimm-4.63-1234.emu.json", m.to_string());
-    let e = err(&t, COMMIT, false, &known_hashes());
-    assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: images/ESMLFzm_w6_Dimm-4.63-1234.emu.json does not describe it"), "{e}");
+    for (field, other) in [("schema", json!(99)), ("sha256", json!(emu::sha256(b"same size")))] {
+        let t = good(&format!("assets-other-{field}"));
+        let mut m: Value = serde_json::from_str(&std::fs::read_to_string(t.path("a/images/ESMLFzm_w6_Dimm-4.63-1234.emu.json")).unwrap()).unwrap();
+        m[field] = other;
+        t.put("a/images/ESMLFzm_w6_Dimm-4.63-1234.emu.json", m.to_string());
+        let e = err(&t, COMMIT, false, &known_hashes());
+        assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: images/ESMLFzm_w6_Dimm-4.63-1234.emu.json does not describe it"), "{field}: {e}");
+    }
     let t = good("assets-missing");
     std::fs::remove_file(t.path("a/images/ESMLFzm_w6_Dimm-4.63-1234.bin")).unwrap();
     std::fs::remove_file(t.path("a/webemu-abcd.wasm")).unwrap();
