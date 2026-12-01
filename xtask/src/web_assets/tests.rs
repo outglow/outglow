@@ -158,6 +158,12 @@ fn an_image_without_a_manifest_or_not_listed_is_refused() {
     t.put("a/images/ESMLFzm_w6_Dimm-4.63-1234.bin", ours("ESMLFzm_w6_Dimm-4.63", b"older"));
     let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: images/ESMLFzm_w6_Dimm-4.63-1234.emu.json does not describe it"), "{e}");
+    let t = good("assets-other-schema");
+    let mut m: Value = serde_json::from_str(&std::fs::read_to_string(t.path("a/images/ESMLFzm_w6_Dimm-4.63-1234.emu.json")).unwrap()).unwrap();
+    m["schema"] = json!(99);
+    t.put("a/images/ESMLFzm_w6_Dimm-4.63-1234.emu.json", m.to_string());
+    let e = err(&t, COMMIT, false, &known_hashes());
+    assert!(e.contains("\nimages/ESMLFzm_w6_Dimm-4.63-1234.bin: images/ESMLFzm_w6_Dimm-4.63-1234.emu.json does not describe it"), "{e}");
     let t = good("assets-missing");
     std::fs::remove_file(t.path("a/images/ESMLFzm_w6_Dimm-4.63-1234.bin")).unwrap();
     std::fs::remove_file(t.path("a/webemu-abcd.wasm")).unwrap();
@@ -254,6 +260,11 @@ fn a_trace_link_names_a_listed_trace_build_of_the_same_board() {
     let e = err(&t, COMMIT, false, &known_hashes());
     assert!(e.contains("\nindex.json: the image LILYGO_T_ZigBee-1.00 names \"ESMLFzm_w6_Dimm-4.63\" as its trace build, which is no trace build of its board listed here"), "{e}");
     assert!(e.contains("\nindex.json: the image ESMLFzm_w6_Dimm-4.63 names \"LILYGO_T_ZigBee-1.00-trace\" as its trace build"), "{e}");
+    i["images"][1]["trace"] = Value::Null;
+    i["images"][0]["trace"] = json!("LILYGO_T_ZigBee-1.00");
+    t.put("a/index.json", i.to_string());
+    let e = err(&t, COMMIT, false, &known_hashes());
+    assert!(e.ends_with("\nindex.json: the image LILYGO_T_ZigBee-1.00 names \"LILYGO_T_ZigBee-1.00\" as its trace build, which is no trace build of its board listed here"), "{e}");
 }
 
 #[test]
