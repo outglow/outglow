@@ -7496,6 +7496,12 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "        o.awaiting = false;",
     },
     Mutation {
+        name: "ZCL-10: ImageTypeID read as the manufacturer code",
+        file: "stack/ota.rs",
+        old: "                    f.u16(self.node.image_type);",
+        new: "                    f.u16(self.node.manufacturer_code);",
+    },
+    Mutation {
         name: "ZCL-10: the attributes of the OTA client are not answered",
         file: "stack/zcl.rs",
         old: "            if fc & 0x07 == 0x00 && cmd == READ_ATTRIBUTES && unicast && self.ota_read(src, src_ep, to, seq, r) {\n                return;\n            }\n",

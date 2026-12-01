@@ -534,7 +534,9 @@ the answer comes, Image Block Requests with field control 0x00.
   it was at without a write to NV; a power cut resumes from the last
   checkpoint, as before.
 - The client answers Read Attributes of the server for UpgradeServerID,
-  FileOffset, CurrentFileVersion, ImageUpgradeStatus, ClusterRevision (4),
+  FileOffset, CurrentFileVersion, ImageUpgradeStatus, ManufacturerID and
+  ImageTypeID (the node's manufacturer code and OTA image type, those of
+  its Query Next Image Request), ClusterRevision (4),
   and MinimumBlockPeriod with a policy that has the attribute (Table 11-10;
   audit OT-O2), with the lamp too.
 

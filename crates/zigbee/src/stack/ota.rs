@@ -62,6 +62,8 @@ const UPGRADE_SERVER_ID: u16 = 0x0000;
 const FILE_OFFSET: u16 = 0x0001;
 const CURRENT_FILE_VERSION: u16 = 0x0002;
 const IMAGE_UPGRADE_STATUS: u16 = 0x0006;
+const MANUFACTURER_ID: u16 = 0x0007;
+const IMAGE_TYPE_ID: u16 = 0x0008;
 const MINIMUM_BLOCK_PERIOD: u16 = 0x0009;
 const CLUSTER_REVISION: u16 = 0xFFFD;
 const REVISION: u16 = 4;
@@ -529,6 +531,14 @@ impl<H: Hal> Core<H> {
                     f.u32(self.node.file_version);
                 }
                 IMAGE_UPGRADE_STATUS => f.bytes(&[0x00, T_ENUM8, upgrade_status(self.ota.state)]),
+                MANUFACTURER_ID => {
+                    f.bytes(&[0x00, T_U16]);
+                    f.u16(self.node.manufacturer_code);
+                }
+                IMAGE_TYPE_ID => {
+                    f.bytes(&[0x00, T_U16]);
+                    f.u16(self.node.image_type);
+                }
                 MINIMUM_BLOCK_PERIOD if policy.block_period => {
                     f.bytes(&[0x00, T_U16]);
                     f.u16(self.ota.period);
