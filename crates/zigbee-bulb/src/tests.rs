@@ -133,7 +133,21 @@ fn the_state_of_the_product_follows_the_lamp_s() {
 struct Guarded {
     lamp: LightApp,
     woken: std::vec::Vec<zigbee::hal::Wake>,
+    hooks: Hooks,
 }
+
+#[derive(Default)]
+struct Hooks {
+    settled: bool,
+    ready: bool,
+    spreads: bool,
+    raw: bool,
+    tables: [u8; 3],
+    loaded: Option<[Option<u8>; 3]>,
+    commissioned: std::vec::Vec<zigbee::stack::CommissioningStatus>,
+}
+
+const HOOKED_COMMISSIONING: zigbee::stack::Commissioning = zigbee::stack::Commissioning { tclk_attempts_max: 9, rejoin_interval_ms: 1_234, ..zigbee::stack::Commissioning::AUTO };
 
 impl Application for Guarded {
     fn endpoint(&self, index: usize) -> Option<zigbee::stack::Endpoint> {
@@ -163,6 +177,33 @@ impl Application for Guarded {
     fn woke<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, why: zigbee::hal::Wake) {
         self.woken.push(why);
     }
+    fn settled(&self) -> bool {
+        self.hooks.settled
+    }
+    fn ready(&self) -> bool {
+        self.hooks.ready
+    }
+    fn tables_bytes(&self) -> [u8; 3] {
+        self.hooks.tables
+    }
+    fn tables_bytes_loaded(&mut self, bytes: [Option<u8>; 3]) {
+        self.hooks.loaded = Some(bytes);
+    }
+    fn raw_frame<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, _mpdu: &[u8], _rssi: i8) -> bool {
+        self.hooks.raw
+    }
+    fn announces(&self, at: zigbee::stack::Attr) -> bool {
+        at.cluster == 0x0006
+    }
+    fn spreads_reports(&self) -> bool {
+        self.hooks.spreads
+    }
+    fn commissioning(&self) -> zigbee::stack::Commissioning {
+        HOOKED_COMMISSIONING
+    }
+    fn commissioned<H: zigbee::hal::Hal>(&mut self, _cx: &mut zigbee::stack::Cx<'_, H>, status: zigbee::stack::CommissioningStatus) {
+        self.hooks.commissioned.push(status);
+    }
 }
 
 impl Light for Guarded {
@@ -180,7 +221,7 @@ fn the_product_hands_on_what_an_application_that_overrides_them_answers() {
     let air = Air::new();
     let id = air.borrow_mut().add_port(0x00124B0000000043);
     let mut s = Stack::with(SimHal { air, id, bx: Box::new(zigbee::BlackBox::EMPTY) }, COLOUR.node(), |now| {
-        ProductApp::new(Guarded { lamp: LightApp::new(now, &COLOUR), woken: std::vec::Vec::new() }, COLOUR.manufacturer_code, false, LightApp::clusters(&COLOUR))
+        ProductApp::new(Guarded { lamp: LightApp::new(now, &COLOUR), woken: std::vec::Vec::new(), hooks: Hooks::default() }, COLOUR.manufacturer_code, false, LightApp::clusters(&COLOUR))
     });
     let p = s.app();
     assert_eq!((p.ota_allowed(OtaStage::Start), p.ota_allowed(OtaStage::Continue)), (false, true), "the application's OTA gate");
@@ -189,4 +230,37 @@ fn the_product_hands_on_what_an_application_that_overrides_them_answers() {
     assert_eq!((p.accepts(ENDPOINT, 0x0006, Request::Bind, from), p.accepts(ENDPOINT, 0x0008, Request::Command(0), from)), (false, true), "the application's sender check");
     s.with_cx(|app, cx| app.woke(cx, zigbee::hal::Wake::Input(1)));
     assert_eq!(s.app().app().woken, [zigbee::hal::Wake::Input(1)]);
+}
+
+#[test]
+fn the_product_hands_on_the_hooks_of_the_stack_that_the_application_overrides() {
+    use zigbee::stack::{Attr, CommissioningStatus};
+    let air = Air::new();
+    let id = air.borrow_mut().add_port(0x00124B0000000044);
+    let mut s = Stack::with(SimHal { air, id, bx: Box::new(zigbee::BlackBox::EMPTY) }, COLOUR.node(), |now| {
+        ProductApp::new(Guarded { lamp: LightApp::new(now, &COLOUR), woken: std::vec::Vec::new(), hooks: Hooks::default() }, COLOUR.manufacturer_code, false, LightApp::clusters(&COLOUR))
+    });
+    for (settled, ready, spreads, raw) in [(false, true, false, true), (true, false, true, false)] {
+        let h = &mut s.app_mut().app_mut().hooks;
+        (h.settled, h.ready, h.spreads, h.raw) = (settled, ready, spreads, raw);
+        let p = s.app();
+        assert_eq!((p.settled(), p.ready(), p.spreads_reports()), (settled, ready, spreads));
+        assert_eq!(s.with_cx(|app, cx| app.raw_frame(cx, &[0x00], -40)), raw);
+    }
+    for tables in [[1, 2, 3], [0, 0, 7]] {
+        s.app_mut().app_mut().hooks.tables = tables;
+        assert_eq!(s.app().tables_bytes(), tables);
+    }
+    s.app_mut().tables_bytes_loaded([Some(4), None, Some(6)]);
+    assert_eq!(s.app().app().hooks.loaded, Some([Some(4), None, Some(6)]));
+    let at = |cluster: u16| Attr { ep: ENDPOINT, cluster, id: 0, mfr: None };
+    assert_eq!((s.app().announces(at(0x0006)), s.app().announces(at(0x0008))), (true, false));
+    assert_eq!(s.app().commissioning(), HOOKED_COMMISSIONING);
+    s.with_cx(|app, cx| app.commissioned(cx, CommissioningStatus::NoNetwork));
+    assert_eq!(s.app().app().hooks.commissioned, [CommissioningStatus::NoNetwork]);
+}
+
+#[test]
+fn the_record_bound_covers_the_lamp_s_records_and_the_product_s() {
+    assert_eq!((super::RECORD.get(), super::NV_LAST, LightApp::NV_LAST), (18, 18, 17));
 }
