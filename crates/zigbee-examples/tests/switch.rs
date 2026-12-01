@@ -58,6 +58,11 @@ fn add_group(net: &mut Net, n: usize) {
     net.run(100);
 }
 
+fn received_on_off(home: &Home<Switch>, bulb: usize) -> Vec<u8> {
+    let (short, port) = (home.short(), home.net().nodes[bulb].id);
+    home.net().air.borrow().ports[port].zcl_received.iter().filter(|r| r.0 == short && r.1 == ON_OFF).map(|r| r.3).collect()
+}
+
 fn data_frames(frames: &[(u32, Vec<u8>)]) -> usize {
     frames.len()
 }
@@ -73,6 +78,7 @@ fn a_press_toggles_the_bound_bulb_and_the_switch_sleeps_again() {
         assert!(woken.frames.iter().all(|(at, _)| *at == woken.at), "sent in the wake of the press");
         assert_eq!(home.dev.stack.app().told, Some(Told::Sent(Outcome::Delivered)));
     }
+    assert_eq!(received_on_off(&home, 0), [0x11; 3], "a cluster command with the Default Response disabled: the switch waits for no answer (ZCL8 2.4.1.1.4)");
 }
 
 #[test]

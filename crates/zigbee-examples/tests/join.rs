@@ -88,6 +88,15 @@ fn the_measurement_is_read_with_its_formatting() {
 }
 
 #[test]
+fn a_plug_switched_off_reads_the_voltage_but_no_current_and_no_power() {
+    let (mut net, n, short) = joined();
+    measure(&mut net, n, KETTLE);
+    let rsp = read(&mut net, short, ELECTRICAL_MEASUREMENT, &[0x0505, 0x0508, 0x050B]);
+    let want = [&[0x05, 0x05, 0x00, 0x21, 230, 0][..], &[0x08, 0x05, 0x00, 0x21, 0, 0], &[0x0B, 0x05, 0x00, 0x29, 0, 0]].concat();
+    assert_eq!(rsp, want, "the relay open: the mains still there, nothing drawn");
+}
+
+#[test]
 fn groups_and_on_off_give_their_attributes_and_basic_its_reset_command() {
     let (mut net, _, short) = joined();
     let rsp = ask(&mut net, short, GROUPS, ZCL_GLOBAL, DISCOVER_ATTRIBUTES, &[0x00, 0x00, 20]);

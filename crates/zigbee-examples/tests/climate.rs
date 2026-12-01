@@ -2,7 +2,7 @@ use zigbee::hal::Wake;
 use zigbee::stack::poll_control::{self as poll, Intervals, CHECK_IN_WAIT_MS};
 use zigbee::stack::power_config as pc;
 use zigbee::stack::{OtaPolicy, State, COMMISSIONING_WINDOW_MS, OTA_OUT_CLUSTERS};
-use zigbee_examples::thermometer::{ClimateSensor, DEFAULT_REPORTS, EP, HUMIDITY, IMAGE_TYPE, IN_CLUSTERS, LOW_100MV, MEASURE_MS, PERCENTAGE_REPORT, POLL, POWER, PROFILE_HA, TEMPERATURE, TEMPERATURE_SENSOR};
+use zigbee_examples::thermometer::{ClimateSensor, BATTERY_RECORD, DEFAULT_REPORTS, EP, HUMIDITY, IMAGE_TYPE, IN_CLUSTERS, LOW_100MV, MEASURE_MS, PERCENTAGE_REPORT, POLL, POLL_RECORD, POWER, PROFILE_HA, TEMPERATURE, TEMPERATURE_SENSOR};
 use zigbee_sim::leap::{under, Polling};
 use zigbee_sim::sleeper::{data_request, Counts};
 use zigbee_sim::{make_image, make_ota_file, OtaFile, OtaRate};
@@ -375,6 +375,38 @@ fn a_reset_to_factory_defaults_stores_the_defaults_and_a_factory_reset_forgets_t
     let mut home = configured();
     home.dev.stack.factory_reset();
     home.dev.turn_until(1_000, "a factory reset of the node, which starts from the defaults as well", |dev| (dev.stack.app().poll.intervals(), dev.stack.app().battery.record()) == fresh);
+}
+
+fn records_written(home: &mut Home<ClimateSensor>) -> Vec<u8> {
+    let port = home.dev.port;
+    let ids = [BATTERY_RECORD.get(), POLL_RECORD.get()];
+    let written = core::mem::take(&mut home.net_mut().air.borrow_mut().ports[port].nv_written);
+    written.into_iter().filter(|id| ids.contains(id)).collect()
+}
+
+#[test]
+fn a_battery_setting_stores_the_battery_record_alone_and_a_poll_setting_the_poll_record_alone_once() {
+    let mut home = sensor(1);
+    records_written(&mut home);
+    assert_eq!(write_u32(&mut home, POWER, pc::BATTERY_VOLTAGE_MIN_THRESHOLD, 0x20, &[THRESHOLD_100MV]), [0x04, 0x00]);
+    let t = home.dev.now();
+    home.dev.run_to(t + 4 * LONG_MS);
+    assert_eq!(records_written(&mut home), [BATTERY_RECORD.get()], "the battery's record, once");
+    assert_eq!(home.zcl(EP, POLL, 0x01, poll::SET_LONG_POLL_INTERVAL, &LONG_QS.to_le_bytes())[2..], [0x0B, poll::SET_LONG_POLL_INTERVAL, 0x00]);
+    let t = home.dev.now();
+    home.dev.run_to(t + 4 * LONG_MS);
+    assert_eq!(records_written(&mut home), [POLL_RECORD.get()], "the Poll Control record, once: nothing is left unsaved for the ticks after");
+    let set = settings(&home);
+    restarted(&mut home);
+    assert_eq!(settings(&home), set);
+}
+
+#[test]
+fn binding_poll_control_sets_the_deadline_of_the_next_check_in_at_once() {
+    let mut home = sensor(1);
+    assert_eq!(home.dev.stack.app().poll.next_deadline(true), None, "no client bound: no check-in to wake for");
+    assert_eq!(home.bind_to_coordinator(EP, POLL), 0);
+    assert!(home.dev.stack.app().poll.next_deadline(true).is_some(), "the Bind_req told to the sensor's Poll Control, not learnt at the next check-in");
 }
 
 #[test]
