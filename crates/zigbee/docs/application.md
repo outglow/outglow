@@ -500,7 +500,8 @@ in the server-to-client direction goes client to server (frame control
 Of the frames in the server-to-client direction (bit 3), those for a
 cluster in the output clusters of the endpoint that answer an open
 transaction of the application (its transaction number, cluster and
-endpoint, and its node) end it as an [`Event`](crate::stack::Event) (see
+endpoint, and its node; a global one only when it is a response, see
+[`Cx::send`](crate::stack::Cx::send)) end it as an [`Event`](crate::stack::Event) (see
 [`Cx::send`](crate::stack::Cx::send)) and reach `command` no more; a
 Default Response to them is sent only when they ask for one (ZCL8 2.5.12.2:
 also to a response), and never to a Default Response. The other
@@ -523,7 +524,8 @@ is answered by the core, the application is not called:
 Errors are answered whatever "disable default response" says (ZCL8
 2.4.1.1.4, 2.5.12.2). The OTA Upgrade cluster is the exception where the
 core has a client: its cluster-specific commands go to the core's OTA
-client, and a unicast Read Attributes to the endpoint of that client is
+client (those under a manufacturer code are dropped without an answer),
+and a unicast Read Attributes to the endpoint of that client is
 answered with its attributes; every other frame of a server of the
 cluster follows the table.
 

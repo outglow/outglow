@@ -4870,7 +4870,7 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: a response to a client side outside a transaction is answered UNSUP_COMMAND",
         file: "stack/zcl.rs",
-        old: "if answered || to_client && fc & 0x03 == 0 && (is_response(cmd) || cmd == WRITE_ATTRIBUTES_NO_RSP) {",
+        old: "if answered || to_client && fc & 0x03 == 0 && (is_response(cmd) || matches!(cmd, REPORT_ATTRIBUTES | WRITE_ATTRIBUTES_NO_RSP)) {",
         new: "if answered {",
     },
     Mutation {
@@ -5890,8 +5890,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL-05: the OTA cluster of a server goes the way of the application's clients",
         file: "stack/zcl.rs",
-        old: "        if to_client && cluster == super::ota::OTA {\n            if fc & 0x07 == 0x01",
-        new: "        if false {\n            if fc & 0x07 == 0x01",
+        old: "        if to_client && cluster == super::ota::OTA {\n            if fc & 0x03 == 0x01",
+        new: "        if false {\n            if fc & 0x03 == 0x01",
     },
     Mutation {
         name: "ZCL-05: no answer of a server ends a transaction",
@@ -5900,10 +5900,22 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "            false\n",
     },
     Mutation {
+        name: "ZCL-05: a global request of the same number ends a transaction",
+        file: "stack/zcl.rs",
+        old: "ANSWERS && (fc & 0x03 == 0x01 || fc & 0x03 == 0 && is_response(cmd)) && side",
+        new: "ANSWERS && (fc & 0x03 == 0x01 || fc & 0x03 == 0) && side",
+    },
+    Mutation {
         name: "ZCL-05: a frame of a reserved type ends a transaction",
         file: "stack/zcl.rs",
-        old: "ANSWERS && fc & 0x02 == 0 && side",
-        new: "ANSWERS && side",
+        old: "ANSWERS && (fc & 0x03 == 0x01 || fc & 0x03 == 0 && is_response(cmd)) && side",
+        new: "ANSWERS && (fc & 0x03 != 0 || fc & 0x03 == 0 && is_response(cmd)) && side",
+    },
+    Mutation {
+        name: "ZCL-10: a manufacturer-specific command of an OTA server is taken for a standard one",
+        file: "stack/zcl.rs",
+        old: "                if manufacturer.is_none() {\n                    let _ = self.on_ota",
+        new: "                if true {\n                    let _ = self.on_ota",
     },
     Mutation {
         name: "ZCL-05: an answer is told without its payload",

@@ -50,7 +50,11 @@ send keeps its entry of the table.
 With [`SendOptions::await_ms`](crate::stack::SendOptions) other than 0 the
 transaction stays open until its answer or for that long. An answer is a
 frame of the server side (direction bit set) to `ep` on `cluster` with the
-transaction number of the handle (ZCL8 2.4.1.3), from the node of
+transaction number of the handle (ZCL8 2.4.1.3), a cluster-specific
+command or a global one that is a response (a Default Response, a Read
+Attributes Response and the other responses of Table 2-3; not a request
+such as Read Attributes, nor Report Attributes, which carries the
+reporter's own numbers), from the node of
 `Node { short, .. }`, or of the one binding when `Bindings` had one target
 that is a node; from any node for a group or several bindings, where the
 first answer ends it. A Default Response is told as

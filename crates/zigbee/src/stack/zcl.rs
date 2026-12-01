@@ -104,7 +104,7 @@ fn value_len(ty: u8, r: &Reader) -> Option<usize> {
 fn is_response(cmd: u8) -> bool {
     matches!(
         cmd,
-        READ_ATTRIBUTES_RSP | WRITE_ATTRIBUTES_RSP | CONFIGURE_REPORTING_RSP | READ_REPORTING_CONFIG_RSP | REPORT_ATTRIBUTES | DEFAULT_RSP | DISCOVER_ATTRIBUTES_RSP | WRITE_ATTRIBUTES_STRUCTURED_RSP | DISCOVER_COMMANDS_RECEIVED_RSP | DISCOVER_COMMANDS_GENERATED_RSP | DISCOVER_ATTRIBUTES_EXTENDED_RSP
+        READ_ATTRIBUTES_RSP | WRITE_ATTRIBUTES_RSP | CONFIGURE_REPORTING_RSP | READ_REPORTING_CONFIG_RSP | DEFAULT_RSP | DISCOVER_ATTRIBUTES_RSP | WRITE_ATTRIBUTES_STRUCTURED_RSP | DISCOVER_COMMANDS_RECEIVED_RSP | DISCOVER_COMMANDS_GENERATED_RSP | DISCOVER_ATTRIBUTES_EXTENDED_RSP
     )
 }
 
@@ -176,8 +176,10 @@ impl<H: Hal> Core<H> {
         }
         let to_client = fc & TO_CLIENT != 0;
         if to_client && cluster == super::ota::OTA {
-            if fc & 0x07 == 0x01 {
-                let _ = self.on_ota(&*app, src, src_ep, unicast, cmd, r);
+            if fc & 0x03 == 0x01 {
+                if manufacturer.is_none() {
+                    let _ = self.on_ota(&*app, src, src_ep, unicast, cmd, r);
+                }
                 return;
             }
             if fc & 0x07 == 0x00 && cmd == READ_ATTRIBUTES && unicast && self.ota_read(src, src_ep, to, seq, r) {
@@ -185,7 +187,7 @@ impl<H: Hal> Core<H> {
             }
         }
         let side = if to_client { to.out_clusters } else { to.in_clusters };
-        let answered = super::client::ANSWERS && fc & 0x02 == 0 && side.contains(&cluster) && {
+        let answered = super::client::ANSWERS && (fc & 0x03 == 0x01 || fc & 0x03 == 0 && is_response(cmd)) && side.contains(&cluster) && {
             let mut payload = r;
             let c = ZclCommand { src, src_ep, ep, cluster, mfr: manufacturer, id: cmd, seq, unicast, to_client, global: fc & 0x03 == 0, payload: payload.rest() };
             self.client_answer(app, &c)
@@ -200,7 +202,7 @@ impl<H: Hal> Core<H> {
         let mut held = false;
         let diag_mfr = !to_client && manufacturer == Some(self.node.manufacturer_code) && cluster == DIAGNOSTICS && to.in_clusters.contains(&DIAGNOSTICS);
         let ours = diag_mfr || manufacturer.is_some_and(|code| app.manufacturer(ep, cluster, code));
-        let status = if answered || to_client && fc & 0x03 == 0 && (is_response(cmd) || cmd == WRITE_ATTRIBUTES_NO_RSP) {
+        let status = if answered || to_client && fc & 0x03 == 0 && (is_response(cmd) || matches!(cmd, REPORT_ATTRIBUTES | WRITE_ATTRIBUTES_NO_RSP)) {
             (fc & 0x03 == 0x01 || !matches!(cmd, DEFAULT_RSP | WRITE_ATTRIBUTES_NO_RSP)).then_some(SUCCESS)
         } else if manufacturer.is_some() && !ours {
             Some(UNSUP_COMMAND)

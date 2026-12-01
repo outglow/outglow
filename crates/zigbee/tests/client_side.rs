@@ -259,3 +259,20 @@ fn the_responses_of_the_application_s_transactions_still_reach_it() {
     assert_eq!(rig.stack.app().heard.len(), 2, "the same response again ends nothing more");
     assert_eq!(rig.stack.app().commands, [], "an answer is not a command");
 }
+
+#[cfg(feature = "zcl-client")]
+#[test]
+fn a_request_with_the_number_of_an_open_transaction_is_no_answer_to_it() {
+    let mut rig = Rig::joined(Remote::default());
+    let read = send(&mut rig, ON_OFF, 0x40).seq();
+    for (cmd, payload, case) in REQUESTS {
+        from(&mut rig, false, ON_OFF, &[[0x08, read, cmd].as_slice(), payload].concat());
+        assert_eq!(replies(&rig, ON_OFF, read).last(), Some(&vec![0x10, read, DEFAULT_RSP, cmd, UNSUP_COMMAND]), "{case}: UNSUP_COMMAND, not SUCCESS");
+    }
+    for (cmd, payload) in [(REPORT_ATTRIBUTES, [0x00, 0x00, T_BOOL, 0x01].as_slice()), (WRITE_ATTRIBUTES_NO_RSP, &[0x00, 0x00, T_BOOL, 0x01])] {
+        from(&mut rig, false, ON_OFF, &[[0x18, read, cmd].as_slice(), payload].concat());
+    }
+    assert_eq!(rig.stack.app().heard, [Heard::Sent], "nor a report or a write without response: the transaction stays open");
+    from(&mut rig, false, ON_OFF, &[0x18, read, READ_ATTRIBUTES_RSP, 0x00, 0x00, 0x00, T_BOOL, 0x01]);
+    assert_eq!(rig.stack.app().heard, [Heard::Sent, Heard::Response(read, ON_OFF, READ_ATTRIBUTES_RSP, true, vec![0x00, 0x00, 0x00, T_BOOL, 0x01])], "the real response still ends it");
+}

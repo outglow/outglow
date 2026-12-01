@@ -886,3 +886,24 @@ fn a_progress_record_whose_partial_header_is_longer_than_its_buffer_is_dropped_a
         rec[30] = 8;
     });
 }
+
+#[test]
+fn a_manufacturer_specific_command_of_an_ota_server_is_dropped_without_an_answer() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    let image = make_image(500, 1);
+    offer(&mut net, &image, NEW);
+    net.run(500);
+    let queries = net.coord.ota_queries;
+    let heard = net.coord.zcl_rx.len();
+    let aps = net.coord.aps_frame(0x00, 1, 0x0019, 0x0104, 1, &[0x0D, 0x34, 0x12, 0x73, 0x00, 0x00, 100]);
+    net.coord.nwk_data(short, &aps);
+    net.run(2_000);
+    assert_eq!(net.coord.ota_queries, queries, "not taken for an Image Notify (ZCL8 11.13.3)");
+    let answers: Vec<_> = net.coord.zcl_rx[heard..].iter().filter(|(src, cluster, _)| *src == short && *cluster == 0x0019).collect();
+    assert_eq!(answers, Vec::<&(u16, u16, Vec<u8>)>::new(), "nor answered, a Default Response included, nor handed to the application");
+    net.coord.ota_notify(short);
+    net.run(2_000);
+    assert!(net.coord.ota_queries > queries, "the same command without the code is");
+}
