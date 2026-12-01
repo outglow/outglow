@@ -294,6 +294,12 @@ fn an_image_without_our_board_tag_or_not_matching_its_manifest_is_never_publishe
     t.put("target/tc32/bulb-tc32.bin", "a stock image, no tag");
     let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
     assert!(e.contains("does not describe"), "{e}");
+    put_image(&t, "tc32", "ESMLFzm_w6_Dimm-4.63", &["ble"], b"dimm", &clean());
+    let mut m: Value = serde_json::from_str(&std::fs::read_to_string(t.path("target/tc32/bulb-tc32.emu.json")).unwrap()).unwrap();
+    m["schema"] = json!(99);
+    t.put("target/tc32/bulb-tc32.emu.json", m.to_string());
+    let e = publish(&t.0, &module, &t.path("out"), &publishing()).unwrap_err().to_string();
+    assert!(e.contains("/target/tc32/bulb-tc32.emu.json: does not describe "), "{e}");
     let elf = tc32_elf_with(&code(), &[("FW_OFFSET", 0x6a000, 0)]);
     let stock = b"KNLT a stock image".to_vec();
     t.put("target/tc32/bulb-tc32.bin", &stock);
