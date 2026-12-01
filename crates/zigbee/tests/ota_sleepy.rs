@@ -458,6 +458,8 @@ fn the_status_and_the_offset_can_be_read_while_downloading() {
     assert_eq!(rig.read(0x0000), [[0x00, 0xF0].as_slice(), &COORD_EXT.to_le_bytes()].concat(), "UpgradeServerID: the server's IEEE address");
     assert_eq!(rig.read(0x0002)[..2], [0x00, 0x23], "CurrentFileVersion");
     assert_eq!(rig.read(0xFFFD), [0x00, 0x21, 0x04, 0x00], "ClusterRevision 4");
+    assert_eq!(rig.read(0x0007), [[0x00, 0x21].as_slice(), &node().manufacturer_code.to_le_bytes()].concat(), "ManufacturerID, the code of its Query Next Image Request (ZCL8 Table 11-10)");
+    assert_eq!(rig.read(0x0008), [[0x00, 0x21].as_slice(), &node().image_type.to_le_bytes()].concat(), "ImageTypeID, the image type of the same request, which the server's file matched");
     assert_eq!(rig.read(0x0003), [0x86], "an attribute the client does not have");
     rig.turns_until(20 * 60_000, "upgrade end", ended);
 }

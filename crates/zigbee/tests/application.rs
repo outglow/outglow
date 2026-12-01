@@ -916,9 +916,14 @@ fn the_attributes_of_the_ota_client_are_read_on_its_own_endpoint_only() {
     let version = [0x02, 0x00];
     let own = rig.asked_as(SE, EP_SE, 0x0019, 0x08, 0x00, &version);
     assert_eq!(own, [(EP_SE, SE, [&[0x10, 0x01, 0x02, 0x00, 0x00, 0x23][..], &IDENTITY.file_version.to_le_bytes()].concat())], "CurrentFileVersion of endpoint 6, which lists the OTA cluster, answered from the client to the server (ZCL8 11.10.2, 2.4.1.1.3)");
+    let ids = rig.asked_as(SE, EP_SE, 0x0019, 0x08, 0x00, &[0x07, 0x00, 0x08, 0x00]);
+    let expected = [&[0x10, 0x01, 0x07, 0x00, 0x00, 0x21][..], &IDENTITY.manufacturer_code.to_le_bytes(), &[0x08, 0x00, 0x00, 0x21], &IDENTITY.image_type.to_le_bytes()].concat();
+    assert_eq!(ids, [(EP_SE, SE, expected)], "ManufacturerID and ImageTypeID in one read (ZCL8 Table 11-10)");
     for (profile, ep) in [(HA, EP), (HA, EP_NO_GROUPS)] {
-        assert_eq!(rig.asked_as(profile, ep, 0x0019, 0x08, 0x00, &version), [], "endpoint {ep} has no OTA client: no attribute of one to read");
+        assert_eq!(rig.asked_as(profile, ep, 0x0019, 0x08, 0x00, &version), [(ep, profile, vec![0x10, 0x0B, 0x00, 0xC3])], "endpoint {ep} has no OTA client: UNSUPPORTED_CLUSTER, client to server (ZCL8 2.5.12.2)");
     }
+    assert_eq!(rig.asked_as(SE, EP_SE, 0x0019, 0x18, 0x02, &[0x02, 0x00, 0x23, 0, 0, 0, 0]), [(EP_SE, SE, vec![0x10, 0x0B, 0x02, 0x81])], "a Write Attributes of the client is UNSUP_COMMAND, as on any client side");
+    assert_eq!(rig.asked_as(SE, EP_SE, 0x0019, 0x08, 0x0B, &[0x06, 0x00]), [], "a Default Response of the server answers nothing");
 }
 
 fn match_desc(me: [u8; 2], profile: u16, ins: &[u16], outs: &[u16]) -> Vec<u8> {

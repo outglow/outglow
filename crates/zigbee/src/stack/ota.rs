@@ -62,6 +62,8 @@ const UPGRADE_SERVER_ID: u16 = 0x0000;
 const FILE_OFFSET: u16 = 0x0001;
 const CURRENT_FILE_VERSION: u16 = 0x0002;
 const IMAGE_UPGRADE_STATUS: u16 = 0x0006;
+const MANUFACTURER_ID: u16 = 0x0007;
+const IMAGE_TYPE_ID: u16 = 0x0008;
 const MINIMUM_BLOCK_PERIOD: u16 = 0x0009;
 const CLUSTER_REVISION: u16 = 0xFFFD;
 const REVISION: u16 = 4;
@@ -502,9 +504,9 @@ impl<H: Hal> Core<H> {
         Some(())
     }
 
-    pub(crate) fn ota_read(&mut self, src: u16, src_ep: u8, to: Endpoint, seq: u8, mut r: Reader) {
+    pub(crate) fn ota_read(&mut self, src: u16, src_ep: u8, to: Endpoint, seq: u8, mut r: Reader) -> bool {
         if self.ota_client.map(|c| c.0) != Some(to.id) {
-            return;
+            return false;
         }
         let mut f = Buf::new();
         f.bytes(&[FC_CLIENT_RSP, seq, READ_ATTRIBUTES_RSP]);
@@ -529,6 +531,14 @@ impl<H: Hal> Core<H> {
                     f.u32(self.node.file_version);
                 }
                 IMAGE_UPGRADE_STATUS => f.bytes(&[0x00, T_ENUM8, upgrade_status(self.ota.state)]),
+                MANUFACTURER_ID => {
+                    f.bytes(&[0x00, T_U16]);
+                    f.u16(self.node.manufacturer_code);
+                }
+                IMAGE_TYPE_ID => {
+                    f.bytes(&[0x00, T_U16]);
+                    f.u16(self.node.image_type);
+                }
                 MINIMUM_BLOCK_PERIOD if policy.block_period => {
                     f.bytes(&[0x00, T_U16]);
                     f.u16(self.ota.period);
@@ -541,6 +551,7 @@ impl<H: Hal> Core<H> {
             }
         }
         self.aps_data(src, src_ep, OTA, to.profile, to.id, f.as_slice());
+        true
     }
 
     fn ota_progress(&self) -> Buf {

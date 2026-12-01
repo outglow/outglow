@@ -97,9 +97,12 @@ broadcast transactions, 32 children, 24 held frames, 8 groups, 8 bindings.
 - **ZCL client behaviour beyond the application's.** The application sends
   cluster commands of its client side and hears the Default Responses and
   responses of its transactions (`Cx::send`, the feature `zcl-client`); the
-  stack keeps no client state of its own for a cluster, and global commands
-  to the client side (reading the attributes of a client) are dropped
-  (ZCL-10). The OTA client keeps its own sequence numbers.
+  stack keeps no client state of its own for a cluster: a global request
+  to a client side the endpoint lists (reading the attributes of a client,
+  its ClusterRevision included) is answered `UNSUP_COMMAND`, one to a
+  client side it does not list `UNSUPPORTED_CLUSTER` (ZCL8 2.5.12.2), and
+  only the OTA client's attributes are read (ZCL-10). The OTA client keeps
+  its own sequence numbers.
 - MAC beacon-enabled operation and MAC security.
 
 ## Known deviations
