@@ -5,8 +5,8 @@ board	profile	bucket	flash	ram_code	ram
 ESMLFzm_w6_Dimm-4.63	bulb	bulb_tc32	29088	1856	27642
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::net	23420	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	ble	20034	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zcl	18444	0	0
-ESMLFzm_w6_Dimm-4.63	bulb	other	17816	1384	78
+ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::zcl	18576	0	0
+ESMLFzm_w6_Dimm-4.63	bulb	other	17820	1384	78
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack::aps	12862	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	zigbee::stack	8138	0	0
 ESMLFzm_w6_Dimm-4.63	bulb	compiler_builtins	7416	0	0
