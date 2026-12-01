@@ -2,14 +2,23 @@
 # README, "Coverage and mutation testing".
 #
 # Each mutant is tested with the tests of the package it is in (cargo-mutants'
-# default), like the hand-written lists of `cargo xtask mutants`. The Zigbee
-# stack, the lamp, bulb-core and their simulator are mutated in their own
-# repository (https://github.com/outglow/zigbee); here they are git
-# dependencies, which cargo-mutants does not mutate.
+# default), like the hand-written lists of `cargo xtask mutants`. bulb-core and
+# zigbee are the exceptions, given on the command line (CI: .github/mutants-diff.sh
+# and workflow mutants.yml): bulb-core's behaviour is tested in bulb-sim, the
+# simulated bulb, so its mutants run with `-p bulb-core --test-package
+# bulb-core,bulb-sim --timeout 120` (`test_package` here would apply to every
+# package; the timeout, because cargo-mutants sets it from the unmutated run of
+# bulb-core's own tests); the stack's code is run by the lamp's tests as well as
+# its own, so zigbee's mutants run with `-p zigbee --test-package
+# zigbee,zigbee-light`, as the stack's hand-written lists do.
 
 exclude_globs = [
   # the simulated bulb the tests of bulb-core run on: a test double
   "crates/bulb-sim/**",
+  # the capped allocator every host test binary runs on: test infrastructure
+  "crates/memcap/**",
+  # the simulated network the tests of the stack and its applications run on: a test double
+  "crates/zigbee-sim/**",
   # the hand-written mutation lists of `cargo xtask mutants`: data
   "xtask/src/mutants/**",
   # outglow's glue to the Bluetooth adapter (btleplug) and the MQTT broker (rumqttc):
@@ -41,14 +50,24 @@ exclude_re = [
   # equivalent: a larger scratch buffer for a record (MAX_ITEM * 3 instead of MAX_ITEM + 3)
   "nv\\.rs:[0-9]+:38: replace \\+ with \\* in NvLog<F, N>::append",
   "nv\\.rs:[0-9]+:43: replace \\+ with \\* in NvLog<F, N>::store_pair",
+  # zigbee: the default counters of a HAL without any are HalCounters::default()
+  "replace Hal::counters -> HalCounters with Default::default\\(\\)",
+  # zigbee: the options of a route reply, 0x20 | 0x10 when the originator's extended address is
+  # in it: two bits that never overlap (every other a | b of the stack goes through util::pack)
+  "zigbee/src/stack/routing\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in Core<H>::on_route_request$",
+  # zigbee: when two times are equal, the later of them (or the sooner link status) is the same time
+  "zigbee/src/stack/routing\\.rs:[0-9]+:[0-9]+: replace > with >= in Core<H>::link_status_soon$",
+  # zigbee: a child heard exactly 2^31 ms (24.8 days) after the start counts as heard before it either way
+  "zigbee/src/stack/zdo\\.rs:.*replace < with <= in Core<H>::child_alive",
   # equivalent: of two equal record numbers, > and >= pick the same (NV_LAST, the higher of the product's or
   # the sensing's record and the lamp's)
   "^crates/zigbee-bulb/src/lib\\.rs:28:\\d+: replace > with >=$",
   "^crates/zigbee-sense/src/lib\\.rs:17:\\d+: replace > with >=$",
 ]
 
-# every package's tests with all its features: a mutant in code behind a
-# feature would otherwise not even be compiled
+# every package's tests with all its features: the zigbee crate has none on
+# by default (`cargo test -p zigbee` alone tests the stack without them), and
+# a mutant in code behind a feature would otherwise not even be compiled
 all_features = true
 
 # the timeout of a test run is 5x that of the unmutated tree, at least this:
