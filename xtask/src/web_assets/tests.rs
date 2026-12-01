@@ -222,9 +222,13 @@ fn a_stale_image_or_one_of_a_tree_with_changes_is_refused() {
     t.put("a/index.json", i.to_string());
     assert!(err(&t, COMMIT, false, &known_hashes()).ends_with("\nindex.json: of commit 0123456789ab with changes in the tree (--allow-dirty for a local look only)"));
     check(&t.path("a"), COMMIT, true, &known_hashes()).unwrap();
-    i["images"][0]["sha256"] = json!("00");
-    t.put("a/index.json", i.to_string());
-    assert!(err(&t, COMMIT, true, &known_hashes()).ends_with("index.json says another sha256, board or source_commit than images/LILYGO_T_ZigBee-1.00-1234.emu.json"));
+    for field in ["sha256", "board", "source_commit"] {
+        let mut other = i.clone();
+        other["images"][0][field] = json!("00");
+        t.put("a/index.json", other.to_string());
+        let e = err(&t, COMMIT, true, &known_hashes());
+        assert!(e.ends_with("index.json says another sha256, board or source_commit than images/LILYGO_T_ZigBee-1.00-1234.emu.json"), "{field}: {e}");
+    }
 }
 
 #[test]

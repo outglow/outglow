@@ -448,6 +448,9 @@ mod tests {
             "{e}"
         );
         assert!(e.ends_with("\n   M crates/f9.rs\n  and 2 more"), "{e}");
+        let ten: String = (0..10).map(|i| format!(" M crates/f{i}.rs\n")).collect();
+        let e = web_in(&t, &site, &linked, "7", &ten).0.unwrap_err().to_string();
+        assert!(e.ends_with("\n   M crates/f9.rs"), "{e}");
         assert_eq!(log, [format!("git -C {r} status --porcelain")]);
         let out = |a: &Args, status: &str| web_in(&t, a, &linked, "7", status).0;
         let index = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(t.path("site/public/emulator/index.json")).unwrap()).unwrap() };
