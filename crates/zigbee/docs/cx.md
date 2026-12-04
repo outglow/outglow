@@ -159,7 +159,7 @@ Every change marks `Tables` to be stored.
 # The router
 
 Values of the core for an application that shows them as attributes (the
-lamp does, on its endpoints 2 to 8):
+lamp does, on its endpoints 2 to 10):
 
 - [`relays_lost`](Cx::relays_lost): frames the node failed to relay (queue
   full, no route, or the MAC gave up), from the Diagnostics counters.

@@ -13,7 +13,6 @@ mod tests;
 use bulb_core::command::StateReport;
 use zigbee::hal::{AppItem, Hal, Wake};
 use zigbee::stack::basic::BasicInfo;
-use zigbee::stack::zcl_codes::CLUSTER_REVISION;
 use zigbee::stack::{Application, Attr, AttrInfo, Commissioning, CommissioningStatus, Cx, Endpoint, Event, NodeInfo, OtaStage, Peer, PowerDescriptor, ReportDefault, Request, Stack, Status, ZclCommand};
 use zigbee::util::{le, Long};
 use zigbee_light::{Light, LightApp};
@@ -22,7 +21,6 @@ pub use ble_diag::BleCounters;
 pub use zigbee::stack::ble_ev;
 
 pub const ENDPOINT: u8 = 1;
-pub const SETTINGS: u16 = 0xFC5F;
 pub const RECORD: AppItem = AppItem::new(18);
 #[doc = include_str!("../docs/nv-last.md")]
 pub const NV_LAST: u8 = if RECORD.get() > LightApp::NV_LAST { RECORD.get() } else { LightApp::NV_LAST };
@@ -31,12 +29,6 @@ pub const BLE_WINDOW_MAX_MIN: u16 = 1440;
 
 const PROFILE_HA: u16 = 0x0104;
 const DIAGNOSTICS: u16 = 0x0B05;
-const T_BOOL: u8 = 0x10;
-const T_U16: u8 = 0x21;
-const T_ENUM8: u8 = 0x30;
-const A_BLE_MODE: u16 = 0x0000;
-const A_BLE_WINDOW: u16 = 0x0001;
-const SETTINGS_ATTRS: [(u16, u8, bool); 4] = [(A_BLE_MODE, T_ENUM8, true), (A_BLE_WINDOW, T_U16, true), (0x0002, T_BOOL, false), (CLUSTER_REVISION, T_U16, false)];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BleMode {
@@ -64,25 +56,9 @@ impl BleMode {
     }
 }
 
-#[doc = include_str!("../docs/endpoint-clusters.md")]
-pub const fn endpoint_clusters_len(lamp: &[u16], ble: bool, more: &[u16]) -> usize {
-    lamp.len() + ble as usize + more.len()
-}
-
-#[doc = include_str!("../docs/endpoint-clusters.md")]
-pub const fn endpoint_clusters<const N: usize>(lamp: &[u16], ble: bool, more: &[u16]) -> [u16; N] {
-    assert!(N == endpoint_clusters_len(lamp, ble, more), "room for the lamp's clusters, the BLE settings and the others");
-    let mut all = [SETTINGS; N];
-    let (head, rest) = all.split_at_mut(lamp.len());
-    head.copy_from_slice(lamp);
-    rest.split_at_mut(ble as usize).1.copy_from_slice(more);
-    all
-}
-
 #[doc = include_str!("../docs/product-app.md")]
 pub struct ProductApp<A> {
     app: A,
-    clusters: &'static [u16],
     manufacturer_code: u16,
     ble: bool,
     ble_mode: BleMode,
@@ -96,10 +72,9 @@ pub type ProductStack<H, A> = Stack<H, ProductApp<A>>;
 impl<A> ProductApp<A> {
     #[doc = include_str!("../docs/product-app-new.md")]
     #[inline(always)]
-    pub fn new(app: A, manufacturer_code: u16, ble: bool, clusters: &'static [u16]) -> Self {
+    pub fn new(app: A, manufacturer_code: u16, ble: bool) -> Self {
         ProductApp {
             app,
-            clusters,
             manufacturer_code,
             ble,
             ble_mode: BleMode::On,
@@ -117,30 +92,8 @@ impl<A> ProductApp<A> {
         &mut self.app
     }
 
-    fn settings_value(&self, id: u16, out: &mut Long) {
-        match id {
-            A_BLE_MODE => out.u8(self.ble_mode.to_u8()),
-            A_BLE_WINDOW => out.u16(self.ble_window),
-            CLUSTER_REVISION => out.u16(1),
-            _ => out.u8(self.ble_active as u8),
-        }
-    }
-
-    fn settings_ok(id: u16, value: &[u8]) -> bool {
-        let v = le(value) as u16;
-        match id {
-            A_BLE_MODE => BleMode::from_u8(v as u8).is_some(),
-            _ => (1..=BLE_WINDOW_MAX_MIN).contains(&v),
-        }
-    }
-
-    fn settings_write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, id: u16, value: &[u8]) {
-        let v = le(value) as u16;
-        match id {
-            A_BLE_MODE => self.ble_mode = BleMode::from_u8(v as u8).unwrap_or(BleMode::On),
-            _ => self.ble_window = v,
-        }
-        self.store_settings(cx);
+    fn object(&self, ep: u8) -> Option<&'static objects::Object> {
+        objects::object(self.ble, ep)
     }
 
     fn forget(&mut self) {
@@ -152,8 +105,8 @@ impl<A> ProductApp<A> {
 impl<A: Light> Application for ProductApp<A> {
     fn endpoint(&self, index: usize) -> Option<Endpoint> {
         match index.checked_sub(1) {
-            None => self.app.endpoint(0).map(|e| Endpoint { in_clusters: self.clusters, ..e }),
-            Some(i) => objects::OBJECTS.get(i).map(objects::endpoint),
+            None => self.app.endpoint(0),
+            Some(i) => objects::objects(self.ble).nth(i).map(objects::endpoint),
         }
     }
 
@@ -164,14 +117,10 @@ impl<A: Light> Application for ProductApp<A> {
             }
             return;
         }
-        if let Some(o) = objects::object(ep) {
-            return objects::each_attribute(o, each);
-        }
-        if cluster != SETTINGS {
-            return self.app.attributes(ep, cluster, mfr, each);
-        }
-        for &(id, ty, writable) in SETTINGS_ATTRS.iter() {
-            each(id, AttrInfo { ty, writable, reportable: false });
+        match self.object(ep) {
+            Some(o) if mfr.is_none() && cluster == o.cluster => objects::each_attribute(o, each),
+            Some(_) => {}
+            None => self.app.attributes(ep, cluster, mfr, each),
         }
     }
 
@@ -179,17 +128,15 @@ impl<A: Light> Application for ProductApp<A> {
         if at.cluster == DIAGNOSTICS {
             return out.u32(self.ble_value(at.id).unwrap_or(0));
         }
-        match objects::object(at.ep) {
+        match self.object(at.ep) {
             Some(o) => self.object_value(cx, o, at.id, out),
-            None if at.cluster == SETTINGS => self.settings_value(at.id, out),
             None => self.app.read(cx, at, out),
         }
     }
 
     fn check(&self, at: Attr, value: &[u8]) -> Status {
-        let valid = match objects::object(at.ep) {
+        let valid = match self.object(at.ep) {
             Some(o) => objects::value_ok(o, value),
-            None if at.cluster == SETTINGS => Self::settings_ok(at.id, value),
             None => return self.app.check(at, value),
         };
         if valid {
@@ -200,15 +147,11 @@ impl<A: Light> Application for ProductApp<A> {
     }
 
     fn write<H: Hal>(&mut self, cx: &mut Cx<'_, H>, at: Attr, value: &[u8]) {
-        let object = objects::object(at.ep);
-        if object.is_none() && at.cluster != SETTINGS {
+        let Some(o) = self.object(at.ep) else {
             return self.app.write(cx, at, value);
-        }
+        };
         self.app.lamp_mut().settle_counts(cx.now());
-        match object {
-            Some(o) => self.object_write(cx, o, value),
-            None => self.settings_write(cx, at.id, value),
-        }
+        self.object_write(cx, o, value);
     }
 
     fn commands(&self, ep: u8, cluster: u16, generated: bool) -> &[u8] {
@@ -220,7 +163,7 @@ impl<A: Light> Application for ProductApp<A> {
     }
 
     fn manufacturer(&self, ep: u8, cluster: u16, code: u16) -> bool {
-        (cluster == SETTINGS && self.ble && ep == ENDPOINT && code == self.manufacturer_code) || self.app.manufacturer(ep, cluster, code)
+        self.app.manufacturer(ep, cluster, code)
     }
 
     fn tick<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
@@ -320,7 +263,7 @@ impl<A: Light> Application for ProductApp<A> {
 
     fn dump_state(&self, w: &mut dyn core::fmt::Write) -> core::fmt::Result {
         self.app.dump_state(w)?;
-        let ProductApp { app: _, clusters: _, manufacturer_code: _, ble: _, ble_mode, ble_window, ble_active, ble_counters } = self;
+        let ProductApp { app: _, manufacturer_code: _, ble: _, ble_mode, ble_window, ble_active, ble_counters } = self;
         writeln!(w, "ble_mode {ble_mode:?}")?;
         writeln!(w, "ble_window {ble_window:?}")?;
         writeln!(w, "ble_active {ble_active:?}")?;

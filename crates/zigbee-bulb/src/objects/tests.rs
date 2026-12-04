@@ -8,7 +8,7 @@ fn the_objects_show_the_frames_lost_the_retries_and_whether_end_devices_may_join
             if let Some(allow) = allow {
                 cx.allow_children(allow);
             }
-            app.object_present(cx, super::object(ep).unwrap())
+            app.object_present(cx, super::object(true, ep).unwrap())
         })
     };
     assert_eq!([2, 3].map(|ep| f32::from_bits(present(ep, None))), [0.0, 0.0], "nothing relayed, nothing sent");

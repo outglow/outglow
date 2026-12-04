@@ -95,10 +95,10 @@ fn match_descriptor_lists_the_light_and_the_objects_serving_the_clusters() {
     assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0x0104, &[ON_OFF])), Some(vec![0x00, s[0], s[1], 1, 1]));
     assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0x0104, &[0x000C])), Some(vec![0x00, s[0], s[1], 5, 2, 3, 4, 5, 6]));
     assert_eq!(
-        ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0xFFFF, &[0x0010, LEVEL, 0x000D])),
-        Some(vec![0x00, s[0], s[1], 3, 1, 7, 8])
+        ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0xFFFF, &[0x0011, LEVEL, 0x000E, 0x0014, 0x000F])),
+        Some(vec![0x00, s[0], s[1], 5, 1, 7, 8, 9, 10])
     );
-    assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req([0xFD, 0xFF], 0x0104, &[0x000D])), Some(vec![0x00, s[0], s[1], 1, 8]));
+    assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req([0xFD, 0xFF], 0x0104, &[0x000E])), Some(vec![0x00, s[0], s[1], 1, 8]));
     assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0x0109, &[ON_OFF])), Some(vec![0x00, s[0], s[1], 0]));
     assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req([0x34, 0x12], 0x0104, &[ON_OFF])), Some(vec![0x00, s[0], s[1], 0]));
     assert_eq!(ask(&mut net, short, MATCH_DESC_REQ, &req(s, 0x0104, &[0x0B04])), Some(vec![0x00, s[0], s[1], 0]));
@@ -114,8 +114,8 @@ fn bind_requests_are_checked_against_the_spec_statuses() {
     let coord = unicast_dst(COORD_EXT, 1);
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, ON_OFF, &[2, 0x34, 0x12])), Some(vec![0x84]));
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me ^ 1, 1, ON_OFF, &coord)), Some(vec![0x84]));
-    assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 9, ON_OFF, &coord)), Some(vec![0x82]));
-    assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 7, 0x0010, &coord)), Some(vec![0x00]));
+    assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 11, ON_OFF, &coord)), Some(vec![0x82]));
+    assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 7, 0x0011, &coord)), Some(vec![0x00]));
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, ON_OFF, &coord)), Some(vec![0x00]));
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, ON_OFF, &coord)), Some(vec![0x00]), "already bound");
     assert_eq!(ask(&mut net, short, MGMT_BIND_REQ, &[0]).unwrap()[..3], [0x00, 2, 0]);
@@ -132,8 +132,8 @@ fn the_active_endpoints_are_the_light_the_objects_and_green_power() {
     let s = short.to_le_bytes();
     let seq = net.coord.zdo(short, 0x0005, &s);
     net.run(50);
-    assert_eq!(net.coord.last_zdo(short, 0x8005).unwrap(), vec![seq, 0x00, s[0], s[1], 9, 1, 2, 3, 4, 5, 6, 7, 8, 242]);
-    for (ep, device, cluster) in [(2u8, 0x000Cu16, 0x000Cu16), (7, 0x0005, 0x0010), (8, 0x0005, 0x000D)] {
+    assert_eq!(net.coord.last_zdo(short, 0x8005).unwrap(), vec![seq, 0x00, s[0], s[1], 11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 242]);
+    for (ep, device, cluster) in [(2u8, 0x000Cu16, 0x000Cu16), (7, 0x0005, 0x0011), (8, 0x0005, 0x000E), (9, 0x0005, 0x0014), (10, 0x000C, 0x000F)] {
         let seq = net.coord.zdo(short, 0x0004, &[s[0], s[1], ep]);
         net.run(50);
         let d = device.to_le_bytes();

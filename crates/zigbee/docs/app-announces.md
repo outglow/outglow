@@ -24,5 +24,5 @@ The lamp announces On/Off, the level and the colour temperature of its
 endpoint 1, the attributes it reports by default, from the light state
 (`zigbee_light::LightStackExt::set_light`) and the commands it
 predicts; the other attributes of the lamp (the colour of a moving hue, the
-values of its endpoints 2 to 8) change by themselves and stay read once a
+values of its endpoints 2 to 10) change by themselves and stay read once a
 second.

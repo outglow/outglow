@@ -10,10 +10,15 @@ pub fn def() -> SimDef {
 
 const D: NodeId = NodeId::Dut;
 const EP: u8 = 1;
-const SETTINGS: u16 = 0xFC5F;
-const CODE: u16 = 0x1141;
-const T_ENUM8: u8 = 0x30;
+const WINDOW: (u8, u16) = (8, 0x000E);
+const MODE: (u8, u16) = (9, 0x0014);
+const RUNNING: (u8, u16) = (10, 0x000F);
+const PRESENT_VALUE: u16 = 0x0055;
 const T_U16: u8 = 0x21;
+const T_SINGLE: u8 = 0x39;
+const ALWAYS: u16 = 1;
+const WINDOWED: u16 = 2;
+const OFF: u16 = 3;
 
 fn until(b: &mut Bench, max_ms: f64, step: f64, mut cond: impl FnMut(&Bench) -> bool) -> R<bool> {
     let end = b.t(D) + max_ms;
@@ -23,39 +28,43 @@ fn until(b: &mut Bench, max_ms: f64, step: f64, mut cond: impl FnMut(&Bench) -> 
     Ok(cond(b))
 }
 
-fn settings_cmd(b: &mut Bench, short: u16, cmd: u8, resp: u8, payload: &[u8], code: Option<u16>) -> R<Option<Vec<u8>>> {
+fn object_cmd(b: &mut Bench, short: u16, (ep, cluster): (u8, u16), cmd: u8, resp: u8, payload: &[u8]) -> R<Option<Vec<u8>>> {
     let c = &mut b.w.coord;
     let seq = nx(&mut c.st.zcl_seq);
-    let mut aps = vec![0x40, EP];
-    aps.extend_from_slice(&SETTINGS.to_le_bytes());
+    let mut aps = vec![0x40, ep];
+    aps.extend_from_slice(&cluster.to_le_bytes());
     aps.extend_from_slice(&0x0104u16.to_le_bytes());
-    aps.extend_from_slice(&[0x01, nx(&mut c.st.aps_ctr)]);
-    match code {
-        Some(code) => {
-            aps.push(0x04);
-            aps.extend_from_slice(&code.to_le_bytes());
-        }
-        None => aps.push(0x00),
-    }
-    aps.extend_from_slice(&[seq, cmd]);
+    aps.extend_from_slice(&[0x01, nx(&mut c.st.aps_ctr), 0x00, seq, cmd]);
     aps.extend_from_slice(payload);
     let n0 = c.zcl_rsp.len();
     c.nwk_send_data(&mut b.w.air, short, &aps);
-    let got = |b: &Bench| b.w.coord.zcl_rsp[n0..].iter().find(|r| r.cluster == SETTINGS && r.cmd == Some(resp)).map(|r| r.body.clone());
+    let got = |b: &Bench| b.w.coord.zcl_rsp[n0..].iter().find(|r| r.cluster == cluster && r.cmd == Some(resp)).map(|r| r.body.clone());
     until(b, 1500.0, 5.0, |b| got(b).is_some())?;
     Ok(got(b))
 }
 
-fn read(b: &mut Bench, short: u16, attr: u16) -> R<Option<Vec<u8>>> {
-    let rsp = settings_cmd(b, short, 0x00, 0x01, &attr.to_le_bytes(), Some(CODE))?;
+fn read(b: &mut Bench, short: u16, object: (u8, u16)) -> R<Option<Vec<u8>>> {
+    let rsp = object_cmd(b, short, object, 0x00, 0x01, &PRESENT_VALUE.to_le_bytes())?;
     Ok(rsp.filter(|p| p.len() >= 5 && p[2] == 0).map(|p| p[4..].to_vec()))
 }
 
-fn write(b: &mut Bench, short: u16, attr: u16, ty: u8, value: &[u8], code: Option<u16>) -> R<Option<Vec<u8>>> {
-    let mut p = attr.to_le_bytes().to_vec();
+fn write(b: &mut Bench, short: u16, object: (u8, u16), ty: u8, value: &[u8]) -> R<Option<Vec<u8>>> {
+    let mut p = PRESENT_VALUE.to_le_bytes().to_vec();
     p.push(ty);
     p.extend_from_slice(value);
-    settings_cmd(b, short, 0x02, 0x04, &p, code)
+    object_cmd(b, short, object, 0x02, 0x04, &p)
+}
+
+fn set_mode(b: &mut Bench, short: u16, state: u16) -> R<Option<Vec<u8>>> {
+    write(b, short, MODE, T_U16, &state.to_le_bytes())
+}
+
+fn state(mode: &Option<Vec<u8>>) -> Option<u16> {
+    mode.as_ref().filter(|v| v.len() == 2).map(|v| u16::from_le_bytes([v[0], v[1]]))
+}
+
+fn minutes(window: &Option<Vec<u8>>) -> Option<f32> {
+    window.as_ref().filter(|v| v.len() == 4).map(|v| f32::from_le_bytes([v[0], v[1], v[2], v[3]]))
 }
 
 #[derive(Clone, Copy)]
@@ -117,43 +126,43 @@ fn run(cx: &mut SimCtx) -> R<()> {
     let t0 = b.t(D);
     b.run(D, 3000.0)?;
     let n = adverts(&b, m, t0);
-    let (mode, window, active) = (read(&mut b, short, 0x0000)?, read(&mut b, short, 0x0001)?, read(&mut b, short, 0x0002)?);
-    check(cx, "out of the box: mode 0 (always), window 20 min, BLE running", mode == Some(vec![0]) && window == Some(vec![20, 0]) && active == Some(vec![1]),
+    let (mode, window, active) = (read(&mut b, short, MODE)?, read(&mut b, short, WINDOW)?, read(&mut b, short, RUNNING)?);
+    check(cx, "out of the box: mode 1 (always on), window 20 min, BLE running", state(&mode) == Some(ALWAYS) && minutes(&window) == Some(20.0) && active == Some(vec![1]),
           &format!("mode {}, window {}, running {}", show(&mode), show(&window), show(&active)));
     check(cx, "and the bulb advertises", n >= 8, &format!("{n} advertising events in 3 s"));
 
-    let w = write(&mut b, short, 0x0000, T_ENUM8, &[2], Some(CODE))?;
-    check(cx, "mode 2 (off) written with the manufacturer code", w == Some(vec![0]), &show(&w));
+    let w = set_mode(&mut b, short, OFF)?;
+    check(cx, "mode 3 (off) written to the Multistate Value", w == Some(vec![0]), &show(&w));
     b.run(D, 300.0)?;
     let t0 = b.t(D);
     b.run(D, 5000.0)?;
     let n = adverts(&b, m, t0);
     check(cx, "BLE off: no advertising for 5 s", n == 0, &format!("{n} advertising events"));
-    let active = read(&mut b, short, 0x0002)?;
-    check(cx, "attribute 0x0002 says BLE is not running", active == Some(vec![0]), &show(&active));
+    let active = read(&mut b, short, RUNNING)?;
+    check(cx, "the Binary Input says BLE is not running", active == Some(vec![0]), &show(&active));
     let answers = basic_answers(&mut b, short, 10)?;
     let okn = answers.iter().filter(|a| a.is_some()).count();
     let fmt = |v: &[Option<f64>]| v.iter().map(|a| a.map_or("-".into(), |t| format!("{t:.0}"))).collect::<Vec<_>>().join(" ");
     check(cx, "Zigbee goes on", okn == 10, &format!("{okn}/10 reads answered (ms): {}; with BLE on before: {}", fmt(&answers), fmt(&answers_on)));
 
-    let w = write(&mut b, short, 0x0000, T_ENUM8, &[0], None)?;
+    let w = set_mode(&mut b, short, ALWAYS)?;
     let t0 = b.t(D);
     b.run(D, 3000.0)?;
     let n = adverts(&b, m, t0);
-    check(cx, "mode 0 written without the code: advertising again", w == Some(vec![0]) && n >= 8, &format!("write {}, {n} advertising events in 3 s", show(&w)));
+    check(cx, "mode 1 written: advertising again", w == Some(vec![0]) && n >= 8, &format!("write {}, {n} advertising events in 3 s", show(&w)));
 
     b.ble_connect(D, 24, Some(1600.0));
     let adva = b.ble_wait_connected(D, 15000.0)?;
     check(cx, "a central connects", adva.is_some(), &adva.clone().unwrap_or_default());
     if adva.is_some() {
         let rsp = b.att_ok(D, &[0x0a, 0x0b, 0x00])?;
-        let w = write(&mut b, short, 0x0000, T_ENUM8, &[2], Some(CODE))?;
+        let w = set_mode(&mut b, short, OFF)?;
         b.run(D, 200.0)?;
         let s0 = b.ble_stats(D);
         b.run(D, 3000.0)?;
         let s1 = b.ble_stats(D);
         let (events, missed) = (s1.events - s0.events, s1.missed - s0.missed);
-        check(cx, "mode 2 during the connection: the bulb leaves it, no connection event is answered",
+        check(cx, "mode 3 during the connection: the bulb leaves it, no connection event is answered",
               rsp == b"\x0bAwoX" && w == Some(vec![0]) && events > 50 && missed == events,
               &format!("{missed} of {events} events unanswered"));
         let t0 = b.t(D);
@@ -162,7 +171,7 @@ fn run(cx: &mut SimCtx) -> R<()> {
         check(cx, "and nothing is advertised after it", n == 0, &format!("{n} advertising events in 3 s"));
     }
 
-    write(&mut b, short, 0x0000, T_ENUM8, &[0], Some(CODE))?;
+    set_mode(&mut b, short, ALWAYS)?;
     b.run(D, 1000.0)?;
     b.ble_connect(D, 24, Some(1600.0));
     let adva = b.ble_wait_connected(D, 15000.0)?;
@@ -186,7 +195,7 @@ fn run(cx: &mut SimCtx) -> R<()> {
             let half = pkts.len() / 2;
             for (i, pkt) in pkts {
                 if i == half {
-                    let w = write(&mut b, short, 0x0000, T_ENUM8, &[2], Some(CODE))?;
+                    let w = set_mode(&mut b, short, OFF)?;
                     if w != Some(vec![0]) {
                         return Ok(Err(format!("write {}", show(&w))));
                     }
@@ -221,8 +230,8 @@ fn run(cx: &mut SimCtx) -> R<()> {
         check(cx, "a central connects for the update", false, "");
     }
 
-    let w1 = write(&mut b, short, 0x0001, T_U16, &[1, 0], Some(CODE))?;
-    let w2 = write(&mut b, short, 0x0000, T_ENUM8, &[1], Some(CODE))?;
+    let w1 = write(&mut b, short, WINDOW, T_SINGLE, &1.0f32.to_le_bytes())?;
+    let w2 = set_mode(&mut b, short, WINDOWED)?;
     b.w.reboot().map_err(Stop::Error)?;
     m = mark(&b);
     let boot = b.t(D);
@@ -232,21 +241,21 @@ fn run(cx: &mut SimCtx) -> R<()> {
     let n = adverts(&b, m, t0);
     check(cx, "window 1 min, power cycle: advertising right after power-on", w1 == Some(vec![0]) && w2 == Some(vec![0]) && n >= 8,
           &format!("{n} advertising events in 3 s"));
-    let (mode, window, active) = (read(&mut b, short, 0x0000)?, read(&mut b, short, 0x0001)?, read(&mut b, short, 0x0002)?);
+    let (mode, window, active) = (read(&mut b, short, MODE)?, read(&mut b, short, WINDOW)?, read(&mut b, short, RUNNING)?);
     check(cx, "the setting outlives the power cycle; BLE runs inside the window",
-          mode == Some(vec![1]) && window == Some(vec![1, 0]) && active == Some(vec![1]),
+          state(&mode) == Some(WINDOWED) && minutes(&window) == Some(1.0) && active == Some(vec![1]),
           &format!("mode {}, window {}, running {}", show(&mode), show(&window), show(&active)));
     b.run_ms(D, boot + 60_500.0)?;
     let inside = adverts_between(&b, m, boot + 55_000.0, boot + 59_500.0);
     let t0 = b.t(D);
     b.run(D, 5000.0)?;
     let n = adverts(&b, m, t0);
-    let active = read(&mut b, short, 0x0002)?;
+    let active = read(&mut b, short, RUNNING)?;
     check(cx, "still advertising at 55 to 60 s after power-on", inside >= 8, &format!("{inside} advertising events"));
-    check(cx, "a minute after power-on: no advertising, attribute 0x0002 reads 0", n == 0 && active == Some(vec![0]),
+    check(cx, "a minute after power-on: no advertising, the Binary Input reads 0", n == 0 && active == Some(vec![0]),
           &format!("{n} advertising events from {:.1} s after power-on, running {}", (t0 - boot) / 1000.0, show(&active)));
 
-    write(&mut b, short, 0x0000, T_ENUM8, &[2], Some(CODE))?;
+    set_mode(&mut b, short, OFF)?;
     b.run(D, 1000.0)?;
     let mut during = 0;
     for s in [1.0, 1.0, 1.0, 12.0, 12.0] {
@@ -256,7 +265,7 @@ fn run(cx: &mut SimCtx) -> R<()> {
         b.run(D, s * 1000.0)?;
         during += adverts(&b, m, t0);
     }
-    check(cx, "mode 2: nothing advertised over five power-ons", during == 0, &format!("{during} advertising events"));
+    check(cx, "mode 3: nothing advertised over five power-ons", during == 0, &format!("{during} advertising events"));
     b.w.reboot().map_err(Stop::Error)?;
     m = mark(&b);
     b.run(D, 1500.0)?;

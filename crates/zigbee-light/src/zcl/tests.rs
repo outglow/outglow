@@ -111,7 +111,7 @@ fn the_lamp_of_a_bare_light_is_itself_and_its_other_endpoints_take_no_command() 
     let s = stack_at(1_000, COLOUR);
     assert!(core::ptr::eq(s.app().lamp(), s.app()));
     assert!(!s.app().commands(1, 0x0006, false).is_empty());
-    assert!(s.app().commands(2, 0x0006, false).is_empty(), "the product's objects on endpoints 2 to 8 are not the lamp's");
+    assert!(s.app().commands(2, 0x0006, false).is_empty(), "the product's objects on endpoints 2 to 10 are not the lamp's");
 }
 
 #[test]

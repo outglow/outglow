@@ -5,7 +5,7 @@ use scenarios::session::{aps_cmd_name, nwk_cmd_name};
 
 use crate::layout::{ATTRS_LEN, ATTRS_TRUNCATED, ATTR_NONE};
 
-pub const CLUSTERS: [(u16, &str); 26] = [
+pub const CLUSTERS: [(u16, &str); 28] = [
     (0x0000, "Basic"),
     (0x0001, "Power Configuration"),
     (0x0002, "Device Temperature"),
@@ -18,8 +18,11 @@ pub const CLUSTERS: [(u16, &str); 26] = [
     (0x000A, "Time"),
     (0x000C, "Analog Input"),
     (0x000D, "Analog Output"),
+    (0x000E, "Analog Value"),
     (0x000F, "Binary Input"),
     (0x0010, "Binary Output"),
+    (0x0011, "Binary Value"),
+    (0x0014, "Multistate Value"),
     (0x0019, "OTA Upgrade"),
     (0x0020, "Poll Control"),
     (0x0021, "Green Power"),
@@ -29,7 +32,6 @@ pub const CLUSTERS: [(u16, &str); 26] = [
     (0x0406, "Occupancy Sensing"),
     (0x0B05, "Diagnostics"),
     (0x1000, "Touchlink"),
-    (0xFC5F, "BLE settings"),
     (0x0B04, "Electrical Measurement"),
     (0x0702, "Metering"),
 ];

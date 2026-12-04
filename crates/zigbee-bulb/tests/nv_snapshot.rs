@@ -58,7 +58,10 @@ const GP: u16 = 0x0021;
 const COLOR: u16 = 0x0300;
 const OCCUPANCY: u16 = 0x0406;
 const DIAGNOSTICS: u16 = 0x0B05;
-const SETTINGS: u16 = 0xFC5F;
+const ANALOG_VALUE: u16 = 0x000E;
+const MULTISTATE_VALUE: u16 = 0x0014;
+const PRESENT_VALUE: u16 = 0x0055;
+const T_SINGLE: u8 = 0x39;
 const CODE: u16 = 0x1141;
 
 const BIND_REQ: u16 = 0x0021;
@@ -180,6 +183,20 @@ pub(crate) fn write(net: &mut Net, short: u16, cluster: u16, attr: u16, ty: u8, 
     assert_eq!(net.coord.last_zcl(short, cluster, 0x04), Some(vec![0x18, seq, 0x04, 0x00]), "cluster {cluster:#06x} attribute {attr:#06x}");
 }
 
+pub(crate) fn write_ep(net: &mut Net, short: u16, ep: u8, cluster: u16, attr: u16, ty: u8, value: &[u8]) {
+    let mut p = attr.to_le_bytes().to_vec();
+    p.push(ty);
+    p.extend_from_slice(value);
+    let seq = net.coord.zcl_ep(short, ep, cluster, 0x00, 0x02, &p);
+    net.run(100);
+    assert_eq!(net.coord.last_zcl_ep(short, ep, cluster, 0x04), Some(vec![0x18, seq, 0x04, 0x00]), "ep {ep} cluster {cluster:#06x} attribute {attr:#06x}");
+}
+
+fn ble_window(net: &mut Net, short: u16) {
+    write_ep(net, short, 8, ANALOG_VALUE, PRESENT_VALUE, T_SINGLE, &(BLE_WINDOW_MIN as f32).to_le_bytes());
+}
+
+#[allow(dead_code)]
 pub(crate) fn read_mfr(net: &mut Net, short: u16, cluster: u16, attr: u16) -> Vec<u8> {
     let a = attr.to_le_bytes();
     let seq = net.coord.zcl_mfr(short, cluster, 0x00, CODE, 0x00, &a);
@@ -189,6 +206,7 @@ pub(crate) fn read_mfr(net: &mut Net, short: u16, cluster: u16, attr: u16) -> Ve
     rsp[8..].to_vec()
 }
 
+#[allow(dead_code)]
 pub(crate) fn write_mfr(net: &mut Net, short: u16, cluster: u16, attr: u16, ty: u8, value: &[u8]) {
     let mut p = attr.to_le_bytes().to_vec();
     p.push(ty);
@@ -504,8 +522,8 @@ fn populate(identity: Identity) -> (Net, usize) {
         write(&mut net, short, COLOR, 0x000F, T_BITMAP8, &[COLOR_OPTIONS]);
     }
     store_scenes(&mut net, short, &identity);
-    write_mfr(&mut net, short, SETTINGS, 0x0001, T_U16, &BLE_WINDOW_MIN.to_le_bytes());
-    write_mfr(&mut net, short, SETTINGS, 0x0000, T_ENUM8, &[1]);
+    ble_window(&mut net, short);
+    write_ep(&mut net, short, 9, MULTISTATE_VALUE, PRESENT_VALUE, T_U16, &2u16.to_le_bytes());
     for pairing in pairings().iter().chain(sensor_pairings().iter()) {
         net.coord.gp_pair(pairing);
         net.run(200);
@@ -1063,9 +1081,8 @@ fn the_ble_settings_come_back() {
         let mut r = restored(bulb, identity);
         let stack = &r.net.nodes[r.n].stack;
         assert_eq!((stack.ble_mode(), stack.ble_window_minutes()), (BleMode::Window, BLE_WINDOW_MIN), "{bulb}");
-        assert_eq!(read_mfr(&mut r.net, r.short, SETTINGS, 0x0000), vec![T_ENUM8, 1], "{bulb}");
-        assert_eq!(read_mfr(&mut r.net, r.short, SETTINGS, 0x0001), [vec![T_U16], BLE_WINDOW_MIN.to_le_bytes().to_vec()].concat(), "{bulb}");
-        assert_eq!(read(&mut r.net, r.short, 8, 0x000D, 0x0055), [vec![0x39], (BLE_WINDOW_MIN as f32).to_le_bytes().to_vec()].concat(), "{bulb}");
+        assert_eq!(read(&mut r.net, r.short, 9, MULTISTATE_VALUE, PRESENT_VALUE), vec![T_U16, 2, 0], "{bulb}: state 2, the window");
+        assert_eq!(read(&mut r.net, r.short, 8, ANALOG_VALUE, PRESENT_VALUE), [vec![T_SINGLE], (BLE_WINDOW_MIN as f32).to_le_bytes().to_vec()].concat(), "{bulb}");
     }
 }
 
@@ -1141,7 +1158,7 @@ fn the_reports_of_the_objects_are_written_again_byte_for_byte() {
 
 #[test]
 fn the_ble_settings_are_written_again_byte_for_byte() {
-    write_again(|r, _| write_mfr(&mut r.net, r.short, SETTINGS, 0x0001, T_U16, &BLE_WINDOW_MIN.to_le_bytes()), &[SETTINGS_RECORD]);
+    write_again(|r, _| ble_window(&mut r.net, r.short), &[SETTINGS_RECORD]);
 }
 
 #[test]

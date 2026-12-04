@@ -12,7 +12,7 @@ mod objects;
 mod settings;
 mod zcl;
 
-use zigbee_bulb::{ProductApp, SETTINGS};
+use zigbee_bulb::ProductApp;
 use zigbee_light::{Identity, LightApp};
 use zigbee_sense::Sensing;
 
@@ -21,9 +21,9 @@ type Net = sim::NetOf<Bulb>;
 
 impl sim::SimApp for Bulb {
     fn build(now: u32, identity: &Identity) -> Self {
-        let clusters = [LightApp::clusters(identity), &[SETTINGS], &zigbee_sense::CLUSTERS].concat().leak();
+        let clusters = [LightApp::clusters(identity), &zigbee_sense::CLUSTERS].concat().leak();
         let sensing = Sensing::new(now, LightApp::new(now, identity), identity.manufacturer_code, clusters);
-        ProductApp::new(sensing, identity.manufacturer_code, true, clusters)
+        ProductApp::new(sensing, identity.manufacturer_code, true)
     }
 
     fn polled_always(&self) -> bool {

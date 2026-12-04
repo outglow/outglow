@@ -7,32 +7,27 @@ application around it such as the motion sensing of `zigbee-sense`
 (`ProductApp<Sensing<LightApp>>` in the firmware), and passes everything on
 to it but
 
-- the BLE settings: the manufacturer cluster 0xFC5F ([`SETTINGS`]) on
-  endpoint 1, with the mode of BLE ([`BleMode`]: on, for a window after
-  power-on, or off), the minutes of the window and whether BLE runs now;
-  writable with the node's manufacturer code, offered only when the product
-  has BLE (`ble` of [`ProductApp::new`]);
-- their NV record 18 ([`RECORD`]), as the firmware always wrote it:
-  version 1, the mode, the minutes;
-- endpoints 2 to 8, one Analog Input, Analog Output or Binary Output
-  cluster each (ZCL8 3.14), showing values of the router from
-  [`Cx`](zigbee::stack::Cx): relayed frames lost, MAC retries, the share of
-  radio time lent to BLE, router neighbours, end-device children, whether
-  end devices may join (writable) and the BLE window after power-on
-  (writable, 0 for BLE always on);
+- endpoints 2 to 10, one standard object each (ZCL8 3.14: Analog Input,
+  Analog Value, Binary Input, Binary Value or Multistate Value), showing
+  values of the router from [`Cx`](zigbee::stack::Cx) (relayed frames lost,
+  MAC retries, the share of radio time lent to BLE, router neighbours,
+  end-device children) and the settings: whether end devices may join, and
+  the BLE settings, the window after power-on in minutes, the mode of BLE
+  ([`BleMode`]: always on, for the window after power-on, or off) and
+  whether BLE runs now; the BLE objects only when the product has BLE
+  (`ble` of [`ProductApp::new`]); see `docs/objects.md`;
+- the NV record 18 of the BLE settings ([`RECORD`]), as the firmware always
+  wrote it: version 1, the mode, the minutes;
 - the BLE counters of the Diagnostics cluster, manufacturer-specific
   attributes 0x5041 to 0x504C on endpoint 1 ([`BleCounters`]), and the
   events of BLE in the core's log ([`ble_ev`]).
 
-The input clusters of endpoint 1 are given to [`ProductApp::new`] as one
-`'static` list: the lamp's ([`LightApp::clusters`](zigbee_light::LightApp::clusters)),
-0xFC5F when the product has BLE, and those of the applications around the
-lamp ([`endpoint_clusters`] makes it at compile time). [`ProductStackExt`]
-adds the product's methods to its stack: the BLE settings for the firmware's
+Endpoint 1 is the lamp's, or that of the application around it, as it is:
+the product adds no cluster to it. [`ProductStackExt`] adds the product's methods to its stack: the BLE settings for the firmware's
 BLE stack, and the counters the firmware hands back.
 
 ```text
-ProductApp::new(app, manufacturer_code, ble, clusters) -> ProductApp<A>
+ProductApp::new(app, manufacturer_code, ble) -> ProductApp<A>
 stack.ble_mode() / ble_window_minutes()                (ProductStackExt)
 stack.set_ble_active(on) / set_ble_counters(counters)  (ProductStackExt)
 ```

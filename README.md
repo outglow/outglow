@@ -45,7 +45,7 @@ Written from scratch in Rust, with no vendor code: the chip start-up, the
 | `crates/zigbee` | Zigbee PRO stack, `no_std`, no allocation, no `unsafe`; generic over its HAL and its application, with no light in it |
 | `crates/zigbee-light` | the lamp on the stack, a pure light: On/Off, Level, Color Control, Scenes, the light side of Identify and Groups, the lamp's attribute tables |
 | `crates/zigbee-sense` | the bulb's motion sensing on the stack, an application around the lamp |
-| `crates/zigbee-bulb` | the Outglow bulb's application around the lamp: the BLE settings (0xFC5F), the diagnostic objects on endpoints 2 to 8, the BLE counters of Diagnostics |
+| `crates/zigbee-bulb` | the Outglow bulb's application around the lamp: the standard objects on endpoints 2 to 10 (diagnostics and the BLE settings), the BLE counters of Diagnostics |
 | `crates/zigbee-sensors` | measurement and sensing clusters for an application on the stack: Temperature, Relative Humidity, Illuminance, Occupancy, one feature each |
 | `crates/zigbee-sim` | the simulated network the tests of the stack and its applications run on (not published) |
 | `crates/zigbee-examples` | devices other than the lamp on the core alone, the proof that it is generic: a mains-powered plug (not published) |

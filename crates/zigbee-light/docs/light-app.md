@@ -15,8 +15,8 @@ Diagnostics (served by the core) and the touchlink commissioning cluster;
 OTA Upgrade as its output cluster ([`LightApp::clusters`] lists the input
 clusters). A product adds its own around it: the motion sensing of the
 crate `zigbee-sense` its two clusters after the lamp's, the Outglow bulb of
-`zigbee-bulb` its BLE settings cluster 0xFC5F, its objects on endpoints 2
-to 8 and the BLE counters of Diagnostics.
+`zigbee-bulb` its standard objects on endpoints 2 to 10 (the BLE settings
+among them) and the BLE counters of Diagnostics.
 
 What it adds on top of the trait are the methods of [`LightStackExt`] on
 its stack: [`poll`](LightStackExt::poll) (a step, then the oldest queued

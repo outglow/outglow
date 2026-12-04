@@ -135,15 +135,21 @@ fn out_of_service(net: &mut Net, short: u16, ep: u8, cluster: u16) -> Vec<u8> {
 }
 
 #[test]
-fn the_ble_window_object_is_out_of_service_while_ble_is_off() {
+fn no_object_is_out_of_service_and_the_status_flags_say_so() {
     let mut net = Net::new();
     let n = net.join_node();
     let short = net.nodes[n].short();
-    assert_eq!(out_of_service(&mut net, short, 8, 0x000D), vec![0x51, 0x00, 0x00, 0x10, 0]);
-    net.coord.zcl_mfr(short, 0xFC5F, 0x00, 0x1141, 0x02, &[0x00, 0x00, 0x30, 2]);
+    net.coord.zcl_ep(short, 9, 0x0014, 0x00, 0x02, &[0x55, 0x00, 0x21, 3, 0]);
     net.run(100);
-    assert_eq!(out_of_service(&mut net, short, 8, 0x000D), vec![0x51, 0x00, 0x00, 0x10, 1]);
-    assert_eq!(out_of_service(&mut net, short, 7, 0x0010), vec![0x51, 0x00, 0x00, 0x10, 0], "only the window");
+    for (ep, cluster) in [(2u8, ANALOG_INPUT), (7, 0x0011), (8, 0x000E), (9, 0x0014), (10, 0x000F)] {
+        assert_eq!(out_of_service(&mut net, short, ep, cluster), vec![0x51, 0x00, 0x00, 0x10, 0], "endpoint {ep}, BLE off or not");
+        let seq = net.coord.zcl_ep(short, ep, cluster, 0x00, 0x00, &[0x6F, 0x00]);
+        net.run(60);
+        assert_eq!(net.coord.last_zcl_ep(short, ep, cluster, 0x01).unwrap(), vec![0x18, seq, 0x01, 0x6F, 0x00, 0x00, 0x18, 0], "StatusFlags, OUT_OF_SERVICE as OutOfService");
+        let seq = net.coord.zcl_ep(short, ep, cluster, 0x00, 0x02, &[0x51, 0x00, 0x10, 1]);
+        net.run(60);
+        assert_eq!(net.coord.last_zcl_ep(short, ep, cluster, 0x04).unwrap(), vec![0x18, seq, 0x04, 0x88, 0x51, 0x00], "R*W: read-only here");
+    }
 }
 
 #[test]
@@ -153,11 +159,11 @@ fn every_analog_object_has_the_units_and_application_type_a_generic_controller_r
     let short = net.nodes[n].short();
     let objects = [
         (2u8, ANALOG_INPUT, 95u16, 0x000C_0000u32),
-        (3, ANALOG_INPUT, 95, 0x00FF_0000),
-        (4, ANALOG_INPUT, 98, 0x0004_0000),
+        (3, ANALOG_INPUT, 95, 0x00FF_FFFF),
+        (4, ANALOG_INPUT, 98, 0x0004_FFFF),
         (5, ANALOG_INPUT, 95, 0x000C_0000),
         (6, ANALOG_INPUT, 95, 0x000C_0000),
-        (8, 0x000D, 72, 0x01FF_0000),
+        (8, 0x000E, 72, 0x02FF_FFFF),
     ];
     for (ep, cluster, units, app_type) in objects {
         let seq = net.coord.zcl_ep(short, ep, cluster, 0x00, 0x00, &[0x75, 0x00, 0x00, 0x01]);
@@ -292,7 +298,7 @@ fn end_devices_are_allowed_until_written_otherwise() {
     let n = net.join_node();
     let short = net.nodes[n].short();
     assert!(net.nodes[n].stack.allows_children());
-    net.coord.zcl_ep(short, 7, 0x0010, 0x00, 0x02, &[0x55, 0x00, 0x10, 0]);
+    net.coord.zcl_ep(short, 7, 0x0011, 0x00, 0x02, &[0x55, 0x00, 0x10, 0]);
     net.run(100);
     assert!(!net.nodes[n].stack.allows_children());
 }
@@ -306,4 +312,40 @@ fn the_share_of_radio_time_lent_to_ble_is_in_tenths_of_a_percent_of_the_uptime()
     let up = net.nodes[n].stack.uptime_s();
     net.nodes[n].stack.set_ble_counters(zigbee_bulb::BleCounters { ms: 300 * up, ..Default::default() });
     assert_eq!(present_value(&mut net, short, 4), 30.0);
+}
+
+#[test]
+fn the_binary_and_multistate_objects_name_their_states_and_application() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    let text = |t: &str| [&[0x42, t.len() as u8][..], t.as_bytes()].concat();
+    for (ep, cluster, inactive, active, app_type) in [(7u8, 0x0011u16, "Not allowed", "Allowed", 0x05FF_FFFFu32), (10, 0x000F, "Stopped", "Running", 0x03FF_FFFF)] {
+        for (attr, want) in [(0x002Eu16, text(inactive)), (0x0004, text(active)), (0x0100, [&[0x23][..], &app_type.to_le_bytes()].concat())] {
+            let a = attr.to_le_bytes();
+            let seq = net.coord.zcl_ep(short, ep, cluster, 0x00, 0x00, &a);
+            net.run(60);
+            assert_eq!(net.coord.last_zcl_ep(short, ep, cluster, 0x01).unwrap(), [&[0x18, seq, 0x01, a[0], a[1], 0x00][..], &want].concat(), "endpoint {ep} attribute {attr:#06x}");
+        }
+    }
+    let seq = net.coord.zcl_ep(short, 9, 0x0014, 0x00, 0x00, &[0x00, 0x01]);
+    net.run(60);
+    assert_eq!(net.coord.last_zcl_ep(short, 9, 0x0014, 0x01).unwrap(), [&[0x18, seq, 0x01, 0x00, 0x01, 0x00, 0x23][..], &0x13FF_FFFFu32.to_le_bytes()].concat(), "Multistate Value, other");
+}
+
+#[test]
+fn a_setting_written_by_another_node_is_reported_to_a_binding() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let short = net.nodes[n].short();
+    bind(&mut net, n, 9, 0x0014);
+    let seq = net.coord.zcl_ep(short, 9, 0x0014, 0x00, 0x06, &[0x00, 0x55, 0x00, 0x21, 0, 0, 0x10, 0x0E, 1, 0]);
+    net.run(100);
+    assert_eq!(net.coord.last_zcl_ep(short, 9, 0x0014, 0x07).unwrap(), vec![0x18, seq, 0x07, 0x00]);
+    net.coord.zcl_rx.clear();
+    net.coord.zcl_rx_ep.clear();
+    net.coord.zcl_ep(short, 9, 0x0014, 0x00, 0x02, &[0x55, 0x00, 0x21, 2, 0]);
+    net.run(2_000);
+    let report = net.coord.last_zcl_ep(short, 9, 0x0014, 0x0A).expect("a report of the new mode");
+    assert_eq!(report[3..], [0x55, 0x00, 0x21, 2, 0]);
 }
