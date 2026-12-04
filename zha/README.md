@@ -59,10 +59,10 @@ Settings (category *configuration* unless said):
 | Clear diagnostics counters | button, disabled by default | every counter back to 0 |
 
 The quirk has ZHA configure the reports of the three settings on endpoints
-7–9 (their PresentValue, reportable on every generic object). The bulb's
-binding table has 8 entries, though, and ZHA binds 12 clusters: the bindings
-of endpoints 7–10 are refused (TABLE_FULL), so a setting changed elsewhere,
-a factory reset included, shows up only at the next read.
+7–9 (their PresentValue, reportable on every generic object), so a setting
+changed elsewhere, a factory reset included, shows up at once. ZHA binds 12
+clusters of the bulb; its binding table takes 16 (an older firmware took 8
+and refused the bindings of endpoints 7–10 with TABLE_FULL).
 
 Diagnostics (category *diagnostic*):
 

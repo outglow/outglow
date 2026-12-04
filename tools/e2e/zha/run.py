@@ -439,11 +439,13 @@ async def check_settings(dev: Any, entities: dict[str, Any], bridge: Bridge, res
             ok = got == state and sel.current_option == option and frames.endswith("0400") and bool(run) is runs
             return ok, f"bulb state {got}, select {sel.current_option!r}, BLE running {bool(run)}; {frames or 'no frames'}"
         await step(f"ble_mode -> {option}", lambda option=option: sel.async_select_option(option), verify)
-    # the bulb reports the new mode only through a binding of ep9's Multistate Value; its binding table
-    # has 8 entries and ZHA binds 12 clusters, the last ones (ep10, ep7, ep8, ep9) answered TABLE_FULL
-    full = bridge.find(r"bulb \S+ ep0 -> coordinator profile 0x0000 cluster 0x8021: [0-9a-f]{2}8c")
-    res.add("reporting", "a change of the mode reported to ZHA", True if all(reports) else (None if full else False),
-            f"{sum(reports)} of {len(reports)} reports" + (f"; {len(full)} Bind_req answered TABLE_FULL (8 bindings)" if full else ""))
+    # the bulb reports the new mode through ZHA's binding of ep9's Multistate Value; ZHA binds 12 clusters,
+    # all of which the bulb's binding table (16 entries) takes
+    binds = bridge.find(r"bulb \S+ ep0 -> coordinator profile 0x0000 cluster 0x8021: [0-9a-f]{4}")
+    full = [b for b in binds if b.group(0).endswith("8c")]
+    res.add("reporting", "every Bind_req of ZHA answered SUCCESS", bool(binds) and not full,
+            f"{len(binds)} Bind_req, {len(full)} answered TABLE_FULL")
+    res.add("reporting", "a change of the mode reported to ZHA", all(reports), f"{sum(reports)} of {len(reports)} reports")
 
     # motion sensing switch: a probe rate on the bulb
     sw, rate_n = entities["motion_sensing"], entities["motion_probe_rate"]
