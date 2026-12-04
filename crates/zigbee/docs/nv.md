@@ -22,7 +22,8 @@ The identifiers the core does not use ([`NvItem::of`] is `None`) belong to
 the application, as [`AppItem`] records; a store that sizes a table by the
 identifiers has to cover the application's too, and on an end device the
 core's 22, which a router never writes (the bulb's log is sized by the
-core's 23, `Reports1`, above its own records 18 and 19; the sensor's by 23). No record is longer than 160 octets.
+lamp's 24, `LightApp::TRANSITIONS`, above the core's 23 and the product's
+records 18 and 19; the sensor's by 23). No record is longer than 160 octets.
 
 # The records
 
@@ -41,18 +42,21 @@ All multi-octet values are little-endian.
 | 15 | `Diagnostics` | 1 | a snapshot of the diagnostics counters | 30 min after start, then hourly, but on a sleepy end device with every `Counters` ([`snapshot_every_ms`](crate::stack::snapshot_every_ms)); at a start that was not a power-on; on leaving the network; before an OTA image is activated, on a sleepy end device |
 | 16 | `Boot` | 1 | the number of starts and of watchdog resets | at every start |
 | 17 | `Reports` | 1 | the first 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
-| 18 | *the lamp's* `LightApp::SETTINGS` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
+| 24 | *the lamp's* `LightApp::TRANSITIONS` | 1 | the transition attributes of Level Control: OnOffTransitionTime, OnTransitionTime, OffTransitionTime (`u16` each) and DefaultMoveRate (`u8`); none until one is written | when one is written over ZCL |
+| 18 | *the product's* `zigbee_bulb::RECORD` | 1 | the BLE settings of the Outglow bulb (its BLE mode and window) | when written over ZCL |
 | 19 | *the product's* `zigbee_sense::RECORD` | 3 | configuration and calibration of motion sensing; written only by a firmware with it | when calibration changes |
 | 22 | `EndDevice` | 1 | an end device's parent: its short address (the key that ties the record to the parent of `Network`), its EUI-64, `nwkParentInformation`, the End Device Timeout asked for and the one agreed (`0xFF` none) | by an end device only, after a Timeout Response that changes one of them; never by a router |
 | 23 | `Reports1` | 1 | the 12th to 22nd reporting configurations, in the format of `Reports`; written together with `Reports` (one atomic pair) only while there are more than 11, or to empty it once they are 11 or fewer again, so a node that never had more than 11 has no such record and an older firmware, which ignores it, reads the first 11 | when one is configured |
+| 24 | *the lamp's* `LightApp::TRANSITIONS` | 1 | the transition attributes of Level Control: OnOffTransitionTime, OnTransitionTime, OffTransitionTime (`u16` each) and DefaultMoveRate (`u8`); none until one is written | when one is written over ZCL |
 
 `NvItem::proxy(i)` and `NvItem::children(k)` map an index to the record of
 that proxy entry or that third of the child table.
 
-The records 5, 18 and 19 are the lamp's, not the core's: they were in this
-register before the lamp became an [`Application`](crate::stack::Application), and keep their numbers
+The records 5, 18 and 19 are the lamp's and the product's, not the core's:
+they were in this register before the lamp became an [`Application`](crate::stack::Application), and keep their numbers
 as [`AppItem`] records so that a bulb updated over the air keeps its scenes
-and settings. They are not variants of `NvItem`, and the register does not
+and settings. 24 is the lamp's too, the first number above the core's when
+it was added. They are not variants of `NvItem`, and the register does not
 depend on the crate's features. Three octets of `Tables` are still the
 application's ([`Application::tables_bytes`](crate::stack::Application::tables_bytes)).
 
