@@ -96,16 +96,16 @@ fn a_build_writes_the_file_and_the_budget_reads_it() {
 #[test]
 fn the_stack_of_each_image_is_held_to_the_limit_of_its_profile() {
     let (held, over) = judge(&stack_of(17104), "bulb");
-    assert_eq!(held, ["profile-router-light (bulb): bulb_tc32::zb::LINK is 17104 B of the 17400 B it may be".to_string()]);
+    assert_eq!(held, ["profile-router-light (bulb): bulb_tc32::zb::LINK is 17104 B of the 17664 B it may be".to_string()]);
     assert_eq!(over, Vec::<String>::new());
-    let (held, over) = judge(&stack_of(17400), "bulb");
+    let (held, over) = judge(&stack_of(17664), "bulb");
     assert_eq!((held.len(), over.len()), (1, 0));
-    let (held, over) = judge(&stack_of(17401), "bulb");
+    let (held, over) = judge(&stack_of(17665), "bulb");
     assert_eq!(held, Vec::<String>::new());
-    assert_eq!(over, ["profile-router-light (bulb): bulb_tc32::zb::LINK is 17401 B, 1 B more than the 17400 B of xtask/src/size/statics.rs"]);
+    assert_eq!(over, ["profile-router-light (bulb): bulb_tc32::zb::LINK is 17665 B, 1 B more than the 17664 B of xtask/src/size/statics.rs"]);
     let (held, over) = judge(&statics(&ROWS[1..]), "bulb");
     assert_eq!(held, Vec::<String>::new());
-    assert_eq!(over, ["profile-router-light (bulb): no bulb_tc32::zb::LINK in statics.tsv, so nothing to hold to its 17400 B"]);
+    assert_eq!(over, ["profile-router-light (bulb): no bulb_tc32::zb::LINK in statics.tsv, so nothing to hold to its 17664 B"]);
     assert_eq!(judge(&stack_of(99999), "bulb-trace"), (vec![], vec![]));
     let sensor = |octets| statics(&[(SENSOR_STACK, ".bss", octets), (STACK, ".bss", 99999)]);
     assert_eq!(judge(&sensor(4096), "sensor").0, ["profile-sleepy-sensor (sensor): bulb_tc32::sensor::image::STACK is 4096 B of the 4096 B it may be"]);
@@ -119,7 +119,7 @@ fn the_limits_name_profiles_of_the_stack_and_images_of_the_build() {
         assert!(manifest.lines().any(|line| line.starts_with(&format!("{} = [", l.zigbee))), "{} is no feature of the zigbee crate", l.zigbee);
     }
     let rows: Vec<_> = LIMITS.iter().map(|l| (l.zigbee, l.image, l.symbol, l.stack)).collect();
-    assert_eq!(rows, [("profile-router-light", "bulb", STACK, 17400), ("profile-sleepy-sensor", "sensor", SENSOR_STACK, 4096)]);
+    assert_eq!(rows, [("profile-router-light", "bulb", STACK, 17664), ("profile-sleepy-sensor", "sensor", SENSOR_STACK, 4096)]);
     assert_eq!(LIMITS[0].image, crate::build::Variant::bulb().profile);
     let zb = std::fs::read_to_string(crate::root().join("crates/bulb-tc32/src/zb.rs")).unwrap();
     assert!(zb.contains("static LINK: TakeOnce<Link>"));
@@ -145,8 +145,8 @@ fn the_budget_of_an_image_fails_on_a_stack_over_its_limit_and_on_no_list_of_stat
     r.t.put("xtask/size.tsv", format_budget(&Budget::from([(("B".to_string(), "bulb".to_string()), buckets)])));
     let budget = || r.go(|c| run_in(c, &Cli::try_parse_from(["size", "--budget"]).unwrap().a)).0;
     assert_eq!(budget().unwrap_err().to_string(), format!("{}: no list of statics (`cargo xtask build` writes it)", r.t.path("target/tc32/statics.tsv").display()));
-    r.t.put("target/tc32/statics.tsv", tsv(&stack_of(17400)));
+    r.t.put("target/tc32/statics.tsv", tsv(&stack_of(17664)));
     budget().unwrap();
-    r.t.put("target/tc32/statics.tsv", tsv(&stack_of(17401)));
+    r.t.put("target/tc32/statics.tsv", tsv(&stack_of(17665)));
     assert!(budget().unwrap_err().to_string().starts_with("the image is over its budget. "));
 }
