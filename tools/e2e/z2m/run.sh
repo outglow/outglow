@@ -11,7 +11,8 @@
 #
 # Environment (defaults): IMAGE (target/tc32/bulb-tc32.bin), WORK
 # (${TMPDIR:-/tmp}/outglow-z2m-e2e), BRIDGE_PORT (20010), MQTT_PORT (1890),
-# FRONTEND_PORT (8090), Z2M_IMAGE, MQTT_IMAGE (pinned below), NO_BUILD=1 (use
+# FRONTEND_PORT (8090), NAME (outglow-z2m-e2e, the prefix of the containers),
+# Z2M_IMAGE, MQTT_IMAGE (pinned below), NO_BUILD=1 (use
 # the bridge as built). --keep leaves the last run's containers and bridge up.
 set -euo pipefail
 
@@ -25,7 +26,7 @@ BRIDGE_PORT=${BRIDGE_PORT:-20010}
 MQTT_PORT=${MQTT_PORT:-1890}
 FRONTEND_PORT=${FRONTEND_PORT:-8090}
 BASE=z2m-e2e
-NAME=outglow-z2m-e2e
+NAME=${NAME:-outglow-z2m-e2e}
 
 RUNS=()
 KEEP=0

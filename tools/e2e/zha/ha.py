@@ -46,6 +46,7 @@ api:
 config:
 onboarding:
 websocket_api:
+frontend:
 logger:
   default: warning
   logs:
@@ -53,6 +54,17 @@ logger:
 zha:
   custom_quirks_path: {QUIRKS_IN_CONTAINER}
 """)
+    # Home Assistant 2026.12 keeps the HTTP settings in .storage/http and takes the port of its
+    # YAML only once; seeded here, a restart (the ZHA config flow) does not fall back to 8123
+    (cfg / ".storage").mkdir()
+    (cfg / ".storage" / "http").write_text(json.dumps({
+        "version": 3, "minor_version": 2, "key": "http",
+        "data": {"stable": {"server_port": port, "ssl_peer_certificate_remote": False,
+                            "cors_allowed_origins": ["https://cast.home-assistant.io"], "login_attempts_threshold": -1,
+                            "ip_ban_enabled": True, "ssl_profile": "intermediate_v6", "use_x_frame_options": True,
+                            "created_at": "2026-01-01T00:00:00+00:00", "error": None, "error_message": None},
+                 "pending": None, "yaml_migration_done": True},
+    }))
 
 
 class HA:
@@ -156,23 +168,24 @@ class HA:
                 return m.get("result")
 
 
-async def run(bridge: Bridge, res, work: Path, port: int, quirks: Path, join_timeout: float, keep: bool) -> None:
+async def run(bridge: Bridge, res, work: Path, port: int, quirks: Path, join_timeout: float, keep: bool,
+              container: str = CONTAINER) -> None:
     from run import EXPECTED, MEASURED_EACH_MINUTE  # the same expectations as the in-process test
 
     sec = "ha"
     cfg = work / "config"
-    docker("rm", "-f", CONTAINER, check=False)
+    docker("rm", "-f", container, check=False)
     fresh_config(cfg, port)
-    docker("run", "-d", "--name", CONTAINER, "--network", "host", "-e", "TZ=UTC",
+    docker("run", "-d", "--name", container, "--network", "host", "-e", "TZ=UTC",
            "-v", f"{cfg}:/config", "-v", f"{quirks}:{QUIRKS_IN_CONTAINER}:ro", IMAGE)
-    version = docker("exec", CONTAINER, "python3", "-c",
+    version = docker("exec", container, "python3", "-c",
                      "import homeassistant.const as c, zha, importlib.metadata as m;"
                      "print(c.__version__, 'zha', m.version('zha'), 'zigpy', m.version('zigpy'), 'zha-quirks', m.version('zha-quirks'))",
                      check=False)
     ha = HA(port)
     try:
         up = await ha.wait_up(240)
-        if not res.add(sec, "Home Assistant up", up, f"{version}, http://127.0.0.1:{port}, container {CONTAINER}"):
+        if not res.add(sec, "Home Assistant up", up, f"{version}, http://127.0.0.1:{port}, container {container}"):
             return
         await ha.onboard()
         steps: list[str] = []
@@ -183,8 +196,8 @@ async def run(bridge: Bridge, res, work: Path, port: int, quirks: Path, join_tim
 
         # the quirk was loaded from custom_quirks_path (the zhaquirks log line)
         await asyncio.sleep(2)
-        logs = docker("logs", CONTAINER, check=False) + subprocess.run(
-            ["docker", "logs", CONTAINER], capture_output=True, text=True).stderr
+        logs = docker("logs", container, check=False) + subprocess.run(
+            ["docker", "logs", container], capture_output=True, text=True).stderr
         res.add(sec, "custom quirks loaded", "Loaded custom quirks" in logs,
                 "zhaquirks: Loaded custom quirks" if "Loaded custom quirks" in logs else logs[-300:])
 
@@ -277,6 +290,6 @@ async def run(bridge: Bridge, res, work: Path, port: int, quirks: Path, join_tim
         await ha.close()
         if keep:
             print(f"Home Assistant left running: http://127.0.0.1:{port} (user e2e / outglow-e2e), "
-                  f"container {CONTAINER}; the bridge stops with this run")
+                  f"container {container}, and its bridge")
         else:
-            docker("rm", "-f", CONTAINER, check=False)
+            docker("rm", "-f", container, check=False)

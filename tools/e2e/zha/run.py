@@ -586,7 +586,9 @@ def main() -> int:
     p.add_argument("--port", type=int, help="bridge port (default: the first free one from 20001)")
     p.add_argument("--ha-port", type=int, default=8124, help="Home Assistant HTTP port (default 8124)")
     p.add_argument("--work", type=Path, default=HERE / "out", help="logs, databases, the HA config (default ./out)")
-    p.add_argument("--keep", action="store_true", help="leave the HA container running at the end")
+    p.add_argument("--keep", action="store_true", help="leave the HA container and its bridge running at the end")
+    p.add_argument("--ha-name", default="outglow-ha-e2e", help="the name of the HA container (default outglow-ha-e2e)")
+    p.add_argument("--ha-no-quirks", action="store_true", help="Home Assistant without the quirk: ZHA as it shows the bulb by itself")
     p.add_argument("--join-timeout", type=float, default=120)
     p.add_argument("-v", "--verbose", action="store_true", help="zigpy/zha debug log to the console")
     args = p.parse_args()
@@ -619,13 +621,18 @@ def main() -> int:
         bridge = Bridge(out / "bridge-ha.log", args.port + 1 if args.port else None)
         bridge.start()
         print(f"bridge on {bridge.url}, log {bridge.log_path}", flush=True)
+        quirks = out / "no-quirks" if args.ha_no_quirks else QUIRKS
+        quirks.mkdir(parents=True, exist_ok=True)
         try:
-            asyncio.run(ha.run(bridge, res, out / "ha", args.ha_port, QUIRKS, args.join_timeout, args.keep))
+            asyncio.run(ha.run(bridge, res, out / "ha", args.ha_port, quirks, args.join_timeout, args.keep, args.ha_name))
         except Exception as ex:  # noqa: BLE001
             traceback.print_exc()
             res.add("ha", "Home Assistant run", False, repr(ex))
         finally:
-            bridge.stop()
+            if args.keep and bridge.proc:
+                print(f"bridge left running: pid {bridge.proc.pid}, {bridge.url}", flush=True)
+            else:
+                bridge.stop()
 
     print()
     print(res.table())
