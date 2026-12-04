@@ -23,7 +23,7 @@ byte the same.
 | `BCAST` | broadcasts waiting to be relayed | 8 | 0 |
 | `APS_DUPS` | APS duplicate rejection | 16 | 4 |
 | `GROUPS` | group table (the entries of the record `Tables`; in RAM `GROUP_TABLE`, 0 without the feature `groups`) | 8 | 8 |
-| `BINDINGS` | binding table | 8 | 8 |
+| `BINDINGS` | binding table (the first 8 in the record `Tables`, the rest in `Bindings1`) | 16 | 8 |
 | `ADDR_MAP` | address map | 4 | 2 |
 | `CHILDREN` | children (end devices) | 32 with `parent`, 0 without | 0 |
 | `INDIRECT` | frames kept for children | 24 with `parent`, 0 without | 0 |
@@ -90,15 +90,19 @@ with its reason:
 
 - `NEIGHBORS` is at most 16 (a held frame marks the neighbours that relayed
   it in a `u16`) and a multiple of the four neighbours of a diagnostics page;
-- groups, bindings and the three default reports fit the record
-  `NvItem::Tables`, the eight scenes the record `NvItem::Scenes`;
+- groups, the first eight bindings and the three default reports fit the
+  record `NvItem::Tables`, the bindings past them the record
+  `NvItem::Bindings1`, the eight scenes the record `NvItem::Scenes`;
+- `BINDINGS` is at most 16 (a report keeps the bindings it still owes in a
+  `u16`);
 - `PROXIES` is at most 5, the records `NvItem::proxy` hold;
 - `INDIRECT` is at most 255, `CHILDREN` at most 32 (`parent`), the children
   fit three records; without the feature `parent` both are 0, and a build
   that sets either above 0 stops.
 
 With the feature `profile-router-light` (the bulb) the sizes of its NV
-records are pinned: 8 groups, 8 bindings, 3 default reports, 8 scenes, 32
+records are pinned: 8 groups, 16 bindings (8 in `Tables`, 8 in
+`Bindings1`), 3 default reports, 8 scenes, 32
 children, 5 proxies, a `Tables` record of 135 octets. The records are read
 by position, without counts, so another size would read a bulb's record
 wrongly.

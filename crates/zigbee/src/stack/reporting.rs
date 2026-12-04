@@ -16,7 +16,7 @@ const PER_RECORD: usize = 11;
 const REPORTS_LEN: usize = 155;
 const REPORT_RECORDS: [NvItem; 2] = [NvItem::Reports, NvItem::Reports1];
 const _: () = assert!(REPORTS_LEN == 1 + PER_RECORD * REPORT_LEN && REPORTS_LEN <= super::nv::ITEM_MAX, "the configured reports of one record fit it");
-const _: () = assert!(BINDINGS <= u8::BITS as usize, "a report keeps the bindings it still owes in one octet");
+const _: () = assert!(BINDINGS <= u16::BITS as usize, "a report keeps the bindings it still owes in a u16");
 const _: () = assert!(REPORTS <= u32::BITS as usize, "the reports of one frame are one bit each of a u32");
 const NEVER: u16 = 0xFFFF;
 pub(crate) const TICK_MS: u32 = 1000;
@@ -36,7 +36,7 @@ pub(crate) struct Report {
     pub last: u32,
     pub last_sent: u32,
     pub pending: bool,
-    pub owed: u8,
+    pub owed: u16,
 }
 
 fn ms(seconds: u16) -> u32 {
@@ -239,7 +239,7 @@ impl<H: Hal> Core<H> {
 
     fn report_send(&mut self, r: &Report, profile: u16, f: &Long, members: u32) {
         let owed = self.send_to_bindings(r.ep, profile, r.cluster, f.as_slice());
-        crate::fwlog!(if owed != 0, self.hal, report_held(r.ep, owed, r.cluster));
+        crate::fwlog!(if owed != 0, self.hal, report_held(r.ep, r.cluster, owed));
         for (_, q) in self.reports.iter_mut().enumerate().filter(|(i, _)| members & 1 << i != 0) {
             q.owed = owed;
         }
@@ -306,7 +306,7 @@ impl<H: Hal> Core<H> {
     fn reports_owed(&mut self, app: &mut impl Application) {
         for i in 0..REPORTS {
             let r = self.reports[i];
-            let (mut late, mut kept) = ([None; BINDINGS], 0u8);
+            let (mut late, mut kept) = ([None; BINDINGS], 0u16);
             for (slot, b) in self.bindings.iter().enumerate().filter(|(slot, _)| r.owed & 1 << slot != 0) {
                 match (b.used && !b.group && (b.src_ep, b.cluster) == (r.ep, r.cluster), self.resolve(b.dst)) {
                     (true, Some(short)) => late[slot] = Some((short, b.dst_ep)),

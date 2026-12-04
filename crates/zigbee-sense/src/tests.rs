@@ -274,7 +274,7 @@ fn every_field_of_the_sensing_is_in_the_dump() {
 
 #[test]
 fn the_record_bound_covers_the_lamp_s_records_and_the_sensing_s() {
-    assert_eq!((RECORD.get(), NV_LAST, LightApp::NV_LAST), (19, 24, 24));
+    assert_eq!((RECORD.get(), NV_LAST, LightApp::NV_LAST), (19, 25, 25));
 }
 
 #[test]

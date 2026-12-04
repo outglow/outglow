@@ -15,7 +15,8 @@ The lamp uses 5 (`zigbee_light::LightApp::SCENES`) and 24
 (`zigbee_light::LightApp::TRANSITIONS`), the bulb 18 (`zigbee_bulb::RECORD`,
 its BLE settings) and the motion sensing around it (`zigbee-sense`) 19: 5, 18
 and 19 the numbers these records had when they were part of [`NvItem`], so a
-bulb updated over the air keeps them, 24 the first above the core's. A
+bulb updated over the air keeps them, 24 the first above the core's when it
+was added (the core's `Bindings1`, 25, came later). A
 HAL whose store keeps only the identifiers up to a bound (the bulb's,
 `bulb_core::nv::NvLog`) must be sized for the application's records too
 (`zigbee_light::LightApp::NV_LAST` for the lamp).

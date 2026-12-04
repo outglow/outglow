@@ -420,7 +420,7 @@ impl<H: Hal> Core<H> {
         f
     }
 
-    pub(crate) fn send_to_bindings(&mut self, ep: u8, profile: u16, cluster: u16, frame: &[u8]) -> u8 {
+    pub(crate) fn send_to_bindings(&mut self, ep: u8, profile: u16, cluster: u16, frame: &[u8]) -> u16 {
         self.to_bindings(ep, cluster, |core, t| core.zcl_send_to(t, cluster, profile, ep, frame))
     }
 
@@ -431,10 +431,10 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn to_bindings(&mut self, ep: u8, cluster: u16, mut send: impl FnMut(&mut Self, Target)) -> u8 {
+    pub(crate) fn to_bindings(&mut self, ep: u8, cluster: u16, mut send: impl FnMut(&mut Self, Target)) -> u16 {
         let now = self.hal.now_ms();
         let mut unknown = None;
-        let mut owed = 0u8;
+        let mut owed = 0u16;
         for (i, b) in self.bindings.into_iter().enumerate() {
             let short = (!b.group).then(|| self.resolve(b.dst));
             if b.used && short == Some(None) {

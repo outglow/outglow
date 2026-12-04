@@ -79,7 +79,8 @@ entries), forwarding of Green Power frames to sinks as notifications, and
 transmission of a sink's response to the device.
 
 Table sizes are constants of the crate: 16 neighbours, 16 routes, 80
-broadcast transactions, 32 children, 24 held frames, 8 groups, 8 bindings.
+broadcast transactions, 32 children, 24 held frames, 8 groups, 16 bindings
+on a router (8 on an end device).
 
 ## Not implemented
 

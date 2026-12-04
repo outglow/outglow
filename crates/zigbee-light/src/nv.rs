@@ -88,6 +88,6 @@ impl LightApp {
     #[doc = include_str!("../docs/light-app-transitions.md")]
     pub const TRANSITIONS: AppItem = AppItem::new(24);
     #[doc = include_str!("../docs/light-app-nv-last.md")]
-    pub const NV_LAST: u8 = if LightApp::TRANSITIONS.get() > NvItem::Reports1 as u8 { LightApp::TRANSITIONS.get() } else { NvItem::Reports1 as u8 };
+    pub const NV_LAST: u8 = if LightApp::TRANSITIONS.get() > NvItem::MAX_ID { LightApp::TRANSITIONS.get() } else { NvItem::MAX_ID };
 }
 

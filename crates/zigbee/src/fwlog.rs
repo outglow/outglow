@@ -602,7 +602,7 @@ events! {
         "light {on}, level {level}, {mireds} mireds, {mode}";
     REPORT = 0x52, Debug, Report, report(ep: u8 => Detail(Dec), cluster: u16 => Src(Cluster), attr: u16 => Peer(Hex), value: u32 => Aux(Dec)),
         "report of {cluster} attribute {attr} = {value} from endpoint {ep}";
-    REPORT_HELD = 0x53, Info, Report, report_held(ep: u8 => Detail(Dec), bindings: u8 => Seq(Hex), cluster: u16 => Src(Cluster)),
+    REPORT_HELD = 0x53, Info, Report, report_held(ep: u8 => Detail(Dec), cluster: u16 => Src(Cluster), bindings: u16 => Peer(Hex)),
         "report of {cluster} from endpoint {ep} held for bindings {bindings}, their addresses unknown";
     REPORT_LATE = 0x54, Info, Report, report_late(ep: u8 => Detail(Dec), cluster: u16 => Src(Cluster), dst: u16 => Peer(Addr), attr: u16 => Aux(Hex)),
         "held report of {cluster} attribute {attr} from endpoint {ep} sent to {dst}, its address learnt";
