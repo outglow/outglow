@@ -2,9 +2,11 @@ use zigbee::hal::{AppItem, Hal, NvItem};
 use zigbee::stack::{Cx, NvBlob as Blob};
 use zigbee::util::{pack, Reader};
 
-use super::{LightApp, Scene, SceneColour};
+use super::{LightApp, Scene, SceneColour, Transitions};
 
 const SCENES_VERSION: u8 = 3;
+const TRANSITIONS_VERSION: u8 = 1;
+const TRANSITIONS_LEN: usize = 8;
 const ITEM_MAX: usize = zigbee::stack::NV_ITEM_MAX;
 
 impl LightApp {
@@ -58,8 +60,34 @@ impl LightApp {
 }
 
 impl LightApp {
+    pub(crate) fn store_transitions<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
+        let t = self.transitions;
+        let mut b = Blob::new();
+        b.u8(TRANSITIONS_VERSION);
+        b.u16(t.on_off);
+        b.u16(t.on);
+        b.u16(t.off);
+        b.u8(t.move_rate);
+        cx.nv_store_uncounted(LightApp::TRANSITIONS, b.slice());
+    }
+
+    pub(crate) fn load_transitions<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
+        let mut raw = [0u8; TRANSITIONS_LEN];
+        if cx.nv_load(LightApp::TRANSITIONS, &mut raw) != Some(TRANSITIONS_LEN) {
+            return;
+        }
+        let mut r = Reader::new(&raw);
+        if let (Some(TRANSITIONS_VERSION), Some(on_off), Some(on), Some(off), Some(move_rate @ 1..)) = (r.u8(), r.u16(), r.u16(), r.u16(), r.u8()) {
+            self.transitions = Transitions { on_off, on, off, move_rate };
+        }
+    }
+}
+
+impl LightApp {
     pub const SCENES: AppItem = AppItem::new(5);
+    #[doc = include_str!("../docs/light-app-transitions.md")]
+    pub const TRANSITIONS: AppItem = AppItem::new(24);
     #[doc = include_str!("../docs/light-app-nv-last.md")]
-    pub const NV_LAST: u8 = if LightApp::SCENES.get() > NvItem::Reports1 as u8 { LightApp::SCENES.get() } else { NvItem::Reports1 as u8 };
+    pub const NV_LAST: u8 = if LightApp::TRANSITIONS.get() > NvItem::Reports1 as u8 { LightApp::TRANSITIONS.get() } else { NvItem::Reports1 as u8 };
 }
 

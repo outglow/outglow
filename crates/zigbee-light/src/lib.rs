@@ -122,6 +122,31 @@ pub(crate) struct LightConfig {
     pub ct_max: u16,
     pub color: bool,
 }
+#[doc = include_str!("../docs/transitions.md")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Transitions {
+    pub on_off: u16,
+    pub on: u16,
+    pub off: u16,
+    pub move_rate: u8,
+}
+
+impl Transitions {
+    pub(crate) const DEFAULT: Transitions = Transitions { on_off: 0, on: 0xFFFF, off: 0xFFFF, move_rate: 50 };
+
+    pub(crate) fn on_ms(&self) -> u32 {
+        Self::ms(if self.on == 0xFFFF { self.on_off } else { self.on })
+    }
+
+    pub(crate) fn off_ms(&self) -> u32 {
+        Self::ms(if self.off == 0xFFFF { self.on_off } else { self.off })
+    }
+
+    pub(crate) fn ms(tenths: u16) -> u32 {
+        tenths as u32 * 100
+    }
+}
+
 #[doc = include_str!("../docs/light-app.md")]
 pub struct LightApp {
     pub(crate) config: LightConfig,
@@ -131,6 +156,7 @@ pub struct LightApp {
     pub(crate) level_options: u8,
     pub(crate) color_options: u8,
     pub(crate) on_level: u8,
+    pub(crate) transitions: Transitions,
     pub(crate) global_scene_control: bool,
     pub(crate) on_time: u16,
     pub(crate) off_wait: u16,
@@ -254,6 +280,7 @@ impl LightApp {
             level_options: 0,
             color_options: zcl::COLOR_OPTIONS_DEFAULT,
             on_level: 0xFF,
+            transitions: Transitions::DEFAULT,
             global_scene_control: true,
             on_time: 0,
             off_wait: 0,
@@ -470,6 +497,7 @@ impl LightApp {
     pub(crate) fn forget(&mut self) {
         self.scenes = [Scene::EMPTY; SCENES];
         self.scene_valid = false;
+        self.transitions = Transitions::DEFAULT;
     }
 }
 

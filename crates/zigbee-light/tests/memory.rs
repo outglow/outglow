@@ -138,7 +138,7 @@ const WITHOUT_THE_ROUTER_S_TABLES: usize = (80 - BTT) * 8;
 const WITHOUT_THE_CLIENTS_AND_TARGETS: usize = 72 - OTA_CLIENT + 32 - TOUCHLINK + 2 * (8 - GROUPS);
 
 const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 34] = [
-    ("stack.app", 364, 1),
+    ("stack.app", 372, 1),
     ("stack.app.scenes", 20, 8),
     ("stack.app.cmds", 12, 8),
     ("stack.core.nib", 96, 1),

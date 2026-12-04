@@ -269,5 +269,5 @@ fn the_product_hands_on_the_hooks_of_the_stack_that_the_application_overrides() 
 
 #[test]
 fn the_record_bound_covers_the_lamp_s_records_and_the_product_s() {
-    assert_eq!((super::RECORD.get(), super::NV_LAST, LightApp::NV_LAST), (18, 23, 23));
+    assert_eq!((super::RECORD.get(), super::NV_LAST, LightApp::NV_LAST), (18, 24, 24));
 }
