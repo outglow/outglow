@@ -128,7 +128,8 @@ pub(crate) fn each_attribute(o: &Object, each: &mut dyn FnMut(u16, AttrInfo)) {
     let n = attributes(o, &mut a);
     for x in a[..n].iter() {
         let writable = o.cluster != ANALOG_INPUT && x.0 == A_PRESENT_VALUE;
-        each(x.0, AttrInfo { ty: x.1, writable, reportable: matches!(x.0, A_PRESENT_VALUE | A_STATUS_FLAGS) });
+        let reportable = o.cluster == ANALOG_INPUT && matches!(x.0, A_PRESENT_VALUE | A_STATUS_FLAGS);
+        each(x.0, AttrInfo { ty: x.1, writable, reportable });
     }
 }
 

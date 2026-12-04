@@ -137,7 +137,7 @@ fn the_ble_settings_attributes_and_their_revision() {
 }
 
 #[test]
-fn the_object_reports_fill_a_table_of_eleven() {
+fn the_measured_objects_are_reportable_and_the_settings_are_not() {
     let (mut net, _, short) = bulb_with(IDENTITY);
     let mut statuses = vec![];
     for ep in 2..=6u8 {
@@ -153,13 +153,17 @@ fn the_object_reports_fill_a_table_of_eleven() {
             statuses.push(net.coord.last_zcl_ep(short, ep, 0x000C, 0x07).unwrap()[1..].to_vec() == vec![seq, 0x07, 0x00]);
         }
     }
-    assert!(statuses.iter().all(|s| *s), "ten fit");
-    let seq = net.coord.zcl_ep(short, 7, 0x0010, 0x00, 0x06, &[0x00, 0x55, 0x00, 0x10, 1, 0, 0x10, 0x0E]);
-    net.run(60);
-    assert_eq!(net.coord.last_zcl_ep(short, 7, 0x0010, 0x07).unwrap(), vec![0x18, seq, 0x07, 0x00], "the eleventh");
-    let seq = net.coord.zcl_ep(short, 7, 0x0010, 0x00, 0x06, &[0x00, 0x6F, 0x00, 0x18, 1, 0, 0x10, 0x0E]);
-    net.run(60);
-    assert_eq!(net.coord.last_zcl_ep(short, 7, 0x0010, 0x07).unwrap(), vec![0x18, seq, 0x07, 0x89, 0x00, 0x6F, 0x00], "no room for a twelfth");
+    assert!(statuses.iter().all(|s| *s), "the ten of the five analog inputs");
+    for (ep, cluster, attr, ty) in [(7u8, 0x0010u16, 0x0055u16, 0x10u8), (7, 0x0010, 0x006F, 0x18), (8, 0x000D, 0x0055, 0x39), (8, 0x000D, 0x006F, 0x18)] {
+        let a = attr.to_le_bytes();
+        let mut p = vec![0x00, a[0], a[1], ty, 1, 0, 0x10, 0x0E];
+        if ty == 0x39 {
+            p.extend_from_slice(&1.0f32.to_le_bytes());
+        }
+        let seq = net.coord.zcl_ep(short, ep, cluster, 0x00, 0x06, &p);
+        net.run(60);
+        assert_eq!(net.coord.last_zcl_ep(short, ep, cluster, 0x07).unwrap(), vec![0x18, seq, 0x07, 0x8C, 0x00, a[0], a[1]], "a setting, ep {ep} attribute {attr:#06x}: only the hub changes it");
+    }
 }
 
 #[test]
@@ -199,7 +203,7 @@ fn the_attributes_of_an_object_can_be_discovered() {
     let (mut net, _, short) = bulb_with(IDENTITY);
     assert_eq!(
         discover(&mut net, short, 7, 0x0010, false, 0, 20),
-        vec![1, 0x1C, 0x00, 0x42, 0x01, 0x51, 0x00, 0x10, 0x01, 0x55, 0x00, 0x10, 0x07, 0x6F, 0x00, 0x18, 0x05, 0xFD, 0xFF, 0x21, 0x01]
+        vec![1, 0x1C, 0x00, 0x42, 0x01, 0x51, 0x00, 0x10, 0x01, 0x55, 0x00, 0x10, 0x03, 0x6F, 0x00, 0x18, 0x01, 0xFD, 0xFF, 0x21, 0x01]
     );
-    assert_eq!(discover(&mut net, short, 7, 0x0010, false, 0x52, 1), vec![0, 0x55, 0x00, 0x10, 0x07]);
+    assert_eq!(discover(&mut net, short, 7, 0x0010, false, 0x52, 1), vec![0, 0x55, 0x00, 0x10, 0x03]);
 }
