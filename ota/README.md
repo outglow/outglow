@@ -1,9 +1,9 @@
-# Zigbee OTA index for Zigbee2MQTT
+# Zigbee OTA index for Zigbee2MQTT and ZHA
 
 `index.json` lists the Outglow images in the format of
 [Koenkk/zigbee-OTA](https://github.com/Koenkk/zigbee-OTA) (the index Zigbee2MQTT
-uses by default). Point Zigbee2MQTT at it, and bulbs running Outglow are
-offered new versions.
+uses by default). Point Zigbee2MQTT or ZHA at it, and bulbs running Outglow
+are offered new versions.
 
 The site build publishes it at `https://outglow.github.io/ota/index.json` (and, for
 configurations made before the site moved to the root, still at
@@ -23,6 +23,24 @@ in use, so the bulbs' other neighbours keep getting their vendors' updates.
 Zigbee2MQTT offers updates only to devices whose definition says they support
 OTA. For Outglow that definition is the external converter
 [`z2m/outglow.mjs`](../z2m/outglow.mjs), so install it.
+
+## ZHA configuration
+
+In Home Assistant's `configuration.yaml` (in the one `zha:` section, next to
+`custom_quirks_path` if the quirk is installed), then restart Home Assistant:
+
+```yaml
+zha:
+  zigpy_config:
+    ota:
+      extra_providers:
+        - type: z2m
+          url: https://outglow.github.io/ota/index.json
+```
+
+zigpy reads the index in this format (`type: z2m`) and keeps its own
+providers, so other devices go on getting their makers' updates. The quirk is
+not needed: the OTA cluster is standard.
 
 ## What updates on its own and what does not
 
@@ -56,9 +74,16 @@ available". The download starts only when someone asks for it:
 - an automation, e.g. in Home Assistant: on the bulb's update entity turning
   `on`, call `update.install` (or publish one of the requests above).
 
+**What ZHA does: it does not install updates on its own either.** It shows
+the newest image of the index on the bulb's *Firmware* update entity
+(automatic update off) and answers the bulb's own query "no image
+available". The download starts with *Install* on that entity or the
+`update.install` action; ZHA then sends an Image Notify and the bulb asks
+for the image at once.
+
 So "bulbs update themselves" needs one of these. A Home Assistant automation
 that installs every Outglow update (one bulb at a time, at night) comes
-closest. Zigbee2MQTT's own warning applies: an update takes 10 minutes or
+closest, with either hub. Zigbee2MQTT's own warning applies: an update takes 10 minutes or
 more, loads the network, and the bulb restarts at the end, which switches it
 on if its power-on behaviour says so.
 
