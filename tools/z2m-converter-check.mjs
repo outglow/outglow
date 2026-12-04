@@ -106,11 +106,12 @@ const ex = exposesWith({diagnostics: "full"});
 const props = propsOf(ex);
 console.log(`exposes at full (${props.length}): ${props.join(" ")}`);
 const generatedNames = ["analog_in_count_2", "analog_input_3", "analog_in_percentage_4", "analog_in_count_5", "analog_in_count_6",
-                        "binary_output_7", "state", "brightness", "power_on_behavior", "effect", "identify"];
+                        "binary_input_10", "state", "brightness", "power_on_behavior", "effect", "identify"];
 const missing = generatedNames.filter((n) => !props.includes(n));
-// (endpoint 8, the Bluetooth window, is the device option bluetooth_window here)
+// (endpoints 8 and 9, the Bluetooth window and mode, are the device options bluetooth_window and bluetooth here)
 check("every entity of the generated definition, under the same name", missing.length === 0, missing.join(" "));
-check("the start-up brightness", props.includes("current_level_startup"));
+check("every Level Control setting", ["current_level_startup", "on_off_transition_time", "on_transition_time", "off_transition_time", "on_level", "execute_if_off"].every((n) => props.includes(n)));
+check("allow end devices to join, the Binary Value of endpoint 7, which Zigbee2MQTT does not generate", props.includes("allow_end_devices_7"));
 // health as plain entities, the rest in groups and tables
 const health = ["uptime", "reset_cause", "number_of_resets", "watchdog_resets", "link_health", "mac_retry_rate", "mac_fail_rate",
                 "coordinator_route", "neighbors", "noise_floor", "loop_max_ms", "ble_skip_rate"];
