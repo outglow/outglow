@@ -54,7 +54,7 @@
 <main>
   <h1 id="page-top">Room presence in Home Assistant</h1>
   <p class="lead">The Outglow integration for Home Assistant reads the motion reports of your Outglow bulbs from
-    Zigbee2MQTT and decides which room the movement is in. You draw your home once, teach it with a short walk
+    Zigbee2MQTT or ZHA and decides which room the movement is in. You draw your home once, teach it with a short walk
     through your rooms, and get an occupancy sensor for every room.</p>
   <div class="note"><strong>Early version, experimental.</strong> The integration is new and has been developed with
     recordings from a single home. It builds on <a href="sensing.html">motion sensing</a> in the Outglow firmware,
@@ -104,15 +104,18 @@
 
   <h2 id="requirements">What you need</h2>
   <ul class="ha-list">
-    <li><strong>Home Assistant 2026.9 or newer</strong>, with <a href="https://hacs.xyz/">HACS</a> and the MQTT
-      integration connected to your broker.</li>
-    <li><strong>Zigbee2MQTT</strong> with the <a href="install.html#converter">Outglow converter</a>. ZHA is not
-      supported: the converter exists only for Zigbee2MQTT.</li>
+    <li><strong>Home Assistant 2026.9 or newer</strong>, with <a href="https://hacs.xyz/">HACS</a>.</li>
+    <li>One of the two Zigbee hubs: <strong>Zigbee2MQTT</strong> with the
+      <a href="install.html#converter">Outglow converter</a> and the MQTT integration connected to the same broker, or
+      <strong>ZHA</strong>, Home Assistant's own Zigbee integration. With ZHA the integration reads the bulbs through
+      ZHA itself and needs no quirk; the <a href="install.html#zha-quirk">Outglow quirk</a> adds the motion settings
+      to each bulb's device page.</li>
     <li><strong>Bulbs running Outglow</strong> with <a href="install.html#motion">motion sensing switched on</a>:
       at least two that hear each other, and more for several rooms. Radio paths through walls do much of the work,
       so one bulb per room is usually not enough on its own.</li>
-    <li>Recommended: activity reports, the Zigbee2MQTT device option <code>motion_activity_rate</code> above 0.
-      Without them the integration sees only whether each bulb detected motion, not on which radio paths.</li>
+    <li>Recommended: activity reports, the Zigbee2MQTT device option <code>motion_activity_rate</code> above 0, or
+      <em>Motion activity reports</em> on the bulb's device page with the ZHA quirk (the bulb forgets it when it
+      loses power). Without them the integration sees only whether each bulb detected motion, not on which radio paths.</li>
   </ul>
 
   <h2 id="install">Install with HACS</h2>
@@ -135,8 +138,8 @@
   <h2 id="getting-started">Getting started</h2>
   <ol class="steps">
     <li><strong>Add the integration.</strong> Go to <em>Settings → Devices &amp; services → Add integration</em> and
-      choose <em>Outglow</em>. Confirm your Zigbee2MQTT base topic (normally <code>zigbee2mqtt</code>); the
-      integration lists the Outglow bulbs it found and how many have motion sensing and activity reports on.</li>
+      choose <em>Outglow</em>. With both hubs set up, pick the one your bulbs are in. For Zigbee2MQTT confirm the
+      base topic (normally <code>zigbee2mqtt</code>); with ZHA there is nothing to fill in. The integration lists the Outglow bulbs it found and how many have motion sensing and activity reports on.</li>
     <li><strong>Draw your plan.</strong> Open <em>Outglow</em> in the sidebar and go to <em>Plan</em>. Draw your rooms
       with <em>Rectangle</em> or <em>Polygon</em>, or choose <em>Import</em> to take the rooms from a Valetudo vacuum
       map. Then drag each bulb to where it hangs, and save.</li>
