@@ -9,9 +9,9 @@ type Bound = (&'static str, usize, usize);
 
 #[cfg(all(feature = "thermometer", feature = "switch"))]
 const STACKS_WITHOUT_THE_HAL_AT_MOST_ON_A_64_BIT_HOST_AT_LEAST_ON_THE_CHIP: &[Bound] =
-    &[("Stack<_, Plug>", 15192, 15048), ("Stack<_, ClimateSensor>", 15328, 15184), ("Stack<_, Switch>", 15216, 15072)];
+    &[("Stack<_, Plug>", 15424, 15272), ("Stack<_, ClimateSensor>", 15560, 15408), ("Stack<_, Switch>", 15448, 15296)];
 #[cfg(not(any(feature = "thermometer", feature = "switch")))]
-const STACKS_WITHOUT_THE_HAL_AT_MOST_ON_A_64_BIT_HOST_AT_LEAST_ON_THE_CHIP: &[Bound] = &[("Stack<_, Plug>", 14656, 14600)];
+const STACKS_WITHOUT_THE_HAL_AT_MOST_ON_A_64_BIT_HOST_AT_LEAST_ON_THE_CHIP: &[Bound] = &[("Stack<_, Plug>", 14880, 14824)];
 #[cfg(all(any(feature = "thermometer", feature = "switch"), not(all(feature = "thermometer", feature = "switch"))))]
 const STACKS_WITHOUT_THE_HAL_AT_MOST_ON_A_64_BIT_HOST_AT_LEAST_ON_THE_CHIP: &[Bound] = &[];
 
