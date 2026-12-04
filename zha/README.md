@@ -16,28 +16,95 @@ older releases it falls back to `zigpy.quirks.v2`).
 
 ## Install
 
-1. Copy `outglow.py` into a folder in the Home Assistant configuration
-   directory, for example `/config/custom_zha_quirks/`:
+The quirk is one file, `outglow.py`, in a folder that ZHA is told about. The
+site serves the current one at `https://outglow.github.io/zha/outglow.py`
+(the same file as here).
 
-   ```sh
-   mkdir -p /config/custom_zha_quirks
-   curl -fsSL -o /config/custom_zha_quirks/outglow.py \
-     https://raw.githubusercontent.com/outglow/outglow/main/zha/outglow.py
-   ```
+### 1. Put the file in the configuration folder
 
-2. Point ZHA at it in `configuration.yaml`:
+Make a folder `custom_zha_quirks` next to `configuration.yaml` and put
+`outglow.py` in it. How you reach that folder depends on the installation:
 
-   ```yaml
-   zha:
-     custom_quirks_path: /config/custom_zha_quirks/
-   ```
+- **Home Assistant OS or Supervised.** Use an add-on that sees the
+  configuration folder:
+  - *File editor* or *Studio Code Server*: make the folder
+    `custom_zha_quirks`, create `outglow.py` in it and paste the file's
+    contents;
+  - *Terminal & SSH* (or *Advanced SSH & Web Terminal*): the configuration
+    folder is `/config` (`/homeassistant` in some add-ons):
 
-3. Restart Home Assistant. The log says `zhaquirks: Loaded custom quirks`.
-   A bulb paired before shows the quirk after the restart; if an entity is
-   missing, use *Reconfigure* on the device page. The device page's
-   *Zigbee info* shows the quirk as `outglow:(Outglow / outglow-dimm)`.
+    ```sh
+    mkdir -p /config/custom_zha_quirks
+    curl -fsSL -o /config/custom_zha_quirks/outglow.py https://outglow.github.io/zha/outglow.py
+    ```
 
-To remove it, delete the file (or the `custom_quirks_path` line) and restart.
+  - *Samba share*: copy the file into `config/custom_zha_quirks/` from another
+    computer.
+- **Home Assistant Container (Docker).** The folder on the host that is
+  mounted at `/config` (`-v /path/to/config:/config`), e.g.:
+
+  ```sh
+  mkdir -p /path/to/config/custom_zha_quirks
+  curl -fsSL -o /path/to/config/custom_zha_quirks/outglow.py https://outglow.github.io/zha/outglow.py
+  ```
+
+- **Home Assistant Core (a Python virtual environment).** The configuration
+  folder, by default `~/.homeassistant` of the user Home Assistant runs as
+  (`-c` on its command line says otherwise).
+
+### 2. Point ZHA at the folder
+
+In `configuration.yaml`; the path is the one Home Assistant itself sees, so
+`/config/custom_zha_quirks` on Home Assistant OS, Supervised and Container,
+and the full path on Core (e.g. `/home/homeassistant/.homeassistant/custom_zha_quirks`):
+
+```yaml
+zha:
+  custom_quirks_path: /config/custom_zha_quirks
+```
+
+There can be only one `zha:` key in the file: if there is one already (for
+the [updates](#updates-ota) below, say), add the line to it.
+
+### 3. Restart Home Assistant
+
+*Settings → System → Restart* (a reload of ZHA is not enough). The log says
+`zhaquirks: Loaded custom quirks`. A bulb paired before gets the quirk with
+the restart; if an entity is missing, use *Reconfigure* on the device page.
+The device page's *Zigbee info* shows the quirk as
+`outglow:(Outglow / outglow-dimm)`.
+
+To update the quirk, replace the file and restart. To remove it, delete the
+file (or the `custom_quirks_path` line) and restart.
+
+## Updates (OTA)
+
+ZHA updates Outglow bulbs over Zigbee once it knows where the images are:
+the same list Zigbee2MQTT uses, `https://outglow.github.io/ota/index.json`
+(see [`ota/`](../ota/README.md)). Add it to the `zha:` key of
+`configuration.yaml` and restart Home Assistant:
+
+```yaml
+zha:
+  custom_quirks_path: /config/custom_zha_quirks
+  zigpy_config:
+    ota:
+      extra_providers:
+        - type: z2m
+          url: https://outglow.github.io/ota/index.json
+```
+
+This does not need the quirk: OTA is a standard cluster, and the list goes
+with or without `custom_quirks_path`. ZHA keeps its own lists too, so other
+devices go on getting their makers' updates.
+
+After the restart each bulb's *Firmware* entity shows the newest image of
+the list as an update. ZHA never installs it by itself (the entity's
+automatic update is off, and the bulb's own daily query is answered with
+no image): press *Install* on the entity, or call the `update.install`
+action. The bulb then fetches the image block by block while the light
+keeps working, and restarts into it at the end. A build reporting an older
+file version than the list's newest is offered the update too.
 
 ## What it adds
 
