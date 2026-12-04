@@ -176,9 +176,13 @@ These were read off the code on this branch.
   always the full time; the fast polling of at most four clients is kept,
   and the time of the next check-in is counted from a restart, not kept.
 - **Attribute data types** known to the foundation are booleans, bitmaps,
-  enumerations and integers up to 32 bits, single-precision floats, and
-  octet and character strings. Others, for example IEEE addresses, cannot be
-  written or configured for reporting.
+  enumerations and integers up to 32 bits, single-precision floats, octet
+  and character strings (short and long), and arrays, sets and bags of any
+  of these (an application reads them, for example the StateText of a
+  Multistate object; a write of one is parsed whole, so it is answered
+  READ_ONLY or its own status and the records after it are read). Others,
+  for example IEEE addresses and structures, cannot be written or configured
+  for reporting.
 
 A clause-by-clause reading of an earlier state of this code against the
 documents above was done on 2026-11-11 (the project's audit, kept in the

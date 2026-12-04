@@ -97,8 +97,33 @@ fn value_len(ty: u8, r: &Reader) -> Option<usize> {
             let n = peek.u8()?;
             Some(1 + if n == 0xFF { 0 } else { n as usize })
         }
+        0x43 | 0x44 => {
+            let mut peek = *r;
+            let n = peek.u16()?;
+            Some(2 + if n == 0xFFFF { 0 } else { n as usize })
+        }
+        0x48 | 0x50 | 0x51 => collection_len(r),
         _ => None,
     }
+}
+
+fn collection_len(r: &Reader) -> Option<usize> {
+    let mut peek = *r;
+    let element = peek.u8()?;
+    if matches!(element, 0x48 | 0x4C | 0x50 | 0x51) {
+        return None;
+    }
+    let count = match peek.u16()? {
+        0xFFFF => 0,
+        n => n,
+    };
+    let mut len = 3;
+    for _ in 0..count {
+        let n = value_len(element, &peek)?;
+        peek.skip(n)?;
+        len += n;
+    }
+    Some(len)
 }
 
 fn is_response(cmd: u8) -> bool {
