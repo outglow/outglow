@@ -5486,10 +5486,10 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "let (scanned, found, trust_center) = (false,",
     },
     Mutation {
-        name: "hibernate: a record of version 5 taken",
+        name: "hibernate: a record of version 6 taken",
         file: "stack/hibernate.rs",
-        old: "const VERSION: u8 = 6;",
-        new: "const VERSION: u8 = 5;",
+        old: "const VERSION: u8 = 7;",
+        new: "const VERSION: u8 = 6;",
     },
     Mutation {
         name: "event: a rejoin is told as a failure",
@@ -6614,10 +6614,16 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "        self.nv_put(NvItem::Tables, b.slice());",
     },
     Mutation {
+        name: "PWR-08: a refused pair of Reports forgotten",
+        file: "stack/reporting.rs",
+        old: "        if !self.nv_room(2, n[0] + n[1]) {\n            self.reports_dirty = true;\n            return;\n        }",
+        new: "        if !self.nv_room(2, n[0] + n[1]) {\n            return;\n        }",
+    },
+    Mutation {
         name: "PWR-08: a refused Reports forgotten",
         file: "stack/reporting.rs",
-        old: "        if !self.nv_put(NvItem::Reports, &b[..n]) {\n            self.reports_dirty = true;\n        }",
-        new: "        self.nv_put(NvItem::Reports, &b[..n]);",
+        old: "            if !self.nv_put(REPORT_RECORDS[0], &b[0][..n[0]]) {\n                self.reports_dirty = true;\n            }",
+        new: "            self.nv_put(REPORT_RECORDS[0], &b[0][..n[0]]);",
     },
     Mutation {
         name: "PWR-08: a refused Network forgotten",

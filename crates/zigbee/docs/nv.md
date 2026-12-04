@@ -17,12 +17,12 @@ and must find their network again afterwards, so:
 - the format of a record changes only in ways an older or newer firmware
   survives (see [Compatibility](#compatibility)).
 
-`NvItem::MAX_ID` is the highest identifier of the core, 22 (`EndDevice`).
+`NvItem::MAX_ID` is the highest identifier of the core, 23 (`Reports1`).
 The identifiers the core does not use ([`NvItem::of`] is `None`) belong to
 the application, as [`AppItem`] records; a store that sizes a table by the
 identifiers has to cover the application's too, and on an end device the
-core's 22, which a router never writes (the bulb's log is sized by its own
-records, 18 or 19; the sensor's by 22). No record is longer than 160 octets.
+core's 22, which a router never writes (the bulb's log is sized by the
+core's 23, `Reports1`, above its own records 18 and 19; the sensor's by 23). No record is longer than 160 octets.
 
 # The records
 
@@ -40,10 +40,11 @@ All multi-octet values are little-endian.
 | 12 | `GpKeys` | 1 | the Green Power shared key, its type, and the link key | when a sink sets them |
 | 15 | `Diagnostics` | 1 | a snapshot of the diagnostics counters | 30 min after start, then hourly, but on a sleepy end device with every `Counters` ([`snapshot_every_ms`](crate::stack::snapshot_every_ms)); at a start that was not a power-on; on leaving the network; before an OTA image is activated, on a sleepy end device |
 | 16 | `Boot` | 1 | the number of starts and of watchdog resets | at every start |
-| 17 | `Reports` | 1 | up to 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
+| 17 | `Reports` | 1 | the first 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
 | 18 | *the lamp's* `LightApp::SETTINGS` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
 | 19 | *the product's* `zigbee_sense::RECORD` | 3 | configuration and calibration of motion sensing; written only by a firmware with it | when calibration changes |
 | 22 | `EndDevice` | 1 | an end device's parent: its short address (the key that ties the record to the parent of `Network`), its EUI-64, `nwkParentInformation`, the End Device Timeout asked for and the one agreed (`0xFF` none) | by an end device only, after a Timeout Response that changes one of them; never by a router |
+| 23 | `Reports1` | 1 | the 12th to 22nd reporting configurations, in the format of `Reports`; written together with `Reports` (one atomic pair) only while there are more than 11, or to empty it once they are 11 or fewer again, so a node that never had more than 11 has no such record and an older firmware, which ignores it, reads the first 11 | when one is configured |
 
 `NvItem::proxy(i)` and `NvItem::children(k)` map an index to the record of
 that proxy entry or that third of the child table.

@@ -13,11 +13,11 @@ in the table for good (switching it off keeps its entry, so it never takes
 the room of a configured one) and its configuration is stored in the
 `Tables` record. With the feature `extra-default-reports` a fourth and any further one (up
 to [`DEFAULT_REPORTS_MAX`](crate::stack::DEFAULT_REPORTS_MAX)) takes an entry
-of the eleven for configured reports, as if a coordinator had configured
-it at the start: it is stored with them in the `Reports` record, a
+of the 22 for configured reports, as if a coordinator had configured
+it at the start: it is stored with them in the `Reports` records, a
 coordinator may change it or switch it off for good (until the defaults
 are put back), and it leaves one entry fewer for the coordinator's own
-configurations; a stored `Reports` record then replaces them as a whole at
+configurations; the stored `Reports` records then replace them as a whole at
 a start. When they are all taken, an extra default is not made. Without the
 feature the core has none of this code (the bulb), and a fourth default
 stops the construction;

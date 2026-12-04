@@ -60,6 +60,6 @@ impl LightApp {
 impl LightApp {
     pub const SCENES: AppItem = AppItem::new(5);
     #[doc = include_str!("../docs/light-app-nv-last.md")]
-    pub const NV_LAST: u8 = if LightApp::SCENES.get() > NvItem::Reports as u8 { LightApp::SCENES.get() } else { NvItem::Reports as u8 };
+    pub const NV_LAST: u8 = if LightApp::SCENES.get() > NvItem::Reports1 as u8 { LightApp::SCENES.get() } else { NvItem::Reports1 as u8 };
 }
 

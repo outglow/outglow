@@ -610,11 +610,13 @@ All have defaults that do nothing.
 # Reporting
 
 The core keeps one table of reporting configurations for the whole node,
-for any attribute of any endpoint: 14 entries, of which the first three
+for any attribute of any endpoint: 25 entries, of which the first three
 are the application's [default reports](Application::default_reports) and
-the other eleven are taken by Configure Reporting. The Diagnostics
+the other 22 are taken by Configure Reporting. The Diagnostics
 attributes and the motion sensing attributes are configured into the same
-eleven.
+22. They are stored in two records of eleven, `Reports` and `Reports1`; the
+second is written only while it is needed (see the NV records of
+[`NvItem`](crate::hal::NvItem)).
 
 - **Configure Reporting** is accepted for an attribute that
   [`attributes`](Application::attributes) lists as `reportable` (and for
@@ -622,7 +624,7 @@ eleven.
   with a maximum interval of 0, of 0xFFFF or not below the minimum. A
   maximum of 0xFFFF, or the minimum 0xFFFF with the maximum 0, removes a
   configured report; for a default report the first switches it off and
-  the second puts its default configuration back. When the eleven entries
+  the second puts its default configuration back. When the 22 entries
   are taken, a new configuration gets `INSUFFICIENT_SPACE`.
 - **Read Reporting Configuration** answers the configuration of a
   reportable attribute, the default one of a default report nobody

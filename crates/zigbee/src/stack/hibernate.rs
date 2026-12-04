@@ -7,7 +7,7 @@ use super::{ota, Core, State};
 use crate::hal::{Hal, NvItem, ResetCause};
 use crate::util::{Buffer, Reader};
 
-const VERSION: u8 = 6;
+const VERSION: u8 = 7;
 const PARENT_LEN: usize = 1 + 2 + 8 + 1 + 4 + 1;
 const TIMES: usize = 13;
 const REJOIN_PARENT: usize = 2 + 1;
@@ -20,7 +20,7 @@ const NOT_AGREED: u8 = 0xFF;
 const REPORT_KEPT: usize = 4 + 4 + 1 + 1;
 #[doc = include_str!("../../docs/hibernate-max.md")]
 pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REJOIN_PARENT + REPORTS * REPORT_KEPT + ota::KEPT + 4;
-const _: () = assert!(HIBERNATE_MAX == 242 + ota::KEPT, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the rejoin, the reports, the OTA download and the digest");
+const _: () = assert!(HIBERNATE_MAX == 352 + ota::KEPT, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the rejoin, the reports, the OTA download and the digest");
 
 const NO_PARENT: ParentLink = ParentLink { short: 0, ext: 0, lqi: 0, fc_next: 0, fc_seq: 0 };
 

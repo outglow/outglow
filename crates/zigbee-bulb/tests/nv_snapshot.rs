@@ -43,6 +43,7 @@ const ITEMS: &[(NvId, &str)] = &[
     (NvItem::Boot.id(), "Boot"),
     (NvItem::Reports.id(), "Reports"),
     (SETTINGS_RECORD, "Settings"),
+    (NvItem::Reports1.id(), "Reports1"),
 ];
 
 const BASIC: u16 = 0x0000;
@@ -52,6 +53,7 @@ const ON_OFF: u16 = 0x0006;
 const LEVEL: u16 = 0x0008;
 const ANALOG_INPUT: u16 = 0x000C;
 const OTA: u16 = 0x0019;
+const SENSE_RECORD: u8 = 19;
 const GP: u16 = 0x0021;
 const COLOR: u16 = 0x0300;
 const OCCUPANCY: u16 = 0x0406;
@@ -793,7 +795,7 @@ fn a_restart_steps_the_frame_counters_and_counts_itself_and_leaves_every_other_r
         let (resets, watchdog) = ((RESETS_STORED + 1).to_le_bytes(), WATCHDOG_RESETS_STORED.to_le_bytes());
         for (id, bytes) in &r.records {
             let item = items().find(|(item, _)| item.get() == *id).map(|(item, _)| *item);
-            assert!(item.is_some() || *id > <super::Bulb as Product>::NV_LAST, "{bulb}: item {id} is a known item");
+            assert!(item.is_some() || *id > <super::Bulb as Product>::NV_LAST || *id == SENSE_RECORD, "{bulb}: item {id} is a known item, or the motion sensing's of a firmware with it, kept as it was");
             let want = match item {
                 Some(item) if item == NvItem::Counters.id() => stepped.clone(),
                 Some(item) if item == NvItem::Boot.id() => vec![1, resets[0], resets[1], watchdog[0], watchdog[1]],

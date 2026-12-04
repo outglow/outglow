@@ -518,6 +518,7 @@ fn the_default_intervals_bdb_allows_are_taken() {
 const WIDE: u16 = 0x0B04;
 const T_U32: u8 = 0x23;
 const WIDE_ATTRS: u16 = 10;
+const WIDE_LISTED: u16 = 32;
 const WIDE_ENDPOINTS: [Endpoint; 1] = [Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 0, in_clusters: &[0x0000, WIDE], out_clusters: &[] }];
 
 struct Wide;
@@ -529,7 +530,7 @@ impl Application for Wide {
 
     fn attributes(&self, ep: u8, cluster: u16, mfr: Option<u16>, each: &mut dyn FnMut(u16, AttrInfo)) {
         if (ep, cluster, mfr) == (EP, WIDE, None) {
-            for id in 0..WIDE_ATTRS {
+            for id in 0..WIDE_LISTED {
                 each(id, AttrInfo { ty: T_U32, writable: false, reportable: true });
             }
         }
@@ -684,9 +685,84 @@ fn a_fourth_default_report_put_back_after_its_attribute_was_configured_takes_the
 
 #[test]
 fn as_many_default_reports_as_the_table_has_entries_and_one_more_stops_the_stack() {
-    assert_eq!(zigbee::stack::DEFAULT_REPORTS_MAX, if cfg!(feature = "extra-default-reports") { 14 } else { 3 });
+    assert_eq!(zigbee::stack::DEFAULT_REPORTS_MAX, if cfg!(feature = "extra-default-reports") { 25 } else { 3 });
     let _fits = Rig::new(Thermometer::new(&AS_MANY_AS_FIT));
     let refused = std::panic::catch_unwind(|| Rig::new(Thermometer::new(&ONE_TOO_MANY)));
     let message = refused.err().and_then(|e| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
     assert_eq!(message, "the application has more default reports than the reporting table takes", "not one dropped in silence");
+}
+
+const CONFIGURED: u16 = 22;
+const PER_RECORD: u16 = 11;
+
+fn configure_wide(rig: &mut Rig<Wide>, ids: std::ops::Range<u16>, max_s: u16) -> Vec<Vec<u8>> {
+    let mut statuses = vec![];
+    for chunk in ids.collect::<Vec<_>>().chunks(4) {
+        let mut p = vec![];
+        for id in chunk {
+            p.push(0x00);
+            p.extend_from_slice(&id.to_le_bytes());
+            p.push(T_U32);
+            for v in [0u16, max_s] {
+                p.extend_from_slice(&v.to_le_bytes());
+            }
+            p.extend_from_slice(&1u32.to_le_bytes());
+        }
+        statuses.extend(rig.asked(EP, WIDE, 0x00, CONFIGURE, &p).into_iter().map(|(_, f)| f[2..].to_vec()));
+    }
+    statuses
+}
+
+fn wide_configured(rig: &mut Rig<Wide>, id: u16) -> bool {
+    let a = id.to_le_bytes();
+    let answer = rig.asked(EP, WIDE, 0x00, READ_CONFIG, &[0x00, a[0], a[1]]);
+    let f = &answer.last().expect("an answer").1;
+    f[2] == 0x00 && u16::from_le_bytes([f[9], f[10]]) == 600
+}
+
+fn stored(rig: &Rig<Wide>, item: zigbee::hal::NvItem) -> Option<usize> {
+    rig.net.air.borrow().ports[rig.port].nv.get(&(item as u8)).map(|r| r.len())
+}
+
+#[test]
+fn twenty_two_configured_reports_fill_two_records_and_all_outlive_a_restart() {
+    use zigbee::hal::NvItem::{Reports, Reports1};
+    let mut rig = Rig::joined(Wide);
+    assert_eq!(rig.bind_to(EP, WIDE), 0x00);
+    assert!(configure_wide(&mut rig, 0..CONFIGURED, 600).iter().all(|s| s == &[0x00]), "twenty-two fit");
+    assert_eq!(configure_wide(&mut rig, CONFIGURED..CONFIGURED + 1, 600), [vec![0x89, 0x00, CONFIGURED as u8, 0x00]], "no room for a twenty-third");
+    rig.run(2_000);
+    assert_eq!((stored(&rig, Reports), stored(&rig, Reports1)), (Some(155), Some(155)), "eleven in each record");
+    rig.restart(Wide);
+    rig.run(100);
+    assert!((0..CONFIGURED).all(|id| wide_configured(&mut rig, id)), "every one read back after the restart");
+    assert!(!wide_configured(&mut rig, CONFIGURED));
+}
+
+#[test]
+fn eleven_configured_reports_write_the_first_record_alone() {
+    use zigbee::hal::NvItem::{Reports, Reports1};
+    let mut rig = Rig::joined(Wide);
+    assert_eq!(rig.bind_to(EP, WIDE), 0x00);
+    assert!(configure_wide(&mut rig, 0..PER_RECORD, 600).iter().all(|s| s == &[0x00]));
+    rig.run(2_000);
+    assert_eq!((stored(&rig, Reports), stored(&rig, Reports1)), (Some(155), None), "the record an older firmware reads, and nothing beside it");
+}
+
+#[test]
+fn reports_removed_down_to_eleven_empty_the_second_record() {
+    use zigbee::hal::NvItem::{Reports, Reports1};
+    let mut rig = Rig::joined(Wide);
+    assert_eq!(rig.bind_to(EP, WIDE), 0x00);
+    assert!(configure_wide(&mut rig, 0..CONFIGURED, 600).iter().all(|s| s == &[0x00]));
+    rig.run(2_000);
+    rig.restart(Wide);
+    rig.run(100);
+    assert!(configure_wide(&mut rig, PER_RECORD..CONFIGURED, 0xFFFF).iter().all(|s| s == &[0x00]), "eleven removed");
+    rig.run(2_000);
+    assert_eq!((stored(&rig, Reports), stored(&rig, Reports1)), (Some(155), Some(1)), "the second record emptied, so none comes back");
+    rig.restart(Wide);
+    rig.run(100);
+    assert!((0..PER_RECORD).all(|id| wide_configured(&mut rig, id)));
+    assert!((PER_RECORD..CONFIGURED).all(|id| !wide_configured(&mut rig, id)), "the removed ones stay removed");
 }

@@ -5,17 +5,19 @@ use crate::hal::{Hal, NvItem};
 use crate::util::{due, elapsed, fresh, le, Long, Reader};
 
 pub(crate) const DEFAULT_REPORTS: usize = 3;
-pub(crate) const CONFIGURED_REPORTS: usize = 11;
+pub(crate) const CONFIGURED_REPORTS: usize = REPORT_RECORDS.len() * PER_RECORD;
 pub(crate) const REPORTS: usize = DEFAULT_REPORTS + CONFIGURED_REPORTS;
 #[doc = include_str!("../../docs/default-reports-max.md")]
 pub const DEFAULT_REPORTS_MAX: usize = if EXTRA_DEFAULTS { REPORTS } else { DEFAULT_REPORTS };
 const EXTRA_DEFAULTS: bool = cfg!(feature = "extra-default-reports");
 const REPORTS_VERSION: u8 = 1;
 const REPORT_LEN: usize = 14;
+const PER_RECORD: usize = 11;
 const REPORTS_LEN: usize = 155;
-const _: () = assert!(REPORTS_LEN == 1 + CONFIGURED_REPORTS * REPORT_LEN && REPORTS_LEN <= super::nv::ITEM_MAX, "the configured reports fit one record");
+const REPORT_RECORDS: [NvItem; 2] = [NvItem::Reports, NvItem::Reports1];
+const _: () = assert!(REPORTS_LEN == 1 + PER_RECORD * REPORT_LEN && REPORTS_LEN <= super::nv::ITEM_MAX, "the configured reports of one record fit it");
 const _: () = assert!(BINDINGS <= u8::BITS as usize, "a report keeps the bindings it still owes in one octet");
-const _: () = assert!(REPORTS <= u16::BITS as usize, "the reports of one frame are one bit each of a u16");
+const _: () = assert!(REPORTS <= u32::BITS as usize, "the reports of one frame are one bit each of a u32");
 const NEVER: u16 = 0xFFFF;
 pub(crate) const TICK_MS: u32 = 1000;
 pub(crate) const JOIN_EARLY_MS: u32 = 30_000;
@@ -235,7 +237,7 @@ impl<H: Hal> Core<H> {
         Some((profile, (r.attr, ty, value)))
     }
 
-    fn report_send(&mut self, r: &Report, profile: u16, f: &Long, members: u16) {
+    fn report_send(&mut self, r: &Report, profile: u16, f: &Long, members: u32) {
         let owed = self.send_to_bindings(r.ep, profile, r.cluster, f.as_slice());
         crate::fwlog!(if owed != 0, self.hal, report_held(r.ep, owed, r.cluster));
         for (_, q) in self.reports.iter_mut().enumerate().filter(|(i, _)| members & 1 << i != 0) {
@@ -253,7 +255,7 @@ impl<H: Hal> Core<H> {
         if tick {
             self.report_at = now.wrapping_add(TICK_MS);
         }
-        let mut seen = 0u16;
+        let mut seen = 0u32;
         for i in 0..REPORTS {
             let r = self.reports[i];
             let told = self.announced(app, &r);
@@ -269,7 +271,7 @@ impl<H: Hal> Core<H> {
             };
             let mut f = self.report_header(r.mfr);
             super::zcl::report_record(&mut f, record);
-            let mut members = 1u16 << i;
+            let mut members = 1u32 << i;
             for j in (i + 1..REPORTS).filter(|_| told) {
                 let q = self.reports[j];
                 let early = q.deadline(now).is_some_and(|at| due(now.wrapping_add(JOIN_EARLY_MS), at));
@@ -339,44 +341,70 @@ impl<H: Hal> Core<H> {
     }
 
     pub(crate) fn store_reports(&mut self) {
-        let mut b = [0u8; REPORTS_LEN];
-        b[0] = REPORTS_VERSION;
-        let mut n = 1;
-        for r in self.reports[DEFAULT_REPORTS..].iter().filter(|r| r.ep != 0) {
-            b[n] = r.ep;
-            b[n + 1] = r.mfr as u8;
-            b[n + 2..n + 4].copy_from_slice(&r.cluster.to_le_bytes());
-            b[n + 4..n + 6].copy_from_slice(&r.attr.to_le_bytes());
-            b[n + 6..n + 8].copy_from_slice(&r.min_s.to_le_bytes());
-            b[n + 8..n + 10].copy_from_slice(&r.max_s.to_le_bytes());
-            b[n + 10..n + 14].copy_from_slice(&r.change.to_le_bytes());
-            n += REPORT_LEN;
+        let mut b = [[0u8; REPORTS_LEN]; 2];
+        let mut n = [1usize; 2];
+        b[0][0] = REPORTS_VERSION;
+        b[1][0] = REPORTS_VERSION;
+        for (k, r) in self.reports[DEFAULT_REPORTS..].iter().filter(|r| r.ep != 0).enumerate() {
+            let (b, n) = (&mut b[k / PER_RECORD], &mut n[k / PER_RECORD]);
+            b[*n] = r.ep;
+            b[*n + 1] = r.mfr as u8;
+            b[*n + 2..*n + 4].copy_from_slice(&r.cluster.to_le_bytes());
+            b[*n + 4..*n + 6].copy_from_slice(&r.attr.to_le_bytes());
+            b[*n + 6..*n + 8].copy_from_slice(&r.min_s.to_le_bytes());
+            b[*n + 8..*n + 10].copy_from_slice(&r.max_s.to_le_bytes());
+            b[*n + 10..*n + 14].copy_from_slice(&r.change.to_le_bytes());
+            *n += REPORT_LEN;
         }
-        if !self.nv_put(NvItem::Reports, &b[..n]) {
+        let spill = n[1] > 1;
+        if !(spill || self.reports_spilled) {
+            if !self.nv_put(REPORT_RECORDS[0], &b[0][..n[0]]) {
+                self.reports_dirty = true;
+            }
+            return;
+        }
+        if !self.nv_room(2, n[0] + n[1]) {
             self.reports_dirty = true;
+            return;
         }
+        let [a, c] = REPORT_RECORDS;
+        self.hal.nv_store_pair(a.into(), &b[0][..n[0]], c.into(), &b[1][..n[1]]);
+        self.nv_written();
+        self.reports_spilled = spill;
     }
 
     pub(crate) fn load_reports(&mut self, now: u32) {
-        let mut raw = [0u8; REPORTS_LEN];
-        let Some(len) = self.hal.nv_load(NvItem::Reports.into(), &mut raw) else {
+        let mut raw = [[0u8; REPORTS_LEN]; 2];
+        let mut len = [None; 2];
+        for (k, item) in REPORT_RECORDS.iter().enumerate() {
+            len[k] = self.hal.nv_load((*item).into(), &mut raw[k]);
+        }
+        self.reports_spilled = len[1].is_some();
+        let Some(first) = len[0] else {
             return;
         };
-        let mut r = Reader::new(&raw[..len.min(raw.len())]);
-        if r.u8() != Some(REPORTS_VERSION) {
+        let mut readers = [Reader::new(&raw[0][..first.min(REPORTS_LEN)]), Reader::new(&raw[1][..len[1].unwrap_or(0).min(REPORTS_LEN)])];
+        if readers[0].u8() != Some(REPORTS_VERSION) {
             return;
+        }
+        if readers[1].u8() != Some(REPORTS_VERSION) {
+            readers[1] = Reader::new(&[]);
         }
         if EXTRA_DEFAULTS {
             self.reports_dirty = false;
             self.reports[DEFAULT_REPORTS..].fill(Report::EMPTY);
         }
-        for slot in self.reports[DEFAULT_REPORTS..].iter_mut() {
-            let (Some(ep), Some(flags), Some(cluster), Some(attr), Some(min_s), Some(max_s), Some(change)) =
-                (r.u8(), r.u8(), r.u16(), r.u16(), r.u16(), r.u16(), r.u32())
-            else {
-                break;
-            };
-            *slot = Report { ep, cluster, attr, mfr: flags & 1 != 0, min_s, max_s, change, last_sent: now, ..Report::EMPTY };
+        let mut i = DEFAULT_REPORTS;
+        for r in readers.iter_mut() {
+            while i < REPORTS {
+                let (Some(ep), Some(flags), Some(cluster), Some(attr), Some(min_s), Some(max_s), Some(change)) =
+                    (r.u8(), r.u8(), r.u16(), r.u16(), r.u16(), r.u16(), r.u32())
+                else {
+                    break;
+                };
+                self.reports[i] = Report { ep, cluster, attr, mfr: flags & 1 != 0, min_s, max_s, change, last_sent: now, ..Report::EMPTY };
+                i += 1;
+            }
         }
     }
 

@@ -7,9 +7,10 @@ use zigbee::{mac, nwk};
 
 const DEVICE_ANNCE: u16 = 0x0013;
 const END_DEVICE_RECORD: u32 = 1;
+const REPORT_RECORDS: u32 = 2;
 const DIAGNOSTICS_RECORDS: u32 = if cfg!(feature = "diagnostics") { 2 } else { 0 };
-const COLD_LOADS: u32 = 4 + DIAGNOSTICS_RECORDS + END_DEVICE_RECORD;
-const WAKE_LOADS: u32 = 4 + DIAGNOSTICS_RECORDS + END_DEVICE_RECORD;
+const COLD_LOADS: u32 = 3 + REPORT_RECORDS + DIAGNOSTICS_RECORDS + END_DEVICE_RECORD;
+const WAKE_LOADS: u32 = 3 + REPORT_RECORDS + DIAGNOSTICS_RECORDS + END_DEVICE_RECORD;
 
 fn port<T>(rig: &Rig, f: impl FnOnce(&crate::sim::Port) -> T) -> T {
     f(&rig.net.air.borrow().ports[rig.port])

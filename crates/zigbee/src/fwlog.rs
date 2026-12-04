@@ -373,6 +373,7 @@ pub const ENUMS: &[(&str, Values)] = &[
             (crate::hal::NvItem::Reports as u32, "Reports"),
             (18, "Settings (light)"),
             (19, "Sense (light)"),
+            (crate::hal::NvItem::Reports1 as u32, "Reports1"),
         ],
     ),
     (
