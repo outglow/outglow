@@ -11,7 +11,7 @@ use zigbee::stack::Stack;
 use zigbee_light::{Identity, LightApp};
 use zigbee_sim::{Air, SimHal};
 
-use super::{endpoint_clusters, endpoint_clusters_len, ProductApp, ProductStack, ENDPOINT, SETTINGS};
+use super::{ProductApp, ProductStack, ENDPOINT};
 use zigbee::stack::Application;
 
 pub(crate) const COLOUR: Identity = Identity {
@@ -34,29 +34,37 @@ pub(crate) const COLOUR: Identity = Identity {
 };
 
 pub(crate) fn stack_at(now: u32, identity: Identity) -> ProductStack<SimHal, LightApp> {
-    stack_with(now, identity, false, LightApp::clusters(&identity))
+    stack_with(now, identity, false)
 }
 
-fn stack_with(now: u32, identity: Identity, ble: bool, clusters: &'static [u16]) -> ProductStack<SimHal, LightApp> {
+fn stack_with(now: u32, identity: Identity, ble: bool) -> ProductStack<SimHal, LightApp> {
     let air = Air::new();
     air.borrow_mut().now = now;
     let id = air.borrow_mut().add_port(0x00124B0000000042);
-    Stack::with(SimHal { air, id, bx: Box::new(zigbee::BlackBox::EMPTY) }, identity.node(), |now| ProductApp::new(LightApp::new(now, &identity), identity.manufacturer_code, ble, clusters))
+    Stack::with(SimHal { air, id, bx: Box::new(zigbee::BlackBox::EMPTY) }, identity.node(), |now| ProductApp::new(LightApp::new(now, &identity), identity.manufacturer_code, ble))
 }
 
 #[test]
-fn the_settings_cluster_is_taken_only_with_ble_and_the_node_s_code_on_endpoint_1() {
+fn the_ble_objects_are_there_only_with_ble_and_no_manufacturer_cluster_is() {
     const LAMP: &[u16] = LightApp::clusters(&COLOUR);
-    static WITH: [u16; endpoint_clusters_len(LAMP, true, &[])] = endpoint_clusters(LAMP, true, &[]);
+    let eps = |s: &ProductStack<SimHal, LightApp>| (1..).map_while(|i| s.app().endpoint(i)).map(|e| (e.id, e.in_clusters[0])).collect::<std::vec::Vec<_>>();
     let without = stack_at(1_000, COLOUR);
-    assert_eq!(without.app().endpoint(0).unwrap().in_clusters, LAMP, "the lamp's list alone");
-    assert!(!without.app().manufacturer(ENDPOINT, SETTINGS, 0x1141), "no BLE, no settings");
-    let with = stack_with(1_000, COLOUR, true, &WITH);
-    assert_eq!(with.app().endpoint(0).unwrap().in_clusters, [LAMP, &[SETTINGS]].concat());
-    assert!(with.app().manufacturer(ENDPOINT, SETTINGS, 0x1141));
-    assert!(!with.app().manufacturer(ENDPOINT, SETTINGS, 0x1234), "another code");
-    assert!(!with.app().manufacturer(2, SETTINGS, 0x1141), "another endpoint");
+    assert_eq!(without.app().endpoint(0).unwrap().in_clusters, LAMP, "the lamp's list as it is");
+    assert_eq!(eps(&without), [(2, 0x000C), (3, 0x000C), (5, 0x000C), (6, 0x000C), (7, 0x0011)], "no object of BLE without BLE");
+    let with = stack_with(1_000, COLOUR, true);
+    assert_eq!(eps(&with), [(2, 0x000C), (3, 0x000C), (4, 0x000C), (5, 0x000C), (6, 0x000C), (7, 0x0011), (8, 0x000E), (9, 0x0014), (10, 0x000F)]);
+    assert!(!with.app().manufacturer(ENDPOINT, 0xFC5F, 0x1141), "the BLE settings are standard objects now");
     assert!(!with.app().manufacturer(ENDPOINT, 0xFC5E, 0x1141), "another cluster: the lamp's, which has none");
+    let mut listed = 0;
+    without.app().attributes(8, 0x000E, None, &mut |_, _| listed += 1);
+    assert_eq!(listed, 0, "an endpoint that is not there has no attributes");
+    let listed = |cluster: u16, mfr: Option<u16>| {
+        let mut n = 0;
+        with.app().attributes(7, cluster, mfr, &mut |_, _| n += 1);
+        n
+    };
+    assert!(listed(0x0011, None) > 0);
+    assert_eq!((listed(0x0011, Some(0x1141)), listed(0x0006, None)), (0, 0), "an object has no manufacturer-specific attributes and none of another cluster");
 }
 
 #[test]
@@ -72,14 +80,6 @@ fn the_ble_counters_are_attributes_of_diagnostics_only_under_the_node_s_code_on_
     assert_eq!(listed(ENDPOINT, None), [], "ZCL8 2.3.3: an attribute of a manufacturer is none of the standard ones");
     assert_eq!(listed(ENDPOINT, Some(0x1234)), [], "nor of another manufacturer");
     assert_eq!(listed(2, Some(0x1141)), [], "nor on another endpoint");
-}
-
-#[test]
-fn the_clusters_of_the_endpoint_are_the_lamp_s_then_the_settings_with_ble_then_the_others() {
-    const LAMP: [u16; 2] = [0x0000, 0x0006];
-    assert_eq!(endpoint_clusters_len(&LAMP, true, &[0x0406]), 4);
-    assert_eq!(endpoint_clusters::<4>(&LAMP, true, &[0x0406]), [0x0000, 0x0006, SETTINGS, 0x0406]);
-    assert_eq!(endpoint_clusters::<3>(&LAMP, false, &[0x0406]), [0x0000, 0x0006, 0x0406]);
 }
 
 fn fading(left_ms: u32) -> StateReport {
@@ -225,7 +225,7 @@ fn the_product_hands_on_what_an_application_that_overrides_them_answers() {
     let air = Air::new();
     let id = air.borrow_mut().add_port(0x00124B0000000043);
     let mut s = Stack::with(SimHal { air, id, bx: Box::new(zigbee::BlackBox::EMPTY) }, COLOUR.node(), |now| {
-        ProductApp::new(Guarded { lamp: LightApp::new(now, &COLOUR), woken: std::vec::Vec::new(), hooks: Hooks::default() }, COLOUR.manufacturer_code, false, LightApp::clusters(&COLOUR))
+        ProductApp::new(Guarded { lamp: LightApp::new(now, &COLOUR), woken: std::vec::Vec::new(), hooks: Hooks::default() }, COLOUR.manufacturer_code, false)
     });
     let p = s.app();
     assert_eq!((p.ota_allowed(OtaStage::Start), p.ota_allowed(OtaStage::Continue)), (false, true), "the application's OTA gate");
@@ -242,7 +242,7 @@ fn the_product_hands_on_the_hooks_of_the_stack_that_the_application_overrides() 
     let air = Air::new();
     let id = air.borrow_mut().add_port(0x00124B0000000044);
     let mut s = Stack::with(SimHal { air, id, bx: Box::new(zigbee::BlackBox::EMPTY) }, COLOUR.node(), |now| {
-        ProductApp::new(Guarded { lamp: LightApp::new(now, &COLOUR), woken: std::vec::Vec::new(), hooks: Hooks::default() }, COLOUR.manufacturer_code, false, LightApp::clusters(&COLOUR))
+        ProductApp::new(Guarded { lamp: LightApp::new(now, &COLOUR), woken: std::vec::Vec::new(), hooks: Hooks::default() }, COLOUR.manufacturer_code, false)
     });
     for (settled, ready, spreads, raw) in [(false, true, false, true), (true, false, true, false)] {
         let h = &mut s.app_mut().app_mut().hooks;
@@ -269,5 +269,5 @@ fn the_product_hands_on_the_hooks_of_the_stack_that_the_application_overrides() 
 
 #[test]
 fn the_record_bound_covers_the_lamp_s_records_and_the_product_s() {
-    assert_eq!((super::RECORD.get(), super::NV_LAST, LightApp::NV_LAST), (18, 18, 17));
+    assert_eq!((super::RECORD.get(), super::NV_LAST, LightApp::NV_LAST), (18, 25, 25));
 }

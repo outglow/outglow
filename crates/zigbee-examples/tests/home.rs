@@ -23,8 +23,7 @@ pub type Device<A> = Sleeper<Lamp<Bulb>, A>;
 
 impl sim::SimApp for Bulb {
     fn build(now: u32, identity: &Identity) -> Self {
-        let clusters = LightApp::clusters(identity);
-        ProductApp::new(LightApp::new(now, identity), identity.manufacturer_code, false, clusters)
+        ProductApp::new(LightApp::new(now, identity), identity.manufacturer_code, false)
     }
 }
 

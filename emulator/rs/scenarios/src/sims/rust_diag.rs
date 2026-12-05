@@ -27,7 +27,7 @@ fn single(s: &mut Session, ep: u8, cluster: u16) -> R<Option<f32>> {
     let r = s.read_with(cluster, &[0x0055], Tx::new().ep(ep))?;
     Ok(r.and_then(|v| v.into_iter().find(|x| x.0 == 0x0055)).and_then(|x| match (x.2, x.3) {
         (Some(0x39), Some(ZclValue::Int(i))) => Some(f32::from_bits(i as u32)),
-        (Some(0x10), Some(ZclValue::Int(i))) => Some(i as f32),
+        (Some(0x10 | 0x21), Some(ZclValue::Int(i))) => Some(i as f32),
         _ => None,
     }))
 }
@@ -76,19 +76,22 @@ fn run(cx: &mut SimCtx) -> R<()> {
 
     let nb = single(&mut s, 5, 0x000C)?;
     let ble = single(&mut s, 4, 0x000C)?;
-    let allow = single(&mut s, 7, 0x0010)?;
-    cx.check(t(&s), "Analog Input: one router neighbour, BLE share in percent; Binary Output: end devices allowed",
+    let allow = single(&mut s, 7, 0x0011)?;
+    cx.check(t(&s), "Analog Input: one router neighbour, BLE share in percent; Binary Value: end devices allowed",
              nb == Some(1.0) && ble.is_some_and(|b| (0.0..=100.0).contains(&b)) && allow == Some(1.0),
              &format!("neighbours {nb:?}, BLE {ble:?} %, allow {allow:?}"));
 
-    let f = s.write_with(0x000D, &[(0x0055, 0x39, 1.0f32.to_le_bytes().to_vec())], false, false, Tx::new().ep(8))?;
-    let ok = f.and_then(|f| f.zcl()).is_some_and(|z| z.payload == [0x00]);
+    let f = s.write_with(0x000E, &[(0x0055, 0x39, 1.0f32.to_le_bytes().to_vec())], false, false, Tx::new().ep(8))?;
+    let m = s.write_with(0x0014, &[(0x0055, 0x21, 2u16.to_le_bytes().to_vec())], false, false, Tx::new().ep(9))?;
+    let ok = [f, m].into_iter().all(|f| f.and_then(|f| f.zcl()).is_some_and(|z| z.payload == [0x00]));
     s.run(1000.0)?;
     s.reboot()?;
     s.w.air.ble_tx = 0;
     s.run(4000.0)?;
-    let w = single(&mut s, 8, 0x000D)?;
-    cx.check(t(&s), "BLE window set to 1 minute (Analog Output, endpoint 8), kept over a power cycle", ok && w == Some(1.0), &format!("{w:?}"));
+    let w = single(&mut s, 8, 0x000E)?;
+    let mode = single(&mut s, 9, 0x0014)?;
+    cx.check(t(&s), "BLE window set to 1 minute (Analog Value, endpoint 8) and the mode to the window (Multistate Value, endpoint 9), kept over a power cycle",
+             ok && w == Some(1.0) && mode == Some(2.0), &format!("window {w:?}, mode {mode:?}"));
     s.run(16_000.0)?;
     let early = s.w.air.ble_tx;
     s.run(42_000.0)?;
@@ -103,9 +106,9 @@ fn run(cx: &mut SimCtx) -> R<()> {
     s.run(10_000.0)?;
     let again = s.w.air.ble_tx;
     cx.check(t(&s), "a power cycle opens the window again (the way back over BLE)", again > 0, &format!("BLE packets in 10 s: {again}"));
-    s.write_with(0x000D, &[(0x0055, 0x39, 0.0f32.to_le_bytes().to_vec())], false, false, Tx::new().ep(8))?;
-    let w = single(&mut s, 8, 0x000D)?;
-    cx.check(t(&s), "BLE window back to 0 (always on)", w == Some(0.0), &format!("{w:?}"));
+    s.write_with(0x0014, &[(0x0055, 0x21, 1u16.to_le_bytes().to_vec())], false, false, Tx::new().ep(9))?;
+    let mode = single(&mut s, 9, 0x0014)?;
+    cx.check(t(&s), "BLE mode back to state 1 (always on)", mode == Some(1.0), &format!("{mode:?}"));
     let st = read(&mut s, true, &[0x5043, 0x5044])?;
     match (st[0], st[1]) {
         (Some(main), Some(irq)) => {

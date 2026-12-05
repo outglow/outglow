@@ -245,8 +245,8 @@ export function decodeLog(value: Bytes): LogEntry[] {
 
 const CLUSTERS: Record<number, string> = {
   0x0000: "Basic", 0x0003: "Identify", 0x0004: "Groups", 0x0005: "Scenes", 0x0006: "On/Off", 0x0008: "Level",
-  0x000c: "Analog Input", 0x000d: "Analog Output", 0x0010: "Binary Output", 0x0019: "OTA", 0x0300: "Color",
-  0x0406: "Occupancy", 0x0b05: "Diagnostics", 0x1000: "Touchlink", 0xfc5f: "Bluetooth switch",
+  0x000c: "Analog Input", 0x000e: "Analog Value", 0x000f: "Binary Input", 0x0011: "Binary Value", 0x0014: "Multistate Value", 0x0019: "OTA", 0x0300: "Color",
+  0x0406: "Occupancy", 0x0b05: "Diagnostics", 0x1000: "Touchlink"
 };
 const GENERAL: Record<number, string> = {
   0x00: "Read Attributes", 0x01: "Read Attributes Response", 0x02: "Write Attributes", 0x03: "Write Attributes Undivided",

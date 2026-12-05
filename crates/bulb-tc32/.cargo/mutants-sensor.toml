@@ -17,7 +17,7 @@ examine_re = [
 ]
 
 exclude_re = [
-  # equivalent: POLL_RECORD (21) is below NvItem::MAX_ID (22), so == picks MAX_ID as > does, and of two equal ones >= either
+  # equivalent: POLL_RECORD (21) is below NvItem::MAX_ID (23), so == picks MAX_ID as > does, and of two equal ones >= either
   "^src/nv\\.rs:9:\\d+: replace > with (==|>=)$",
   # equivalent: BATTERY_UNSAVED and POLL_UNSAVED are one bit each, apart, so ^ gives the same
   "replace \\| with \\^ in <impl Application for Sensor<B>>::reset_to_defaults$",

@@ -3,7 +3,7 @@ name = "zigbee-bulb"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "The Outglow bulb on the Zigbee stack (no_std, no allocation): the product's application around the lamp, with the BLE settings (manufacturer cluster 0xFC5F and their record), the diagnostic objects on endpoints 2 to 8 and the BLE counters of Diagnostics"
+description = "The Outglow bulb on the Zigbee stack (no_std, no allocation): the product's application around the lamp, with the standard objects on endpoints 2 to 10 (diagnostics and the BLE settings, with their record) and the BLE counters of Diagnostics"
 autotests = false
 
 [lints]

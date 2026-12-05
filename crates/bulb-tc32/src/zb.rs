@@ -62,12 +62,10 @@ pub(crate) type Lamp = LightApp;
 pub(crate) type App = ProductApp<Lamp>;
 pub(crate) type Bulb = Stack<Tc32Hal, App>;
 
+#[cfg(feature = "sense")]
 const LAMP_CLUSTERS: &[u16] = LightApp::clusters(&IDENTITY);
 #[cfg(feature = "sense")]
-const SENSE_CLUSTERS: &[u16] = &zigbee_sense::CLUSTERS;
-#[cfg(not(feature = "sense"))]
-const SENSE_CLUSTERS: &[u16] = &[];
-static ENDPOINT_1: [u16; zigbee_bulb::endpoint_clusters_len(LAMP_CLUSTERS, BLE, SENSE_CLUSTERS)] = zigbee_bulb::endpoint_clusters(LAMP_CLUSTERS, BLE, SENSE_CLUSTERS);
+static ENDPOINT_1: [u16; LAMP_CLUSTERS.len() + zigbee_sense::CLUSTERS.len()] = zigbee_sense::with_sensing(LAMP_CLUSTERS);
 
 #[cfg(feature = "sense")]
 #[inline(always)]
@@ -83,7 +81,7 @@ fn lamp(now: u32) -> Lamp {
 
 #[inline(always)]
 pub(crate) fn stack_in(slot: &mut Option<Bulb>, hal: Tc32Hal) -> &mut Bulb {
-    Stack::with_in(slot, hal, IDENTITY.node(), |now| ProductApp::new(lamp(now), IDENTITY.manufacturer_code, BLE, &ENDPOINT_1))
+    Stack::with_in(slot, hal, IDENTITY.node(), |now| ProductApp::new(lamp(now), IDENTITY.manufacturer_code, BLE))
 }
 
 const MASTER_KEY: Option<[u8; 16]> = match option_env!("TOUCHLINK_MASTER_KEY") {

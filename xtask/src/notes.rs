@@ -47,7 +47,9 @@ pub fn notes(a: &Args) -> String {
     ));
     s.push_str(&format!(
         "- **Update** a bulb already on Outglow: Zigbee2MQTT with `ota: zigbee_ota_override_index_location: {SITE}/ota/index.json`, \
-         then *Update* on the bulb's page.\n"
+         then *Update* on the bulb's page; or ZHA with the same index as an `extra_providers` entry of `type: z2m` \
+         ([how]({SITE}/install.html#zha-updates)), then *Install* on the bulb's *Firmware* entity. \
+         Use the [converter]({SITE}/install.html#converter) or [quirk]({SITE}/install.html#zha-quirk) of the site, made for the newest release.\n"
     ));
     s.push_str(&format!(
         "- **From a computer**: `outglow ble push <bulb> outglow-<board>-{}-ota.bin --allow-outglow --confirm-write`.\n\n",

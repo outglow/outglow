@@ -120,7 +120,7 @@ const NWK_COMMANDS: [&str; 12] = [
     "end device timeout response",
 ];
 
-const CLUSTERS: [(u16, &str); 21] = [
+const CLUSTERS: [(u16, &str); 22] = [
     (0x0000, "Basic"),
     (0x0003, "Identify"),
     (0x0004, "Groups"),
@@ -131,8 +131,10 @@ const CLUSTERS: [(u16, &str); 21] = [
     (0x0300, "Color"),
     (0x0B05, "Diagnostics"),
     (0x000C, "Analog Input"),
-    (0x0010, "Binary Output"),
-    (0x000D, "Analog Output"),
+    (0x000E, "Analog Value"),
+    (0x000F, "Binary Input"),
+    (0x0011, "Binary Value"),
+    (0x0014, "Multistate Value"),
     (0x0013, "ZDO Device_annce"),
     (0x8031, "ZDO Mgmt_Lqi_rsp"),
     (0x8032, "ZDO Mgmt_Rtg_rsp"),
@@ -141,7 +143,6 @@ const CLUSTERS: [(u16, &str); 21] = [
     (0x8004, "ZDO Simple_Desc_rsp"),
     (0x8005, "ZDO Active_EP_rsp"),
     (0x0021, "Green Power"),
-    (0xFC5F, "BLE settings"),
 ];
 
 fn no_name(_: u16) -> Option<&'static str> {
@@ -447,7 +448,8 @@ mod tests {
         assert_eq!(nwk_command(12), Some("end device timeout response"));
         assert_eq!(nwk_command(13), None);
         assert_eq!(cluster(0x0000), Some("Basic"));
-        assert_eq!(cluster(0xFC5F), Some("BLE settings"));
+        assert_eq!(cluster(0x0014), Some("Multistate Value"));
+        assert_eq!(cluster(0xFC5F), None);
         assert_eq!(cluster(0x0007), None);
         assert_eq!(no_name(1), None);
     }

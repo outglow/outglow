@@ -3,8 +3,11 @@
 // "outglow-tw", "outglow-rgbtw", "outglow-rgbw" or "outglow-ebf",
 // ManufacturerName "Outglow"). Optional: without it Zigbee2MQTT generates a
 // definition from what the bulb shows (light, identify, the diagnostic values
-// of endpoints 2-6, the settings of endpoints 7-8). This converter gives the
-// same entities under the same names, the start-up brightness, and the
+// of endpoints 2-6 and whether Bluetooth runs, endpoint 10; it has nothing for
+// the Value objects of endpoints 7-9). This converter gives the same entities
+// under the same names, "allow end devices to join" (endpoint 7, Binary
+// Value), Bluetooth as device options (endpoints 8 and 9), every Level
+// Control setting (transition times, on level, start-up brightness), and the
 // router diagnostics of the Diagnostics cluster (ZCL 0x0B05, standard and
 // manufacturer-specific under code 0x1141), laid out as:
 //
@@ -565,34 +568,23 @@ const poll = m.poll({
         .withDescription("How often the diagnostics are read, in seconds (default 600; 0: only on demand); what is read follows `diagnostics`"),
 });
 
-// the settings cluster 0xFC5F (docs/rust-ble.md): when Bluetooth runs, with "off" that endpoint 8 cannot say
-const settingsCluster = m.deviceAddCustomCluster("outglowSettings", {
-    name: "outglowSettings",
-    ID: 0xfc5f,
-    manufacturerCode: MFR,
-    attributes: {
-        // ZCL types: 0x30 enum8, 0x21 uint16, 0x10 boolean
-        bleMode: {name: "bleMode", ID: 0x0000, type: 0x30, write: true, max: 0xff},
-        bleWindow: {name: "bleWindow", ID: 0x0001, type: 0x21, write: true, min: 1, max: 1440},
-        bleActive: {name: "bleActive", ID: 0x0002, type: 0x10},
-    },
-    commands: {},
-    commandsResponse: {},
-});
-
 // Bluetooth is a setting, not something to look at: two device options (the
 // "Specific" settings of the device in Zigbee2MQTT), written to the bulb when
 // they change and again when the bulb announces itself (a factory reset or a
 // leave turns Bluetooth back to always on). Unset: the bulb's own setting stays.
-const BLE_MODES = {always: 0, window_after_power_on: 1, off: 2};
+// The bulb has them as standard objects (crates/zigbee-bulb/docs/objects.md):
+// the window, Analog Value of endpoint 8 (minutes), and the mode, Multistate
+// Value of endpoint 9 (its states from 1); an image without Bluetooth has neither.
+const BLE_MODES = {always: 1, window_after_power_on: 2, off: 3};
 async function applyBluetooth(device, options) {
-    const ep = device.getEndpoint(1);
-    const write = {};
-    if (options.bluetooth in BLE_MODES) write.bleMode = BLE_MODES[options.bluetooth];
+    const windowEp = device.getEndpoint(8);
+    const modeEp = device.getEndpoint(9);
+    if (!windowEp || !modeEp) return;
     if (options.bluetooth_window !== undefined && options.bluetooth_window !== null && options.bluetooth_window !== "") {
-        write.bleWindow = Math.max(1, Math.min(1440, Math.round(Number(options.bluetooth_window))));
+        const minutes = Math.max(1, Math.min(1440, Math.round(Number(options.bluetooth_window))));
+        await windowEp.write("genAnalogValue", {presentValue: minutes});
     }
-    if (Object.keys(write).length) await ep.write("outglowSettings", write, mfr);
+    if (options.bluetooth in BLE_MODES) await modeEp.write("genMultistateValue", {presentValue: BLE_MODES[options.bluetooth]});
 }
 const bluetooth = {
     options: [
@@ -1022,9 +1014,9 @@ const objects = [
         entityCategory: "diagnostic",
     }),
     m.binary({
-        name: "binary_output",
+        name: "allow_end_devices",
         label: ["Allow end devices to join"],
-        cluster: "genBinaryOutput",
+        cluster: "genBinaryValue",
         attribute: "presentValue",
         reporting: {min: "MIN", max: "MAX", change: 1},
         valueOn: ["ON", 1],
@@ -1033,6 +1025,19 @@ const objects = [
         access: "ALL",
         endpointName: ["7"],
         entityCategory: "config",
+    }),
+    m.binary({
+        name: "binary_input",
+        label: ["BLE running"],
+        cluster: "genBinaryInput",
+        attribute: "presentValue",
+        reporting: {min: "MIN", max: "MAX", change: 1},
+        valueOn: ["ON", 1],
+        valueOff: ["OFF", 0],
+        description: ["Bluetooth runs now (the device options bluetooth and bluetooth_window say when)"],
+        access: "STATE_GET",
+        endpointName: ["10"],
+        entityCategory: "diagnostic",
     }),
 ];
 
@@ -1046,9 +1051,12 @@ const objects = [
 }
 
 const endpoints = m.deviceEndpoints({
-    endpoints: {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8},
+    endpoints: {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10},
     multiEndpointSkip: ["state", "on", "off", "brightness", "level_config", "power_on_behavior", "color_temp", "color_temp_startup", "color_mode", "color_options", "color", "occupancy", "occupancy_timeout"],
 });
+
+// every attribute of Level Control a lamp may have: the bulb has them all (ZCL8 3.10.2.3)
+const LEVEL_CONFIG = {features: ["on_off_transition_time", "on_transition_time", "off_transition_time", "on_level", "execute_if_off", "current_level_startup"]};
 
 function definition(model, description, light) {
     return {
@@ -1057,7 +1065,7 @@ function definition(model, description, light) {
         model,
         vendor: "Outglow",
         description,
-        extend: [endpoints, diagnosticCluster, settingsCluster, m.identify(), m.light(light), ...objects, bluetooth, ...sense, diagnostics, poll],
+        extend: [endpoints, diagnosticCluster, m.identify(), m.light(light), ...objects, bluetooth, ...sense, diagnostics, poll],
         options: [
             e.enum("diagnostics", ea.SET, LEVELS)
                 .withDescription("Router diagnostics shown: off; summary (default: link health, way to the coordinator, neighbours, uptime); full (every counter and table)"),
@@ -1073,29 +1081,29 @@ function definition(model, description, light) {
 
 export default [
     definition("outglow-dimm", "Dimmable filament bulb (AwoX TLSR8258) running Outglow", {
-        levelConfig: {features: ["current_level_startup"]},
+        levelConfig: LEVEL_CONFIG,
     }),
     // the boards of this kind span 153..370 or 153..454 mireds; the bulb reports its own (ColorTempPhysicalMin/Max)
     definition("outglow-tw", "Tunable white bulb (AwoX TLSR8258) running Outglow", {
         colorTemp: {range: [153, 454]},
-        levelConfig: {features: ["current_level_startup"]},
+        levelConfig: LEVEL_CONFIG,
     }),
     // colour bulbs (docs/stock-colour.md): hue and saturation, CIE xy, the colour temperature on the white LEDs
     definition("outglow-rgbtw", "Colour and tunable white bulb (AwoX TLSR8258) running Outglow", {
         colorTemp: {range: [153, 370]},
         color: {modes: ["xy", "hs"], enhancedHue: false},
-        levelConfig: {features: ["current_level_startup"]},
+        levelConfig: LEVEL_CONFIG,
     }),
     // one white channel of 3000 K: a colour temperature command of 333 mireds switches to it
     definition("outglow-rgbw", "Colour and white bulb (AwoX TLSR8258) running Outglow", {
         colorTemp: {range: [333, 333]},
         color: {modes: ["xy", "hs"], enhancedHue: false},
-        levelConfig: {features: ["current_level_startup"]},
+        levelConfig: LEVEL_CONFIG,
     }),
     // a tunable white ring and a colour strip, both lit: the strip at full value whatever the brightness
     definition("outglow-ebf", "Tunable white light with a colour strip (AwoX TLSR8258) running Outglow", {
         colorTemp: {range: [153, 370]},
         color: {modes: ["xy", "hs"], enhancedHue: false},
-        levelConfig: {features: ["current_level_startup"]},
+        levelConfig: LEVEL_CONFIG,
     }),
 ];

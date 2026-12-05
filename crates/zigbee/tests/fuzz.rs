@@ -43,7 +43,7 @@ impl Rng {
 }
 
 const CLUSTERS: [u16; 22] = [
-    0x0000, 0x0003, 0x0004, 0x0005, 0x0006, 0x0008, 0x0019, 0x0300, 0x0B05, 0x1000, 0xFC5E, 0xFC5F, 0x0406, 0x000C, 0x0010, 0x0012, 0x0021, 0x000A, 0x0001,
+    0x0000, 0x0003, 0x0004, 0x0005, 0x0006, 0x0008, 0x0019, 0x0300, 0x0B05, 0x1000, 0xFC5E, 0x0014, 0x0406, 0x000C, 0x0011, 0x0012, 0x0021, 0x000A, 0x0001,
     0x0702, 0xFFFF, 0x0020,
 ];
 
@@ -94,7 +94,6 @@ fn disruptive_aps(aps: &[u8]) -> bool {
                 (Some(0x0000), _) => false,
                 (_, Some(0x0000)) => body.first().is_none_or(|zfc| zfc & 3 == 1),
                 (_, Some(0x1000)) => true,
-                (_, Some(0xFC5F)) => true,
                 (_, Some(0x0019)) => true,
                 _ => fc & 0x0C == 0x0C,
             }
@@ -446,7 +445,7 @@ fn step(w: &mut World, rng: &mut Rng) {
         }
         16 => {
             let (cluster, _, z) = zcl_payload(rng);
-            if z.len() < 3 || [0x0000u16, 0x1000, 0xFC5F, 0x0019].contains(&cluster) {
+            if z.len() < 3 || [0x0000u16, 0x1000, 0x0019].contains(&cluster) {
                 return;
             }
             let fc = z[0];
@@ -468,7 +467,7 @@ fn step(w: &mut World, rng: &mut Rng) {
         }
         18 => {
             let (cluster, _, z) = zcl_payload(rng);
-            if z.len() < 3 || [0x0000u16, 0x1000, 0xFC5F, 0x0019].contains(&cluster) || z[0] & 0x04 != 0 {
+            if z.len() < 3 || [0x0000u16, 0x1000, 0x0019].contains(&cluster) || z[0] & 0x04 != 0 {
                 return;
             }
             let mut payload = z[3..].to_vec();

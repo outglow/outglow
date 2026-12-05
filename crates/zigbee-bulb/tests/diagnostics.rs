@@ -9,8 +9,8 @@ const ON_OFF: u16 = 0x0006;
 const DIAG: u16 = 0x0B05;
 const MFR: u16 = 0x1141;
 const ANALOG_INPUT: u16 = 0x000C;
-const ANALOG_OUTPUT: u16 = 0x000D;
-const BINARY_OUTPUT: u16 = 0x0010;
+const ANALOG_VALUE: u16 = 0x000E;
+const BINARY_VALUE: u16 = 0x0011;
 
 const RESETS: u16 = 0x0000;
 const MAC_TX_UCAST_RETRY: u16 = 0x0104;
@@ -304,17 +304,17 @@ fn the_object_endpoints_describe_themselves() {
     let r = read_ep(&mut net, short, 4, ANALOG_INPUT, &[0x001C, 0x0075, 0x0100, 0x0055]);
     assert_eq!(r[&0x001C].1[1..], *b"Radio time lent to BLE");
     assert_eq!(r[&0x0075], (0x31, vec![98, 0]), "percent");
-    assert_eq!(number(&r[&0x0100].1), 0x0004_0000, "Percentage");
+    assert_eq!(number(&r[&0x0100].1), 0x0004_FFFF, "Percentage, other: 0x0000 is a chiller's full load amperage");
     assert_eq!(single(&r[&0x0055].1), 0.0, "no BLE in the simulation");
     let r = read_ep(&mut net, short, 5, ANALOG_INPUT, &[0x0055]);
     assert_eq!(single(&r[&0x0055].1), 1.0, "the coordinator");
-    let r = read_ep(&mut net, short, 7, BINARY_OUTPUT, &[0x001C, 0x0055, 0x0051, 0x006F]);
+    let r = read_ep(&mut net, short, 7, BINARY_VALUE, &[0x001C, 0x0055, 0x0051, 0x006F]);
     assert_eq!(r[&0x001C].1[1..], *b"Allow end devices to join");
     assert_eq!(r[&0x0055], (0x10, vec![1]));
-    let r = read_ep(&mut net, short, 8, ANALOG_OUTPUT, &[0x001C, 0x0055, 0x0041, 0x0075]);
+    let r = read_ep(&mut net, short, 8, ANALOG_VALUE, &[0x001C, 0x0055, 0x0041, 0x0075]);
     assert_eq!(r[&0x001C].1[1..], *b"BLE window after power-on");
-    assert_eq!(single(&r[&0x0055].1), 0.0);
-    assert_eq!(single(&r[&0x0041].1), 1440.0);
+    assert_eq!(single(&r[&0x0055].1), 20.0);
+    assert!(!r.contains_key(&0x0041), "Analog Value has no MaxPresentValue (ZCL8 Table 3-80)");
     assert_eq!(r[&0x0075], (0x31, vec![72, 0]), "minutes");
     let seq = net.coord.zcl_ep(short, 2, ON_OFF, 0x01, 0x00, &[]);
     net.run(60);
@@ -355,7 +355,7 @@ fn with_end_devices_not_allowed_none_joins_and_those_there_stay() {
     assert!(first.join(&mut net, sa));
     net.run(200);
     assert!(beacon(&mut net, a).end_device_capacity);
-    assert_eq!(write_ep(&mut net, sa, 7, BINARY_OUTPUT, 0x10, &[0]), vec![0x00]);
+    assert_eq!(write_ep(&mut net, sa, 7, BINARY_VALUE, 0x10, &[0]), vec![0x00]);
     assert!(!net.nodes[a].stack.allows_children());
     let b = beacon(&mut net, a);
     assert!(!b.end_device_capacity && b.router_capacity);
@@ -367,8 +367,8 @@ fn with_end_devices_not_allowed_none_joins_and_those_there_stay() {
     net.power_cycle(a);
     net.run(3_000);
     assert!(!net.nodes[a].stack.allows_children());
-    assert_eq!(write_ep(&mut net, sa, 7, BINARY_OUTPUT, 0x10, &[2]), vec![0x87, 0x55, 0x00]);
-    assert_eq!(write_ep(&mut net, sa, 7, BINARY_OUTPUT, 0x10, &[1]), vec![0x00]);
+    assert_eq!(write_ep(&mut net, sa, 7, BINARY_VALUE, 0x10, &[2]), vec![0x87, 0x55, 0x00]);
+    assert_eq!(write_ep(&mut net, sa, 7, BINARY_VALUE, 0x10, &[1]), vec![0x00]);
     assert!(beacon(&mut net, a).end_device_capacity);
 }
 
@@ -378,25 +378,19 @@ fn the_ble_window_takes_whole_minutes_in_range_and_is_kept() {
     let n = net.join_node();
     let short = net.nodes[n].short();
     assert_eq!(net.nodes[n].stack.ble_mode(), BleMode::On);
-    let r = read_ep(&mut net, short, 8, ANALOG_OUTPUT, &[0x0055]);
-    assert_eq!(single(&r[&0x0055].1), 0.0);
-    assert_eq!(write_ep(&mut net, short, 8, ANALOG_OUTPUT, 0x39, &30.0f32.to_le_bytes()), vec![0x00]);
-    assert_eq!((net.nodes[n].stack.ble_mode(), net.nodes[n].stack.ble_window_minutes()), (BleMode::Window, 30));
-    for bad in [30.5f32, -1.0, 1441.0, f32::NAN] {
-        assert_eq!(write_ep(&mut net, short, 8, ANALOG_OUTPUT, 0x39, &bad.to_le_bytes()), vec![0x87, 0x55, 0x00], "{bad}");
+    let r = read_ep(&mut net, short, 8, ANALOG_VALUE, &[0x0055]);
+    assert_eq!(single(&r[&0x0055].1), 20.0);
+    assert_eq!(write_ep(&mut net, short, 8, ANALOG_VALUE, 0x39, &30.0f32.to_le_bytes()), vec![0x00]);
+    assert_eq!((net.nodes[n].stack.ble_mode(), net.nodes[n].stack.ble_window_minutes()), (BleMode::On, 30), "the window alone: the mode is its own object");
+    for bad in [30.5f32, -1.0, 0.0, 1441.0, f32::NAN] {
+        assert_eq!(write_ep(&mut net, short, 8, ANALOG_VALUE, 0x39, &bad.to_le_bytes()), vec![0x87, 0x55, 0x00], "{bad}");
     }
-    assert_eq!(write_ep(&mut net, short, 8, ANALOG_OUTPUT, 0x21, &[1, 0]), vec![0x8D, 0x55, 0x00], "wrong type");
+    assert_eq!(write_ep(&mut net, short, 8, ANALOG_VALUE, 0x21, &[1, 0]), vec![0x8D, 0x55, 0x00], "wrong type");
     net.power_cycle(n);
     net.run(3_000);
-    assert_eq!((net.nodes[n].stack.ble_mode(), net.nodes[n].stack.ble_window_minutes()), (BleMode::Window, 30));
-    let r = read_ep(&mut net, short, 8, ANALOG_OUTPUT, &[0x0055]);
+    assert_eq!(net.nodes[n].stack.ble_window_minutes(), 30);
+    let r = read_ep(&mut net, short, 8, ANALOG_VALUE, &[0x0055]);
     assert_eq!(single(&r[&0x0055].1), 30.0);
-    assert_eq!(write_ep(&mut net, short, 8, ANALOG_OUTPUT, 0x39, &0.0f32.to_le_bytes()), vec![0x00]);
-    assert_eq!(net.nodes[n].stack.ble_mode(), BleMode::On);
-    assert_eq!(write_ep(&mut net, short, 8, ANALOG_OUTPUT, 0x39, &30.0f32.to_le_bytes()), vec![0x00]);
-    net.coord.zdo(short, 0x0034, &[0; 9]);
-    net.run(2_000);
-    assert_eq!(net.nodes[n].stack.ble_mode(), BleMode::On);
 }
 
 #[test]
@@ -406,7 +400,7 @@ fn an_analog_input_is_reported_through_the_binding_of_its_endpoint() {
     let short = net.nodes[n].short();
     assert_eq!(bind(&mut net, n, 5, ANALOG_INPUT), 0x00);
     assert_eq!(bind(&mut net, n, 6, ANALOG_INPUT), 0x00);
-    assert_eq!(bind(&mut net, n, 9, ANALOG_INPUT), 0x82, "no such endpoint");
+    assert_eq!(bind(&mut net, n, 11, ANALOG_INPUT), 0x82, "no such endpoint");
     let seq = net.coord.zcl_ep(short, 5, ANALOG_INPUT, 0x00, 0x06, &[0x00, 0x55, 0x00, 0x39, 0, 0, 0xE8, 0xFD, 0, 0, 0x80, 0x3F]);
     net.run(60);
     assert_eq!(net.coord.last_zcl_ep(short, 5, ANALOG_INPUT, 0x07).unwrap(), vec![0x18, seq, 0x07, 0x00]);

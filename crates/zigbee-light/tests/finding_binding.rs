@@ -32,7 +32,15 @@ const FAKE_EXT: u64 = 0x00AB_CDEF_0000_4444;
 const SWITCH: Endpoint = Endpoint { id: EP, profile: 0x0104, device_id: 0x0103, device_version: 1, in_clusters: &[BASIC, IDENTIFY], out_clusters: &[IDENTIFY, GROUPS, SCENES, ON_OFF, LEVEL, WINDOW_COVERING] };
 const SENSOR: Endpoint = Endpoint { id: EP, profile: 0x0104, device_id: 0x0302, device_version: 1, in_clusters: &[BASIC, IDENTIFY, TEMPERATURE], out_clusters: &[IDENTIFY, ON_OFF] };
 const _: () = assert!(fits(&SWITCH) && fits(&SENSOR), "BDB 6.6: the binding table holds every cluster an initiator could bind");
-const WIDE_OUT: [u16; 9] = [0xFC00, 0xFC01, 0xFC02, 0xFC03, 0xFC04, 0xFC05, 0xFC06, 0xFC07, 0xFC08];
+const WIDE_OUT: [u16; zigbee::stack::limits::BINDINGS + 1] = {
+    let mut out = [0xFC00; zigbee::stack::limits::BINDINGS + 1];
+    let mut i = 0;
+    while i < out.len() {
+        out[i] += i as u16;
+        i += 1;
+    }
+    out
+};
 const WIDE: Endpoint = Endpoint { out_clusters: &WIDE_OUT, ..SENSOR };
 
 #[derive(Default)]
@@ -246,17 +254,18 @@ fn a_full_binding_table_ends_with_binding_table_full() {
             assert_eq!(l.rig.zdo(BIND_REQ, &p)[0], 0x00);
         }
     };
+    use zigbee::stack::limits::BINDINGS;
     let mut l = Light::new();
-    fill(&mut l, 6);
+    fill(&mut l, BINDINGS as u16 - 2);
     l.identify(180);
     assert_eq!(l.find(Mode::FindingBinding { ep: EP }), CommissioningStatus::Success, "the last two free entries");
-    assert_eq!(l.bindings().len(), 8);
+    assert_eq!(l.bindings().len(), BINDINGS);
     let mut l = Light::new();
-    fill(&mut l, 7);
+    fill(&mut l, BINDINGS as u16 - 1);
     l.identify(180);
     assert_eq!(l.find(Mode::FindingBinding { ep: EP }), CommissioningStatus::BindingTableFull, "one too few (BDB 8.5 step 8)");
     let clusters: Vec<u16> = l.bindings().into_iter().map(|b| b.1).collect();
-    assert_eq!(clusters[7..], [ON_OFF], "the first match took the last entry");
+    assert_eq!(clusters[BINDINGS - 1..], [ON_OFF], "the first match took the last entry");
     assert_eq!(l.rig.stack.commissioning_status(), CommissioningStatus::BindingTableFull);
 }
 

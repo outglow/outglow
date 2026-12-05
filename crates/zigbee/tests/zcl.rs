@@ -14,6 +14,10 @@ const CLUSTER: u16 = 0xFC01;
 const OTHER_CLUSTER: u16 = 0xFC02;
 const ADDRESS: u16 = 0x0010;
 const COUNT: u16 = 0x0011;
+const STATES: u16 = 0x0012;
+const T_ARRAY: u8 = 0x48;
+const T_STRING: u8 = 0x42;
+const READ_ONLY: u8 = 0x88;
 const T_EUI64: u8 = 0xF0;
 const T_U8: u8 = 0x20;
 const T_U32: u8 = 0x23;
@@ -45,12 +49,14 @@ impl Application for Guarded {
         if ep == EP && (cluster == CLUSTER || cluster == OTHER_CLUSTER) {
             each(ADDRESS, AttrInfo { ty: T_EUI64, writable: true, reportable: false });
             each(COUNT, AttrInfo { ty: T_U8, writable: true, reportable: false });
+            each(STATES, AttrInfo { ty: T_ARRAY, writable: false, reportable: false });
         }
     }
 
     fn read<H: Hal>(&mut self, _cx: &mut Cx<'_, H>, at: Attr, out: &mut Long) {
         match at.id {
             ADDRESS => out.bytes(&self.address.to_le_bytes()),
+            STATES => out.bytes(&states()),
             _ => out.u8(self.count),
         }
     }
@@ -236,4 +242,37 @@ fn the_application_sees_the_join_and_the_parent_as_the_stack_does() {
     let mut rig = rig;
     assert_eq!(rig.stack.with_app(|_, cx| (cx.join_link_key_type(), cx.parent_information(), cx.end_device_timeout())), stack);
     assert!(stack.0.is_some(), "joined with a key of a known type (BDB 5.3.2, bdbNodeJoinLinkKeyType)");
+}
+
+fn states() -> Vec<u8> {
+    let mut v = vec![T_STRING, 2, 0];
+    for t in ["On", "Off"] {
+        v.push(t.len() as u8);
+        v.extend_from_slice(t.as_bytes());
+    }
+    v
+}
+
+#[test]
+fn an_array_of_strings_is_read_and_a_write_of_it_is_read_only_and_skipped_whole() {
+    let mut rig = Rig::joined(Guarded::default());
+    let read = rig.asked(EP, CLUSTER, 0x00, 0x00, &STATES.to_le_bytes());
+    assert_eq!(read[0].1[1..], [&[0x01][..], &STATES.to_le_bytes(), &[SUCCESS, T_ARRAY], &states()].concat(), "ZCL8 2.6.2: element type, two-octet count, the elements");
+    let both = [record(STATES, T_ARRAY, &states()), record(COUNT, T_U8, &[7])].concat();
+    assert_eq!(write(&mut rig, CLUSTER, &both), [READ_ONLY, 0x12, 0x00], "READ_ONLY for the array, and the record after it read at the right place");
+    assert_eq!(rig.stack.app().count, 7);
+    let short = record(STATES, T_ARRAY, &states()[..6]);
+    assert_eq!(write(&mut rig, CLUSTER, &short), [INVALID_DATA_TYPE, 0x12, 0x00], "an array cut short");
+}
+
+#[test]
+fn a_long_string_an_absent_array_and_an_array_of_arrays_in_a_write_are_skipped_whole_or_end_it() {
+    let mut rig = Rig::joined(Guarded::default());
+    let long = record(STATES, 0x44, &[3, 0, b'a', b'b', b'c']);
+    let absent = record(STATES, T_ARRAY, &[T_STRING, 0xFF, 0xFF]);
+    let both = [long, absent, record(COUNT, T_U8, &[9])].concat();
+    assert_eq!(write(&mut rig, CLUSTER, &both), [INVALID_DATA_TYPE, 0x12, 0x00, READ_ONLY, 0x12, 0x00], "a long string and an array of no elements (count 0xFFFF) skipped by their lengths");
+    assert_eq!(rig.stack.app().count, 9, "the record after them read at the right place");
+    let nested = record(STATES, T_ARRAY, &[T_ARRAY, 1, 0, T_STRING, 0, 0]);
+    assert_eq!(write(&mut rig, CLUSTER, &nested), [INVALID_DATA_TYPE, 0x12, 0x00], "an array of arrays is not taken");
 }

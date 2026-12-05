@@ -5,5 +5,4 @@ Touchlink (each of the last three when the stack serves it).
 
 A `const fn`, for a product that adds clusters of its own to the lamp's
 endpoint and needs the whole list as a `'static` slice
-(`zigbee_sense::with_sensing` and `zigbee_bulb::endpoint_clusters` make
-one at compile time).
+(`zigbee_sense::with_sensing` makes one at compile time).

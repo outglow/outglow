@@ -551,7 +551,7 @@ fn commands_and_attribute_access_can_be_discovered() {
         net.coord.last_zcl(short, LEVEL, 0x16).unwrap(),
         vec![
             0x18, seq, 0x16, 1, 0x00, 0x00, 0x20, 0x05, 0x01, 0x00, 0x21, 0x01, 0x02, 0x00, 0x20, 0x01, 0x03, 0x00, 0x20, 0x01, 0x0F, 0x00,
-            0x18, 0x03, 0x11, 0x00, 0x20, 0x03, 0x00, 0x40, 0x20, 0x03, 0xFD, 0xFF, 0x21, 0x01
+            0x18, 0x03, 0x10, 0x00, 0x21, 0x03, 0x11, 0x00, 0x20, 0x03, 0x12, 0x00, 0x21, 0x03, 0x13, 0x00, 0x21, 0x03, 0x14, 0x00, 0x20, 0x03, 0x00, 0x40, 0x20, 0x03, 0xFD, 0xFF, 0x21, 0x01
         ]
     );
     for (cluster, payload) in
@@ -1310,4 +1310,77 @@ fn a_toggle_heard_while_a_recall_is_still_queued_sees_the_recalled_on() {
     }
     net.run(50);
     assert!(!net.nodes[n].on, "recall turns the light on, the toggle after it turns it off; commands {rest:?}");
+}
+
+fn write_level(net: &mut Net, short: u16, id: u16, ty: u8, value: &[u8]) -> Vec<u8> {
+    let i = id.to_le_bytes();
+    let seq = net.coord.zcl(short, LEVEL, 0x00, 0x02, &[&[i[0], i[1], ty][..], value].concat());
+    net.run(50);
+    let rsp = net.coord.last_zcl(short, LEVEL, 0x04).unwrap();
+    assert_eq!(rsp[1], seq);
+    rsp[3..].to_vec()
+}
+
+fn last(net: &Net, n: usize) -> Option<Command> {
+    net.nodes[n].commands.last().copied()
+}
+
+#[test]
+fn the_transition_times_of_level_control_drive_on_off_and_moves_and_outlive_a_power_cut() {
+    let (mut net, n, short) = tunable();
+    level(&mut net, short, 200);
+    assert_eq!(read(&mut net, short, LEVEL, 0x0010), vec![0x00, 0x21, 0, 0], "OnOffTransitionTime 0 by default");
+    assert_eq!(read(&mut net, short, LEVEL, 0x0012), vec![0x00, 0x21, 0xFF, 0xFF], "OnTransitionTime: none of its own");
+    assert_eq!(read(&mut net, short, LEVEL, 0x0013), vec![0x00, 0x21, 0xFF, 0xFF]);
+    assert_eq!(read(&mut net, short, LEVEL, 0x0014), vec![0x00, 0x20, 50]);
+    net.coord.zcl(short, ON_OFF, 0x11, 0x00, &[]);
+    net.run(50);
+    assert_eq!(last(&net, n), Some(Command::Off), "no transition by default, as before");
+    assert_eq!(write_level(&mut net, short, 0x0010, 0x21, &[20, 0]), [0x00]);
+    net.coord.zcl(short, ON_OFF, 0x11, 0x01, &[]);
+    net.run(50);
+    assert_eq!(last(&net, n), Some(Command::MoveToLevel { level: 200, transition_ms: 2_000 }), "On in OnOffTransitionTime, to the level it had");
+    net.run(3_000);
+    net.coord.zcl(short, ON_OFF, 0x11, 0x00, &[]);
+    net.run(50);
+    assert_eq!(last(&net, n), Some(Command::FadeOff { transition_ms: 2_000 }));
+    net.run(3_000);
+    assert_eq!(write_level(&mut net, short, 0x0012, 0x21, &[0, 0]), [0x00]);
+    assert_eq!(write_level(&mut net, short, 0x0013, 0x21, &[5, 0]), [0x00]);
+    net.coord.zcl(short, ON_OFF, 0x11, 0x02, &[]);
+    net.run(50);
+    assert_eq!(last(&net, n), Some(Command::On), "Toggle on: OnTransitionTime 0 before OnOffTransitionTime");
+    net.coord.zcl(short, ON_OFF, 0x11, 0x02, &[]);
+    net.run(50);
+    assert_eq!(last(&net, n), Some(Command::FadeOff { transition_ms: 500 }), "Toggle off: OffTransitionTime");
+    net.run(1_000);
+    net.coord.zcl(short, LEVEL, 0x11, 0x04, &[100, 0xFF, 0xFF]);
+    net.run(50);
+    assert_eq!(last(&net, n), Some(Command::MoveToLevel { level: 100, transition_ms: 2_000 }), "Move to Level with 0xFFFF: OnOffTransitionTime");
+    net.run(3_000);
+    net.coord.zcl(short, LEVEL, 0x11, 0x01, &[0x00, 0xFF]);
+    net.run(50);
+    assert_eq!(last(&net, n), Some(Command::MoveToLevel { level: 254, transition_ms: 154 * 1000 / 50 }), "Move with 0xFF: DefaultMoveRate");
+    net.coord.zcl(short, LEVEL, 0x11, 0x03, &[]);
+    net.run(50);
+    assert_eq!(write_level(&mut net, short, 0x0014, 0x20, &[0]), [0x87, 0x14, 0x00], "a rate of 0 moves nothing");
+    assert_eq!(write_level(&mut net, short, 0x0014, 0x20, &[0xFF]), [0x00]);
+    level(&mut net, short, 100);
+    net.coord.zcl(short, LEVEL, 0x11, 0x01, &[0x00, 0xFF]);
+    net.run(50);
+    assert_eq!(last(&net, n), Some(Command::MoveToLevel { level: 254, transition_ms: 0 }), "DefaultMoveRate 0xFF: as fast as it can");
+    net.power_cycle(n);
+    net.run(1_000);
+    assert_eq!(read(&mut net, short, LEVEL, 0x0010), vec![0x00, 0x21, 20, 0], "kept over a power cut");
+    assert_eq!(read(&mut net, short, LEVEL, 0x0012), vec![0x00, 0x21, 0, 0]);
+    assert_eq!(read(&mut net, short, LEVEL, 0x0013), vec![0x00, 0x21, 5, 0]);
+    assert_eq!(read(&mut net, short, LEVEL, 0x0014), vec![0x00, 0x20, 0xFF]);
+    let seq = net.coord.zcl(short, 0x0000, 0x01, 0x00, &[]);
+    net.run(100);
+    assert_eq!(net.coord.last_zcl(short, 0x0000, 0x0B).unwrap(), vec![0x18, seq, 0x0B, 0x00, 0x00]);
+    net.power_cycle(n);
+    net.run(1_000);
+    assert_eq!(read(&mut net, short, LEVEL, 0x0010), vec![0x00, 0x21, 0, 0], "Reset to Factory Defaults, and so after a power cut too");
+    assert_eq!(read(&mut net, short, LEVEL, 0x0013), vec![0x00, 0x21, 0xFF, 0xFF]);
+    assert_eq!(read(&mut net, short, LEVEL, 0x0014), vec![0x00, 0x20, 50]);
 }

@@ -136,8 +136,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "ZCL: OnLevel ignored",
         file: "zcl.rs",
-        old: "        if self.on_level == 0xFF {\n            self.push_command(cx, Command::On);",
-        new: "        if true {\n            self.push_command(cx, Command::On);",
+        old: "        match (self.on_level, transition_ms) {",
+        new: "        match (0xFF, transition_ms) {",
     },
     Mutation {
         name: "ZCL: RemainingTime always zero",

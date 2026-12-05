@@ -1,10 +1,18 @@
 # Zigbee2MQTT converter
 
 `outglow.mjs` is an optional external converter for bulbs running Outglow:
-the router diagnostics grouped by topic, the start-up brightness, and the
+the router diagnostics grouped by topic, every Level Control setting (the
+transition times, the on level, the start-up brightness), and the
 motion sensing switch and settings. Without it Zigbee2MQTT generates a
 definition from what the bulb shows (the light, the main router values on
-endpoints 2–6, the settings on endpoints 7–8).
+endpoints 2–6, whether Bluetooth runs on endpoint 10); the settings on
+endpoints 7–9 are standard Value objects, for which it generates nothing,
+and the converter has them: "allow end devices to join" and Bluetooth as
+the device options `bluetooth` and `bluetooth_window`.
+
+It is for Outglow 1.1.0 and newer: 1.0.x had other objects on endpoints
+7–9 and the manufacturer cluster 0xFC5F for Bluetooth. Update the bulb first,
+then ask Zigbee2MQTT to interview it again so it sees the new endpoints.
 
 It needs Zigbee2MQTT 2.x. From 2.11, allow external converters first in
 `configuration.yaml`:

@@ -5486,10 +5486,10 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "let (scanned, found, trust_center) = (false,",
     },
     Mutation {
-        name: "hibernate: a record of version 5 taken",
+        name: "hibernate: a record of version 7 taken",
         file: "stack/hibernate.rs",
-        old: "const VERSION: u8 = 6;",
-        new: "const VERSION: u8 = 5;",
+        old: "const VERSION: u8 = 8;",
+        new: "const VERSION: u8 = 7;",
     },
     Mutation {
         name: "event: a rejoin is told as a failure",
@@ -6610,14 +6610,50 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "PWR-08: a refused Tables forgotten",
         file: "stack/nv.rs",
-        old: "        if !self.nv_put(NvItem::Tables, b.slice()) {\n            self.tables_dirty = true;\n        }",
-        new: "        self.nv_put(NvItem::Tables, b.slice());",
+        old: "            if !self.nv_put(NvItem::Tables, b.slice()) {\n                self.tables_dirty = true;\n            }",
+        new: "            self.nv_put(NvItem::Tables, b.slice());",
+    },
+    Mutation {
+        name: "NV: the bindings past the eighth not stored",
+        file: "stack/nv.rs",
+        old: "let spill = more.iter().any(|b| b.used);",
+        new: "let spill = false;",
+    },
+    Mutation {
+        name: "NV: the second record of bindings written beside every Tables",
+        file: "stack/nv.rs",
+        old: "        if !(spill || self.bindings_spilled) {",
+        new: "        if false {",
+    },
+    Mutation {
+        name: "NV: the second record of bindings never emptied",
+        file: "stack/nv.rs",
+        old: "        if !(spill || self.bindings_spilled) {",
+        new: "        if !spill {",
+    },
+    Mutation {
+        name: "NV: the second record of bindings found at a start forgotten",
+        file: "stack/nv.rs",
+        old: "            self.bindings_spilled = len.is_some();\n",
+        new: "",
+    },
+    Mutation {
+        name: "NV: the bindings past the eighth not read",
+        file: "stack/nv.rs",
+        old: "if ok.is_some() && r.u8() == Some(BINDINGS1_VERSION) {",
+        new: "if false {",
+    },
+    Mutation {
+        name: "PWR-08: a refused pair of Reports forgotten",
+        file: "stack/reporting.rs",
+        old: "        if !self.nv_room(2, n[0] + n[1]) {\n            self.reports_dirty = true;\n            return;\n        }",
+        new: "        if !self.nv_room(2, n[0] + n[1]) {\n            return;\n        }",
     },
     Mutation {
         name: "PWR-08: a refused Reports forgotten",
         file: "stack/reporting.rs",
-        old: "        if !self.nv_put(NvItem::Reports, &b[..n]) {\n            self.reports_dirty = true;\n        }",
-        new: "        self.nv_put(NvItem::Reports, &b[..n]);",
+        old: "            if !self.nv_put(REPORT_RECORDS[0], &b[0][..n[0]]) {\n                self.reports_dirty = true;\n            }",
+        new: "            self.nv_put(REPORT_RECORDS[0], &b[0][..n[0]]);",
     },
     Mutation {
         name: "PWR-08: a refused Network forgotten",

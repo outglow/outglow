@@ -6,7 +6,7 @@ use zigbee::stack::{soonest, Application, Attr, AttrInfo, Cx, Endpoint, Event, N
 use zigbee::util::{due, le, Long, Reader};
 
 use super::dump::dump;
-use super::{Identity, LightApp, LightConfig, LightState, Scene, SceneColour, READ_ROOM_SLOT};
+use super::{Identity, LightApp, LightConfig, LightState, Scene, SceneColour, Transitions, READ_ROOM_SLOT};
 
 pub(crate) const ENDPOINT: u8 = 1;
 pub(crate) const PROFILE_HA: u16 = 0x0104;
@@ -69,9 +69,8 @@ pub(crate) const SCENE_NO_ON_OFF: u8 = 0x01;
 pub(crate) const SCENE_NO_LEVEL: u8 = 0x02;
 pub(crate) const SCENE_NO_COLOR: u8 = 0x04;
 const SCENE_NO_STATE: u8 = 0x07;
-const DEFAULT_MOVE_RATE: u32 = 50;
 
-const ATTRIBUTES: [(u16, u16, u8); 39] = [
+const ATTRIBUTES: [(u16, u16, u8); 43] = [
     (GROUPS_CLUSTER, 0x0000, T_BITMAP8),
     (GROUPS_CLUSTER, CLUSTER_REVISION, T_U16),
     (SCENES_CLUSTER, 0x0000, T_U8),
@@ -91,7 +90,11 @@ const ATTRIBUTES: [(u16, u16, u8); 39] = [
     (LEVEL, 0x0002, T_U8),
     (LEVEL, 0x0003, T_U8),
     (LEVEL, 0x000F, T_BITMAP8),
+    (LEVEL, 0x0010, T_U16),
     (LEVEL, 0x0011, T_U8),
+    (LEVEL, 0x0012, T_U16),
+    (LEVEL, 0x0013, T_U16),
+    (LEVEL, 0x0014, T_U8),
     (LEVEL, 0x4000, T_U8),
     (LEVEL, CLUSTER_REVISION, T_U16),
     (COLOR, 0x0000, T_U8),
@@ -129,7 +132,7 @@ fn writable(cluster: u16, id: u16) -> bool {
     matches!(
         (cluster, id),
         (ON_OFF, 0x4001..=0x4003)
-            | (LEVEL, 0x000F | 0x0011 | 0x4000)
+            | (LEVEL, 0x000F | 0x0010..=0x0014 | 0x4000)
             | (COLOR, 0x000F | 0x4010)
     )
 }
@@ -296,6 +299,7 @@ impl Application for LightApp {
     fn restore<H: Hal>(&mut self, cx: &mut Cx<'_, H>, joined: bool) {
         if joined {
             self.load_scenes(cx);
+            self.load_transitions(cx);
         }
     }
 
@@ -308,6 +312,10 @@ impl Application for LightApp {
         self.level_options = 0;
         self.color_options = COLOR_OPTIONS_DEFAULT;
         self.on_level = 0xFF;
+        if self.transitions != Transitions::DEFAULT {
+            self.transitions = Transitions::DEFAULT;
+            self.store_transitions(cx);
+        }
         self.global_scene_control = true;
         self.on_time = 0;
         self.off_wait = 0;
@@ -421,6 +429,7 @@ impl LightApp {
             (LEVEL, 0x000F) if self.config.color_temperature => v & !LEVEL_OPTIONS_CT as u16 == 0,
             (LEVEL | COLOR, 0x000F) => v & !EXECUTE_IF_OFF as u16 == 0,
             (LEVEL, 0x0011) => v != 0,
+            (LEVEL, 0x0014) => v != 0,
             (COLOR, 0x4010) => v == 0xFFFF || (self.config.ct_min..=self.config.ct_max).contains(&v),
             _ => true,
         }
@@ -468,6 +477,10 @@ impl LightApp {
             (LEVEL, 0x0001) => out.u16(remaining_tenths(cx.now(), self.level_until)),
             (LEVEL, 0x000F) => out.u8(self.level_options),
             (LEVEL, 0x0011) => out.u8(self.on_level),
+            (LEVEL, 0x0010) => out.u16(self.transitions.on_off),
+            (LEVEL, 0x0012) => out.u16(self.transitions.on),
+            (LEVEL, 0x0013) => out.u16(self.transitions.off),
+            (LEVEL, 0x0014) => out.u8(self.transitions.move_rate),
             (LEVEL, 0x4000) => out.u8(self.light.startup_level),
             (SCENES_CLUSTER, 0x0000) => out.u8(self.scenes.iter().filter(|s| s.used).count() as u8),
             (SCENES_CLUSTER, 0x0001) => out.u8(self.scene_current.1),
@@ -510,6 +523,16 @@ impl LightApp {
             (LEVEL, 0x0011) => {
                 self.on_level = v as u8;
                 cx.tables_changed();
+            }
+            (LEVEL, 0x0010 | 0x0012..=0x0014) => {
+                let t = &mut self.transitions;
+                match id {
+                    0x0010 => t.on_off = v,
+                    0x0012 => t.on = v,
+                    0x0013 => t.off = v,
+                    _ => t.move_rate = v as u8,
+                }
+                self.store_transitions(cx);
             }
             (ON_OFF, 0x4001 | 0x4002) => {
                 if id == 0x4001 {
@@ -623,18 +646,20 @@ impl LightApp {
                     0 => {
                         let level = to_level(r.u8()? as i32);
                         let time = r.u16()?;
-                        Command::MoveToLevel { level, transition_ms: if time == 0xFFFF { 0 } else { time as u32 * 100 } }
+                        Command::MoveToLevel { level, transition_ms: if time == 0xFFFF { Transitions::ms(self.transitions.on_off) } else { time as u32 * 100 } }
                     }
                     1 => {
                         let up = r.u8()? == 0;
-                        let rate = match r.u8()? {
-                            0xFF => DEFAULT_MOVE_RATE,
-                            0 => return Some(Some(INVALID_VALUE)),
-                            v => v as u32,
+                        let rate = match (r.u8()?, self.transitions.move_rate) {
+                            (0, _) => return Some(Some(INVALID_VALUE)),
+                            (0xFF, 0xFF) => None,
+                            (0xFF, default) => Some(default as u32),
+                            (v, _) => Some(v as u32),
                         };
                         let level = if up { 254 } else { lowest };
                         let distance = (level as i32 - current).unsigned_abs();
-                        Command::MoveToLevel { level, transition_ms: distance * 1000 / rate }
+                        let transition_ms = rate.map_or(0, |rate| distance * 1000 / rate);
+                        Command::MoveToLevel { level, transition_ms }
                     }
                     2 => {
                         let up = r.u8()? == 0;
@@ -762,17 +787,21 @@ impl LightApp {
         if self.on_time == 0 {
             self.off_wait = 0;
         }
-        if self.on_level == 0xFF {
-            self.push_command(cx, Command::On);
-        } else {
-            self.push_command(cx, Command::MoveToLevel { level: self.on_level, transition_ms: 0 });
+        let transition_ms = self.transitions.on_ms();
+        match (self.on_level, transition_ms) {
+            (0xFF, 0) => self.push_command(cx, Command::On),
+            (0xFF, _) => self.push_command(cx, Command::MoveToLevel { level: self.light.level.max(MIN_LEVEL), transition_ms }),
+            (level, _) => self.push_command(cx, Command::MoveToLevel { level, transition_ms }),
         }
     }
 
     fn light_off<H: Hal>(&mut self, cx: &mut Cx<'_, H>) {
         self.scene_valid = false;
         self.on_time = 0;
-        self.push_command(cx, Command::Off);
+        match self.transitions.off_ms() {
+            ms if ms != 0 && self.light.on => self.push_command(cx, Command::FadeOff { transition_ms: ms }),
+            _ => self.push_command(cx, Command::Off),
+        }
     }
 
     pub(crate) fn on_off_timers<H: Hal>(&mut self, cx: &mut Cx<'_, H>, now: u32) {
@@ -1233,6 +1262,7 @@ impl LightApp {
             level_options,
             color_options,
             on_level,
+            transitions,
             global_scene_control,
             on_time,
             off_wait,
@@ -1255,7 +1285,7 @@ impl LightApp {
             cmds,
             light_known,
         } = self;
-        dump!(w: scenes scene_current scene_valid level_options color_options on_level global_scene_control on_time off_wait tenths_since level_until);
+        dump!(w: scenes scene_current scene_valid level_options color_options on_level transitions global_scene_control on_time off_wait tenths_since level_until);
         dump!(w: level_off_until color_until level_from level_to stopped_level colour_target stopped_colour level_since ct_from sat_from color_since);
         dump!(w: hue_move scenes_dirty light cmds light_known);
         Ok(())

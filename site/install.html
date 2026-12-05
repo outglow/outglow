@@ -44,8 +44,10 @@
         <a href="#before-you-start">Before you start</a>
         <a href="#bluetooth-install">Install over Bluetooth</a>
         <a href="#zigbee2mqtt">Add to Zigbee2MQTT</a>
+        <a href="#zha">Or add to Home Assistant (ZHA)</a>
         <a href="#updates">Get updates</a>
         <a href="#converter">Optional converter</a>
+        <a href="#zha-quirk">Optional ZHA quirk</a>
         <a href="#motion">Motion sensing</a>
         <a href="#reset">Factory reset</a>
         <a href="#restore">Restore original firmware</a>
@@ -66,8 +68,9 @@
     <li>A browser with Web Bluetooth support, such as Chrome or Edge on a supported computer or Android device.
       Support depends on the browser and operating system; the firmware tool checks availability before connecting.
       <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API#browser_compatibility">Browser compatibility</a>.</li>
-    <li><a href="https://www.zigbee2mqtt.io/">Zigbee2MQTT</a>. The guide below uses Zigbee2MQTT. Outglow offers standard Zigbee light controls, but support
-      for its extra settings and updates depends on your hub.</li>
+    <li>A Zigbee hub: <a href="https://www.zigbee2mqtt.io/">Zigbee2MQTT</a> or Home Assistant's own
+      <a href="https://www.home-assistant.io/integrations/zha/">ZHA</a>. The guide covers both. Outglow offers standard Zigbee light controls, but its
+      extra settings need the Outglow converter (Zigbee2MQTT) or quirk (ZHA), and updates need the hub to know the Outglow update list.</li>
   </ul>
 
   <h2 id="bluetooth-install">1. Install over Bluetooth</h2>
@@ -88,23 +91,48 @@
     <li>Not there after a few minutes? <a href="#reset">Reset it</a> and permit joining again.</li>
     <li>The bulb shows up as <code>outglow-dimm</code>, <code>outglow-tw</code> or similar. If it was already
       in Zigbee2MQTT before, ask Zigbee2MQTT to interview it again. An interview reads the bulb’s identity and available controls; check that it now appears as Outglow.</li>
-    <li>Optional: for all the diagnostics, the start-up brightness and the motion sensing switch, add
-      <a href="#converter">the Outglow converter</a>. Without it Zigbee2MQTT still shows the light, the router's
-      main values and the settings.</li>
+    <li>Optional: for the Bluetooth and joining settings, all the diagnostics, every Level Control setting and the motion
+      sensing, add <a href="#converter">the Outglow converter</a>. Without it Zigbee2MQTT shows the light, the router's main
+      values and whether Bluetooth runs, but none of the settings.</li>
+  </ol>
+
+  <h2 id="zha">2. Or add it to Home Assistant (ZHA)</h2>
+  <ol class="steps">
+    <li>In Home Assistant, open <em>Settings → Devices &amp; services → Zigbee Home Automation</em> and choose <em>Add device</em>.
+      The bulb starts looking for a network as soon as it restarts.</li>
+    <li>Not there after a few minutes? <a href="#reset">Reset it</a> and add devices again.</li>
+    <li>The bulb shows up made by <em>Outglow</em>, model <code>outglow-dimm</code>, <code>outglow-tw</code> or similar. ZHA shows the
+      light, the start-up behaviour, the router's main values and whether Bluetooth runs. If it was paired before, remove it and add it again so ZHA reads it anew.</li>
+    <li>Optional: for the Bluetooth and joining settings, all the diagnostics and the motion sensing, add
+      <a href="#zha-quirk">the Outglow quirk</a>. ZHA has no controls of its own for these settings.</li>
   </ol>
 
   <h2 id="updates">3. Get updates</h2>
-  <p>Add the Outglow update list to Zigbee2MQTT's <code>configuration.yaml</code>:</p>
+  <p>Outglow periodically asks the hub about updates: 30 seconds after it starts, then once a day. The hub has to know where Outglow's
+    update list is; then it shows a matching release as available. Installation starts when you ask for it.</p>
+  <p><strong>Zigbee2MQTT:</strong> add the list to Zigbee2MQTT's <code>configuration.yaml</code>:</p>
 <pre><code>ota:
   zigbee_ota_override_index_location: https://outglow.github.io/ota/index.json</code></pre>
-  <p>Outglow periodically asks the hub about updates, normally once a day. With automatic update checks enabled, Zigbee2MQTT can mark a matching release as available. Installation starts when requested, or when an update you scheduled becomes due.
+  <p>Install from the bulb's page, or schedule an update for the bulb's next check.
     <a href="https://www.zigbee2mqtt.io/guide/usage/ota_updates.html">Zigbee2MQTT update controls</a>.</p>
+  <p id="zha-updates"><strong>Home Assistant (ZHA):</strong> add the list to the <code>zha:</code> section of Home Assistant's
+    <code>configuration.yaml</code> and restart Home Assistant. If there already is a <code>zha:</code> section (for the quirk, say), add the
+    lines to it; there can be only one.</p>
+<pre><code>zha:
+  zigpy_config:
+    ota:
+      extra_providers:
+        - type: z2m
+          url: https://outglow.github.io/ota/index.json</code></pre>
+  <p>After the restart the bulb's <em>Firmware</em> entity shows the update. ZHA never installs it on its own: press
+    <em>Install</em> on that entity (or call the <code>update.install</code> action). The light keeps working while the bulb
+    fetches the image, and the bulb restarts into it at the end. This works with or without the quirk.</p>
 
 
   <h3 id="converter">The Zigbee2MQTT converter (optional)</h3>
   <p>A converter is a device definition that gives Zigbee2MQTT names and controls for Outglow’s extra features.
-    The file <a href="z2m/outglow.mjs"><code>outglow.mjs</code></a> adds controls and names for the router diagnostics grouped by topic, the start-up brightness, and the
-    <a href="#motion">motion sensing</a> switch and settings. It applies only to bulbs running Outglow. Use a current Zigbee2MQTT 2.x release; from version 2.11,
+    The file <a href="z2m/outglow.mjs"><code>outglow.mjs</code></a> adds controls and names for the Bluetooth and joining settings, the router diagnostics grouped by topic, every Level Control setting (transition times, on level, start-up brightness), and the
+    <a href="#motion">motion sensing</a> switch and settings. It applies only to bulbs running Outglow 1.1.0 or newer (update older ones first); after updating a bulb from 1.0.x, ask Zigbee2MQTT to interview it again. Use a current Zigbee2MQTT 2.x release; from version 2.11,
     allow external converters first in <code>configuration.yaml</code>:</p>
 <pre><code>advanced:
   enable_external_js: true</code></pre>
@@ -130,6 +158,44 @@
     again. More in <a href="https://www.zigbee2mqtt.io/advanced/more/external_converters.html">Zigbee2MQTT's guide to
     external converters</a>.</p>
 
+  <h3 id="zha-quirk">The ZHA quirk (optional)</h3>
+  <p>A quirk tells ZHA about a device's extra features. The file <a href="zha/outglow.py"><code>outglow.py</code></a> adds the
+    Bluetooth mode and window, whether end devices may join through the bulb, the router diagnostics and the
+    <a href="#motion">motion sensing</a> switch and settings. It applies only to bulbs running Outglow 1.1.0 or newer (update older
+    ones first, <a href="#zha-updates">below</a>); after updating a bulb from 1.0.x, remove it from ZHA and add it again so ZHA reads
+    its new endpoints. Tested with Home Assistant 2026.12.</p>
+  <ol class="steps">
+    <li>Put <code>outglow.py</code> in a folder <code>custom_zha_quirks</code> next to <code>configuration.yaml</code>. How you get there depends on the installation; pick yours below.</li>
+    <li>Tell ZHA about the folder in <code>configuration.yaml</code> (on Home Assistant Core, use the full path of the folder instead):
+<pre><code>zha:
+  custom_quirks_path: /config/custom_zha_quirks</code></pre></li>
+    <li>Restart Home Assistant (<em>Settings → System → Restart</em>); reloading ZHA is not enough. A bulb paired before gets the quirk
+      with the restart, without pairing it again; if a control is still missing, choose <em>Reconfigure</em> on the bulb's page.</li>
+  </ol>
+  <details class="setup-detail"><summary>Home Assistant OS or Supervised</summary>
+  <p>Use an add-on that sees the configuration folder. With <em>File editor</em> or <em>Studio Code Server</em>, make the folder
+    <code>custom_zha_quirks</code>, create <code>outglow.py</code> in it and paste the file's contents. With <em>Terminal &amp; SSH</em>:</p>
+<pre><code>mkdir -p /config/custom_zha_quirks
+curl -fsSL -o /config/custom_zha_quirks/outglow.py https://outglow.github.io/zha/outglow.py</code></pre>
+  <p>Some add-ons show the configuration folder as <code>/homeassistant</code> instead of <code>/config</code>; the line in
+    <code>configuration.yaml</code> stays <code>/config/custom_zha_quirks</code>. With the <em>Samba share</em> add-on, copy the
+    file into <code>config/custom_zha_quirks/</code> from another computer.</p>
+  </details>
+  <details class="setup-detail"><summary>Home Assistant Container (Docker)</summary>
+  <p>Put the file in the host folder you mount at <code>/config</code>:</p>
+<pre><code>mkdir -p /path/to/config/custom_zha_quirks
+curl -fsSL -o /path/to/config/custom_zha_quirks/outglow.py https://outglow.github.io/zha/outglow.py</code></pre>
+  <p>The line in <code>configuration.yaml</code> stays <code>/config/custom_zha_quirks</code>, the path inside the container.</p>
+  </details>
+  <details class="setup-detail"><summary>Home Assistant Core</summary>
+  <p>The configuration folder is <code>~/.homeassistant</code> of the user Home Assistant runs as, unless its <code>-c</code> option names
+    another. Put the file in <code>custom_zha_quirks</code> there and give the full path in <code>configuration.yaml</code>, e.g.
+    <code>custom_quirks_path: /home/homeassistant/.homeassistant/custom_zha_quirks</code>.</p>
+  </details>
+  <p>To update the quirk, replace the file and restart Home Assistant. To remove it, delete the file and restart; its controls
+    stay in the entity list as unavailable until you delete them there. More in the
+    <a href="https://github.com/outglow/outglow/tree/main/zha">quirk's description</a>.</p>
+
   <h3 id="motion">Motion sensing (experimental)</h3>
   <p>Outglow bulbs can notice people moving through a room from how the radio signal between them changes, and report
     it as occupancy, like a motion sensor. Standard Outglow builds include it, switched <strong>off</strong>: until you switch
@@ -137,7 +203,7 @@
     The <a href="home-assistant.html">Home Assistant integration</a> helps attribute motion to a room.
     <a href="sensing.html">How it works.</a></p>
   <ol class="steps">
-    <li>With the converter installed, switch <em>Motion sensing</em> on in <strong>at least two bulbs in the same
+    <li>With the converter or the quirk installed, switch <em>Motion sensing</em> on in <strong>at least two bulbs in the same
       room</strong>. Each bulb senses along the links to the others, so a bulb on its own sees nothing.</li>
     <li>Let it calibrate itself: a day after you switch it on, each radio path can use its quietest recorded hour, provided enough usable samples were collected.
       Or calibrate by hand once the bulbs have been powered for at least a minute and are receiving each other’s measurements: leave the room empty and still, choose <em>start</em> under <em>Calibrate motion
@@ -145,7 +211,7 @@
     <li>Too many false alarms? Lower <em>Motion sensitivity</em>, or calibrate again with the room empty. Setting the
       sensitivity by hand switches the automatic calibration off.</li>
   </ol>
-  <p>Use the converter for named motion controls. It avoids entering low-level Zigbee setting numbers by hand.</p>
+  <p>Use the converter or the quirk for named motion controls. It avoids entering low-level Zigbee setting numbers by hand.</p>
 
   <h2 id="reset">Factory reset</h2>
   <p>A bulb has no button, so the reset is a pattern of switching it on and off at the wall: three short power-ons,
@@ -168,7 +234,7 @@
   <p>Use the same flasher: connect to the bulb and choose <em>Original firmware</em>, then review and start the update. When a matching original file is available, the tool downloads it and checks its compatibility before
     transferring it. If the option is unavailable, this site does not currently have a matching original file.
     You may need to pair the bulb again after restoring it.</p>
-  <p>If you switched Bluetooth off in Outglow, switch it back on in Zigbee2MQTT first. A <a href="#reset">reset</a> turns it
+  <p>If you switched Bluetooth off in Outglow, switch it back on in Zigbee2MQTT or Home Assistant first. A <a href="#reset">reset</a> turns it
     back on too, but also removes the bulb from your network.</p>
 </main>
 </div>

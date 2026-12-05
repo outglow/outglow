@@ -4,8 +4,8 @@ pub const MUTATIONS: &[Mutation] = &[
     Mutation {
         name: "objects: a BLE window out of range taken",
         file: "objects.rs",
-        old: "    f >= o.min && f <= o.max && f == (f as u16) as f32\n",
-        new: "    f >= o.min\n",
+        old: "            f >= min && f <= max && f == (f as u16) as f32\n",
+        new: "            f >= min\n",
     },
     Mutation {
         name: "settings: the BLE setting not stored",
@@ -14,10 +14,10 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "",
     },
     Mutation {
-        name: "settings: endpoint 8 sets the window but not the mode",
+        name: "settings: the states of the mode taken from 0, not 1",
         file: "objects.rs",
-        old: "            self.ble_mode = BleMode::Window;\n            self.ble_window = minutes;\n",
-        new: "            self.ble_window = minutes;\n",
+        old: "BleMode::from_u8((super::le(value) as u8).wrapping_sub(1))",
+        new: "BleMode::from_u8(super::le(value) as u8)",
     },
     Mutation {
         name: "settings: the record not read at the start",
@@ -26,10 +26,10 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "        self.app.restore(cx, joined);\n",
     },
     Mutation {
-        name: "settings: the cluster served without BLE",
-        file: "lib.rs",
-        old: "(cluster == SETTINGS && self.ble && ep == ENDPOINT && code == self.manufacturer_code)",
-        new: "(cluster == SETTINGS && ep == ENDPOINT && code == self.manufacturer_code)",
+        name: "settings: the BLE objects served without BLE",
+        file: "objects.rs",
+        old: "    OBJECTS.iter().filter(move |o| ble || !o.ble)\n",
+        new: "    OBJECTS.iter().filter(move |_| ble || true)\n",
     },
     Mutation {
         name: "settings: a reset to factory defaults keeps the BLE mode",
@@ -44,22 +44,16 @@ pub const MUTATIONS: &[Mutation] = &[
         new: "        self.app.factory_reset(cx);\n",
     },
     Mutation {
-        name: "settings: a window of 0 minutes taken",
-        file: "lib.rs",
-        old: "            _ => (1..=BLE_WINDOW_MAX_MIN).contains(&v),\n",
-        new: "            _ => v <= BLE_WINDOW_MAX_MIN,\n",
+        name: "settings: a mode past the last state taken",
+        file: "objects.rs",
+        old: "        MULTISTATE_VALUE => (1..=o.texts.len() as u32).contains(&super::le(value)),\n",
+        new: "        MULTISTATE_VALUE => (1..=4).contains(&super::le(value)),\n",
     },
     Mutation {
         name: "settings: whether BLE runs reads as the mode",
-        file: "lib.rs",
-        old: "            _ => out.u8(self.ble_active as u8),\n",
-        new: "            _ => out.u8(self.ble_mode.to_u8()),\n",
-    },
-    Mutation {
-        name: "endpoint 1: the lamp's own list instead of the product's",
-        file: "lib.rs",
-        old: "            None => self.app.endpoint(0).map(|e| Endpoint { in_clusters: self.clusters, ..e }),\n",
-        new: "            None => self.app.endpoint(0),\n",
+        file: "objects.rs",
+        old: "            Value::BleRunning => return self.ble_active as u32,\n",
+        new: "            Value::BleRunning => return self.ble_mode.to_u8() as u32,\n",
     },
     Mutation {
         name: "diagnostics: the BLE counters listed for any manufacturer code",

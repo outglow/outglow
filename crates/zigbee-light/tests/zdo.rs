@@ -185,22 +185,24 @@ fn bind_requests_are_checked_against_the_spec_statuses() {
 }
 
 #[test]
-fn the_binding_table_holds_eight_entries_and_then_is_full() {
+fn the_binding_table_holds_sixteen_entries_on_a_router_eight_otherwise_and_then_is_full() {
+    const FULL: u16 = zigbee::stack::limits::BINDINGS as u16;
+    assert_eq!(FULL, if zigbee::stack::limits::ROUTES != 0 { 16 } else { 8 });
     let (mut net, n, short) = bulb();
     let me = ext_of(&net, n);
-    for i in 0..8u16 {
+    for i in 0..FULL {
         assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, 0x0100 + i, &unicast_dst(COORD_EXT, 1))), Some(vec![0x00]));
     }
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, 0x0200, &unicast_dst(COORD_EXT, 1))), Some(vec![0x8C]));
-    assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, 0x0107, &unicast_dst(COORD_EXT, 1))), Some(vec![0x00]));
+    assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, 0x0100 + FULL - 1, &unicast_dst(COORD_EXT, 1))), Some(vec![0x00]));
     assert_eq!(ask(&mut net, short, UNBIND_REQ, &bind_payload(me, 1, 0x0103, &unicast_dst(COORD_EXT, 1))), Some(vec![0x00]));
     assert_eq!(ask(&mut net, short, BIND_REQ, &bind_payload(me, 1, 0x0200, &unicast_dst(COORD_EXT, 1))), Some(vec![0x00]));
-    let page = ask(&mut net, short, MGMT_BIND_REQ, &[6]).unwrap();
-    assert_eq!(page[..3], [0x00, 8, 6]);
+    let page = ask(&mut net, short, MGMT_BIND_REQ, &[FULL as u8 - 2]).unwrap();
+    assert_eq!(page[..3], [0x00, FULL as u8, FULL as u8 - 2]);
     assert_eq!(page[3], 2);
     assert_eq!(page.len(), 4 + 2 * 21);
-    assert_eq!(page[4 + 9..4 + 11], 0x0106u16.to_le_bytes());
-    assert_eq!(page[4 + 21 + 9..4 + 21 + 11], 0x0107u16.to_le_bytes());
+    assert_eq!(page[4 + 9..4 + 11], (0x0100 + FULL - 2).to_le_bytes());
+    assert_eq!(page[4 + 21 + 9..4 + 21 + 11], (0x0100 + FULL - 1).to_le_bytes());
     let first = ask(&mut net, short, MGMT_BIND_REQ, &[0]).unwrap();
     assert_eq!(first[3], 3, "at most three entries per response");
     let middle = ask(&mut net, short, MGMT_BIND_REQ, &[3]).unwrap();

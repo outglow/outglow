@@ -1353,14 +1353,28 @@ impl Coord {
     }
 
     pub fn zcl_mfr(&mut self, dst: u16, cluster: u16, frame_control: u8, code: u16, cmd: u8, payload: &[u8]) -> u8 {
+        self.zcl_mfr_ep(dst, 1, cluster, frame_control, code, cmd, payload)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn zcl_mfr_ep(&mut self, dst: u16, ep: u8, cluster: u16, frame_control: u8, code: u16, cmd: u8, payload: &[u8]) -> u8 {
         let seq = self.next_seq();
         let mut p = vec![frame_control | 0x04];
         p.extend_from_slice(&code.to_le_bytes());
         p.extend_from_slice(&[seq, cmd]);
         p.extend_from_slice(payload);
-        let aps = self.aps_frame(0x40, 1, cluster, 0x0104, 1, &p);
+        let aps = self.aps_frame(0x40, ep, cluster, 0x0104, 1, &p);
         self.nwk_data(dst, &aps);
         seq
+    }
+
+    pub fn last_zcl_mfr_ep(&self, src: u16, ep: u8, cluster: u16, cmd: u8) -> Option<Vec<u8>> {
+        self.zcl_rx
+            .iter()
+            .zip(self.zcl_rx_ep.iter())
+            .rev()
+            .find(|((s, c, f), e)| *s == src && *c == cluster && **e == ep && f.first().is_some_and(|fc| fc & 0x04 != 0) && f.get(4) == Some(&cmd))
+            .map(|e| e.0 .2.clone())
     }
 
     pub fn last_zcl_mfr(&self, src: u16, cluster: u16, cmd: u8) -> Option<Vec<u8>> {

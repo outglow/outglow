@@ -451,6 +451,8 @@ pub struct Core<H: Hal> {
     pub(crate) reports: [Report; REPORTS],
     pub(crate) report_defaults: &'static [ReportDefault],
     pub(crate) reports_dirty: bool,
+    pub(crate) reports_spilled: bool,
+    pub(crate) bindings_spilled: bool,
     pub(crate) report_at: u32,
     pub(crate) rx_signal: (u8, i8),
     pub(crate) tables_dirty: bool,
@@ -597,6 +599,8 @@ impl<H: Hal> Core<H> {
             reports: [Report { last_sent: now, ..Report::EMPTY }; REPORTS],
             report_defaults: &[],
             reports_dirty: false,
+            reports_spilled: false,
+            bindings_spilled: false,
             report_at: now,
             rx_signal: (0, 0),
             tables_dirty: false,
@@ -643,7 +647,7 @@ impl<H: Hal> Core<H> {
         let joined = self.load_network();
         if joined {
             self.load_tables(app);
-            self.load_reports(now);
+            self.load_reports(app, now);
         }
         if joined && !self.routes() {
             self.load_end_device();

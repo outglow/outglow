@@ -97,8 +97,33 @@ fn value_len(ty: u8, r: &Reader) -> Option<usize> {
             let n = peek.u8()?;
             Some(1 + if n == 0xFF { 0 } else { n as usize })
         }
+        0x43 | 0x44 => {
+            let mut peek = *r;
+            let n = peek.u16()?;
+            Some(2 + if n == 0xFFFF { 0 } else { n as usize })
+        }
+        0x48 | 0x50 | 0x51 => collection_len(r),
         _ => None,
     }
+}
+
+fn collection_len(r: &Reader) -> Option<usize> {
+    let mut peek = *r;
+    let element = peek.u8()?;
+    if matches!(element, 0x48 | 0x4C | 0x50 | 0x51) {
+        return None;
+    }
+    let count = match peek.u16()? {
+        0xFFFF => 0,
+        n => n,
+    };
+    let mut len = 3;
+    for _ in 0..count {
+        let n = value_len(element, &peek)?;
+        peek.skip(n)?;
+        len += n;
+    }
+    Some(len)
 }
 
 fn is_response(cmd: u8) -> bool {
@@ -395,7 +420,7 @@ impl<H: Hal> Core<H> {
         f
     }
 
-    pub(crate) fn send_to_bindings(&mut self, ep: u8, profile: u16, cluster: u16, frame: &[u8]) -> u8 {
+    pub(crate) fn send_to_bindings(&mut self, ep: u8, profile: u16, cluster: u16, frame: &[u8]) -> u16 {
         self.to_bindings(ep, cluster, |core, t| core.zcl_send_to(t, cluster, profile, ep, frame))
     }
 
@@ -406,10 +431,10 @@ impl<H: Hal> Core<H> {
         }
     }
 
-    pub(crate) fn to_bindings(&mut self, ep: u8, cluster: u16, mut send: impl FnMut(&mut Self, Target)) -> u8 {
+    pub(crate) fn to_bindings(&mut self, ep: u8, cluster: u16, mut send: impl FnMut(&mut Self, Target)) -> u16 {
         let now = self.hal.now_ms();
         let mut unknown = None;
-        let mut owed = 0u8;
+        let mut owed = 0u16;
         for (i, b) in self.bindings.into_iter().enumerate() {
             let short = (!b.group).then(|| self.resolve(b.dst));
             if b.used && short == Some(None) {

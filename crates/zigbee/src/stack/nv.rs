@@ -1,6 +1,7 @@
 use super::reporting::DEFAULT_REPORTS;
 use super::diag::SNAPSHOT_MS;
-use super::{Application, Binding, Core, Nib, BINDINGS, GROUPS, GROUP_TABLE};
+use super::limits::{BINDINGS1, TABLES_BINDINGS};
+use super::{Application, Binding, Core, Nib, GROUPS, GROUP_TABLE};
 use crate::aes::Aes128;
 use crate::hal::{Hal, NvId, NvItem};
 use crate::mac::Role;
@@ -42,6 +43,19 @@ pub(crate) const OWED_END_DEVICE: u8 = 4;
 
 const NETWORK_VERSION: u8 = 1;
 const TABLES_VERSION: u8 = 2;
+const BINDINGS1_VERSION: u8 = 1;
+
+fn put_binding(b: &mut Blob, bind: &Binding) {
+    b.u8(pack(&[(bind.used as u16, 0), (bind.group as u16, 1), ((bind.src_ep.wrapping_sub(1) & 0x3F) as u16, 2)]) as u8);
+    b.u16(bind.cluster);
+    b.u64(bind.dst);
+    b.u8(bind.dst_ep);
+}
+
+fn read_binding(r: &mut Reader) -> Option<Binding> {
+    let flags = r.u8()?;
+    Some(Binding { used: flags & 1 != 0, group: flags & 2 != 0, src_ep: (flags >> 2) + 1, cluster: r.u16()?, dst: r.u64()?, dst_ep: r.u8()? })
+}
 pub const ITEM_MAX: usize = 160;
 
 pub(crate) const fn digest(b: &[u8]) -> u32 {
@@ -263,11 +277,8 @@ impl<H: Hal> Core<H> {
             b.u16(g);
         }
         (GROUP_TABLE..GROUPS).for_each(|_| b.u16(0));
-        for bind in self.bindings {
-            b.u8(pack(&[(bind.used as u16, 0), (bind.group as u16, 1), ((bind.src_ep.wrapping_sub(1) & 0x3F) as u16, 2)]) as u8);
-            b.u16(bind.cluster);
-            b.u64(bind.dst);
-            b.u8(bind.dst_ep);
+        for bind in &self.bindings[..TABLES_BINDINGS] {
+            put_binding(&mut b, bind);
         }
         for r in &self.reports[..DEFAULT_REPORTS] {
             b.u16(r.min_s);
@@ -276,9 +287,26 @@ impl<H: Hal> Core<H> {
         }
         b.put(&app.tables_bytes());
         b.u8(self.allows_children() as u8);
-        if !self.nv_put(NvItem::Tables, b.slice()) {
-            self.tables_dirty = true;
+        let more = &self.bindings[TABLES_BINDINGS..];
+        let spill = more.iter().any(|b| b.used);
+        if !(spill || self.bindings_spilled) {
+            if !self.nv_put(NvItem::Tables, b.slice()) {
+                self.tables_dirty = true;
+            }
+            return;
         }
+        let mut c = Blob::new();
+        c.u8(BINDINGS1_VERSION);
+        if spill {
+            more.iter().for_each(|bind| put_binding(&mut c, bind));
+        }
+        if !self.nv_room(2, b.slice().len() + c.slice().len()) {
+            self.tables_dirty = true;
+            return;
+        }
+        self.hal.nv_store_pair(NvItem::Tables.into(), b.slice(), NvItem::Bindings1.into(), c.slice());
+        self.nv_written();
+        self.bindings_spilled = spill;
     }
 
     pub(crate) fn load_tables(&mut self, app: &mut impl Application) {
@@ -298,16 +326,8 @@ impl<H: Hal> Core<H> {
                 *g = r.u16()?;
             }
             (GROUP_TABLE..GROUPS).try_for_each(|_| r.u16().map(drop))?;
-            for bind in bindings.iter_mut().take(BINDINGS) {
-                let flags = r.u8()?;
-                *bind = Binding {
-                    used: flags & 1 != 0,
-                    group: flags & 2 != 0,
-                    src_ep: (flags >> 2) + 1,
-                    cluster: r.u16()?,
-                    dst: r.u64()?,
-                    dst_ep: r.u8()?,
-                };
+            for bind in bindings.iter_mut().take(TABLES_BINDINGS) {
+                *bind = read_binding(&mut r)?;
             }
             for rep in reports.iter_mut() {
                 *rep = (r.u16()?, r.u16()?, r.u16()?);
@@ -316,6 +336,20 @@ impl<H: Hal> Core<H> {
             self.set_allow_children(r.u8().is_none_or(|v| v != 0));
             Some(())
         })();
+        if BINDINGS1 != 0 {
+            let mut more = [0u8; ITEM_MAX];
+            let len = self.hal.nv_load(NvItem::Bindings1.into(), &mut more);
+            self.bindings_spilled = len.is_some();
+            let mut r = Reader::new(more.get(..len.unwrap_or(0)).unwrap_or(&[]));
+            if ok.is_some() && r.u8() == Some(BINDINGS1_VERSION) {
+                for bind in bindings[TABLES_BINDINGS..].iter_mut() {
+                    match read_binding(&mut r) {
+                        Some(read) => *bind = read,
+                        None => break,
+                    }
+                }
+            }
+        }
         if ok.is_some() {
             self.groups = groups;
             self.bindings = bindings;

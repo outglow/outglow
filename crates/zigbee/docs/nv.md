@@ -17,12 +17,13 @@ and must find their network again afterwards, so:
 - the format of a record changes only in ways an older or newer firmware
   survives (see [Compatibility](#compatibility)).
 
-`NvItem::MAX_ID` is the highest identifier of the core, 22 (`EndDevice`).
+`NvItem::MAX_ID` is the highest identifier of the core, 25 (`Bindings1`).
 The identifiers the core does not use ([`NvItem::of`] is `None`) belong to
 the application, as [`AppItem`] records; a store that sizes a table by the
 identifiers has to cover the application's too, and on an end device the
-core's 22, which a router never writes (the bulb's log is sized by its own
-records, 18 or 19; the sensor's by 22). No record is longer than 160 octets.
+core's 22, which a router never writes (the bulb's log is sized by the
+core's 25, above the lamp's 24, `LightApp::TRANSITIONS`, and the product's
+records 18 and 19; the sensor's by 25, a record an end device never writes). No record is longer than 160 octets.
 
 # The records
 
@@ -32,7 +33,7 @@ All multi-octet values are little-endian.
 |---|---|---|---|---|
 | 1 | `Network` | 1 | channel, PAN id, short address, extended PAN id, update id, depth, parent; the network key with its sequence number, the alternate network key; the Trust Center's address, the Trust Center link key, a link key being verified and the state of that exchange | on joining; when the channel, PAN id, address or a key changes |
 | 2 | `Counters` | none | two `u32`: the bounds of the outgoing NWK and APS frame counters | at every start; every 1024 secured frames, 4096 on a sleepy end device ([`counter_step`](crate::stack::counter_step)) |
-| 3 | `Tables` | 2 | 8 group addresses; 8 bindings; the intervals and the reportable change (two octets each) of the first three default reports of the application (`Application::default_reports`; for the lamp On/Off, Level and colour temperature on endpoint 1), zeros for those it does not have; three octets of the application (`Application::tables_bytes`; the lamp's two option attributes and its on level); whether end devices may join | when one of them changes |
+| 3 | `Tables` | 2 | 8 group addresses; the first 8 bindings; the intervals and the reportable change (two octets each) of the first three default reports of the application (`Application::default_reports`; for the lamp On/Off, Level and colour temperature on endpoint 1), zeros for those it does not have; three octets of the application (`Application::tables_bytes`; the lamp's two option attributes and its on level); whether end devices may join | when one of them changes |
 | 4, 13, 14 | `Children`, `Children1`, `Children2` | 1 | the end-device children that completed joining, 13 per record: EUI-64, short address, capability information, timeout | when a child joins, leaves or changes |
 | 5 | *the lamp's* `LightApp::SCENES` | 3 | up to 8 scenes of the lamp | when a scene changes |
 | 6, 8–11 | `Proxy0` … `Proxy4` | 2 | one Green Power proxy table entry each: the device's identifier, key, frame counter and sinks | when the entry changes |
@@ -40,18 +41,22 @@ All multi-octet values are little-endian.
 | 12 | `GpKeys` | 1 | the Green Power shared key, its type, and the link key | when a sink sets them |
 | 15 | `Diagnostics` | 1 | a snapshot of the diagnostics counters | 30 min after start, then hourly, but on a sleepy end device with every `Counters` ([`snapshot_every_ms`](crate::stack::snapshot_every_ms)); at a start that was not a power-on; on leaving the network; before an OTA image is activated, on a sleepy end device |
 | 16 | `Boot` | 1 | the number of starts and of watchdog resets | at every start |
-| 17 | `Reports` | 1 | up to 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
-| 18 | *the lamp's* `LightApp::SETTINGS` | 1 | two settings of the Outglow product (its BLE mode and window) | when written over ZCL |
+| 17 | `Reports` | 1 | the first 11 reporting configurations made by Configure Reporting (endpoint, manufacturer flag, cluster, attribute, intervals, change) | when one is configured |
+| 18 | *the product's* `zigbee_bulb::RECORD` | 1 | the BLE settings of the Outglow bulb (its BLE mode and window) | when written over ZCL |
 | 19 | *the product's* `zigbee_sense::RECORD` | 3 | configuration and calibration of motion sensing; written only by a firmware with it | when calibration changes |
 | 22 | `EndDevice` | 1 | an end device's parent: its short address (the key that ties the record to the parent of `Network`), its EUI-64, `nwkParentInformation`, the End Device Timeout asked for and the one agreed (`0xFF` none) | by an end device only, after a Timeout Response that changes one of them; never by a router |
+| 23 | `Reports1` | 1 | the 12th to 22nd reporting configurations, in the format of `Reports`; written together with `Reports` (one atomic pair) only while there are more than 11, or to empty it once they are 11 or fewer again, so a node that never had more than 11 has no such record and an older firmware, which ignores it, reads the first 11 | when one is configured |
+| 24 | *the lamp's* `LightApp::TRANSITIONS` | 1 | the transition attributes of Level Control: OnOffTransitionTime, OnTransitionTime, OffTransitionTime (`u16` each) and DefaultMoveRate (`u8`); none until one is written | when one is written over ZCL |
+| 25 | `Bindings1` | 1 | the 9th to 16th bindings of a router, in the format of `Tables`; written together with `Tables` (one atomic pair) only while one of them is used, or to empty it once none is, so a node that never had more than 8 bindings has no such record and an older firmware, which ignores it, reads the first 8 | when a binding changes |
 
 `NvItem::proxy(i)` and `NvItem::children(k)` map an index to the record of
 that proxy entry or that third of the child table.
 
-The records 5, 18 and 19 are the lamp's, not the core's: they were in this
-register before the lamp became an [`Application`](crate::stack::Application), and keep their numbers
+The records 5, 18 and 19 are the lamp's and the product's, not the core's:
+they were in this register before the lamp became an [`Application`](crate::stack::Application), and keep their numbers
 as [`AppItem`] records so that a bulb updated over the air keeps its scenes
-and settings. They are not variants of `NvItem`, and the register does not
+and settings. 24 is the lamp's too, the first number above the core's when
+it was added. They are not variants of `NvItem`, and the register does not
 depend on the crate's features. Three octets of `Tables` are still the
 application's ([`Application::tables_bytes`](crate::stack::Application::tables_bytes)).
 

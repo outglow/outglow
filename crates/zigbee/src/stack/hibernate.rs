@@ -7,7 +7,7 @@ use super::{ota, Core, State};
 use crate::hal::{Hal, NvItem, ResetCause};
 use crate::util::{Buffer, Reader};
 
-const VERSION: u8 = 6;
+const VERSION: u8 = 8;
 const PARENT_LEN: usize = 1 + 2 + 8 + 1 + 4 + 1;
 const TIMES: usize = 13;
 const REJOIN_PARENT: usize = 2 + 1;
@@ -17,10 +17,10 @@ const WAITING: u8 = 1 << 4;
 const TRUST_CENTER: u8 = 1 << 5;
 const FOUND: u8 = 1 << 6;
 const NOT_AGREED: u8 = 0xFF;
-const REPORT_KEPT: usize = 4 + 4 + 1 + 1;
+const REPORT_KEPT: usize = 4 + 4 + 1 + 2;
 #[doc = include_str!("../../docs/hibernate-max.md")]
 pub const HIBERNATE_MAX: usize = 1 + 3 * 4 + PARENT_LEN + 5 + 2 + 4 + 2 + TIMES * 4 + REJOIN_PARENT + REPORTS * REPORT_KEPT + ota::KEPT + 4;
-const _: () = assert!(HIBERNATE_MAX == 242 + ota::KEPT, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the rejoin, the reports, the OTA download and the digest");
+const _: () = assert!(HIBERNATE_MAX == 377 + ota::KEPT, "the version, the counters, the parent, the sequence numbers, the key exchange, the parent's timeout and keep-alive, the times, the rejoin, the reports, the OTA download and the digest");
 
 const NO_PARENT: ParentLink = ParentLink { short: 0, ext: 0, lqi: 0, fc_next: 0, fc_seq: 0 };
 
@@ -63,7 +63,7 @@ pub(crate) struct Hibernation {
     pub snapshot_at: u32,
     pub polled_at: u32,
     pub rejoin: Option<Rejoin>,
-    pub reports: [(u32, u32, bool, u8); REPORTS],
+    pub reports: [(u32, u32, bool, u16); REPORTS],
     pub ota: [u8; ota::KEPT],
 }
 
@@ -98,7 +98,8 @@ impl Hibernation {
         for (last, sent, pending, owed) in self.reports {
             b.u32(last);
             b.u32(sent);
-            b.bytes(&[pending as u8, owed]);
+            b.u8(pending as u8);
+            b.u16(owed);
         }
         b.bytes(&self.ota);
         b.u32(digest(b.as_slice()));
@@ -166,7 +167,7 @@ impl Hibernation {
         h.keepalive_at = (keeping & 1 != 0).then_some(keepalive_at);
         h.kept_until = (keeping & 2 != 0).then_some(kept_until);
         for slot in h.reports.iter_mut() {
-            *slot = (r.u32()?, r.u32()?, r.u8()? == 1, r.u8()?);
+            *slot = (r.u32()?, r.u32()?, r.u8()? == 1, r.u16()?);
         }
         h.ota.copy_from_slice(r.take(ota::KEPT)?);
         Some(h)
