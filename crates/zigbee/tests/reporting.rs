@@ -781,10 +781,12 @@ fn bind_many(rig: &mut Rig<Wide>, clusters: std::ops::Range<u16>, req: u16) -> V
     statuses
 }
 
+#[cfg(feature = "router")]
 fn bindings_listed(rig: &mut Rig<Wide>) -> u8 {
     rig.zdo(0x0033, &[0])[1]
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn sixteen_bindings_fill_two_records_and_all_outlive_a_restart() {
     use zigbee::hal::NvItem::{Bindings1, Tables};
@@ -807,6 +809,7 @@ fn eight_bindings_write_the_tables_alone() {
     assert_eq!((stored(&rig, Tables), stored(&rig, Bindings1)), (Some(135), None), "the record an older firmware reads, and nothing beside it");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn bindings_removed_down_to_eight_empty_the_second_record() {
     use zigbee::hal::NvItem::{Bindings1, Tables};
@@ -824,6 +827,7 @@ fn bindings_removed_down_to_eight_empty_the_second_record() {
     assert_eq!(bindings_listed(&mut rig), 8, "the removed ones stay removed");
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn a_report_reaches_a_binding_past_the_first_eight() {
     let mut rig = Rig::joined(Wide);
@@ -832,4 +836,24 @@ fn a_report_reaches_a_binding_past_the_first_eight() {
     assert!(configure_wide(&mut rig, 0..1, 60).iter().all(|s| s == &[0x00]));
     rig.run(70_000);
     assert!(!rig.reports_of(WIDE).is_empty(), "reported through the last entry");
+}
+
+#[test]
+fn a_stored_report_of_a_cluster_no_longer_served_is_dropped_at_the_restart() {
+    use zigbee::hal::NvItem::Reports;
+    let mut rig = Rig::joined(Wide);
+    assert_eq!(rig.bind_to(EP, WIDE), 0x00);
+    assert!(configure_wide(&mut rig, 0..1, 600).iter().all(|s| s == &[0x00]));
+    rig.run(2_000);
+    assert_eq!(stored(&rig, Reports), Some(15));
+    {
+        let mut air = rig.net.air.borrow_mut();
+        let record = air.ports[rig.port].nv.get_mut(&(Reports as u8)).expect("the record");
+        record.extend_from_slice(&[EP, 0, 0x10, 0x00, 0x55, 0x00, 0, 0, 0x58, 0x02, 0, 0, 0, 0]);
+    }
+    assert_eq!(stored(&rig, Reports), Some(29), "an entry an older firmware left, for Binary Output, which this one does not serve");
+    rig.restart(Wide);
+    rig.run(2_000);
+    assert!(wide_configured(&mut rig, 0), "the served one is kept");
+    assert_eq!(stored(&rig, Reports), Some(15), "the other is gone from the record, so its slot is free again");
 }

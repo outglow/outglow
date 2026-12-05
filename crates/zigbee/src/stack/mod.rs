@@ -647,7 +647,7 @@ impl<H: Hal> Core<H> {
         let joined = self.load_network();
         if joined {
             self.load_tables(app);
-            self.load_reports(now);
+            self.load_reports(app, now);
         }
         if joined && !self.routes() {
             self.load_end_device();

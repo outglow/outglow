@@ -373,7 +373,7 @@ impl<H: Hal> Core<H> {
         self.reports_spilled = spill;
     }
 
-    pub(crate) fn load_reports(&mut self, now: u32) {
+    pub(crate) fn load_reports(&mut self, app: &impl Application, now: u32) {
         let mut raw = [[0u8; REPORTS_LEN]; 2];
         let mut len = [None; 2];
         for (k, item) in REPORT_RECORDS.iter().enumerate() {
@@ -402,7 +402,12 @@ impl<H: Hal> Core<H> {
                 else {
                     break;
                 };
-                self.reports[i] = Report { ep, cluster, attr, mfr: flags & 1 != 0, min_s, max_s, change, last_sent: now, ..Report::EMPTY };
+                let r = Report { ep, cluster, attr, mfr: flags & 1 != 0, min_s, max_s, change, last_sent: now, ..Report::EMPTY };
+                if !served(app, &r) {
+                    self.reports_dirty = true;
+                    continue;
+                }
+                self.reports[i] = r;
                 i += 1;
             }
         }
