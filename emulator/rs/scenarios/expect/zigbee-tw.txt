@@ -8,4 +8,3 @@
 
 APS-RETRY-01  N/A           Outglow sends its responses without APS acknowledgement request, so no retransmission to count
 APS-RETRY-02  N/A           Outglow sends its responses without APS acknowledgement request, so no retransmission to time
-ZCL-LEVEL-03  N/A           OnOffTransitionTime (optional) not implemented; the test still requires the level to be reached

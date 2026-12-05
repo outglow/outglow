@@ -24,4 +24,3 @@ ZCL-COLOR-13  N/A           dimmable bulb: no Color Control cluster (zigbee-tw.t
 ZCL-COLOR-14  N/A           dimmable bulb: no Color Control cluster (zigbee-tw.txt checks these)
 ZCL-COLOR-15  N/A           dimmable bulb: no Color Control cluster (zigbee-tw.txt checks these)
 ZCL-COLOR-16  N/A           dimmable bulb: no Color Control cluster (zigbee-tw.txt checks these)
-ZCL-LEVEL-03  N/A           OnOffTransitionTime (optional) not implemented; the test still requires the level to be reached
