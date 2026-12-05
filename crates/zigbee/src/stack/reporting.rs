@@ -306,6 +306,9 @@ impl<H: Hal> Core<H> {
     fn reports_owed(&mut self, app: &mut impl Application) {
         for i in 0..REPORTS {
             let r = self.reports[i];
+            if r.owed == 0 {
+                continue;
+            }
             let (mut late, mut kept) = ([None; BINDINGS], 0u16);
             for (slot, b) in self.bindings.iter().enumerate().filter(|(slot, _)| r.owed & 1 << slot != 0) {
                 match (b.used && !b.group && (b.src_ep, b.cluster) == (r.ep, r.cluster), self.resolve(b.dst)) {
