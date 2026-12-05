@@ -22,16 +22,24 @@ thread_local! {
 fn polling_of_the_run() -> Polling {
     static MODE: OnceLock<Polling> = OnceLock::new();
     *MODE.get_or_init(|| match std::env::var(POLLING_ENV).as_deref() {
+        Ok("every") => Polling::Every,
         Ok("watch") => Polling::Watched,
         Ok("leap") => Polling::Leaping,
         Ok("jump") => Polling::Jumping,
-        Ok(other) => panic!("{POLLING_ENV} is watch, leap or jump, not {other}"),
-        Err(_) => Polling::Every,
+        Ok(other) => panic!("{POLLING_ENV} is every, watch, leap or jump, not {other}"),
+        Err(_) => Polling::Jumping,
     })
 }
 
 pub fn polling() -> Polling {
     FORCED.get().unwrap_or_else(polling_of_the_run)
+}
+
+pub fn millisecond_modes() -> &'static [Polling] {
+    match polling_of_the_run() {
+        Polling::Every | Polling::Watched => &[Polling::Every, Polling::Watched],
+        Polling::Leaping | Polling::Jumping => &[],
+    }
 }
 
 pub fn under<T>(polling: Polling, run: impl FnOnce() -> T) -> (T, u64) {

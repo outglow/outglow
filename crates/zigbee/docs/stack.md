@@ -115,10 +115,12 @@ What follows from that:
 - **Or call it only when it is needed.** A call before
   [`Stack::next_deadline`], with no frame waiting in the HAL and
   [`Stack::wants_poll`] false, changes nothing, so a device may sleep until
-  the first of those three. The tests of the crate run the whole simulated
-  network both ways (`ZIGBEE_SIM_POLLING=watch` checks every millisecond
-  that a call before the deadline changes nothing, `ZIGBEE_SIM_POLLING=leap`
-  calls only when asked) and compare the frames, NV and state.
+  the first of those three. The tests of the crate run the simulated
+  network from one event to the next by default; once a week CI runs them
+  again every millisecond (`ZIGBEE_SIM_POLLING=every`), checking every
+  millisecond that a call before the deadline changes nothing (`watch`) and
+  calling only when asked (`leap`). A few tests run their network all four
+  ways and compare the frames, NV and state.
 
 ## The application
 

@@ -83,14 +83,14 @@ fn difference(polled: &Outcome, other: &Outcome) -> Option<String> {
 }
 
 fn every_way(script: fn() -> Net) -> (Outcome, u64) {
-    let (polled, _) = under(Polling::Every, || outcome(&script()));
-    let (watched, _) = under(Polling::Watched, || outcome(&script()));
     let (leaping, skipped) = under(Polling::Leaping, || outcome(&script()));
     let (jumping, _) = under(Polling::Jumping, || outcome(&script()));
-    assert_eq!(difference(&polled, &watched), None, "polled every millisecond and watched");
-    assert_eq!(difference(&polled, &leaping), None, "polled only when the stack asks");
-    assert_eq!(difference(&polled, &jumping), None, "the clock moved straight to the next event of the coordinator or a node");
-    (polled, skipped)
+    assert_eq!(difference(&leaping, &jumping), None, "the clock moved straight to the next event of the coordinator or a node");
+    for &mode in crate::sim::leap::millisecond_modes() {
+        let (polled, _) = under(mode, || outcome(&script()));
+        assert_eq!(difference(&polled, &leaping), None, "{mode:?} against polled only when the stack asks");
+    }
+    (leaping, skipped)
 }
 
 fn joined_as(identity: Identity) -> (Net, usize, u16) {
@@ -765,7 +765,7 @@ fn reported_at(net: &mut Net, short: u16, cluster: u16) -> u32 {
 fn a_report_at_its_minimum_and_maximum_interval() -> Net {
     let (mut net, n, short) = joined();
     bind(&mut net, n, short, LEVEL);
-    net.coord.zcl(short, LEVEL, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x20, 1, 0, 0x10, 0x0E, 1]);
+    net.coord.zcl(short, LEVEL, 0x00, 0x06, &[0x00, 0x00, 0x00, 0x20, 1, 0, 60, 0, 1]);
     net.run(300);
     net.coord.zcl(short, LEVEL, 0x01, 0x00, &[100, 0, 0]);
     let first = reported_at(&mut net, short, LEVEL);
@@ -774,14 +774,14 @@ fn a_report_at_its_minimum_and_maximum_interval() -> Net {
     let second = reported_at(&mut net, short, LEVEL);
     assert_eq!(second.wrapping_sub(first), 1_000, "a change 200 ms after a report is reported when the minimum interval is over");
     let third = reported_at(&mut net, short, LEVEL);
-    assert_eq!(third.wrapping_sub(second), 3_600_000, "and without one the maximum interval after the last");
+    assert_eq!(third.wrapping_sub(second), 60_000, "and without one the maximum interval after the last");
     net
 }
 
 #[test]
 fn a_report_waits_for_its_minimum_interval_and_comes_at_its_maximum_however_the_stack_is_polled() {
     let (_, skipped) = every_way(a_report_at_its_minimum_and_maximum_interval);
-    assert!(skipped > 3_000_000, "{skipped} polls left out of an hour");
+    assert!(skipped > 70_000, "{skipped} polls left out of the 73 seconds of the run");
 }
 
 #[cfg(feature = "ota-client")]
@@ -857,6 +857,7 @@ fn a_hal_that_cannot_measure_the_noise_is_not_woken_to_try_again_every_second() 
     assert!(none > busy + 60, "{busy} polls left out with a measurement that fails, {none} without any");
 }
 
+#[cfg(feature = "router")]
 fn wakes_in(net: &mut Net, n: usize, ms: u32) -> Vec<u32> {
     let end = net.now().wrapping_add(ms);
     let mut wakes = vec![];
@@ -864,11 +865,12 @@ fn wakes_in(net: &mut Net, n: usize, ms: u32) -> Vec<u32> {
         let now = net.now();
         let gap = net.nodes[n].stack.next_deadline(now).map_or(ms, |at| at.wrapping_sub(now));
         wakes.push(gap);
-        net.run(gap.max(1));
+        net.run(gap.clamp(1, end.wrapping_sub(net.now())));
     }
     wakes
 }
 
+#[cfg(feature = "router")]
 #[test]
 fn an_idle_joined_bulb_without_a_copy_in_ram_or_a_noise_floor_wakes_only_for_its_link_status_and_the_ageing_of_its_neighbours() {
     let mut net = Net::new();
