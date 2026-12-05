@@ -131,6 +131,9 @@ progress { width: 100%; height: 1rem; accent-color: var(--accent); }
 .bulb dl { display: grid; grid-template-columns: auto 1fr; gap: .15rem .75rem; margin: .6rem 0; font-size: .875rem; }
 .bulb dt { color: var(--muted); }
 .bulb dd { margin: 0; overflow-wrap: anywhere; }
+
+.crate-list dt { margin-top: 1rem; font-weight: 600; }
+.crate-list dd { margin: .25rem 0 0; color: var(--muted); }
 .bulb .ok { color: var(--ok); font-weight: 600; }
 .bulb-note { font-size: .85rem; margin: 0 0 .6rem; }
 .bulb-links { margin-top: auto; display: flex; flex-wrap: wrap; gap: .5rem; }
