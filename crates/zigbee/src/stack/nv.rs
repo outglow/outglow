@@ -336,7 +336,7 @@ impl<H: Hal> Core<H> {
             self.set_allow_children(r.u8().is_none_or(|v| v != 0));
             Some(())
         })();
-        if BINDINGS1 > 0 {
+        if BINDINGS1 != 0 {
             let mut more = [0u8; ITEM_MAX];
             let len = self.hal.nv_load(NvItem::Bindings1.into(), &mut more);
             self.bindings_spilled = len.is_some();

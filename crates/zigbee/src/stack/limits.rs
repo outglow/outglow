@@ -120,7 +120,7 @@ const TABLES_LEN: usize = 1 + 2 * GROUPS + 12 * TABLES_BINDINGS + 6 * DEFAULT_RE
 const _: () = assert!(NEIGHBORS < 17, "a held frame marks the neighbours that relayed it in a u16");
 const _: () = assert!(NEIGHBORS.is_multiple_of(super::diag::NEIGHBORS_PER_PAGE), "the diagnostics show whole pages of neighbours");
 const _: () = assert!(TABLES_LEN <= super::nv::ITEM_MAX, "groups, bindings and the default reports fit the record NvItem::Tables");
-const _: () = assert!(1 + 12 * BINDINGS1 <= super::nv::ITEM_MAX, "the bindings past the first eight fit the record NvItem::Bindings1");
+const _: () = assert!(12 * BINDINGS1 < super::nv::ITEM_MAX, "the bindings past the first eight fit the record NvItem::Bindings1");
 const _: () = assert!(PROXIES < 6, "five records (NvItem::proxy) hold the proxy table");
 const _: () = assert!(INDIRECT <= u8::MAX as usize, "the frames kept for one child are counted in a u8");
 const _: () = assert!(cfg!(feature = "router") || ROUTES + DISCOVERIES + HELD + BCAST == 0, "without the feature router there is no routing table, no discovery and no frame held or queued for others");
