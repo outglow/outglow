@@ -91,9 +91,9 @@
     <li>Not there after a few minutes? <a href="#reset">Reset it</a> and permit joining again.</li>
     <li>The bulb shows up as <code>outglow-dimm</code>, <code>outglow-tw</code> or similar. If it was already
       in Zigbee2MQTT before, ask Zigbee2MQTT to interview it again. An interview reads the bulb’s identity and available controls; check that it now appears as Outglow.</li>
-    <li>Optional: for all the diagnostics, the start-up brightness and the motion sensing switch, add
-      <a href="#converter">the Outglow converter</a>. Without it Zigbee2MQTT still shows the light, the router's
-      main values and the settings.</li>
+    <li>Optional: for the Bluetooth and joining settings, all the diagnostics, every Level Control setting and the motion
+      sensing, add <a href="#converter">the Outglow converter</a>. Without it Zigbee2MQTT shows the light, the router's main
+      values and whether Bluetooth runs, but none of the settings.</li>
   </ol>
 
   <h2 id="zha">2. Or add it to Home Assistant (ZHA)</h2>
@@ -131,8 +131,8 @@
 
   <h3 id="converter">The Zigbee2MQTT converter (optional)</h3>
   <p>A converter is a device definition that gives Zigbee2MQTT names and controls for Outglow’s extra features.
-    The file <a href="z2m/outglow.mjs"><code>outglow.mjs</code></a> adds controls and names for the router diagnostics grouped by topic, the start-up brightness, and the
-    <a href="#motion">motion sensing</a> switch and settings. It applies only to bulbs running Outglow. Use a current Zigbee2MQTT 2.x release; from version 2.11,
+    The file <a href="z2m/outglow.mjs"><code>outglow.mjs</code></a> adds controls and names for the Bluetooth and joining settings, the router diagnostics grouped by topic, every Level Control setting (transition times, on level, start-up brightness), and the
+    <a href="#motion">motion sensing</a> switch and settings. It applies only to bulbs running Outglow 1.1.0 or newer (update older ones first); after updating a bulb from 1.0.x, ask Zigbee2MQTT to interview it again. Use a current Zigbee2MQTT 2.x release; from version 2.11,
     allow external converters first in <code>configuration.yaml</code>:</p>
 <pre><code>advanced:
   enable_external_js: true</code></pre>
@@ -161,7 +161,9 @@
   <h3 id="zha-quirk">The ZHA quirk (optional)</h3>
   <p>A quirk tells ZHA about a device's extra features. The file <a href="zha/outglow.py"><code>outglow.py</code></a> adds the
     Bluetooth mode and window, whether end devices may join through the bulb, the router diagnostics and the
-    <a href="#motion">motion sensing</a> switch and settings. It applies only to bulbs running Outglow. Tested with Home Assistant 2026.12.</p>
+    <a href="#motion">motion sensing</a> switch and settings. It applies only to bulbs running Outglow 1.1.0 or newer (update older
+    ones first, <a href="#zha-updates">below</a>); after updating a bulb from 1.0.x, remove it from ZHA and add it again so ZHA reads
+    its new endpoints. Tested with Home Assistant 2026.12.</p>
   <ol class="steps">
     <li>Put <code>outglow.py</code> in a folder <code>custom_zha_quirks</code> next to <code>configuration.yaml</code>. How you get there depends on the installation; pick yours below.</li>
     <li>Tell ZHA about the folder in <code>configuration.yaml</code> (on Home Assistant Core, use the full path of the folder instead):

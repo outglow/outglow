@@ -10,6 +10,10 @@ Binary Input). The quirk adds the standard objects ZHA has no entity for
 (Binary, Analog and Multistate Value on endpoints 7–9) and what the standard
 cannot express.
 
+It is for Outglow 1.1.0 and newer (1.0.x had other objects on endpoints
+7–9); update the bulb first ([below](#updates-ota)), then remove it from ZHA
+and add it again so ZHA reads its new endpoints.
+
 Tested with Home Assistant 2026.12.0 (zha 2.5.2, zigpy 2.5.2, zha-quirks
 2.5.1). It uses the quirks v2 builder (`zhaquirks.builder.QuirkBuilder`; on
 older releases it falls back to `zigpy.quirks.v2`).
