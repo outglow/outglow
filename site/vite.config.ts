@@ -16,6 +16,7 @@ export default defineConfig({
         why: resolve(import.meta.dirname, "why.html"),
         sensing: resolve(import.meta.dirname, "sensing.html"),
         homeAssistant: resolve(import.meta.dirname, "home-assistant.html"),
+        crates: resolve(import.meta.dirname, "crates.html"),
         flasher: resolve(import.meta.dirname, "flasher/index.html"),
         console: resolve(import.meta.dirname, "console/index.html"),
         emulator: resolve(import.meta.dirname, "emulator.html"),

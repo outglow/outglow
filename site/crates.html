@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust crates · Outglow</title>
+<meta name="description" content="The Rust crates of Outglow: the portable Zigbee PRO stack, the lamp and the bulb on it, the BLE peripheral, the motion sensing and the firmware images, with their API documentation.">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<header class="site">
+  <a class="logo" href="./"><img src="/logo.svg" alt="" width="28" height="28">out<span>glow</span></a>
+  <button type="button" class="menu" aria-expanded="false" aria-controls="site-nav" aria-label="Menu"><span></span></button>
+  <nav id="site-nav" aria-label="Main navigation">
+    <a href="./">Overview</a>
+    <details class="nav-group current">
+      <summary>Docs</summary>
+      <div class="nav-links">
+        <a href="why.html">Compare</a>
+        <a href="bulbs.html">Supported bulbs</a>
+        <a href="sensing.html">Sensing</a>
+        <a href="home-assistant.html">Home Assistant</a>
+        <a href="install.html">Install</a>
+        <a href="crates.html" aria-current="page">Rust crates</a>
+      </div>
+    </details>
+    <details class="nav-group">
+      <summary>Tools</summary>
+      <div class="nav-links">
+        <a href="flasher/index.html">Flasher</a>
+        <a href="console/index.html">Console</a>
+        <a href="emulator.html">Emulator</a>
+      </div>
+    </details>
+    <a href="https://github.com/outglow/outglow">Source</a>
+  </nav>
+</header>
+<main>
+  <h1>Rust crates</h1>
+  <p class="lead">Outglow is written in Rust as a set of crates. The firmware's logic, the Zigbee stack among it, is
+    portable <code>no_std</code> code without allocation, tested on a computer; only a thin layer is specific to the chip.
+    Each crate's API documentation is built from the source of the newest commit on <code>main</code>.</p>
+
+  <div class="note">
+    <strong>Not on crates.io.</strong>
+    The crates are used from the repository (<code>path</code> or <code>git</code> dependencies) and their API can
+    change with any commit. They are free software under the GNU GPL version 3 or later.
+  </div>
+
+  <h2>Zigbee</h2>
+  <dl id="crates-zigbee" class="crate-list">
+    <dt><a href="api/zigbee/index.html"><code>zigbee</code></a></dt>
+    <dd>The portable Zigbee PRO stack: 802.15.4 MAC framing, NWK with security and mesh routing, APS, ZDO, the ZCL
+      foundation and the clusters of the core, generic over its HAL and its application.</dd>
+    <dt><a href="api/zigbee_light/index.html"><code>zigbee-light</code></a></dt>
+    <dd>The lamp on the stack: On/Off, Level Control, Color Control and Scenes, the light side of Identify and Groups,
+      the lamp's model of its transitions and its attribute tables.</dd>
+    <dt><a href="api/zigbee_bulb/index.html"><code>zigbee-bulb</code></a></dt>
+    <dd>The Outglow bulb around the lamp: the standard objects on endpoints 2 to 10 (diagnostics and the Bluetooth
+      settings) and the Bluetooth counters of Diagnostics.</dd>
+    <dt><a href="api/zigbee_sense/index.html"><code>zigbee-sense</code></a></dt>
+    <dd>The motion sensing of the bulb on the stack: Occupancy Sensing, the manufacturer cluster 0xFC5E, the probes and
+      the signal strength of the frames between bulbs.</dd>
+    <dt><a href="api/zigbee_sensors/index.html"><code>zigbee-sensors</code></a></dt>
+    <dd>Measurement and sensing clusters for applications on the stack: temperature, humidity, illuminance and
+      occupancy, each with its attributes, readings and default report.</dd>
+    <dt><a href="api/zigbee_examples/index.html"><code>zigbee-examples</code></a></dt>
+    <dd>Devices other than the lamp on the same stack: a plug with electrical measurement, a battery temperature and
+      humidity sensor and a battery switch.</dd>
+    <dt><a href="api/zb_crypto/index.html"><code>zb-crypto</code></a></dt>
+    <dd>The ciphers of the Zigbee and Bluetooth stacks: AES-128 with an optional hardware engine, CCM*, the
+      Matyas-Meyer-Oseas hash and the install code key.</dd>
+  </dl>
+
+  <h2>Bluetooth, sensing and the bulb</h2>
+  <dl id="crates-bulb" class="crate-list">
+    <dt><a href="api/ble/index.html"><code>ble</code></a></dt>
+    <dd>The Bluetooth LE peripheral of the bulb: link layer, L2CAP, ATT/GATT and the AwoX mesh profile with its
+      firmware update.</dd>
+    <dt><a href="api/sense/index.html"><code>sense</code></a></dt>
+    <dd>Motion sensing from the signal strength of the frames between bulbs: the detector and the probe frame.</dd>
+    <dt><a href="api/bulb_core/index.html"><code>bulb-core</code></a></dt>
+    <dd>The portable core of the bulb firmware: its HAL, the light logic, the configuration and the commands.</dd>
+    <dt><a href="api/outglow_image/index.html"><code>outglow-image</code></a></dt>
+    <dd>The firmware image formats of TLSR8258 bulbs: ELF to flash image, the Telink header and CRC, Zigbee OTA
+      files and the board tag.</dd>
+  </dl>
+
+  <h2>Testing</h2>
+  <dl id="crates-testing" class="crate-list">
+    <dt><a href="api/zigbee_sim/index.html"><code>zigbee-sim</code></a></dt>
+    <dd>The simulated network the stack's tests run on: the air, a Trust Center and coordinator, parents, scripted end
+      devices and Green Power devices, and the stack's HAL on a port of the air.</dd>
+    <dt><a href="api/bulb_sim/index.html"><code>bulb-sim</code></a></dt>
+    <dd>The bulb's hardware on a computer: mocks of its PWM, clock, flash and radio.</dd>
+  </dl>
+
+  <p>The firmware for the chip (<code>bulb-tc32</code>) and the command line tool (<code>outglow</code>) are programs
+    rather than libraries; their source is in <a href="https://github.com/outglow/outglow/tree/main/crates">crates/</a>.</p>
+</main>
+<footer class="site">
+  Outglow is free software under the GNU GPL version 3 or later.
+  EGLO, AwoX, Telink and Zigbee are trademarks of their owners; Outglow is not affiliated with or endorsed by them,
+  and their names only say which devices it works with.
+</footer>
+<script type="module" src="/src/nav.ts"></script>
+</body>
+</html>
