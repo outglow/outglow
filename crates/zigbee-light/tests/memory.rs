@@ -156,7 +156,7 @@ const NO_POINTER_SIZED_FIELD_SO_THE_SAME_ON_THE_CHIP: [Part; 34] = [
     ("stack.core.seen", 8, BTT),
     ("stack.core.aps_dups", 8, APS_DUPS),
     ("stack.core.groups", 2, GROUPS),
-    ("stack.core.bindings", 16, 16),
+    ("stack.core.bindings", 16, zigbee::stack::limits::BINDINGS),
     ("stack.core.addr_map", 16, ADDR_MAP),
     ("stack.core.parent.children", CHILDREN.0, CHILDREN.1),
     ("stack.core.parent.polled", 2, CHILDREN.1),
