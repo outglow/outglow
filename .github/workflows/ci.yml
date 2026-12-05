@@ -48,8 +48,12 @@ jobs:
       # the lamp and every cluster of zigbee-sensors with all their features
       - run: cargo test -p zigbee-light --all-features
       - run: cargo test -p zigbee-sensors --all-features
-      - name: The stack's documentation builds
-        run: cargo doc -p zigbee --no-deps
+      # the API documentation the site publishes (site.yml, site/crates.html),
+      # without a broken link or another warning
+      - name: The crates' documentation builds
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --all-features --exclude memcap --exclude outglow --exclude xtask
       # the firmware's drivers on the simulated chip (crates/bulb-tc32/src/sim.rs),
       # with every feature and with none of the firmware's (the stack keeps
       # the bulb's profile), and as the sensor (a sleepy end device)

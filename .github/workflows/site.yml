@@ -73,6 +73,13 @@ jobs:
           OUTGLOW_BASE: ${{ inputs.base }}
         run: npm ci && npm run build
 
+      # the API documentation of the library crates (site/crates.html links it),
+      # from the same commit as the site
+      - name: The crates' API documentation (api/)
+        run: |
+          cargo doc --workspace --no-deps --all-features --exclude memcap --exclude outglow --exclude xtask
+          cp -R target/doc site/dist/api
+
       - name: Firmware of the releases
         env:
           GH_TOKEN: ${{ github.token }}
