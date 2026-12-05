@@ -68,14 +68,19 @@ the [updates](#updates-ota) below, say), add the line to it.
 
 ### 3. Restart Home Assistant
 
-*Settings → System → Restart* (a reload of ZHA is not enough). The log says
-`zhaquirks: Loaded custom quirks`. A bulb paired before gets the quirk with
-the restart; if an entity is missing, use *Reconfigure* on the device page.
-The device page's *Zigbee info* shows the quirk as
-`outglow:(Outglow / outglow-dimm)`.
+*Settings → System → Restart* (a reload of ZHA is not enough). The log has a
+warning from `zhaquirks`: `Loaded custom quirks. Please contribute them to
+https://github.com/zigpy/zha-device-handlers` (that is how it says the folder
+was read). A bulb paired before gets the quirk with the restart, without
+pairing or reconfiguring it again; if an entity is still missing, use
+*Reconfigure* on the device page. The device page's *Zigbee info* shows the
+quirk as `outglow:(Outglow / outglow-dimm)`.
 
 To update the quirk, replace the file and restart. To remove it, delete the
-file (or the `custom_quirks_path` line) and restart.
+file (or the `custom_quirks_path` line) and restart: the bulb is back to what
+ZHA shows without it, and the quirk's entities stay in the entity list as
+unavailable until you delete them there (*Settings → Entities*, filter by the
+device).
 
 ## Updates (OTA)
 

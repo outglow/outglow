@@ -167,8 +167,8 @@
     <li>Tell ZHA about the folder in <code>configuration.yaml</code> (on Home Assistant Core, use the full path of the folder instead):
 <pre><code>zha:
   custom_quirks_path: /config/custom_zha_quirks</code></pre></li>
-    <li>Restart Home Assistant (<em>Settings → System → Restart</em>). A bulb paired before gets the quirk with the restart; if a control is
-      missing, choose <em>Reconfigure</em> on the bulb's page.</li>
+    <li>Restart Home Assistant (<em>Settings → System → Restart</em>); reloading ZHA is not enough. A bulb paired before gets the quirk
+      with the restart, without pairing it again; if a control is still missing, choose <em>Reconfigure</em> on the bulb's page.</li>
   </ol>
   <details class="setup-detail"><summary>Home Assistant OS or Supervised</summary>
   <p>Use an add-on that sees the configuration folder. With <em>File editor</em> or <em>Studio Code Server</em>, make the folder
@@ -190,7 +190,8 @@ curl -fsSL -o /path/to/config/custom_zha_quirks/outglow.py https://outglow.githu
     another. Put the file in <code>custom_zha_quirks</code> there and give the full path in <code>configuration.yaml</code>, e.g.
     <code>custom_quirks_path: /home/homeassistant/.homeassistant/custom_zha_quirks</code>.</p>
   </details>
-  <p>To update the quirk, replace the file and restart Home Assistant. More in the
+  <p>To update the quirk, replace the file and restart Home Assistant. To remove it, delete the file and restart; its controls
+    stay in the entity list as unavailable until you delete them there. More in the
     <a href="https://github.com/outglow/outglow/tree/main/zha">quirk's description</a>.</p>
 
   <h3 id="motion">Motion sensing (experimental)</h3>
