@@ -26,16 +26,14 @@ fn global(net: &mut Net, short: u16, cluster: u16, cmd: u8, payload: &[u8]) -> O
 #[test]
 fn the_manufacturer_commands_are_the_diagnostics_clear_and_no_others() {
     let (mut net, _, short) = bulb_with(IDENTITY);
-    for (cluster, received) in [(DIAG, vec![1, 0x00])] {
-        let seq = net.coord.zcl_mfr(short, cluster, 0x00, MFR, 0x11, &[0, 0xFF]);
-        net.run(100);
-        let rsp = net.coord.last_zcl_mfr(short, cluster, 0x12).unwrap();
-        assert_eq!(rsp[..5], [0x1C, 0x41, 0x11, seq, 0x12]);
-        assert_eq!(rsp[5..], received[..], "{cluster:#06x}");
-        let seq = net.coord.zcl_mfr(short, cluster, 0x00, MFR, 0x13, &[0, 0xFF]);
-        net.run(100);
-        assert_eq!(net.coord.last_zcl_mfr(short, cluster, 0x14).unwrap(), vec![0x1C, 0x41, 0x11, seq, 0x14, 1]);
-    }
+    let seq = net.coord.zcl_mfr(short, DIAG, 0x00, MFR, 0x11, &[0, 0xFF]);
+    net.run(100);
+    let rsp = net.coord.last_zcl_mfr(short, DIAG, 0x12).unwrap();
+    assert_eq!(rsp[..5], [0x1C, 0x41, 0x11, seq, 0x12]);
+    assert_eq!(rsp[5..], [1, 0x00]);
+    let seq = net.coord.zcl_mfr(short, DIAG, 0x00, MFR, 0x13, &[0, 0xFF]);
+    net.run(100);
+    assert_eq!(net.coord.last_zcl_mfr(short, DIAG, 0x14).unwrap(), vec![0x1C, 0x41, 0x11, seq, 0x14, 1]);
 }
 
 #[test]

@@ -187,7 +187,7 @@ fn bind_requests_are_checked_against_the_spec_statuses() {
 #[test]
 fn the_binding_table_holds_sixteen_entries_on_a_router_eight_otherwise_and_then_is_full() {
     const FULL: u16 = zigbee::stack::limits::BINDINGS as u16;
-    assert_eq!(FULL, if zigbee::stack::limits::ROUTES > 0 { 16 } else { 8 });
+    assert_eq!(FULL, if zigbee::stack::limits::ROUTES != 0 { 16 } else { 8 });
     let (mut net, n, short) = bulb();
     let me = ext_of(&net, n);
     for i in 0..FULL {

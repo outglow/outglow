@@ -732,7 +732,7 @@ fn main() {
         b.collect();
         let st = b.ncp.state();
         if st != last_state || (st & (F_IND | F_CONFIRM) != 0 && out.is_empty()) {
-            if st != last_state || wall0.elapsed().as_millis() % 50 == 0 {
+            if st != last_state || wall0.elapsed().as_millis().is_multiple_of(50) {
                 out.extend_from_slice(&slip(&frame(0x0E, 0, ST_OK, false, &[st, 0])));
             }
             last_state = st;
