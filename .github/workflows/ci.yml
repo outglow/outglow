@@ -10,7 +10,8 @@ on:
   # firmware-nightly (in parts), firmware-nightly-stock and
   # firmware-nightly-tw; on Sundays (the second schedule) the address
   # conflict measurements instead, job firmware-weekly (nightly-build, then
-  # only that)
+  # only that), and the stack's tests in the other polling modes, job
+  # stack-polling
   schedule:
     - cron: "17 2 * * *"
     - cron: "41 3 * * 0"
@@ -91,29 +92,31 @@ jobs:
           key: profile-${{ matrix.profile }}
       - run: cargo xtask test-profiles --profile ${{ matrix.profile }}
 
-  # the stack's tests with every feature, once with the network run
-  # millisecond by millisecond and once in each mode of ZIGBEE_SIM_POLLING
-  # (crates/zigbee-sim/src/leap.rs: watch checks that a call before a node's
-  # deadline changes nothing, leap and jump run only the nodes that are due)
+  # the host tests run the simulated network from one event to the next (the
+  # default of ZIGBEE_SIM_POLLING, crates/zigbee-sim/src/leap.rs); once a week
+  # the stack and the lamp with every feature again in each other mode: every
+  # runs the network millisecond by millisecond, watch checks every
+  # millisecond that a call before a node's deadline changes nothing, leap
+  # runs only the nodes that are due
   stack-polling:
-    name: Stack tests (polling ${{ matrix.polling || 'every millisecond' }})
+    name: Stack tests, polling ${{ matrix.polling }} (weekly)
     runs-on: ubuntu-latest
+    if: github.event.schedule == '41 3 * * 0' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        polling: ["", watch, leap, jump]
+        polling: [every, watch, leap]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/nix-shell
       - uses: Swatinem/rust-cache@v2
         with:
           key: polling-${{ matrix.polling }}
-      # (unset, not empty: an empty ZIGBEE_SIM_POLLING is refused)
       - run: |
-          if [ -n "$POLLING" ]; then export ZIGBEE_SIM_POLLING="$POLLING"; fi
           cargo test -p zigbee --all-features
+          cargo test -p zigbee-light --all-features
         env:
-          POLLING: ${{ matrix.polling }}
+          ZIGBEE_SIM_POLLING: ${{ matrix.polling }}
 
   # line and region coverage of the same host tests (and the emulator's unit
   # tests), in the shell `nix develop .#coverage` (the official rustc with its
