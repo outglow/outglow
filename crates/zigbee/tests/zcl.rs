@@ -264,3 +264,15 @@ fn an_array_of_strings_is_read_and_a_write_of_it_is_read_only_and_skipped_whole(
     let short = record(STATES, T_ARRAY, &states()[..6]);
     assert_eq!(write(&mut rig, CLUSTER, &short), [INVALID_DATA_TYPE, 0x12, 0x00], "an array cut short");
 }
+
+#[test]
+fn a_long_string_an_absent_array_and_an_array_of_arrays_in_a_write_are_skipped_whole_or_end_it() {
+    let mut rig = Rig::joined(Guarded::default());
+    let long = record(STATES, 0x44, &[3, 0, b'a', b'b', b'c']);
+    let absent = record(STATES, T_ARRAY, &[T_STRING, 0xFF, 0xFF]);
+    let both = [long, absent, record(COUNT, T_U8, &[9])].concat();
+    assert_eq!(write(&mut rig, CLUSTER, &both), [INVALID_DATA_TYPE, 0x12, 0x00, READ_ONLY, 0x12, 0x00], "a long string and an array of no elements (count 0xFFFF) skipped by their lengths");
+    assert_eq!(rig.stack.app().count, 9, "the record after them read at the right place");
+    let nested = record(STATES, T_ARRAY, &[T_ARRAY, 1, 0, T_STRING, 0, 0]);
+    assert_eq!(write(&mut rig, CLUSTER, &nested), [INVALID_DATA_TYPE, 0x12, 0x00], "an array of arrays is not taken");
+}

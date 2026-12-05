@@ -58,6 +58,13 @@ fn the_ble_objects_are_there_only_with_ble_and_no_manufacturer_cluster_is() {
     let mut listed = 0;
     without.app().attributes(8, 0x000E, None, &mut |_, _| listed += 1);
     assert_eq!(listed, 0, "an endpoint that is not there has no attributes");
+    let listed = |cluster: u16, mfr: Option<u16>| {
+        let mut n = 0;
+        with.app().attributes(7, cluster, mfr, &mut |_, _| n += 1);
+        n
+    };
+    assert!(listed(0x0011, None) > 0);
+    assert_eq!((listed(0x0011, Some(0x1141)), listed(0x0006, None)), (0, 0), "an object has no manufacturer-specific attributes and none of another cluster");
 }
 
 #[test]

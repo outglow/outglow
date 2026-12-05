@@ -767,6 +767,32 @@ fn reports_removed_down_to_eleven_empty_the_second_record() {
     assert!((PER_RECORD..CONFIGURED).all(|id| !wide_configured(&mut rig, id)), "the removed ones stay removed");
 }
 
+fn nv_held(rig: &Rig<Wide>) {
+    let mut air = rig.net.air.borrow_mut();
+    air.ports[rig.port].nv_log = crate::sim::NvCounters::battery(4096);
+    air.ports[rig.port].nv_log.ready = false;
+}
+
+fn nv_back(rig: &Rig<Wide>) {
+    rig.net.air.borrow_mut().ports[rig.port].nv_log.supply_back();
+}
+
+#[test]
+fn two_records_of_reports_the_nv_refuses_are_stored_once_it_takes_writes_again() {
+    use zigbee::hal::NvItem::{Reports, Reports1};
+    let mut rig = Rig::joined(Wide);
+    assert_eq!(rig.bind_to(EP, WIDE), 0x00);
+    rig.run(2_000);
+    nv_held(&rig);
+    let before = (stored(&rig, Reports), stored(&rig, Reports1));
+    assert!(configure_wide(&mut rig, 0..CONFIGURED, 600).iter().all(|s| s == &[0x00]));
+    rig.run(1_000);
+    assert_eq!((stored(&rig, Reports), stored(&rig, Reports1)), before, "not while the supply is too low");
+    nv_back(&rig);
+    rig.run(10);
+    assert_eq!((stored(&rig, Reports), stored(&rig, Reports1)), (Some(155), Some(155)), "kept to store, and stored once the NV takes writes");
+}
+
 fn bind_many(rig: &mut Rig<Wide>, clusters: std::ops::Range<u16>, req: u16) -> Vec<u8> {
     let mut statuses = vec![];
     for cluster in clusters {
@@ -798,6 +824,22 @@ fn sixteen_bindings_fill_two_records_and_all_outlive_a_restart() {
     rig.restart(Wide);
     rig.run(100);
     assert_eq!(bindings_listed(&mut rig), 16, "every one read back after the restart");
+}
+
+#[cfg(feature = "router")]
+#[test]
+fn two_records_of_bindings_the_nv_refuses_are_stored_once_it_takes_writes_again() {
+    use zigbee::hal::NvItem::{Bindings1, Tables};
+    let mut rig = Rig::joined(Wide);
+    rig.run(2_000);
+    nv_held(&rig);
+    let before = (stored(&rig, Tables), stored(&rig, Bindings1));
+    assert!(bind_many(&mut rig, 0xFC00..0xFC10, 0x0021).iter().all(|s| *s == 0x00));
+    rig.run(1_000);
+    assert_eq!((stored(&rig, Tables), stored(&rig, Bindings1)), before, "not while the supply is too low");
+    nv_back(&rig);
+    rig.run(10);
+    assert_eq!((stored(&rig, Tables), stored(&rig, Bindings1)), (Some(135), Some(1 + 8 * 12)), "kept to store, and stored once the NV takes writes");
 }
 
 #[test]
