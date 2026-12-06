@@ -49,21 +49,27 @@ jobs:
       # the lamp and every cluster of zigbee-sensors with all their features
       - run: cargo test -p zigbee-light --all-features
       - run: cargo test -p zigbee-sensors --all-features
+
+  # the host jobs apart from the tests, run beside them
+  host-checks:
+    name: Clippy, documentation and board tables
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # (the shell has dbus and pkg-config for btleplug)
+      - uses: ./.github/actions/nix-shell
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            crates/bulb-tc32
+            emulator/rs
       # the API documentation the site publishes (site.yml, site/crates.html),
       # without a broken link or another warning
       - name: The crates' documentation builds
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --workspace --no-deps --all-features --exclude memcap --exclude outglow --exclude xtask
-      # the firmware's drivers on the simulated chip (crates/bulb-tc32/src/sim.rs),
-      # with every feature and with none of the firmware's (the stack keeps
-      # the bulb's profile), and as the sensor (a sleepy end device)
-      - name: Firmware drivers on the host
-        run: |
-          cargo test --manifest-path crates/bulb-tc32/Cargo.toml
-          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features zigbee/profile-router-light
-          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --features trace
-          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features sensor,zigbee/profile-sleepy-sensor
       - name: Board tables up to date
         run: cargo xtask boards --check
       # clippy's default set with warnings as errors, crate by crate (the
@@ -73,6 +79,28 @@ jobs:
       # is off only in [workspace.lints.clippy], with its reason
       - name: Clippy
         run: cargo xtask clippy
+
+  # the firmware's drivers and the emulator's units on the host, beside the tests
+  host-firmware:
+    name: Firmware drivers and emulator units on the host
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/nix-shell
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/bulb-tc32
+            emulator/rs
+      # the firmware's drivers on the simulated chip (crates/bulb-tc32/src/sim.rs),
+      # with every feature and with none of the firmware's (the stack keeps
+      # the bulb's profile), and as the sensor (a sleepy end device)
+      - name: Firmware drivers on the host
+        run: |
+          cargo test --manifest-path crates/bulb-tc32/Cargo.toml
+          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features zigbee/profile-router-light
+          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --features trace
+          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features sensor,zigbee/profile-sleepy-sensor
       - name: Emulator unit tests
         run: cargo test --manifest-path emulator/rs/Cargo.toml -p tc32emu -p ble -p zbnode -p power && cargo test --manifest-path emulator/rs/Cargo.toml -p scenarios --lib
 
