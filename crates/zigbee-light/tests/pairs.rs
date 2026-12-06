@@ -902,7 +902,7 @@ fn our_end_device_under_every_kind_of_parent_the_scripted_one_can_be() {
     for case in PARENTS {
         for (role, kind) in roles {
             let wall = std::time::Instant::now();
-            let outcome = leap::under(leap::Polling::Leaping, || under_a_parent(case, role)).0;
+            let outcome = leap::under(leap::Polling::Jumping, || under_a_parent(case, role)).0;
             eprintln!("{} x {kind}: {outcome:?} in {:?}", case.name, wall.elapsed());
             if let Err(e) = outcome {
                 failed.push(format!("{} x {kind}: {e}", case.name));

@@ -1605,14 +1605,14 @@ fn fuzz_a_child(seed: u64, frames: u64) {
                 c.net.parents[c.p].child_timeout_ms = None;
             }
             let quiet_from = c.net.listening(c.n).ms;
-            crate::sim::leap::under(crate::sim::leap::Polling::Leaping, || c.net.run(30_000));
+            crate::sim::leap::under(crate::sim::leap::Polling::Jumping, || c.net.run(30_000));
             let heard_ms = c.net.listening(c.n).ms - quiet_from;
             if sleepy && c.net.nodes[c.n].stack.state() == State::Up {
                 assert!(heard_ms < 30_000 / 4, "seed {seed:#x} after {injected} frames: a sleepy child up on its network listens {heard_ms} ms of 30 s");
             }
         }
     }
-    crate::sim::leap::under(crate::sim::leap::Polling::Leaping, || c.net.run(300_000));
+    crate::sim::leap::under(crate::sim::leap::Polling::Jumping, || c.net.run(300_000));
     if let Err(e) = sent_by_the_child_only_to_its_parent(&c, start) {
         panic!("seed {seed:#x}: {e}");
     }

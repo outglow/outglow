@@ -1629,7 +1629,7 @@ fn record_of(net: &Net, n: usize, id: u8) -> Option<Vec<u8>> {
 fn an_end_device_knows_one_neighbor_its_parent() {
     let (mut net, p, n) = under_the_simulated_parent(Some(0x01), None);
     let mut routers = routers_around(&mut net, p, n, ROUTERS_AROUND);
-    leap::under(leap::Polling::Leaping, || {
+    leap::under(leap::Polling::Jumping, || {
         for _ in 0..HOUR_MS / LINK_STATUS_MS {
             for z in routers.iter_mut() {
                 z.link_status(&[]);
@@ -1709,7 +1709,7 @@ fn the_parent_is_never_aged_out() {
     let (mut net, p, n) = under_the_simulated_parent(Some(0x01), None);
     let pid = net.parents[p].id;
     let t = net.now();
-    leap::under(leap::Polling::Leaping, || net.run(2 * HOUR_MS));
+    leap::under(leap::Polling::Jumping, || net.run(2 * HOUR_MS));
     let frames = net.sent_by(pid, t).into_iter().filter(|f| mac::Header::parse(f).is_some_and(|(h, _)| h.frame_type == mac::FRAME_DATA)).count();
     assert_eq!(frames, 0, "two hours without a frame of the parent");
     let s = &net.nodes[n].stack;
