@@ -149,7 +149,7 @@ fn the_crates_on_the_stack_name_its_features_and_none_takes_its_defaults() {
         ("crates/zigbee-sense/Cargo.toml", None),
         ("crates/zigbee-bulb/Cargo.toml", None),
         ("crates/zigbee-sensors/Cargo.toml", None),
-        ("crates/outglow/Cargo.toml", Some("\"blackbox\"")),
+        ("crates/outglow/Cargo.toml", Some("\"blackbox\", \"profile-router-light\"")),
     ] {
         let text = read(manifest);
         let line = text.lines().find(|l| l.starts_with("zigbee = {")).unwrap();
