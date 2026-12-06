@@ -41,13 +41,19 @@ struct Workspace {
     manifest: &'static str,
     keeps: fn(&str) -> bool,
     runs: &'static [&'static [&'static str]],
+    also: &'static [&'static str],
 }
 
 const HOST: Workspace = Workspace {
     name: "host",
     manifest: "Cargo.toml",
     keeps: |n| !n.starts_with("emulator/") && !matches!(n, "bulb-tc32" | "zigbee-examples" | "zigbee" | "zigbee-light"),
-    runs: &[&["--workspace"]],
+    runs: &[
+        &["--workspace", "--exclude", "zigbee", "--exclude", "zigbee-light", "--exclude", "zigbee-bulb", "--exclude", "zigbee-examples", "--exclude", "zigbee-sense", "--exclude", "bulb-sim"],
+        &["-p", "zigbee-sense"],
+        &["-p", "bulb-sim"],
+    ],
+    also: &["zigbee", "zigbee-examples"],
 };
 
 const STACK: Workspace = Workspace {
@@ -61,44 +67,46 @@ const STACK: Workspace = Workspace {
         &["-p", "zigbee", "-p", "zigbee-light", "--no-default-features"],
         &["-p", "zigbee", "-p", "zigbee-light", "--no-default-features", "--features", "profile-end-device"],
     ],
+    also: &[],
 };
 
 const EXAMPLES: Workspace =
-    Workspace { name: "zigbee-examples", manifest: "Cargo.toml", keeps: |n| n == "zigbee-examples", runs: &[&["-p", "zigbee-examples", "--all-features"]] };
+    Workspace { name: "zigbee-examples", manifest: "Cargo.toml", keeps: |n| n == "zigbee-examples", runs: &[&["-p", "zigbee-examples", "--all-features"]], also: &[] };
 
-const TC32: Workspace = Workspace { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", keeps: |n| n == "bulb-tc32", runs: &[&[]] };
+const TC32: Workspace = Workspace { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", keeps: |n| n == "bulb-tc32", runs: &[&[]], also: &[] };
 
 const EMULATOR: Workspace = Workspace {
     name: "emulator",
     manifest: "emulator/rs/Cargo.toml",
     keeps: |n| n.starts_with("emulator/"),
     runs: &[&["-p", "tc32emu", "-p", "ble", "-p", "zbnode", "-p", "power"], &["-p", "scenarios", "--lib"]],
+    also: &[],
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Export {
     data: Vec<Data>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Data {
     files: Vec<File>,
     functions: Vec<Function>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct File {
     filename: String,
     summary: Summary,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Function {
     filenames: Vec<String>,
     regions: Vec<Region>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Region(u64, u64, u64, u64, u64, usize, IgnoredAny, u64);
 
 const CODE_REGION: u64 = 0;
@@ -242,12 +250,10 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
     }
     let root = c.root.clone();
     let out = target_dir(c.env, &root).join("coverage");
-    let mut spaces: Vec<(&Workspace, Data)> = Vec::new();
+    let mut spaces: Vec<(&Workspace, Vec<Export>)> = Vec::new();
     let mut html = Vec::new();
     if let Some(dir) = &a.parts {
-        for (ws, exports) in from_parts(dir)? {
-            spaces.push((ws, together(exports)));
-        }
+        spaces = from_parts(dir)?;
     } else {
         for ws in SPACES.into_iter().filter(|ws| a.emulator || ws.name != EMULATOR.name) {
             let dir = out.join(ws.name);
@@ -268,13 +274,15 @@ pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
             llvm_cov(c, &manifest, &builds, &[&["report", "--json", "--output-path", path_str(&json)?][..], &ignore].concat())?;
             llvm_cov(c, &manifest, &builds, &[&["report", "--html", "--output-dir", path_str(&dir)?][..], &ignore].concat())?;
             html.push(dir.join("html").join("index.html"));
-            spaces.push((ws, together(vec![read_export(&json)?])));
+            spaces.push((ws, vec![read_export(&json)?]));
         }
     }
     let mut crates: BTreeMap<String, Summary> = BTreeMap::new();
     let mut files: Vec<(String, Summary)> = Vec::new();
-    for (ws, data) in &spaces {
-        for (filename, summary) in merged(data) {
+    for (ws, exports) in &spaces {
+        let others = spaces.iter().filter(|(o, _)| ws.also.contains(&o.name)).flat_map(|(_, e)| e.iter().cloned());
+        let data = together(exports.iter().cloned().chain(others).collect());
+        for (filename, summary) in merged(&data) {
             let rel = Path::new(filename).strip_prefix(&root).unwrap_or(Path::new(filename)).to_string_lossy().replace('\\', "/");
             let Some(name) = crate_of(&rel).filter(|n| (ws.keeps)(n)) else {
                 continue;
@@ -522,6 +530,12 @@ mod tests {
     }
 
     #[test]
+    fn the_host_crates_count_what_the_stack_runs_cover_and_the_stack_only_its_own() {
+        assert_eq!(HOST.also, ["zigbee", "zigbee-examples"]);
+        assert!(SPACES.iter().filter(|w| w.name != HOST.name).all(|w| w.also.is_empty()));
+    }
+
+    #[test]
     fn files_map_to_their_crates() {
         assert_eq!(crate_of("crates/zigbee/src/stack/net.rs").as_deref(), Some("zigbee"));
         assert_eq!(crate_of("xtask/src/main.rs").as_deref(), Some("xtask"));
@@ -659,8 +673,13 @@ mod tests {
             " -p zigbee -p zigbee-light --no-default-features",
             " -p zigbee -p zigbee-light --no-default-features --features profile-end-device",
         ];
+        let host = [
+            " --workspace --exclude zigbee --exclude zigbee-light --exclude zigbee-bulb --exclude zigbee-examples --exclude zigbee-sense --exclude bulb-sim",
+            " -p zigbee-sense",
+            " -p bulb-sim",
+        ];
         let want = [
-            space("host", "Cargo.toml", &[" --workspace"]),
+            space("host", "Cargo.toml", &host),
             space("zigbee", "Cargo.toml", &stack),
             space("zigbee-examples", "Cargo.toml", &[" -p zigbee-examples --all-features"]),
             space("bulb-tc32", "crates/bulb-tc32/Cargo.toml", &[""]),
@@ -699,8 +718,8 @@ mod tests {
         let t = Tmp::new("cov-parts");
         t.put("xtask/coverage.tsv", "crate\tlines\tregions\nzigbee\t90.00\t90.00\n");
         let names = part_names();
-        assert_eq!(names.len(), 10);
-        assert_eq!(names[..3], ["host:0", "zigbee:0", "zigbee:1"]);
+        assert_eq!(names.len(), 12);
+        assert_eq!(names[..4], ["host:0", "host:1", "host:2", "zigbee:0"]);
         for name in &names {
             let (r, log) = cover(&t, &[], &["--part", name], "");
             r.unwrap();
@@ -792,7 +811,7 @@ mod tests {
     fn a_failing_or_missing_cargo_llvm_cov() {
         let t = Tmp::new("cov-fail");
         let e = cover(&t, &[], &[], "--no-report").0.unwrap_err().to_string();
-        assert_eq!(e, "cargo llvm-cov --no-report --workspace failed (exit status: 1); it runs in `nix develop .#coverage`");
+        assert!(e.starts_with("cargo llvm-cov --no-report --workspace --exclude zigbee ") && e.ends_with(" failed (exit status: 1); it runs in `nix develop .#coverage`"), "{e}");
         let e = cover(&t, &[], &["--no-run"], "--html").0.unwrap_err().to_string();
         assert!(e.starts_with("cargo llvm-cov report --html --output-dir "), "{e}");
         let mut real = crate::sh::Real;
