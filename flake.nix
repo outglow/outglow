@@ -58,6 +58,9 @@
               (pkgs.rust-bin.stable."1.99.0".minimal.override { extensions = [ "llvm-tools" ]; })
               # (its own tests need a network and a rustup toolchain)
               (pkgs.cargo-llvm-cov.overrideAttrs { doCheck = false; })
+              # each test a process of its own: the counters of one process are
+              # shared by its threads, a test harness's threads fight over them
+              pkgs.cargo-nextest
             ] ++ common;
           };
         });

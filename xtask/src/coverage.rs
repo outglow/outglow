@@ -347,12 +347,13 @@ fn llvm_cov(c: &mut Ctx, manifest: &Path, builds: &Path, args: &[&str]) -> Resul
     cmd.arg("llvm-cov");
     match sub {
         Some(s) => cmd.arg(s),
-        None => cmd.env("CARGO_INCREMENTAL", "1"),
+        None => cmd.arg("nextest").env("CARGO_INCREMENTAL", "1"),
     };
     cmd.env("CARGO_LLVM_COV_TARGET_DIR", builds).arg("--manifest-path").arg(manifest).args(rest);
     let status = c.sh.status(&mut cmd).context("starting cargo llvm-cov (in `nix develop .#coverage`)")?;
     if !status.success() {
-        bail!("cargo llvm-cov {} failed ({status}); it runs in `nix develop .#coverage`", args.join(" "));
+        let shown = if sub.is_some() { args.join(" ") } else { format!("nextest {}", args.join(" ")) };
+        bail!("cargo llvm-cov {shown} failed ({status}); it runs in `nix develop .#coverage`");
     }
     Ok(())
 }
@@ -661,7 +662,7 @@ mod tests {
             let at = format!("CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/{name}");
             let report = format!("{at} cargo llvm-cov report --manifest-path ROOT/{manifest}");
             let mut log = vec![format!("{at} cargo llvm-cov clean --manifest-path ROOT/{manifest} --workspace")];
-            log.extend(runs.iter().map(|run| format!("CARGO_INCREMENTAL=1 {at} cargo llvm-cov --manifest-path ROOT/{manifest} --no-report{run}")));
+            log.extend(runs.iter().map(|run| format!("CARGO_INCREMENTAL=1 {at} cargo llvm-cov nextest --manifest-path ROOT/{manifest} --no-report{run}")));
             log.push(format!("{report} --json --output-path ROOT/target/coverage/{name}/summary.json --ignore-filename-regex {skip}"));
             log.push(format!("{report} --html --output-dir ROOT/target/coverage/{name} --ignore-filename-regex {skip}"));
             log
@@ -707,7 +708,7 @@ mod tests {
         assert!(text.contains("| xtask | 1/10 | 10.00 | new |"), "{text}");
         let (r, log) = cover(&t, &[("CARGO", "/bin/cargo")], &["--emulator"], "");
         r.unwrap();
-        let run = "CARGO_INCREMENTAL=1 CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov --manifest-path ROOT/emulator/rs/Cargo.toml --no-report";
+        let run = "CARGO_INCREMENTAL=1 CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov nextest --manifest-path ROOT/emulator/rs/Cargo.toml --no-report";
         assert!(log.contains(&format!("{run} -p tc32emu -p ble -p zbnode -p power")), "{log:?}");
         assert!(log.contains(&format!("{run} -p scenarios --lib")), "{log:?}");
         assert!(log.contains(&"CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov clean --manifest-path ROOT/emulator/rs/Cargo.toml --workspace".to_string()), "{log:?}");
@@ -811,7 +812,7 @@ mod tests {
     fn a_failing_or_missing_cargo_llvm_cov() {
         let t = Tmp::new("cov-fail");
         let e = cover(&t, &[], &[], "--no-report").0.unwrap_err().to_string();
-        assert!(e.starts_with("cargo llvm-cov --no-report --workspace --exclude zigbee ") && e.ends_with(" failed (exit status: 1); it runs in `nix develop .#coverage`"), "{e}");
+        assert!(e.starts_with("cargo llvm-cov nextest --no-report --workspace --exclude zigbee ") && e.ends_with(" failed (exit status: 1); it runs in `nix develop .#coverage`"), "{e}");
         let e = cover(&t, &[], &["--no-run"], "--html").0.unwrap_err().to_string();
         assert!(e.starts_with("cargo llvm-cov report --html --output-dir "), "{e}");
         let mut real = crate::sh::Real;

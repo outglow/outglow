@@ -202,7 +202,10 @@ Scenarios whose image is missing are skipped and say where to get it.
 
 Line and region coverage of the host tests (`cargo test --workspace`, and
 with `--emulator` the emulator's unit tests) comes from
-[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) in a shell of
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), each test in a
+process of its own under [cargo-nextest](https://nexte.st) (the counters of
+a process are shared by its threads, which fight over them: the power cuts
+of bulb-sim took 183 s in threads, 24 s in processes), in a shell of
 its own, `nix develop .#coverage`: the official Rust binaries of the same
 version, whose llvm-tools read the profiles their compiler writes (nixpkgs'
 rustc writes profiles its own LLVM cannot read, and its instrumented tests
