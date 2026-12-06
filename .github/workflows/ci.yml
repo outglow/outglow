@@ -136,7 +136,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [host:0, zigbee:0, zigbee:1, zigbee:2, zigbee:3, zigbee:4, zigbee-examples:0, bulb-tc32:0, emulator:0, emulator:1]
+        part: [host:0, host:1, host:2, zigbee:0, zigbee:1, zigbee:2, zigbee:3, zigbee:4, zigbee-examples:0, bulb-tc32:0, emulator:0, emulator:1]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/nix-shell

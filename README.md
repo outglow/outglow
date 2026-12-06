@@ -223,7 +223,11 @@ zigbee-light and zigbee-bulb with every feature (a run each), and those of zigbe
 zigbee-light without features and with `profile-end-device` (code such as
 the replies cut to one frame exists only without `fragmentation`), since
 `cargo test --workspace` builds the stack with the bulb's features only;
-zigbee-examples likewise, by its own tests with every feature. Unit-test
+zigbee-examples likewise, by its own tests with every feature. The other
+crates are measured by the rest of the workspace's tests, run in three
+parts (the motion sensing's and bulb-sim's power cuts apart), together with
+what the stack's and the examples' runs cover of them (bulb-core under the
+lamp's tests, for one). Unit-test
 modules (`src/**/tests.rs`, `*_tests.rs`, `src/tests/`) are test code and
 not counted, as `tests/` is not.
 
