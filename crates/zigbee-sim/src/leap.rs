@@ -128,6 +128,10 @@ impl<M: Model> Node<M> {
     fn deadline(&self, now: u32) -> Option<u32> {
         let late = LATE_BY.get();
         let from = now.wrapping_sub(late);
+        let joined = self.stack.state() == zigbee::stack::State::Up;
+        if zigbee::stack::Application::next_deadline(self.stack.app(), from, joined).is_some_and(|at| (at.wrapping_sub(from) as i32) <= 0) {
+            return Some(now);
+        }
         self.stack.next_deadline(from).filter(|at| at.wrapping_sub(from) != zigbee::stack::MAX_SLEEP_MS).map(|at| at.wrapping_add(late))
     }
 
@@ -224,36 +228,46 @@ impl<M: Model> Net<M> {
         }
     }
 
-    fn next_event(&self, now: u32) -> u32 {
+    fn next_event(&self, now: u32, due: &[Option<u32>]) -> u32 {
         let soon = now.wrapping_add(1);
-        let mut next = self.coord.next_event(now);
-        for p in &self.parents {
-            let at = p.next_event(now);
-            if at.wrapping_sub(now) < next.wrapping_sub(now) {
-                next = at;
+        let mut next = None::<u32>;
+        let mut sooner = |at: u32| {
+            if next.is_none_or(|n| at.wrapping_sub(now) < n.wrapping_sub(now)) {
+                next = Some(at);
             }
-        }
+        };
         for n in 0..self.nodes.len() {
             if !self.powered(n) {
                 continue;
             }
-            let node = &self.nodes[n];
-            let at = match node.woken(soon) {
+            let at = match self.nodes[n].woken(soon) {
                 true => soon,
-                false => node.deadline(now).map_or(next, |at| if (at.wrapping_sub(now) as i32) > 0 { at } else { soon }),
+                false => match due[n] {
+                    Some(at) if (at.wrapping_sub(now) as i32) > 0 => at,
+                    Some(_) => soon,
+                    None => continue,
+                },
             };
-            if at.wrapping_sub(now) < next.wrapping_sub(now) {
-                next = at;
+            if at == soon {
+                return soon;
             }
+            sooner(at);
         }
-        next
+        sooner(self.coord.next_event(now));
+        for p in &self.parents {
+            sooner(p.next_event(now));
+        }
+        next.unwrap_or(soon)
     }
 
     fn jump(&mut self, ms: u32) {
         let end = self.now().wrapping_add(ms);
+        let mut due: Vec<Option<u32>> = Vec::with_capacity(self.nodes.len());
         while self.now() != end {
             let now = self.now();
-            let next = self.next_event(now);
+            due.clear();
+            due.extend((0..self.nodes.len()).map(|n| if self.powered(n) { self.nodes[n].deadline(now) } else { None }));
+            let next = self.next_event(now, &due);
             let to = if next.wrapping_sub(now) < end.wrapping_sub(now) { next } else { end };
             let skipped = to.wrapping_sub(now) - 1;
             SKIPPED.set(SKIPPED.get() + skipped as u64 * self.nodes.len() as u64);
@@ -263,7 +277,8 @@ impl<M: Model> Net<M> {
                 if !self.powered(n) {
                     continue;
                 }
-                if self.nodes[n].idle(now) {
+                let deadline_due = due[n].is_some_and(|at| (now.wrapping_sub(at) as i32) >= 0);
+                if !self.nodes[n].woken(now) && !deadline_due {
                     SKIPPED.set(SKIPPED.get() + 1);
                     continue;
                 }
