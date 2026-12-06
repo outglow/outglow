@@ -911,3 +911,38 @@ fn a_bulb_whose_clock_wraps_five_seconds_after_its_start_joins_reports_and_asks_
     assert_eq!(first, None, "the first frame that differs: {:?}", first.map(|i| (&from_one_second[i], &before_the_wrap[i])));
     assert_eq!(from_one_second.len(), before_the_wrap.len());
 }
+
+#[cfg(feature = "sleepy")]
+fn a_sleeper_under_the_scripted_parent() -> Net {
+    use zigbee::stack::{EndDeviceTimeout, PollRate};
+    let mut net = Net::new();
+    let p = net.add_parent(0x0000);
+    net.parents[p].parent_info = Some(crate::sim::parent::KEEPALIVE_TIMEOUT_REQUEST);
+    let n = net.add_end_device(zigbee::mac::Role::EndDevice { rx_on_when_idle: false });
+    net.nodes[n].stack.set_poll(PollRate { long_ms: 10_000, short_ms: 500 });
+    net.nodes[n].stack.set_end_device_timeout(EndDeviceTimeout::Minutes2);
+    let (id, pid) = (net.nodes[n].id, net.parents[p].id);
+    net.link(id, pid, 255);
+    net.run(60_000);
+    let short = net.nodes[n].short();
+    for on in [0x01, 0x00, 0x01] {
+        net.parents[p].zcl(short, 0x0006, 0x01, on, &[]);
+        net.run(23_000);
+    }
+    net.air.borrow_mut().ports[id].powered = false;
+    net.parents[p].zcl(short, 0x0006, 0x01, 0x00, &[]);
+    net.run(200_000);
+    assert!(!net.parents[p].forgotten.is_empty() && !net.parents[p].expired.is_empty(), "aged out, its frame expired");
+    net.air.borrow_mut().ports[id].powered = true;
+    net.run(300_000);
+    assert_eq!(net.nodes[n].stack.state(), zigbee::stack::State::Up);
+    assert!(net.parents[p].child_by_ext(net.air.borrow().ports[id].ext).is_some(), "taken back");
+    net
+}
+
+#[cfg(feature = "sleepy")]
+#[test]
+fn a_sleeping_end_device_under_the_scripted_parent_holding_aging_and_taking_it_back_is_the_same_however_it_is_polled() {
+    let (out, _) = every_way(a_sleeper_under_the_scripted_parent);
+    assert!(out.commands[0].len() >= 3, "the toggles reached the light: {:?}", out.commands[0]);
+}

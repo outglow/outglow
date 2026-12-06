@@ -22,6 +22,12 @@ pub struct Args {
     update: bool,
     #[arg(long, default_value_t = 15, help = "How many of the worst-covered files to list")]
     worst: usize,
+    #[arg(long, value_name = "WORKSPACE:RUN", conflicts_with_all = ["parts", "no_run", "update", "check"], help = "Run only this run of one workspace (as `cargo xtask coverage --list-parts` names them) and export its coverage to target/coverage/parts/, for --parts to report with the others; CI runs them in parallel")]
+    part: Option<String>,
+    #[arg(long, value_name = "DIR", conflicts_with = "no_run", help = "Report from the exports of --part found in DIR instead of running the tests")]
+    parts: Option<PathBuf>,
+    #[arg(long, exclusive = true, help = "List the runs --part takes, one per line")]
+    list_parts: bool,
 }
 
 const TOLERANCE: f64 = 0.05;
@@ -35,13 +41,19 @@ struct Workspace {
     manifest: &'static str,
     keeps: fn(&str) -> bool,
     runs: &'static [&'static [&'static str]],
+    also: &'static [&'static str],
 }
 
 const HOST: Workspace = Workspace {
     name: "host",
     manifest: "Cargo.toml",
     keeps: |n| !n.starts_with("emulator/") && !matches!(n, "bulb-tc32" | "zigbee-examples" | "zigbee" | "zigbee-light"),
-    runs: &[&["--workspace"]],
+    runs: &[
+        &["--workspace", "--exclude", "zigbee", "--exclude", "zigbee-light", "--exclude", "zigbee-bulb", "--exclude", "zigbee-examples", "--exclude", "zigbee-sense", "--exclude", "bulb-sim"],
+        &["-p", "zigbee-sense"],
+        &["-p", "bulb-sim"],
+    ],
+    also: &["zigbee", "zigbee-examples"],
 };
 
 const STACK: Workspace = Workspace {
@@ -49,48 +61,52 @@ const STACK: Workspace = Workspace {
     manifest: "Cargo.toml",
     keeps: |n| matches!(n, "zigbee" | "zigbee-light"),
     runs: &[
-        &["-p", "zigbee", "-p", "zigbee-light", "-p", "zigbee-bulb", "--all-features"],
+        &["-p", "zigbee", "--all-features"],
+        &["-p", "zigbee-light", "--all-features"],
+        &["-p", "zigbee-bulb", "--all-features"],
         &["-p", "zigbee", "-p", "zigbee-light", "--no-default-features"],
         &["-p", "zigbee", "-p", "zigbee-light", "--no-default-features", "--features", "profile-end-device"],
     ],
+    also: &[],
 };
 
 const EXAMPLES: Workspace =
-    Workspace { name: "zigbee-examples", manifest: "Cargo.toml", keeps: |n| n == "zigbee-examples", runs: &[&["-p", "zigbee-examples", "--all-features"]] };
+    Workspace { name: "zigbee-examples", manifest: "Cargo.toml", keeps: |n| n == "zigbee-examples", runs: &[&["-p", "zigbee-examples", "--all-features"]], also: &[] };
 
-const TC32: Workspace = Workspace { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", keeps: |n| n == "bulb-tc32", runs: &[&[]] };
+const TC32: Workspace = Workspace { name: "bulb-tc32", manifest: "crates/bulb-tc32/Cargo.toml", keeps: |n| n == "bulb-tc32", runs: &[&[]], also: &[] };
 
 const EMULATOR: Workspace = Workspace {
     name: "emulator",
     manifest: "emulator/rs/Cargo.toml",
     keeps: |n| n.starts_with("emulator/"),
     runs: &[&["-p", "tc32emu", "-p", "ble", "-p", "zbnode", "-p", "power"], &["-p", "scenarios", "--lib"]],
+    also: &[],
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Export {
     data: Vec<Data>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Data {
     files: Vec<File>,
     functions: Vec<Function>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct File {
     filename: String,
     summary: Summary,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Function {
     filenames: Vec<String>,
     regions: Vec<Region>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Region(u64, u64, u64, u64, u64, usize, IgnoredAny, u64);
 
 const CODE_REGION: u64 = 0;
@@ -151,37 +167,122 @@ pub fn run(a: Args) -> Result<()> {
     crate::build::with_real(|c| run_in(c, &a))
 }
 
-pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
+const SPACES: [&Workspace; 5] = [&HOST, &STACK, &EXAMPLES, &TC32, &EMULATOR];
+
+pub fn part_names() -> Vec<String> {
+    SPACES.iter().flat_map(|ws| (0..ws.runs.len()).map(move |i| format!("{}:{i}", ws.name))).collect()
+}
+
+fn read_export(json: &Path) -> Result<Export> {
+    serde_json::from_slice(&std::fs::read(json)?).with_context(|| format!("reading {}", json.display()))
+}
+
+fn run_part(c: &mut Ctx, name: &str) -> Result<()> {
+    let found = name.split_once(':').and_then(|(w, i)| {
+        let ws = SPACES.into_iter().find(|s| s.name == w)?;
+        let i = i.parse::<usize>().ok().filter(|&i| i < ws.runs.len())?;
+        Some((ws, i))
+    });
+    let (ws, i) = found.with_context(|| format!("no run {name}: one of {}", part_names().join(", ")))?;
     let root = c.root.clone();
     let out = target_dir(c.env, &root).join("coverage");
-    let mut spaces = vec![&HOST, &STACK, &EXAMPLES, &TC32];
-    if a.emulator {
-        spaces.push(&EMULATOR);
+    let file = format!("{}.{i}", ws.name);
+    let manifest = root.join(ws.manifest);
+    let builds = target_dir(c.env, &root).join("llvm-cov-target").join(&file);
+    llvm_cov(c, &manifest, &builds, &["clean", "--workspace"])?;
+    let mut args = vec!["--no-report"];
+    args.extend_from_slice(ws.runs[i]);
+    llvm_cov(c, &manifest, &builds, &args)?;
+    let parts = out.join("parts");
+    std::fs::create_dir_all(&parts)?;
+    let json = parts.join(format!("{file}.json"));
+    let skip = format!("{TEST_ONLY}|{GLUE}");
+    let ignore = ["--ignore-filename-regex", skip.as_str()];
+    llvm_cov(c, &manifest, &builds, &[&["report", "--json", "--output-path", path_str(&json)?][..], &ignore].concat())?;
+    llvm_cov(c, &manifest, &builds, &[&["report", "--html", "--output-dir", path_str(&out.join(&file))?][..], &ignore].concat())?;
+    println!("{}", json.display());
+    Ok(())
+}
+
+fn from_parts(dir: &Path) -> Result<Vec<(&'static Workspace, Vec<Export>)>> {
+    let mut found = Vec::new();
+    for ws in SPACES {
+        let mut exports = Vec::new();
+        for i in 0..ws.runs.len() {
+            let json = dir.join(format!("{}.{i}.json", ws.name));
+            if json.exists() {
+                exports.push(read_export(&json)?);
+            }
+        }
+        match exports.len() {
+            0 => {}
+            n if n == ws.runs.len() => found.push((ws, exports)),
+            n => bail!("{} of the {} runs of {} in {}", n, ws.runs.len(), ws.name, dir.display()),
+        }
+    }
+    if found.is_empty() {
+        bail!("no export of `cargo xtask coverage --part` in {}", dir.display());
+    }
+    Ok(found)
+}
+
+fn together(exports: Vec<Export>) -> Data {
+    let mut all = Data { files: vec![], functions: vec![] };
+    for d in exports.into_iter().flat_map(|e| e.data) {
+        for f in d.files {
+            match all.files.iter_mut().find(|g| g.filename == f.filename) {
+                Some(g) => g.summary.functions.covered = g.summary.functions.covered.max(f.summary.functions.covered),
+                None => all.files.push(f),
+            }
+        }
+        all.functions.extend(d.functions);
+    }
+    all
+}
+
+pub fn run_in(c: &mut Ctx, a: &Args) -> Result<()> {
+    if a.list_parts {
+        println!("{}", part_names().join("\n"));
+        return Ok(());
+    }
+    if let Some(name) = &a.part {
+        return run_part(c, name);
+    }
+    let root = c.root.clone();
+    let out = target_dir(c.env, &root).join("coverage");
+    let mut spaces: Vec<(&Workspace, Vec<Export>)> = Vec::new();
+    let mut html = Vec::new();
+    if let Some(dir) = &a.parts {
+        spaces = from_parts(dir)?;
+    } else {
+        for ws in SPACES.into_iter().filter(|ws| a.emulator || ws.name != EMULATOR.name) {
+            let dir = out.join(ws.name);
+            std::fs::create_dir_all(&dir)?;
+            let manifest = root.join(ws.manifest);
+            let builds = target_dir(c.env, &root).join("llvm-cov-target").join(ws.name);
+            if !a.no_run {
+                llvm_cov(c, &manifest, &builds, &["clean", "--workspace"])?;
+                for r in ws.runs {
+                    let mut args = vec!["--no-report"];
+                    args.extend_from_slice(r);
+                    llvm_cov(c, &manifest, &builds, &args)?;
+                }
+            }
+            let json = dir.join("summary.json");
+            let skip = format!("{TEST_ONLY}|{GLUE}");
+            let ignore = ["--ignore-filename-regex", skip.as_str()];
+            llvm_cov(c, &manifest, &builds, &[&["report", "--json", "--output-path", path_str(&json)?][..], &ignore].concat())?;
+            llvm_cov(c, &manifest, &builds, &[&["report", "--html", "--output-dir", path_str(&dir)?][..], &ignore].concat())?;
+            html.push(dir.join("html").join("index.html"));
+            spaces.push((ws, vec![read_export(&json)?]));
+        }
     }
     let mut crates: BTreeMap<String, Summary> = BTreeMap::new();
     let mut files: Vec<(String, Summary)> = Vec::new();
-    let mut html = Vec::new();
-    for ws in spaces {
-        let dir = out.join(ws.name);
-        std::fs::create_dir_all(&dir)?;
-        let manifest = root.join(ws.manifest);
-        let builds = target_dir(c.env, &root).join("llvm-cov-target").join(ws.name);
-        if !a.no_run {
-            llvm_cov(c, &manifest, &builds, &["clean", "--workspace"])?;
-            for r in ws.runs {
-                let mut args = vec!["--no-report"];
-                args.extend_from_slice(r);
-                llvm_cov(c, &manifest, &builds, &args)?;
-            }
-        }
-        let json = dir.join("summary.json");
-        let skip = format!("{TEST_ONLY}|{GLUE}");
-        let ignore = ["--ignore-filename-regex", skip.as_str()];
-        llvm_cov(c, &manifest, &builds, &[&["report", "--json", "--output-path", path_str(&json)?][..], &ignore].concat())?;
-        llvm_cov(c, &manifest, &builds, &[&["report", "--html", "--output-dir", path_str(&dir)?][..], &ignore].concat())?;
-        html.push(dir.join("html").join("index.html"));
-        let export: Export = serde_json::from_slice(&std::fs::read(&json)?).with_context(|| format!("reading {}", json.display()))?;
-        for (filename, summary) in export.data.iter().flat_map(merged) {
+    for (ws, exports) in &spaces {
+        let others = spaces.iter().filter(|(o, _)| ws.also.contains(&o.name)).flat_map(|(_, e)| e.iter().cloned());
+        let data = together(exports.iter().cloned().chain(others).collect());
+        for (filename, summary) in merged(&data) {
             let rel = Path::new(filename).strip_prefix(&root).unwrap_or(Path::new(filename)).to_string_lossy().replace('\\', "/");
             let Some(name) = crate_of(&rel).filter(|n| (ws.keeps)(n)) else {
                 continue;
@@ -246,12 +347,13 @@ fn llvm_cov(c: &mut Ctx, manifest: &Path, builds: &Path, args: &[&str]) -> Resul
     cmd.arg("llvm-cov");
     match sub {
         Some(s) => cmd.arg(s),
-        None => cmd.env("CARGO_INCREMENTAL", "1"),
+        None => cmd.arg("nextest").env("CARGO_INCREMENTAL", "1"),
     };
     cmd.env("CARGO_LLVM_COV_TARGET_DIR", builds).arg("--manifest-path").arg(manifest).args(rest);
     let status = c.sh.status(&mut cmd).context("starting cargo llvm-cov (in `nix develop .#coverage`)")?;
     if !status.success() {
-        bail!("cargo llvm-cov {} failed ({status}); it runs in `nix develop .#coverage`", args.join(" "));
+        let shown = if sub.is_some() { args.join(" ") } else { format!("nextest {}", args.join(" ")) };
+        bail!("cargo llvm-cov {shown} failed ({status}); it runs in `nix develop .#coverage`");
     }
     Ok(())
 }
@@ -429,6 +531,12 @@ mod tests {
     }
 
     #[test]
+    fn the_host_crates_count_what_the_stack_runs_cover_and_the_stack_only_its_own() {
+        assert_eq!(HOST.also, ["zigbee", "zigbee-examples"]);
+        assert!(SPACES.iter().filter(|w| w.name != HOST.name).all(|w| w.also.is_empty()));
+    }
+
+    #[test]
     fn files_map_to_their_crates() {
         assert_eq!(crate_of("crates/zigbee/src/stack/net.rs").as_deref(), Some("zigbee"));
         assert_eq!(crate_of("xtask/src/main.rs").as_deref(), Some("xtask"));
@@ -554,18 +662,25 @@ mod tests {
             let at = format!("CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/{name}");
             let report = format!("{at} cargo llvm-cov report --manifest-path ROOT/{manifest}");
             let mut log = vec![format!("{at} cargo llvm-cov clean --manifest-path ROOT/{manifest} --workspace")];
-            log.extend(runs.iter().map(|run| format!("CARGO_INCREMENTAL=1 {at} cargo llvm-cov --manifest-path ROOT/{manifest} --no-report{run}")));
+            log.extend(runs.iter().map(|run| format!("CARGO_INCREMENTAL=1 {at} cargo llvm-cov nextest --manifest-path ROOT/{manifest} --no-report{run}")));
             log.push(format!("{report} --json --output-path ROOT/target/coverage/{name}/summary.json --ignore-filename-regex {skip}"));
             log.push(format!("{report} --html --output-dir ROOT/target/coverage/{name} --ignore-filename-regex {skip}"));
             log
         };
         let stack = [
-            " -p zigbee -p zigbee-light -p zigbee-bulb --all-features",
+            " -p zigbee --all-features",
+            " -p zigbee-light --all-features",
+            " -p zigbee-bulb --all-features",
             " -p zigbee -p zigbee-light --no-default-features",
             " -p zigbee -p zigbee-light --no-default-features --features profile-end-device",
         ];
+        let host = [
+            " --workspace --exclude zigbee --exclude zigbee-light --exclude zigbee-bulb --exclude zigbee-examples --exclude zigbee-sense --exclude bulb-sim",
+            " -p zigbee-sense",
+            " -p bulb-sim",
+        ];
         let want = [
-            space("host", "Cargo.toml", &[" --workspace"]),
+            space("host", "Cargo.toml", &host),
             space("zigbee", "Cargo.toml", &stack),
             space("zigbee-examples", "Cargo.toml", &[" -p zigbee-examples --all-features"]),
             space("bulb-tc32", "crates/bulb-tc32/Cargo.toml", &[""]),
@@ -593,10 +708,65 @@ mod tests {
         assert!(text.contains("| xtask | 1/10 | 10.00 | new |"), "{text}");
         let (r, log) = cover(&t, &[("CARGO", "/bin/cargo")], &["--emulator"], "");
         r.unwrap();
-        let run = "CARGO_INCREMENTAL=1 CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov --manifest-path ROOT/emulator/rs/Cargo.toml --no-report";
+        let run = "CARGO_INCREMENTAL=1 CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov nextest --manifest-path ROOT/emulator/rs/Cargo.toml --no-report";
         assert!(log.contains(&format!("{run} -p tc32emu -p ble -p zbnode -p power")), "{log:?}");
         assert!(log.contains(&format!("{run} -p scenarios --lib")), "{log:?}");
         assert!(log.contains(&"CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/emulator /bin/cargo llvm-cov clean --manifest-path ROOT/emulator/rs/Cargo.toml --workspace".to_string()), "{log:?}");
+    }
+
+    #[test]
+    fn each_part_runs_alone_and_the_parts_are_reported_together() {
+        let t = Tmp::new("cov-parts");
+        t.put("xtask/coverage.tsv", "crate\tlines\tregions\nzigbee\t90.00\t90.00\n");
+        let names = part_names();
+        assert_eq!(names.len(), 12);
+        assert_eq!(names[..4], ["host:0", "host:1", "host:2", "zigbee:0"]);
+        for name in &names {
+            let (r, log) = cover(&t, &[], &["--part", name], "");
+            r.unwrap();
+            let file = name.replace(':', ".");
+            assert_eq!(log.len(), 4, "{log:?}");
+            assert!(log[0].starts_with(&format!("CARGO_LLVM_COV_TARGET_DIR=ROOT/target/llvm-cov-target/{file} ")) && log[0].contains(" clean "), "{log:?}");
+            assert!(log[2].contains(&format!("--output-path ROOT/target/coverage/parts/{file}.json")), "{log:?}");
+            assert!(log[3].contains(&format!("--output-dir ROOT/target/coverage/{file} ")), "{log:?}");
+        }
+        let (_, log) = cover(&t, &[], &["--part", "zigbee:3"], "");
+        assert!(log[1].ends_with("--no-report -p zigbee -p zigbee-light --no-default-features"), "{log:?}");
+        for bad in ["zigbee:9", "nope:0", "zigbee"] {
+            let e = cover(&t, &[], &["--part", bad], "").0.unwrap_err().to_string();
+            assert_eq!(e, format!("no run {bad}: one of {}", names.join(", ")));
+        }
+        let parts = t.path("target/coverage/parts");
+        let (r, log) = cover(&t, &[], &["--parts", parts.to_str().unwrap(), "--check"], "");
+        r.unwrap();
+        assert!(log.is_empty(), "{log:?}");
+        std::fs::remove_file(parts.join("zigbee.2.json")).unwrap();
+        let e = cover(&t, &[], &["--parts", parts.to_str().unwrap()], "").0.unwrap_err().to_string();
+        assert_eq!(e, format!("4 of the 5 runs of zigbee in {}", parts.display()));
+        let e = cover(&t, &[], &["--parts", t.path("none").to_str().unwrap()], "").0.unwrap_err().to_string();
+        assert_eq!(e, format!("no export of `cargo xtask coverage --part` in {}", t.path("none").display()));
+        cover(&t, &[], &["--list-parts"], "").0.unwrap();
+    }
+
+    #[test]
+    fn ci_runs_every_part_and_reports_them_together() {
+        let ci = std::fs::read_to_string(crate::root().join(".github/workflows/ci.yml")).unwrap();
+        assert!(ci.contains(&format!("        part: [{}]\n", part_names().join(", "))), "the matrix of coverage-part in ci.yml");
+        assert!(ci.contains("cargo xtask coverage --part ${{ matrix.part }}") && ci.contains("cargo xtask coverage --parts target/coverage/parts --check"));
+    }
+
+    #[test]
+    fn a_line_covered_by_one_run_is_covered_together() {
+        let f = |covered: u64| Export {
+            data: vec![Data {
+                files: vec![File { filename: "a.rs".into(), summary: Summary { functions: Count { count: 1, covered: covered.min(1) }, ..Summary::default() } }],
+                functions: vec![Function { filenames: vec!["a.rs".into()], regions: vec![Region(1, 1, 1, 9, covered, 0, IgnoredAny, 0), Region(2, 1, 2, 9, 0, 0, IgnoredAny, 0)] }],
+            }],
+        };
+        let all = together(vec![f(0), f(3)]);
+        assert_eq!(all.files.len(), 1);
+        let m = merged(&all);
+        assert_eq!((m[0].1.lines.count, m[0].1.lines.covered, m[0].1.functions.covered), (2, 1, 1));
     }
 
     #[test]
@@ -642,7 +812,7 @@ mod tests {
     fn a_failing_or_missing_cargo_llvm_cov() {
         let t = Tmp::new("cov-fail");
         let e = cover(&t, &[], &[], "--no-report").0.unwrap_err().to_string();
-        assert_eq!(e, "cargo llvm-cov --no-report --workspace failed (exit status: 1); it runs in `nix develop .#coverage`");
+        assert!(e.starts_with("cargo llvm-cov nextest --no-report --workspace --exclude zigbee ") && e.ends_with(" failed (exit status: 1); it runs in `nix develop .#coverage`"), "{e}");
         let e = cover(&t, &[], &["--no-run"], "--html").0.unwrap_err().to_string();
         assert!(e.starts_with("cargo llvm-cov report --html --output-dir "), "{e}");
         let mut real = crate::sh::Real;

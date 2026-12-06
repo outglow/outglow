@@ -487,7 +487,7 @@ fn a_secured_frame_from_a_router_that_is_not_the_parent_is_not_taken_by_a_sleepi
 fn a_sleeping_end_device_keeps_only_its_parent_among_routers_it_hears() {
     let (mut net, p, n) = under_the_simulated_parent(Some(0x01), RATE);
     let mut z = a_router_beside(&mut net, p, n);
-    leap::under(leap::Polling::Leaping, || {
+    leap::under(leap::Polling::Jumping, || {
         for _ in 0..240 {
             z.link_status(&[]);
             net.run(15_000);
@@ -520,7 +520,7 @@ fn nothing_is_written_while_nothing_changes() {
     let (writes, bound, record) = port(&net);
     assert!(record.is_some(), "the end device's record");
     let asked = net.parents[p].timeout_requests.len();
-    leap::under(leap::Polling::Leaping, || net.run(DAY_MS));
+    leap::under(leap::Polling::Jumping, || net.run(DAY_MS));
     let keepalives = net.parents[p].timeout_requests.len() - asked;
     assert!(keepalives as u32 >= DAY_MS / (EndDeviceTimeout::Minutes2.ms() / 3) - 1, "a Timeout Request every 40 s: {keepalives}");
     let (now_writes, now_bound, now_record) = port(&net);

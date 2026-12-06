@@ -328,6 +328,21 @@ impl Parent {
         self.deliver(short, mac::FRAME_DATA, frame);
     }
 
+    pub fn next_event(&self, now: u32) -> u32 {
+        if !self.air.borrow().ports[self.id].queue.is_empty() {
+            return now.wrapping_add(1);
+        }
+        let persistence = self.persistence_ms;
+        let expiries = self.held.iter().map(|h| h.at.wrapping_add(persistence));
+        let ages = self.parent_info.is_some() || self.child_timeout_ms.is_some();
+        let forced = self.child_timeout_ms;
+        let aging = self.children.iter().filter(|_| ages).map(|c| c.heard_at.wrapping_add(forced.unwrap_or(c.timeout_ms)).wrapping_add(1));
+        let releases = self.releases.iter().map(|r| r.0);
+        let keys = self.keys_due.iter().map(|k| k.0);
+        let after = |t: u32| if (t.wrapping_sub(now) as i32) > 0 { t } else { now.wrapping_add(1) };
+        expiries.chain(aging).chain(releases).chain(keys).map(after).min_by_key(|t| t.wrapping_sub(now)).unwrap_or(now.wrapping_add(u32::MAX / 2))
+    }
+
     pub fn poll(&mut self) {
         loop {
             let next = self.air.borrow_mut().ports[self.id].queue.pop_front();

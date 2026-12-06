@@ -49,21 +49,27 @@ jobs:
       # the lamp and every cluster of zigbee-sensors with all their features
       - run: cargo test -p zigbee-light --all-features
       - run: cargo test -p zigbee-sensors --all-features
+
+  # the host jobs apart from the tests, run beside them
+  host-checks:
+    name: Clippy, documentation and board tables
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # (the shell has dbus and pkg-config for btleplug)
+      - uses: ./.github/actions/nix-shell
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            crates/bulb-tc32
+            emulator/rs
       # the API documentation the site publishes (site.yml, site/crates.html),
       # without a broken link or another warning
       - name: The crates' documentation builds
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --workspace --no-deps --all-features --exclude memcap --exclude outglow --exclude xtask
-      # the firmware's drivers on the simulated chip (crates/bulb-tc32/src/sim.rs),
-      # with every feature and with none of the firmware's (the stack keeps
-      # the bulb's profile), and as the sensor (a sleepy end device)
-      - name: Firmware drivers on the host
-        run: |
-          cargo test --manifest-path crates/bulb-tc32/Cargo.toml
-          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features zigbee/profile-router-light
-          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --features trace
-          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features sensor,zigbee/profile-sleepy-sensor
       - name: Board tables up to date
         run: cargo xtask boards --check
       # clippy's default set with warnings as errors, crate by crate (the
@@ -73,6 +79,28 @@ jobs:
       # is off only in [workspace.lints.clippy], with its reason
       - name: Clippy
         run: cargo xtask clippy
+
+  # the firmware's drivers and the emulator's units on the host, beside the tests
+  host-firmware:
+    name: Firmware drivers and emulator units on the host
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/nix-shell
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/bulb-tc32
+            emulator/rs
+      # the firmware's drivers on the simulated chip (crates/bulb-tc32/src/sim.rs),
+      # with every feature and with none of the firmware's (the stack keeps
+      # the bulb's profile), and as the sensor (a sleepy end device)
+      - name: Firmware drivers on the host
+        run: |
+          cargo test --manifest-path crates/bulb-tc32/Cargo.toml
+          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features zigbee/profile-router-light
+          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --features trace
+          cargo test --manifest-path crates/bulb-tc32/Cargo.toml --no-default-features --features sensor,zigbee/profile-sleepy-sensor
       - name: Emulator unit tests
         run: cargo test --manifest-path emulator/rs/Cargo.toml -p tc32emu -p ble -p zbnode -p power && cargo test --manifest-path emulator/rs/Cargo.toml -p scenarios --lib
 
@@ -124,13 +152,19 @@ jobs:
 
   # line and region coverage of the same host tests (and the emulator's unit
   # tests), in the shell `nix develop .#coverage` (the official rustc with its
-  # llvm-tools; flake.nix). The per-crate table goes to the job summary, the
-  # HTML report is an artifact; a crate below its baseline in
-  # xtask/coverage.tsv fails the job (README, "Coverage and mutation testing")
-  coverage:
-    name: Coverage
+  # llvm-tools; flake.nix). Each run of a workspace is a job of its own
+  # (`cargo xtask coverage --list-parts`), its export and HTML report an
+  # artifact; the job Coverage reports them together: the per-crate table goes
+  # to the job summary, and a crate below its baseline in xtask/coverage.tsv
+  # fails it (README, "Coverage and mutation testing")
+  coverage-part:
+    name: Coverage, ${{ matrix.part }}
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [host:0, host:1, host:2, zigbee:0, zigbee:1, zigbee:2, zigbee:3, zigbee:4, zigbee-examples:0, bulb-tc32:0, emulator:0, emulator:1]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/nix-shell
@@ -143,14 +177,35 @@ jobs:
             .
             crates/bulb-tc32
             emulator/rs
-      - run: cargo xtask coverage --emulator --check
+      - run: cargo xtask coverage --part ${{ matrix.part }}
+      - id: name
+        run: echo "file=$(echo '${{ matrix.part }}' | tr ':' '.')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: coverage-html
+          name: coverage-${{ steps.name.outputs.file }}
           path: |
-            target/coverage/*/html
-            target/coverage/*/summary.json
+            target/coverage/parts/${{ steps.name.outputs.file }}.json
+            target/coverage/${{ steps.name.outputs.file }}/html
+
+  coverage:
+    name: Coverage
+    if: github.event_name != 'schedule'
+    needs: coverage-part
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/nix-shell
+        with:
+          shell: coverage
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: coverage
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: target/coverage
+          merge-multiple: true
+      - run: cargo xtask coverage --parts target/coverage/parts --check
 
   site:
     name: Website and flasher

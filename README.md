@@ -202,7 +202,10 @@ Scenarios whose image is missing are skipped and say where to get it.
 
 Line and region coverage of the host tests (`cargo test --workspace`, and
 with `--emulator` the emulator's unit tests) comes from
-[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) in a shell of
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), each test in a
+process of its own under [cargo-nextest](https://nexte.st) (the counters of
+a process are shared by its threads, which fight over them: the power cuts
+of bulb-sim took 183 s in threads, 24 s in processes), in a shell of
 its own, `nix develop .#coverage`: the official Rust binaries of the same
 version, whose llvm-tools read the profiles their compiler writes (nixpkgs'
 rustc writes profiles its own LLVM cannot read, and its instrumented tests
@@ -213,22 +216,30 @@ crash on macOS). That shell is only for coverage; images are built in
 nix develop .#coverage --command cargo xtask coverage             # table per crate, worst files, HTML
 nix develop .#coverage --command cargo xtask coverage --check     # and fail below xtask/coverage.tsv
 nix develop .#coverage --command cargo xtask coverage --update    # raise the baseline after adding tests
+nix develop .#coverage --command cargo xtask coverage --part zigbee:1   # one run alone (--list-parts names them)
+nix develop .#coverage --command cargo xtask coverage --parts target/coverage/parts --check   # their exports together
 ```
 
 The stack and the lamp (`zigbee`, `zigbee-light`) are measured in a run of
 their own, as the stack's mutants are judged: the tests of zigbee,
-zigbee-light and zigbee-bulb with every feature, and those of zigbee and
+zigbee-light and zigbee-bulb with every feature (a run each), and those of zigbee and
 zigbee-light without features and with `profile-end-device` (code such as
 the replies cut to one frame exists only without `fragmentation`), since
 `cargo test --workspace` builds the stack with the bulb's features only;
-zigbee-examples likewise, by its own tests with every feature. Unit-test
+zigbee-examples likewise, by its own tests with every feature. The other
+crates are measured by the rest of the workspace's tests, run in three
+parts (the motion sensing's and bulb-sim's power cuts apart), together with
+what the stack's and the examples' runs cover of them (bulb-core under the
+lamp's tests, for one). Unit-test
 modules (`src/**/tests.rs`, `*_tests.rs`, `src/tests/`) are test code and
 not counted, as `tests/` is not.
 
 The HTML report is in `target/coverage/host/html/index.html` (and
-`target/coverage/zigbee/html` for the stack). CI runs
-`--emulator --check` on every push and pull request: the table goes to the
-job summary, the HTML report is the artifact `coverage-html`, and a crate
+`target/coverage/zigbee/html` for the stack). CI runs each run of a
+workspace (`--list-parts`) as a job of its own on every push and pull
+request, the emulator's among them, and the job Coverage reports their
+exports together (`--parts ... --check`): the table goes to the job
+summary, each run's HTML report is the artifact `coverage-<run>`, and a crate
 whose line or region coverage falls below its baseline in
 `xtask/coverage.tsv` fails the job (a ratchet: the baseline only moves up,
 with `--update`).
