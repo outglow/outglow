@@ -226,10 +226,13 @@ impl<M: Model> Net<M> {
 
     fn next_event(&self, now: u32) -> u32 {
         let soon = now.wrapping_add(1);
-        if !self.parents.is_empty() {
-            return soon;
-        }
         let mut next = self.coord.next_event(now);
+        for p in &self.parents {
+            let at = p.next_event(now);
+            if at.wrapping_sub(now) < next.wrapping_sub(now) {
+                next = at;
+            }
+        }
         for n in 0..self.nodes.len() {
             if !self.powered(n) {
                 continue;
