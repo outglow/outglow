@@ -40,15 +40,18 @@ jobs:
             emulator/rs
       # the Zigbee stack with the bulb's features (profile-router-light and
       # sense, through bulb-sim's dev-dependency): the profile with the most
-      # tests; the other profiles in the job host-profiles
-      - run: cargo test --workspace
+      # tests; the other profiles in the job host-profiles. Each test in a
+      # process of its own (cargo-nextest), all of them side by side; the
+      # examples in the documentation, which nextest does not run, apart
+      - run: cargo nextest run --workspace
+      - run: cargo test --workspace --doc
       # the battery devices of zigbee-examples (sleepy end devices under the
       # lamp): out of the workspace's run, whose stack must keep the bulb's
       # features for the lamp's tests
-      - run: cargo test -p zigbee-examples --all-features
+      - run: cargo nextest run -p zigbee-examples --all-features
       # the lamp and every cluster of zigbee-sensors with all their features
-      - run: cargo test -p zigbee-light --all-features
-      - run: cargo test -p zigbee-sensors --all-features
+      - run: cargo nextest run -p zigbee-light --all-features
+      - run: cargo nextest run -p zigbee-sensors --all-features
 
   # the host jobs apart from the tests, run beside them
   host-checks:
