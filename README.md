@@ -188,6 +188,7 @@ directory.
 
 ```sh
 cargo test --workspace     # the stack and the light on the host
+cargo nextest run --workspace  # the same, each test in a process of its own: half the time (CI)
 cargo sims                 # whole bulbs in the emulator, all on Outglow
 cargo spec                 # conformance tests with expectations from the specifications
 ```

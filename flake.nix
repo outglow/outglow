@@ -36,6 +36,7 @@
             nodejs_22 # the website, the Zigbee2MQTT converter check
             pkg-config
             cargo-mutants
+            cargo-nextest # each test in a process of its own, side by side
             sccache # RUSTC_WRAPPER=sccache shares compiled dependencies between checkouts
           ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus ] # btleplug
             ++ lib.optionals stdenv.hostPlatform.isDarwin [ libiconv ];
@@ -58,9 +59,6 @@
               (pkgs.rust-bin.stable."1.99.0".minimal.override { extensions = [ "llvm-tools" ]; })
               # (its own tests need a network and a rustup toolchain)
               (pkgs.cargo-llvm-cov.overrideAttrs { doCheck = false; })
-              # each test a process of its own: the counters of one process are
-              # shared by its threads, a test harness's threads fight over them
-              pkgs.cargo-nextest
             ] ++ common;
           };
         });
