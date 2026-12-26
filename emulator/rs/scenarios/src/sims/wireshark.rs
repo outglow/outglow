@@ -24,6 +24,12 @@ const KEYS: [&str; 6] = [
 ];
 const GP_KEYS: [&str; 3] = ["c0c1c2c3c4c5c6c7c8c9cacbcccdcecf", "505152535455565758595a5b5c5d5e5f", "01030507090b0d0f00020406080a0c0d"];
 
+const ZIGBEE_TESTS: [&[&str]; 3] = [
+    &["test", "-p", "zigbee", "-p", "zigbee-light", "--all-features"],
+    &["test", "-p", "zigbee", "--features", "profile-router-light", "without_sleepy"],
+    &["test", "-p", "zigbee-bulb", "endpoints::"],
+];
+
 const OLDER_SENDERS: &str = "Move to Level without the option fields, as older senders have it";
 
 const INTENDED: &[(&str, &str, &str)] = &[
@@ -116,6 +122,78 @@ const INTENDED: &[(&str, &str, &str)] = &[
     ("configure_reporting_answers_each_failed_record_and_stops_at_one_cut_short", "Configure Reporting", "a record cut short"),
     ("read_reporting_configuration_of_what_is_not_reported", "Read Reporting Configuration", "a last record cut short"),
     ("a_block_response_with_another_status_or_for_another_place_is_ignored", "Image Block Response", "Image Block Responses of another status, without the fields that status has"),
+    ("dimm_bursts_match_one_by_one", "Move to Level", OLDER_SENDERS),
+    ("tw_bursts_match_one_by_one", "Move to Level", OLDER_SENDERS),
+    ("colour_bursts_match_one_by_one", "Move to Level", OLDER_SENDERS),
+    ("off_by_level_then_store_scene_heard_together", "Move to Level", OLDER_SENDERS),
+    ("model_dimm", "Move to Level", OLDER_SENDERS),
+    ("model_tw", "Move to Level", OLDER_SENDERS),
+    ("model_colour", "Move to Level", OLDER_SENDERS),
+    ("a_startup_level_written_behind_a_queued_command", "Move to Level", OLDER_SENDERS),
+    ("a_startup_temperature_written_behind_a_queued_command", "Move to Level", OLDER_SENDERS),
+    ("a_step_after_the_app_", "Move to Level", OLDER_SENDERS),
+    ("a_step_heard_while_a_stop_waits", "Move to Level", OLDER_SENDERS),
+    ("a_stop_heard_the_millisecond_a_fade_to_off_ends", "Move to Level", OLDER_SENDERS),
+    ("a_stop_in_the_millisecond_a_fade_from_off_starts", "Move to Level", OLDER_SENDERS),
+    ("a_scene_stored_during_a_fade_keeps", "Move to Level", OLDER_SENDERS),
+    ("the_transition_times_of_level_control_drive_on_off", "Move to Level", OLDER_SENDERS),
+    ("a_hue_set_over_ble_with_only_an_identify_queued", "Move to Level", OLDER_SENDERS),
+    ("colour_commands_in_one_poll_see_the_colour", "Move to Level", OLDER_SENDERS),
+    ("a_report_waits_for_its_minimum_interval_and_comes_at_its_maximum", "Move to Level", OLDER_SENDERS),
+    ("transitions_identify_timed_off_scenes_and_reports_are_the_same", "Move to Level", OLDER_SENDERS),
+    ("switching_off_on_or_toggling_ends_the_remaining_time_of_a_level_transition", "Move to Level", OLDER_SENDERS),
+    ("a_step_25_days_after_an_off", "Move to Level", OLDER_SENDERS),
+    ("a_step_during_a_fade_counts_from_where_the_light_is", "Move to Level", OLDER_SENDERS),
+    ("commands_in_one_poll_see_the_light", "Move to Level", OLDER_SENDERS),
+    ("in_one_poll_a_dim_to_off_leaves_the_light_on", "Move to Level", OLDER_SENDERS),
+    ("a_rejoin_without_the_network_key_keeps_the_join_link_key_type", "Encrypted Payload", "frames under a network key the device missed, which the capture has not shown"),
+    ("a_rejoin_after_frames_under_an_unknown_key_comes_at_the_same_time", "Encrypted Payload", "frames under a network key the device missed, which the capture has not shown"),
+    ("a_trust_center_that_stays_silent_ends_the_session", "Encrypted Payload", "frames under a network key the device missed, which the capture has not shown"),
+    ("in_a_distributed_network_no_unsecured_rejoin_is_ever_sent", "Encrypted Payload", "frames under a network key the device missed, which the capture has not shown"),
+    ("sessions_back_off_and_reset_after_a_success", "Encrypted Payload", "frames under a network key the device missed, which the capture has not shown"),
+    ("trust_center_rejoins_with_a_key_never_verified", "Encrypted Payload", "frames under a network key the device missed, which the capture has not shown"),
+    ("a_missed_key_and_switch_end_in_a_trust_center_rejoin", "Encrypted Payload", "frames under a network key the device missed, which the capture has not shown"),
+    ("an_unknown_older_key_number_never_starts_a_rejoin", "Encrypted Payload", "frames under a network key the device missed, which the capture has not shown"),
+    ("two_missed_key_changes_drop_the_stale_alternate_key", "Encrypted Payload", "frames under a network key the device missed, which the capture has not shown"),
+    ("forged_frames_with_a_newer_key_number", "Encrypted Payload", "forged frames under a key number the network does not have"),
+    ("a_network_key_that_never_comes_is_waited_for", "Encrypted Payload", "a Transport Key the device cannot read, so that the key never comes"),
+    ("an_ack_for_another_cluster_endpoint_counter_or_node", "Encrypted Payload", "an acknowledgement secured with a false message integrity code"),
+    ("a_command_the_application_does_not_know", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("a_default_report_of_the_application_is_made_from_the_start", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("a_default_response_the_application_holds", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("a_group_frame_reaches_the_endpoints", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("a_held_answer_and_a_report_go_out", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("an_application_that_is_not_ready", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("an_application_without_the_optional_hooks", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("an_attribute_the_application_calls_reportable", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("the_application_is_asked_about_its_manufacturer_codes", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("a_response_carries_the_manufacturer_code", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("a_manufacturer_specific_command_of_an_ota_server", "Unknown Command", "a cluster of the test application, or a manufacturer's command, which Wireshark does not know"),
+    ("the_helper_reads_writes_and_takes_only_its_own", "Unknown Command", "a Poll Control command sent to another cluster"),
+    ("a_frame_is_delivered_by_the_profile_of_its_endpoint", "Read Attributes", "Read Attributes under a profile Wireshark does not know"),
+    ("zdo_describes_endpoints_of_two_profiles", "Match Descriptor Request", "a Match_Desc_req that counts more clusters than it carries"),
+    ("match_descriptor_lists_the_light_serving_the_clusters", "Match Descriptor Request", "a Match_Desc_req that counts more clusters than it carries"),
+    ("discover_attributes_lists_the_attributes_of_the_first_version", "Configure Reporting", "a reportable change given for a discrete type, which has none"),
+    ("a_default_response_for_another_transaction_or_from_another_node", "Default Response", "a Default Response cut short before its status"),
+    ("an_ieee_addr_rsp_that_is_no_success_binds_nothing", "Extended Address Response", "an IEEE_addr_rsp of a status and no address"),
+    ("a_bind_too_short_to_name_its_cluster", "Bind Request", "a Bind_req cut short"),
+    ("a_long_string_an_absent_array_and_an_array_of_arrays", "Write Attributes", "records of a long string, an absent array and an array of arrays"),
+    ("an_eui64_attribute_is_read_written_and_refused", "Write Attributes", "an EUI64 of seven octets"),
+    ("a_check_in_the_stack_cannot_send", "Check-in Response", "Check-in Responses without their fields, sent only to take every transaction of the stack"),
+    ("a_malformed_or_unknown_command_is_refused", "Poll Control", "Poll Control commands cut short"),
+    ("a_full_table_a_short_payload_and_an_unknown_command", "ZCL Groups", "Groups commands cut short"),
+    ("trigger_effect_is_told_with_its_effect_and_variant", "Identify: Identify", "an Identify cut short"),
+    ("writing_identify_time_and_the_identify_command", "Write Attributes", "an IdentifyTime written as another type"),
+    ("an_energy_scan_request_is_not_supported_by_an_end_device", "Network Update", "Mgmt_NWK_Update_req without its scan count, and the answer of a status alone"),
+    ("mgmt_rtg_is_not_supported_and_a_broadcast_one", "Routing Table Response", "the answer of a status alone to a request an end device does not support"),
+    ("an_unknown_request_gets_not_supported_only_when_unicast", "Re", "requests the device does not support and the answers of a status alone"),
+    ("a_part_that_is_present_is_called", "Malformed", "one octet that is no frame, sent to see the radio called"),
+    ("acknowledgements_go_into_the_capture_only_when_asked_for", "Malformed", "a payload of one or two octets that only the simulated radio looks at"),
+    ("a_change_of_channel_leaves_the_receiver_as_it_was", "Malformed", "a payload of one or two octets that only the simulated radio looks at"),
+    ("a_frame_is_sent_and_its_ack_heard_with_the_receiver_off", "Malformed", "a payload of one or two octets that only the simulated radio looks at"),
+    ("a_receiver_that_is_off_", "Malformed", "a payload of one or two octets that only the simulated radio looks at"),
+    ("a_transmission_ends_sent_acknowledged_with_the_pending_bit", "Malformed", "a payload of one or two octets that only the simulated radio looks at"),
+    ("frames_heard_before_the_receiver_went_off", "Malformed", "a payload of one or two octets that only the simulated radio looks at"),
 ];
 
 const EXPECT: &[(&str, &str, usize)] = &[
@@ -145,7 +223,7 @@ const EXPECT: &[(&str, &str, usize)] = &[
     ("after_a_restart_children_that_moved_are_given_up", "zbee_aps.zdp_cluster == 0x801f && zbee_zdp.status == 0", 1),
     ("interview_descriptors", "zbee_aps.zdp_cluster == 0x8002 && zbee_zdp.node.type == 1 && zbee_zdp.node.manufacturer == 0x1141", 1),
     ("interview_descriptors", "zbee_aps.zdp_cluster == 0x8004 && zbee_zdp.profile == 0x0104 && zbee_zdp.in_cluster == 0x0008", 1),
-    ("interview_descriptors", "zbee_aps.zdp_cluster == 0x8005 && zbee_zdp.ep_count == 9", 1),
+    ("the_active_endpoints_are_the_light_the_objects_and_green_power", "zbee_aps.zdp_cluster == 0x8005 && zbee_zdp.ep_count == 11", 1),
     ("reads_basic_and_light_attributes", "zbee_zcl.cmd.id == 0x01 && zbee_zcl.attr.status == 0x00", 2),
     ("reports_bound_attributes_on_change_and_periodically", "zbee_zcl.cmd.id == 0x0a && zbee_zcl_general.onoff.attr_id == 0x0000", 1),
     ("reports_bound_attributes_on_change_and_periodically", "zbee_zcl.cmd.id == 0x07", 1),
@@ -221,6 +299,26 @@ const QUIRKS: &[(&str, &str, &str)] = &[
          only for lightweight unicast and leaves them as data",
     ),
     (
+        "the_node_descriptor_of_an_end_device_is_no_router_s",
+        "zbee_aps.zdp_cluster == 0x8032 && zbee_zdp.status == 0x84",
+        "Mgmt_Rtg_rsp with the status alone (R22 2.4.4.1), of which Wireshark reads the table",
+    ),
+    (
+        "a_command_the_application_does_not_know",
+        "zbee_aps.cluster == 0xfc01 && !_ws.malformed",
+        "a response on 0xFC01, a cluster of the test application, which Wireshark leaves undissected",
+    ),
+    (
+        "a_group_frame_reaches_the_endpoints",
+        "zbee_aps.cluster == 0xfc01 && !_ws.malformed",
+        "a response on 0xFC01, a cluster of the test application, which Wireshark leaves undissected",
+    ),
+    (
+        "a_response_carries_the_manufacturer_code",
+        "(zbee_aps.cluster == 0xfc01 || zbee_zcl.cmd.mc == 0x1234) && !_ws.malformed",
+        "a response on 0xFC01, a cluster of the test application, and one under a manufacturer code, which Wireshark leaves undissected",
+    ),
+    (
         "an_unsupported_request_is_not_supported_when_unicast",
         "zbee_zdp.status == 0x84",
         "the answer to a request the bulb does not support is the response cluster with the status alone (R22 2.4.4.1); \
@@ -229,6 +327,11 @@ const QUIRKS: &[(&str, &str, &str)] = &[
 ];
 
 const CARRIED: &[(&str, &str, &str)] = &[
+    (
+        "the_frame_says_client_to_server_and_counts_its_transactions",
+        "zbee_zcl.cmd.mc == 0x1234 && !_ws.malformed",
+        "the test application's commands under a manufacturer code Wireshark does not know",
+    ),
     (
         "a_command_too_long_to_tunnel_is_dropped",
         "zbee_zcl_general.gp.cmd.srv_rx.id == 0x00",
@@ -298,12 +401,8 @@ impl Zb {
         let out = self.tshark(pcap, &["-T", "fields", "-E", "separator=|", "-e", "frame.number", "-e", "frame.protocols", "-e",
                                       "_ws.expert.message", "-e", "_ws.expert.severity", "-e", "wpan.fcs_ok", "-e", "zbee_nwk.src", "-e",
                                       "zbee_nwk.seqno", "-e", "_ws.col.info"])?;
-        let mut quirk = BTreeSet::new();
-        for (prefix, flt, _) in QUIRKS.iter().chain(CARRIED) {
-            if name.starts_with(prefix) {
-                quirk.extend(self.matching(pcap, flt)?);
-            }
-        }
+        let filters: Vec<String> = QUIRKS.iter().chain(CARRIED).filter(|(prefix, _, _)| name.starts_with(prefix)).map(|(_, flt, _)| format!("({flt})")).collect();
+        let quirk = self.matching(pcap, &filters.join(" || "))?;
         let from_gpd = if senders.is_some() {
             BTreeSet::new()
         } else {
@@ -400,19 +499,21 @@ fn run_zigbee(cx: &mut SimCtx) -> R<()> {
 
 fn host(cx: &mut SimCtx, zb: &Zb) -> R<usize> {
     let work = tmpdir("zigbee-pcap-");
-    cx.say(&format!("== cargo test -p zigbee, captures in {}", work.display()));
-    let r = Command::new("cargo")
-        .args(["test", "-p", "zigbee"])
-        .current_dir(repo_root())
-        .env("ZIGBEE_PCAP_DIR", &work)
-        .output()
-        .map_err(|e| Stop::Error(format!("cargo: {e}")))?;
-    if !r.status.success() {
-        let out = String::from_utf8_lossy(&r.stdout).to_string();
-        let tail: String = out.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
-        cx.say(&tail);
-        let _ = std::fs::remove_dir_all(&work);
-        return Err(Stop::Error("the host tests fail; nothing to dissect".into()));
+    for args in ZIGBEE_TESTS {
+        cx.say(&format!("== cargo {}, captures in {}", args.join(" "), work.display()));
+        let r = Command::new("cargo")
+            .args(args)
+            .current_dir(repo_root())
+            .env("ZIGBEE_PCAP_DIR", &work)
+            .output()
+            .map_err(|e| Stop::Error(format!("cargo: {e}")))?;
+        if !r.status.success() {
+            let out = String::from_utf8_lossy(&r.stdout).to_string();
+            let tail: String = out.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
+            cx.say(&tail);
+            let _ = std::fs::remove_dir_all(&work);
+            return Err(Stop::Error("the host tests fail; nothing to dissect".into()));
+        }
     }
     let mut pcaps: Vec<String> = std::fs::read_dir(&work)
         .map_err(|e| Stop::Error(e.to_string()))?
@@ -500,7 +601,8 @@ fn captures(cx: &mut SimCtx, zb: &Zb, paths: &[PathBuf]) -> R<usize> {
 const BULB: &str = "btle_rf.pdu_type == 3";
 const BULB_ADV: &str = "btle.advertising_address == a4:c1:38:11:22:33 && btle.advertising_header.pdu_type in {0x00, 0x04}";
 
-const BLE_INTENDED: [(&str, &str); 15] = [
+const BLE_INTENDED: [(&str, &str); 16] = [
+    ("fuzz_link_att_mesh_ota", ""),
     ("a_continuation_without_its_start_is_dropped", "Missing Fragment Start"),
     ("malformed_writes_and_searches_get_their_errors_and_an_empty_pdu_nothing", ""),
     ("signalling_shorter_than_its_header_is_dropped", ""),
@@ -517,7 +619,8 @@ const BLE_INTENDED: [(&str, &str); 15] = [
     ("a_frame_that_does_not_match_its_length_is_discarded", ""),
     ("a_signalling_packet_over_the_signalling_mtu_is_rejected", ""),
 ];
-const BLE_QUIRKS: [(&str, &str); 3] = [
+const BLE_QUIRKS: [(&str, &str); 4] = [
+    ("fuzz_link_att_mesh_ota", "control procedure"),
     ("a_larger_mtu_gives_longer_responses_in_fragments", "exceed current ATT_MTU"),
     ("a_blob_read_at_the_end_of_the_value_is_empty_and_a_range_from_handle_zero_is_invalid", "Read Blob Response"),
     ("the_version_is_exchanged_once_and_odd_control_packets_are_refused", "control procedure"),
@@ -574,7 +677,7 @@ fn bcount(pcap: &Path, filter: &str) -> Result<usize, String> {
     Ok(btshark(pcap, &["-Y", filter, "-T", "fields", "-e", "frame.number"])?.split_whitespace().count())
 }
 
-fn bobjections(pcap: &Path) -> Result<Vec<(usize, bool, String)>, String> {
+fn bobjections(pcap: &Path) -> Result<Vec<(usize, bool, Vec<String>, String)>, String> {
     let out = btshark(pcap, &["-T", "fields", "-E", "separator=|", "-E", "aggregator=;", "-e", "frame.number", "-e", "btle_rf.pdu_type",
                               "-e", "btle.advertising_header.pdu_type", "-e", "frame.protocols", "-e", "_ws.expert.message",
                               "-e", "_ws.expert.severity", "-e", "_ws.malformed", "-e", "btle.unknown_data", "-e", "_ws.col.info"])?;
@@ -599,7 +702,7 @@ fn bobjections(pcap: &Path) -> Result<Vec<(usize, bool, String)>, String> {
         }
         if !what.is_empty() {
             let info70: String = info.chars().take(70).collect();
-            rows.push((number.parse().unwrap_or(0), bulb, format!("{}  [{info70}]", what.join("; "))));
+            rows.push((number.parse().unwrap_or(0), bulb, what, info70));
         }
     }
     Ok(rows)
@@ -645,11 +748,17 @@ fn run_ble(cx: &mut SimCtx) -> R<()> {
         packets += bcount(&path, "frame").map_err(e)?;
         bulb += bcount(&path, &format!("({BULB}) || ({BULB_ADV})")).map_err(e)?;
         att += bcount(&path, &format!("({BULB}) && btatt")).map_err(e)?;
-        for (number, is_bulb, what) in bobjections(&path).map_err(e)? {
-            let listed: &[(&str, &str)] = if is_bulb { &BLE_QUIRKS } else { &BLE_INTENDED };
-            if listed.iter().any(|(t, needle)| test.starts_with(t) && what.contains(needle)) {
+        for (number, is_bulb, mut what, info) in bobjections(&path).map_err(e)? {
+            if is_bulb {
+                let excused: Vec<&str> = BLE_QUIRKS.iter().filter(|(t, _)| test.starts_with(t)).map(|(_, needle)| *needle).collect();
+                what.retain(|w| !excused.iter().any(|needle| w.contains(needle) || info.contains(needle)));
+            } else if BLE_INTENDED.iter().any(|(t, needle)| test.starts_with(t) && format!("{}  [{info}]", what.join("; ")).contains(needle)) {
                 continue;
             }
+            if what.is_empty() {
+                continue;
+            }
+            let what = format!("{}  [{info}]", what.join("; "));
             if is_bulb {
                 failures.push(format!("{name} #{number}: bulb packet: {what}"));
             } else {

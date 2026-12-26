@@ -230,9 +230,9 @@ fn a_frame_of_a_reserved_type_to_a_client_side_is_dropped() {
 }
 
 #[cfg(feature = "zcl-client")]
-fn send(rig: &mut Rig<Remote>, cluster: u16, command: u8) -> Handle {
+fn send(rig: &mut Rig<Remote>, cluster: u16, command: u8, payload: &[u8]) -> Handle {
     let options = SendOptions { await_ms: 2_000, ..SendOptions::default() };
-    let handle = rig.stack.with_app(|_, cx| cx.send(EP, Dest::Node { short: 0x0000, ep: 1 }, cluster, command, &[0x00, 0x00], options)).expect("sent");
+    let handle = rig.stack.with_app(|_, cx| cx.send(EP, Dest::Node { short: 0x0000, ep: 1 }, cluster, command, payload, options)).expect("sent");
     rig.run(50);
     handle
 }
@@ -241,17 +241,17 @@ fn send(rig: &mut Rig<Remote>, cluster: u16, command: u8) -> Handle {
 #[test]
 fn the_responses_of_the_application_s_transactions_still_reach_it() {
     let mut rig = Rig::joined(Remote::default());
-    let read = send(&mut rig, ON_OFF, 0x40).seq();
+    let read = send(&mut rig, ON_OFF, 0x40, &[0x00, 0x00]).seq();
     from(&mut rig, false, ON_OFF, &[0x18, read, READ_ATTRIBUTES_RSP, 0x00, 0x00, 0x00, T_BOOL, 0x01]);
     assert_eq!(rig.stack.app().heard, [Heard::Sent, Heard::Response(read, ON_OFF, READ_ATTRIBUTES_RSP, true, vec![0x00, 0x00, 0x00, T_BOOL, 0x01])], "a Read Attributes Response of the transaction (ZCL8 2.5.2)");
     assert_eq!(replies(&rig, ON_OFF, read), Vec::<Vec<u8>>::new(), "with Disable Default Response set, no Default Response");
     rig.stack.app_mut().heard.clear();
-    let toggle = send(&mut rig, LEVEL, 0x02).seq();
+    let toggle = send(&mut rig, LEVEL, 0x02, &[0x00, 0x00, 0x00, 0x00]).seq();
     from(&mut rig, false, LEVEL, &[0x08, toggle, DEFAULT_RSP, 0x02, UNSUP_COMMAND]);
     assert_eq!(rig.stack.app().heard, [Heard::Sent, Heard::DefaultResponse(toggle, 0x02, Status::UNSUP_COMMAND)], "a Default Response of the transaction");
     assert_eq!(replies(&rig, LEVEL, toggle), Vec::<Vec<u8>>::new(), "answers no Default Response");
     rig.stack.app_mut().heard.clear();
-    let write = send(&mut rig, ON_OFF, 0x41).seq();
+    let write = send(&mut rig, ON_OFF, 0x41, &[]).seq();
     from(&mut rig, false, ON_OFF, &[0x08, write, WRITE_ATTRIBUTES_RSP, 0x00]);
     assert_eq!(rig.stack.app().heard, [Heard::Sent, Heard::Response(write, ON_OFF, WRITE_ATTRIBUTES_RSP, true, vec![0x00])]);
     assert_eq!(replies(&rig, ON_OFF, write), [vec![0x10, write, DEFAULT_RSP, WRITE_ATTRIBUTES_RSP, 0x00]], "one that asks for a Default Response gets SUCCESS, as one outside a transaction");
@@ -264,7 +264,7 @@ fn the_responses_of_the_application_s_transactions_still_reach_it() {
 #[test]
 fn a_request_with_the_number_of_an_open_transaction_is_no_answer_to_it() {
     let mut rig = Rig::joined(Remote::default());
-    let read = send(&mut rig, ON_OFF, 0x40).seq();
+    let read = send(&mut rig, ON_OFF, 0x40, &[0x00, 0x00]).seq();
     for (cmd, payload, case) in REQUESTS {
         from(&mut rig, false, ON_OFF, &[[0x08, read, cmd].as_slice(), payload].concat());
         assert_eq!(replies(&rig, ON_OFF, read).last(), Some(&vec![0x10, read, DEFAULT_RSP, cmd, UNSUP_COMMAND]), "{case}: UNSUP_COMMAND, not SUCCESS");

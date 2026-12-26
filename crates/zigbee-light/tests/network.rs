@@ -495,6 +495,32 @@ fn discovers_routes_in_both_directions() {
 
 #[cfg(feature = "router")]
 #[test]
+fn a_restarted_bulb_asks_for_routes_under_identifiers_it_did_not_use_before() {
+    let mut net = Net::new();
+    let n = net.join_node();
+    let me = net.nodes[n].short();
+    let asked = |net: &mut Net| -> Vec<u8> {
+        let t = net.now();
+        let aps = net.coord.aps_frame(0x00, 1, ON_OFF, 0x0104, 1, &[0x00, 9, 0x00, 0x00, 0x00]);
+        let mut h = net.coord.header(nwk::FRAME_DATA, me, 30);
+        h.src = 0x5E02;
+        net.coord.nwk_send(h, &aps, None);
+        net.run(2_000);
+        let sent = net.nwk_sent_by(net.nodes[n].id, t);
+        let mut ids: Vec<u8> = sent.iter().filter(|(_, h, p)| h.src == me && h.frame_type == nwk::FRAME_CMD && p[0] == nwk::CMD_ROUTE_REQUEST).map(|(_, _, p)| p[2]).collect();
+        ids.dedup();
+        ids
+    };
+    let before = asked(&mut net);
+    net.power_cycle(n);
+    net.run(5_000);
+    let after = asked(&mut net);
+    assert_eq!((before.len(), after.len()), (1, 1), "one discovery each time");
+    assert_ne!(before, after, "a router that remembers the first request drops one under the same identifier (R22 3.6.3.5.2)");
+}
+
+#[cfg(feature = "router")]
+#[test]
 fn many_to_one_route_and_route_record_then_source_routing() {
     let (mut net, a, b) = line();
     let (sa, sb) = (net.nodes[a].short(), net.nodes[b].short());

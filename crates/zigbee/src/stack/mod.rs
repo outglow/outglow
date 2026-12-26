@@ -576,7 +576,7 @@ impl<H: Hal> Core<H> {
             zcl_seq: 0,
             neighbors: [Neighbor::EMPTY; NEIGHBORS],
             upstream: upstream::Upstream::new(),
-            routing: routing::Routing::new(now),
+            routing: routing::Routing::new(now, (seed >> 24) as u8),
             seen: [Seen::EMPTY; BTT],
             aps_dups: [Seen::EMPTY; APS_DUPS],
             groups: [0; GROUP_TABLE],

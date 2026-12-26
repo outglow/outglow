@@ -189,13 +189,13 @@ pub(crate) struct Routing {
 
 impl Routing {
     #[inline(always)]
-    pub(crate) fn new(now: u32) -> Self {
+    pub(crate) fn new(now: u32, rreq_id: u8) -> Self {
         Routing {
             routes: [Route::EMPTY; ROUTES],
             discoveries: [Discovery::EMPTY; DISCOVERIES],
             held: [Held::EMPTY; HELD],
             bcast: [Held::EMPTY; BCAST],
-            rreq_id: 0,
+            rreq_id,
             link_status_at: now,
             age_at: now.wrapping_add(LINK_STATUS_MS),
             link_status_sent: now,
