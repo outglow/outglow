@@ -10,7 +10,7 @@ use zigbee_bulb::{BleMode, ProductStackExt};
 use zigbee_light::{Identity, LightApp};
 use zigbee::util::Buf;
 
-type Records = BTreeMap<u8, Vec<u8>>;
+pub(crate) type Records = BTreeMap<u8, Vec<u8>>;
 pub(crate) type Net = crate::sim::NetOf<super::Bulb>;
 
 pub(crate) trait Product: SimApp {
@@ -105,11 +105,11 @@ fn items() -> impl Iterator<Item = &'static (NvId, &'static str)> {
     ITEMS.iter().chain(<super::Bulb as Product>::RECORDS)
 }
 
-fn name_of(id: u8) -> &'static str {
+pub(crate) fn name_of(id: u8) -> &'static str {
     items().find(|(item, _)| item.get() == id).map_or("unknown", |(_, name)| name)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -130,7 +130,7 @@ fn render(bulb: &str, records: &Records) -> String {
     text
 }
 
-fn parse(text: &str) -> Records {
+pub(crate) fn parse(text: &str) -> Records {
     text.lines()
         .filter(|line| !line.starts_with('#'))
         .map(|line| {
@@ -141,11 +141,11 @@ fn parse(text: &str) -> Records {
         .collect()
 }
 
-fn snapshot(bulb: &str) -> Records {
+pub(crate) fn snapshot(bulb: &str) -> Records {
     parse(&std::fs::read_to_string(snapshot_path(bulb)).expect("the committed snapshot"))
 }
 
-fn stored(net: &Net, n: usize) -> Records {
+pub(crate) fn stored(net: &Net, n: usize) -> Records {
     net.air.borrow().ports[net.nodes[n].id].nv.iter().map(|(id, bytes)| (*id, bytes.clone())).collect()
 }
 
@@ -476,7 +476,7 @@ fn download_until_the_cut(net: &mut Net, n: usize, identity: &Identity) {
     assert_eq!(net.air.borrow().ports[net.nodes[n].id].staging, staged_at_the_cut(), "what the flash holds at the cut");
 }
 
-fn populate(identity: Identity) -> (Net, usize) {
+pub(crate) fn populate(identity: Identity) -> (Net, usize) {
     let mut net = Net::empty();
     net.identity = identity;
     let n = net.join_node();
@@ -1221,11 +1221,11 @@ const SET_BY_THE_COMMANDS_ALONE: [NvId; 12] = [
     NvItem::Boot.id(),
 ];
 
-pub(crate) fn assert_the_same_history_stores(items: &[NvId], meaning: &str) {
+pub(crate) fn assert_the_same_history_stores(items: &[NvId], reference: fn(&str) -> Records, meaning: &str) {
     for (bulb, identity) in bulbs() {
         let (net, n) = populate(identity);
         let now = stored(&net, n);
-        let was = snapshot(bulb);
+        let was = reference(bulb);
         for item in items {
             assert_eq!(hex(record(&now, *item)), hex(record(&was, *item)), "{bulb}: {}: {meaning}", name_of(item.get()));
         }
@@ -1234,7 +1234,7 @@ pub(crate) fn assert_the_same_history_stores(items: &[NvId], meaning: &str) {
 
 #[test]
 fn the_same_history_stores_the_same_records() {
-    assert_the_same_history_stores(&SET_BY_THE_COMMANDS_ALONE, "this record depends on the commands the bulb got and on nothing else, so its format changed");
+    assert_the_same_history_stores(&SET_BY_THE_COMMANDS_ALONE, snapshot, "this record depends on the commands the bulb got and on nothing else, so its format changed");
 }
 
 fn rekeying() -> Restored {

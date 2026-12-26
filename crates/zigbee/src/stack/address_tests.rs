@@ -332,6 +332,8 @@ fn after_eight_taken_draws_the_lowest_free_address_is_given() {
 fn the_sequence_numbers_start_from_the_bytes_of_one_random_number() {
     let s = Stack::new(Scripted { random: [0x1234_5678].to_vec(), now: 0, sent: Vec::new(), deaf: Vec::new(), busy: false, attempts: 0, bx: None }, IDENTITY);
     assert_eq!((s.mac_seq, s.nwk_seq, s.aps_counter, s.zdo_seq), (0x78, 0x56, 0x34, 0x12));
+    #[cfg(feature = "router")]
+    assert_eq!(s.routing.rreq_id, 0x12, "a neighbour that remembers the last identifier drops a route request under it again");
 }
 
 #[cfg(feature = "parent")]

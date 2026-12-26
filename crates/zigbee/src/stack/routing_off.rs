@@ -17,7 +17,7 @@ pub(crate) struct Routing;
 
 impl Routing {
     #[inline(always)]
-    pub(crate) fn new(_now: u32) -> Self {
+    pub(crate) fn new(_now: u32, _rreq_id: u8) -> Self {
         Routing
     }
 

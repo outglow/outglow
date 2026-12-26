@@ -1,5 +1,8 @@
-use crate::nv_snapshot::{assert_the_same_history_stores, bulbs, read, read_mfr, restored, u16_at, write, write_again, write_mfr, Net, Product, T_U16, T_U8};
+use crate::nv_snapshot::{
+    assert_the_same_history_stores, bulbs, hex, name_of, parse, populate, read, read_mfr, restored, snapshot, stored, u16_at, write, write_again, write_mfr, Net, Product, Records, T_U16, T_U8,
+};
 use crate::Bulb;
+use std::path::{Path, PathBuf};
 use zigbee::hal::{NvId, NvItem};
 use zigbee_sense::{OCCUPANCY, ON_RATE, RECORD, SENSE};
 
@@ -62,13 +65,47 @@ fn the_motion_sensing_record_is_written_again_byte_for_byte() {
     write_again(|r, _| write_mfr(&mut r.net, r.short, SENSE, 0x0004, T_U8, &[1]), &[SENSE_RECORD_ID]);
 }
 
-const SET_BY_TIMING_AND_RANDOM_NUMBERS_TOO: [NvId; 7] =
-    [NvItem::Network.id(), NvItem::Counters.id(), NvItem::Children.id(), NvItem::Children1.id(), NvItem::Children2.id(), NvItem::Diagnostics.id(), SENSE_RECORD_ID];
+const SET_BY_TIMING_TOO: [NvId; 3] = [NvItem::Network.id(), NvItem::Counters.id(), NvItem::Diagnostics.id()];
+const SET_BY_EVERY_RANDOM_NUMBER_BEFORE: [NvId; 4] = [NvItem::Children.id(), NvItem::Children1.id(), NvItem::Children2.id(), SENSE_RECORD_ID];
 
 #[test]
-fn the_same_history_gives_the_same_link_key_counters_child_addresses_and_calibration() {
+fn the_same_history_gives_the_same_link_key_and_counters() {
     assert_the_same_history_stores(
-        &SET_BY_TIMING_AND_RANDOM_NUMBERS_TOO,
-        "the format of this record is proven by the tests that restore it and write it again; a difference here alone means the stack sends at other moments or draws random numbers in another order than e807a0f did",
+        &SET_BY_TIMING_TOO,
+        snapshot,
+        "the format of this record is proven by the tests that restore it and write it again; a difference here alone means the stack sends at other moments than e807a0f did",
     );
+}
+
+#[test]
+fn the_same_history_gives_the_same_child_addresses_and_calibration() {
+    assert_the_same_history_stores(
+        &SET_BY_EVERY_RANDOM_NUMBER_BEFORE,
+        drawn,
+        "the format of this record is proven by the tests that restore it and write it again; a difference here alone means the nodes send at other moments or draw random numbers in another order than when tests/nv_drawn was written",
+    );
+}
+
+fn drawn_path(bulb: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/nv_drawn").join(format!("{bulb}.txt"))
+}
+
+fn drawn(bulb: &str) -> Records {
+    parse(&std::fs::read_to_string(drawn_path(bulb)).expect("the committed records"))
+}
+
+#[test]
+#[ignore = "writes tests/nv_drawn/*.txt: only for a change that is meant to alter what the nodes send or the random numbers they draw"]
+fn write_the_child_addresses_and_calibration_again() {
+    for (bulb, identity) in bulbs() {
+        let (net, n) = populate(identity);
+        let records = stored(&net, n);
+        let mut text = format!("# NV items of the {bulb} bulb that depend on every random number drawn before them: item number, name, bytes.\n");
+        text.push_str("# Written by the ignored test nv_sense::write_the_child_addresses_and_calibration_again; never edit by hand.\n");
+        for item in SET_BY_EVERY_RANDOM_NUMBER_BEFORE.map(|item| item.get()) {
+            text.push_str(&format!("{item:02} {:<11} {}\n", name_of(item), hex(&records[&item])));
+        }
+        std::fs::create_dir_all(drawn_path(bulb).parent().unwrap()).unwrap();
+        std::fs::write(drawn_path(bulb), text).unwrap();
+    }
 }
