@@ -24,7 +24,11 @@ const KEYS: [&str; 6] = [
 ];
 const GP_KEYS: [&str; 3] = ["c0c1c2c3c4c5c6c7c8c9cacbcccdcecf", "505152535455565758595a5b5c5d5e5f", "01030507090b0d0f00020406080a0c0d"];
 
-const ZIGBEE_TESTS: [&[&str]; 2] = [&["test", "-p", "zigbee", "-p", "zigbee-light", "--all-features"], &["test", "-p", "zigbee-bulb", "endpoints::"]];
+const ZIGBEE_TESTS: [&[&str]; 3] = [
+    &["test", "-p", "zigbee", "-p", "zigbee-light", "--all-features"],
+    &["test", "-p", "zigbee", "--features", "profile-router-light", "without_sleepy"],
+    &["test", "-p", "zigbee-bulb", "endpoints::"],
+];
 
 const OLDER_SENDERS: &str = "Move to Level without the option fields, as older senders have it";
 
@@ -301,17 +305,17 @@ const QUIRKS: &[(&str, &str, &str)] = &[
     ),
     (
         "a_command_the_application_does_not_know",
-        "zbee_aps.cluster == 0xfc01",
+        "zbee_aps.cluster == 0xfc01 && !_ws.malformed",
         "a response on 0xFC01, a cluster of the test application, which Wireshark leaves undissected",
     ),
     (
         "a_group_frame_reaches_the_endpoints",
-        "zbee_aps.cluster == 0xfc01",
+        "zbee_aps.cluster == 0xfc01 && !_ws.malformed",
         "a response on 0xFC01, a cluster of the test application, which Wireshark leaves undissected",
     ),
     (
         "a_response_carries_the_manufacturer_code",
-        "zbee_aps.cluster == 0xfc01 || zbee_zcl.cmd.mc == 0x1234",
+        "(zbee_aps.cluster == 0xfc01 || zbee_zcl.cmd.mc == 0x1234) && !_ws.malformed",
         "a response on 0xFC01, a cluster of the test application, and one under a manufacturer code, which Wireshark leaves undissected",
     ),
     (
@@ -325,13 +329,8 @@ const QUIRKS: &[(&str, &str, &str)] = &[
 const CARRIED: &[(&str, &str, &str)] = &[
     (
         "the_frame_says_client_to_server_and_counts_its_transactions",
-        "zbee_zcl.cmd.mc == 0x1234",
+        "zbee_zcl.cmd.mc == 0x1234 && !_ws.malformed",
         "the test application's commands under a manufacturer code Wireshark does not know",
-    ),
-    (
-        "the_responses_of_the_application_s_transactions_still_reach_it",
-        "zbee_zcl_general.level_control.cmd.srv_rx.id == 0x02",
-        "the test application sends a Step cut short to have a transaction open",
     ),
     (
         "a_command_too_long_to_tunnel_is_dropped",
@@ -678,7 +677,7 @@ fn bcount(pcap: &Path, filter: &str) -> Result<usize, String> {
     Ok(btshark(pcap, &["-Y", filter, "-T", "fields", "-e", "frame.number"])?.split_whitespace().count())
 }
 
-fn bobjections(pcap: &Path) -> Result<Vec<(usize, bool, String)>, String> {
+fn bobjections(pcap: &Path) -> Result<Vec<(usize, bool, Vec<String>, String)>, String> {
     let out = btshark(pcap, &["-T", "fields", "-E", "separator=|", "-E", "aggregator=;", "-e", "frame.number", "-e", "btle_rf.pdu_type",
                               "-e", "btle.advertising_header.pdu_type", "-e", "frame.protocols", "-e", "_ws.expert.message",
                               "-e", "_ws.expert.severity", "-e", "_ws.malformed", "-e", "btle.unknown_data", "-e", "_ws.col.info"])?;
@@ -703,7 +702,7 @@ fn bobjections(pcap: &Path) -> Result<Vec<(usize, bool, String)>, String> {
         }
         if !what.is_empty() {
             let info70: String = info.chars().take(70).collect();
-            rows.push((number.parse().unwrap_or(0), bulb, format!("{}  [{info70}]", what.join("; "))));
+            rows.push((number.parse().unwrap_or(0), bulb, what, info70));
         }
     }
     Ok(rows)
@@ -749,11 +748,17 @@ fn run_ble(cx: &mut SimCtx) -> R<()> {
         packets += bcount(&path, "frame").map_err(e)?;
         bulb += bcount(&path, &format!("({BULB}) || ({BULB_ADV})")).map_err(e)?;
         att += bcount(&path, &format!("({BULB}) && btatt")).map_err(e)?;
-        for (number, is_bulb, what) in bobjections(&path).map_err(e)? {
-            let listed: &[(&str, &str)] = if is_bulb { &BLE_QUIRKS } else { &BLE_INTENDED };
-            if listed.iter().any(|(t, needle)| test.starts_with(t) && what.contains(needle)) {
+        for (number, is_bulb, mut what, info) in bobjections(&path).map_err(e)? {
+            if is_bulb {
+                let excused: Vec<&str> = BLE_QUIRKS.iter().filter(|(t, _)| test.starts_with(t)).map(|(_, needle)| *needle).collect();
+                what.retain(|w| !excused.iter().any(|needle| w.contains(needle) || info.contains(needle)));
+            } else if BLE_INTENDED.iter().any(|(t, needle)| test.starts_with(t) && format!("{}  [{info}]", what.join("; ")).contains(needle)) {
                 continue;
             }
+            if what.is_empty() {
+                continue;
+            }
+            let what = format!("{}  [{info}]", what.join("; "));
             if is_bulb {
                 failures.push(format!("{name} #{number}: bulb packet: {what}"));
             } else {
