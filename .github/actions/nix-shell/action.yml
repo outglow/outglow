@@ -17,6 +17,8 @@ runs:
   using: composite
   steps:
     - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      env:
+        CURL_HOME: ${{ github.action_path }}
     - uses: nicknovitski/nix-develop@9be7cfb4b10451d3390a75dc18ad0465bed4932a # v1.2.1
       with:
         arguments: .#${{ inputs.shell }}
