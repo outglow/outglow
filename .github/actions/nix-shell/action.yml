@@ -16,13 +16,9 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: curl tries a broken download again while Nix is installed
-      shell: bash
-      run: echo "CURL_HOME=$GITHUB_ACTION_PATH" >> "$GITHUB_ENV"
     - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
-    - name: curl as before for the later steps
-      shell: bash
-      run: echo "CURL_HOME=" >> "$GITHUB_ENV"
+      env:
+        CURL_HOME: ${{ github.action_path }}
     - uses: nicknovitski/nix-develop@9be7cfb4b10451d3390a75dc18ad0465bed4932a # v1.2.1
       with:
         arguments: .#${{ inputs.shell }}
